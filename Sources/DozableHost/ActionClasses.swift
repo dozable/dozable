@@ -96,6 +96,8 @@ public enum ActionClasses {
             var p: [String] = []
             if w?.managerIsolation == "unfenced" { p.append("isolation.unfenced") }
             p += folders((w?.folders ?? []) + (w?.addFolders ?? []))
+            // 790a: keeping an agent running is starting it again whenever it dies.
+            if !(w?.keepAgents ?? []).isEmpty { p.append("agent.start") }
             return needs(p, ws)
         // the network
         case .netPolicy, .portOpen, .ports:
@@ -169,7 +171,7 @@ public enum ActionClasses {
              .agentPrompt, .terminalLayout, .terminalLayoutSet, .bootLog, .buildLog, .resources, .resourcesRemove, .resourcesClean,
              .resourcesKernel, .bases, .builderStatus, .builderStart, .builderInstall, .sandboxSettings, .access, .tools, .toolsApply,
              .workspaceRules, .sessionForget, .sessionSend, .sessionLive, .sessionWait, .sessionQuarantine, .sessionBridges,
-             .sessionTranscripts, .plan, .copy, .plans, .models, .filesList, .filesOpen, .editors, .filesTree, .filesTreeSet, .rename,
+             .sessionTranscripts, .sessionKeep, .consentGive, .consentRevoke, .consentList, .daemonHandover, .needsYouDismiss, .plan, .copy, .plans, .models, .filesList, .filesOpen, .editors, .filesTree, .filesTreeSet, .rename,
              .sessionGrids, .dotfiles, .dotfilesResolve, .dotfilesUpdate,
              .chatSync, .chatToken, .chatMembers, .chatWebhookSet, .chatWebhookRemove, .chatWebhookStatus, .chatImport,
              .workspaceList, .workspaceAdopt, .workspaceRelease, .workspaceRename, .workspacePlan, .workspaceLifecyclePlan,

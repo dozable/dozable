@@ -90,6 +90,7 @@ public final class HostServer: @unchecked Sendable {
     public static func run(store: DozableStore, idleTimeoutMinutes: Double, version: String, launched: Bool = false,
                            restartExtra: [String] = []) async throws -> Never {
         TestSafety.checkStore(store.root)          // 611
+        CommandName.adopt(store)                   // 790c (F4): the name hints print, however it was started
         launchedDetached = launched
         // 678 (the plan's default, owner to confirm): a host a client started inherits that client's background
         // state (a `taskpolicy -b` tool, a background agent worker) — and every wake it runs crawls. A launched host
@@ -118,6 +119,10 @@ public final class HostServer: @unchecked Sendable {
                               : "in the foreground (parent \(getppid())): it lives in that terminal's process tree")
         if priorityRestored { HostLog.line("started at background priority (inherited from the client that started it) — moved to normal priority") }
         if qosRestored { HostLog.line("started at utility QoS (inherited from what started it) — asked for user-initiated") }
+        // 790b: the login this daemon lives in (its audit session id), and whether it is live.
+        let (loginNow, loginFacts) = LoginGeneration.state()
+        HostLog.line("login: \(loginNow.rawValue)" + (loginFacts.asid.map { " (login \($0))" } ?? "")
+                     + (LoginGeneration.advice(loginNow).map { " — " + $0 } ?? ""))
         keychainLocked = HostSessionKind.lockedReason()
         if let why = keychainLocked {
             HostLog.line("started from a session where the login keychain is locked (\(why)): this Mac's Claude login (and anything else in the keychain) cannot be read — doz daemon restart from a logged-in session")
@@ -165,6 +170,8 @@ public final class HostServer: @unchecked Sendable {
         // 653: the recipes that are not Dozable's (yours, the community catalogues) — chosen at this start too.
         if let x = RecipeExtras.describe() { HostLog.line("recipes not Dozable's: \(x)") }
         await server.core.load()
+        // 790b: this daemon's login, looked at before the keeper's first tick (a daemon in a dead login starts nothing).
+        _ = await server.core.lookAtLogin()
         // The workspaces make their rooms in the chat server this daemon runs, as you.
         await server.core.setWorkspaceChat(OwnerWorkspaceChat(ready: { [weak server] in
             guard let server, ChatSettingsView.read().enabled else { return .off }
@@ -207,8 +214,18 @@ public final class HostServer: @unchecked Sendable {
         Task.detached { await server.core.startTimeline() }
         // FEEDS: the Mac's own notices (an account's login, a host refused again and again, the disk), every 30 seconds.
         Task.detached { await server.core.runFeedWatch() }
+        // 790a: the keeper's backstop tick (kept agents whose exit the status watcher missed, a restart due).
+        Task.detached { await server.core.runKeeper() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
-        Task.detached { await server.core.adoptMacSessions() }
+        Task.detached {
+            await server.core.adoptMacSessions()
+            // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
+            await server.core.noteLeftInOldLogin()
+        }
+        // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
+        Task.detached { await server.core.runHealth() }
+        // 790c: Claude Code agents' screens (Remote Control, account trouble, bypass, marks).
+        Task.detached { await server.core.runClaudeWatch() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
         // are then known to its look at the holders).
         Task.detached { await server.core.ensureStandingWatchers() }
@@ -347,8 +364,9 @@ public final class HostServer: @unchecked Sendable {
     var effectiveIdleTimeoutMinutes: Double {
         IdleDecision.effectiveTimeout(alwaysOnSetting: alwaysOnSetting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
     }
-    /// 693: the kept sessions on this Mac (none yet: kept sessions come later). They keep the daemon up like fenced ones.
-    var keepers: Int { 0 }
+    /// 790a: the kept sessions on this Mac (kept, not stopped, not ended by you) — THIS store's records only. They keep the
+    /// daemon up like fenced ones, and turn on the login item's rule.
+    var keepers: Int { MacSessions.keptCount(store: store) }
 
     /// No chat server while this daemon stops, nor once its program was replaced.
     func chatBlocked() async -> Bool {
@@ -372,10 +390,11 @@ public final class HostServer: @unchecked Sendable {
             // snapshots — a failed wake's too, e1af862.)
             let change = await core.executableChange()
             let chatOn = chat.enabledSetting
+            let kept = keepers
             let now = Date()
             let d: IdleDecision = lock.withLock {
                 var d = IdleDecision(alwaysOnSetting: setting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes,
-                                     live: live, fenced: fenced, keepers: keepers, chatOn: chatOn, connections: connections, stopping: stopping,
+                                     live: live, fenced: fenced, keepers: kept, chatOn: chatOn, connections: connections, stopping: stopping,
                                      executableChange: change, recipeCatalogueWaiting: _recipeCatalogueWaiting, launched: Self.launchedDetached)
                 if d.isIdle && !stopping {
                     if idleSince == nil { idleSince = now }
@@ -476,7 +495,7 @@ public final class HostServer: @unchecked Sendable {
     var connectionCount: Int { lock.withLock { connections } }
 
     /// Stop serving, (optionally) Hibernate everything, answer the `host stop` that asked, exit.
-    func shutdown(prepare: Bool, reply: HostConnection?) async {
+    func shutdown(prepare: Bool, reply: HostConnection?, endHeldInTest: Bool = true) async {
         let first: Bool = lock.withLock {
             if stopping { return false }
             stopping = true
@@ -502,7 +521,7 @@ public final class HostServer: @unchecked Sendable {
         }
         // 751: a guarded test run's stop of a scratch store ends that store's sessions on this Mac first (their holders
         // exit), so a test that forgets `workspace finish` leaks none. Never outside a test.
-        if prepare, TestSafety.endsHeldSessionsAtStop(store: store.root) {
+        if prepare, endHeldInTest, TestSafety.endsHeldSessionsAtStop(store: store.root) {
             let ended = await core.macEndHeldAtTestStop()
             if ended > 0 { HostLog.line("a guarded test run: ended \(ended) session(s) on this Mac this store held") }
         }
@@ -621,6 +640,19 @@ public final class HostServer: @unchecked Sendable {
             // 594 W18: the web UI reads why the last host exited from this log (`HostExitReason`).
             HostLog.line("daemon stop requested: hibernating every sandbox, then exiting")
             Task.detached { [self] in await self.shutdown(prepare: true, reply: conn) }
+        case .daemonHandover:
+            // 790b: the login item's job, from a live login, to this daemon in a login that has ended: kept agents ended as
+            // resumable, every sandbox hibernated, then exit — the job starts a daemon in the live login.
+            Task.detached { [self] in
+                do {
+                    let ended = try await core.handOverForLostLogin(reason: req.handoverReason)
+                    HostLog.line("daemon-handover (a lost login): \(ended.count) kept agent(s) to resume in the new login — hibernating every sandbox, then exiting")
+                    await self.shutdown(prepare: true, reply: conn, endHeldInTest: false)
+                } catch {
+                    conn.send(.failure(HostError.from(error)))
+                    finished(conn)
+                }
+            }
         case .ping:
             Task.detached { [self] in
                 var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
@@ -631,6 +663,7 @@ public final class HostServer: @unchecked Sendable {
                 st.heldSessionPri = await core.macSessionPriorities()          // 788
                 st.preparations = await core.runningPreparations()
                 st.chat = await chat.status()
+                st = await core.withLogin(st)                                   // 790b
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)
             }
@@ -682,6 +715,8 @@ public final class HostServer: @unchecked Sendable {
             case .chatSet:
                 guard let n = c.name, c.deliver != nil || c.roles != nil else { throw HostError(.invalid, "which participant, and how is it reached or its role?") }
                 let p = try await chat.set(n, deliver: c.deliver, kind: c.kind, entry: c.entry, session: c.session, roles: c.roles)
+                // 790a-fix (F5): an inbox into a session of this store: bound to the conversation id it recorded.
+                if let s = p.inboxSession { await core.bindInboxes(session: s) }
                 // The server restarted to take it: answered once it is ready again (or stopped), at most 15 s.
                 _ = try await chat.sync(human: nil, retry: false, waitReady: true, blocked: await chatBlocked())
                 return .success(try JSONValue(encoding: ChatSetAnswer(name: n, kind: p.kind, delivery: p.delivery, webhookEntry: p.webhookEntry,
@@ -1187,6 +1222,10 @@ struct SupervisorBotChat: BotChat {
     func set(_ name: String, deliver: String, entry: String?, session: String?) async throws {
         _ = try await supervisor.set(name, deliver: deliver, entry: entry, session: session)
         await settle()
+    }
+
+    func bindInbox(_ name: String, sessionID: String?) async throws {
+        if try await supervisor.bindInbox(name, sessionID: sessionID) { await settle() }
     }
 
     func replaceToken(_ name: String, token: String) async throws {

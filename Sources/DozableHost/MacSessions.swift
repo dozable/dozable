@@ -26,6 +26,14 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     public var claudeSessionIDs: [String]?
     /// 685 M1: the terminal size it was opened (or last restarted) at.
     public var size: TermSize?
+    /// 790a: it is KEPT — the daemon restarts its program when it dies, never when it is quiet (`MacKeep`; nil: not kept).
+    public var keep: MacKeep? = nil
+    /// 790b: the login its holder was started in — the daemon's audit session id at the open (`LoginGeneration`; a holder
+    /// inherits it). nil: not known (a guarded run without its seam; every record before 790b).
+    public var loginSession: Int32? = nil
+    /// 790c (F6): what else says its permissions are bypassed when its argv does not: `settings` (Claude's own settings)
+    /// or `screen` (its footer said "bypass permissions on"). nil: nothing, or its argv says so. Additive.
+    public var bypassFrom: String? = nil
 }
 
 extension MacSessionRecord {
@@ -157,6 +165,11 @@ public actor MacSessions {
             row.fenced = true
             row.fence = MacFenceRow(f)
         }
+        row.keep = rec.keep.map(MacKeepRow.init)
+        // F3: a running program is never "restarting".
+        if !row.ended, row.keep?.state == "restarting" { row.keep?.state = "kept"; row.keep?.nextAt = nil }
+        // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
+        if rec.keep != nil, StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil) { row.consentNeeded = true }
     }
 
     /// Change one session's record (nothing when it has none).
@@ -339,6 +352,12 @@ public actor MacSessions {
 
     // MARK: opening
 
+    /// 790a: what an open does with the record's `keep`: a restart preserves it; a new open (`doz run`) sets what it asked.
+    public enum KeepOnOpen: Sendable {
+        case preserve
+        case set(MacKeep?)
+    }
+
     public struct Opened: Sendable {
         public var session: String
         public var created: Bool
@@ -363,7 +382,7 @@ public actor MacSessions {
     public func open(session: String?, argv given: [String]?, workdir: String?, extra: [String: String]?,
                      size: TermSize, holder: URL, recordedArgv: [String]? = nil,
                      fence: MacFence? = nil, gitBaseline: MacFenceGitBaseline? = nil, proxy: FenceProxyOpen? = nil,
-                     claudeSessionID: String? = nil) async throws -> Opened {
+                     claudeSessionID: String? = nil, keep: KeepOnOpen = .preserve) async throws -> Opened {
         guard !readOnly else { throw HostError(.unavailable, "opening a session on this Mac needs the daemon") }
         let home = hostEnvironment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory()
         let argv = given.flatMap { $0.isEmpty ? nil : $0 }
@@ -427,7 +446,11 @@ public actor MacSessions {
                                       bypassed: bypassed ? true : nil, fence: fenceRecord, claudeSessionID: claudeSessionID,
                                       // A restart keeps every conversation the session held before; a new one starts its own list.
                                       claudeSessionIDs: MacSessionRecord.adding(claudeSessionID, to: recordedArgv != nil ? records().sessions[name]?.claudeSessionIDs : nil),
-                                      size: TermSize(cols: cols, rows: rows)))
+                                      size: TermSize(cols: cols, rows: rows),
+                                      // 790a: a restart keeps its kept state (the keeper's, a person's); a new open has what it asked.
+                                      keep: { if case .set(let k) = keep { return k }; return records().sessions[name]?.keep }(),
+                                      // 790b: the login it runs in (its holder's, inherited from this daemon).
+                                      loginSession: LoginGeneration.asid(environment: hostEnvironment)))
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
     }
 

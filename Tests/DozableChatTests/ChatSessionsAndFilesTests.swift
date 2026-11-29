@@ -15,7 +15,7 @@ final class ChatSessionsAndFilesTests: XCTestCase {
     var dataDir: String { root + "/data" }
     var sessionsDir: String { root + "/sessions" }
 
-    func core(requireTokens: Bool = false) throws -> ChatServerCore {
+    func core(requireTokens: Bool = false, bot2: String = "") throws -> ChatServerCore {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("chat-sessions-\(UUID().uuidString)").path
         addTeardownBlock { [dir = root] in try? FileManager.default.removeItem(atPath: dir) }
         try FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
@@ -24,7 +24,7 @@ final class ChatSessionsAndFilesTests: XCTestCase {
              "test_owned_addresses": ["127.0.0.1"],
              "participants": [{"name": "ada", "kind": "human", "deliver": "web"},
                               {"name": "bot1", "kind": "grok-bot", "deliver": "webhook", "webhook": "bot1"},
-                              {"name": "bot2", "kind": "claude-session", "deliver": "inbox-socket", "session": "bot2"}],
+                              {"name": "bot2", "kind": "claude-session", "deliver": "inbox-socket", "session": "bot2"\(bot2)}],
              "rooms": {"room1": ["ada", "bot1", "bot2"], "room2": ["bot1", "bot2"]}}
             """
         let c = try ChatConfig.parse(Data(json.utf8))
@@ -128,6 +128,38 @@ final class ChatSessionsAndFilesTests: XCTestCase {
         let st = try XCTUnwrap(try waitState(core, "room1", id, "bot2", "failed"))
         XCTAssertEqual(st.detail, "no running Claude session with that name")
         XCTAssertFalse(FileManager.default.fileExists(atPath: root + "/gone.sock"), "nothing is made where a record points")
+    }
+
+    /// 790a-fix (F5): two running Claude sessions with the SAME name (two stores' agents, in the one sessions folder): a
+    /// participant bound to a conversation id is delivered to that session only; one with no id (an older directory) is
+    /// found by its name, as before.
+    func testTwoSessionsWithOneNameOnlyTheBoundIdReceives() throws {
+        let idA = "aaaaaaaa-1111-4000-8000-00000000000a", idB = "bbbbbbbb-2222-4000-8000-00000000000b"
+        let core = try core(bot2: #", "session_id": "\#(idB)""#)
+        let a = try TestClaudeSession(name: "bot2", sessionsDir: sessionsDir, sessionID: idA, pid: getpid())
+        let b = try TestClaudeSession(name: "bot2", sessionsDir: sessionsDir, sessionID: idB, pid: getppid())
+        addTeardownBlock { a.stop(); b.stop() }
+        let id = try humanSays(ChatPageHandler(core: core), "room1", "for the right one")
+        XCTAssertNotNil(try waitState(core, "room1", id, "bot2", "delivered"))
+        XCTAssertEqual(b.waitTexts(1).count, 1, "the session holding the bound id receives it")
+        usleep(300_000)
+        XCTAssertTrue(a.texts.isEmpty, "the other store's same-named session receives nothing")
+        // The id decides, not the name: renamed, it still receives.
+        let c = try TestClaudeSession(name: "renamed", sessionsDir: sessionsDir, sessionID: idB, pid: getppid())
+        addTeardownBlock { c.stop() }
+        let id2 = try humanSays(ChatPageHandler(core: core), "room1", "after a rename")
+        XCTAssertNotNil(try waitState(core, "room1", id2, "bot2", "delivered"))
+        XCTAssertEqual(c.waitTexts(1).count, 1)
+        XCTAssertTrue(a.texts.isEmpty)
+    }
+
+    func testWithNoBoundIdTheNameStillFindsIt() throws {
+        let core = try core()
+        let s = try TestClaudeSession(name: "bot2", sessionsDir: sessionsDir, sessionID: "cccccccc-3333-4000-8000-00000000000c")
+        addTeardownBlock { s.stop() }
+        let id = try humanSays(ChatPageHandler(core: core), "room1", "by name")
+        XCTAssertNotNil(try waitState(core, "room1", id, "bot2", "delivered"))
+        XCTAssertEqual(s.waitTexts(1).count, 1)
     }
 
     func testProtocolGoesToTheInboxAndOnlyToARunningSession() throws {

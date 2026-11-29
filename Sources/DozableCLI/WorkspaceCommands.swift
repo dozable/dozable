@@ -524,6 +524,9 @@ struct WorkspaceEdit: AsyncParsableCommand {
     var ifMatch: String?
     @Option(name: .customLong("addendum"), help: "Add this to the work description's addenda (alone: no proposal, no Ask).") var addendum: String?
     @Option(name: .customLong("run"), help: "With --addendum: the run it comes from (doz workspace runs W).") var run: String?
+    @Option(name: .customLong("keep-agent"), help: "Keep this agent running: its program on this Mac is restarted when it exits or dies, never when it is quiet (repeatable).")
+    var keepAgents: [String] = []
+    @Option(name: .customLong("no-keep-agent"), help: "Stop keeping this agent running (repeatable).") var unkeepAgents: [String] = []
     func run() async throws {
         if addendum != nil || run != nil { return try addAddendum() }
         if spaceFile != nil || ifMatch != nil { return try saveSpaceFile() }
@@ -543,7 +546,14 @@ struct WorkspaceEdit: AsyncParsableCommand {
         w.addFolders = addFolders.isEmpty ? nil : try addFolders.map { try workspaceFolder($0, g) }
         w.removeFolders = removeFolders.isEmpty ? nil : removeFolders.map(workspaceAbsolute)
         w.makeRoom = makeRoom ? true : nil
-        let d = try decode(try call(workspaceRequest(.workspaceEdit, w), g), WorkspaceDetail.self, g)
+        w.keepAgents = keepAgents.isEmpty ? nil : keepAgents
+        w.unkeepAgents = unkeepAgents.isEmpty ? nil : unkeepAgents
+        if let both = keepAgents.first(where: unkeepAgents.contains) {
+            throw fail(HostError(.usage, "--keep-agent \(both) and --no-keep-agent \(both) contradict each other — pick one"), g)
+        }
+        var req = workspaceRequest(.workspaceEdit, w)
+        if !keepAgents.isEmpty || !unkeepAgents.isEmpty { req.v = HostProtocol.keepVersion }      // 790a: an older daemon refuses it
+        let d = try decode(try call(req, g), WorkspaceDetail.self, g)
         if g.json { Out.json(d); return }
         printWorkspace(d)
     }

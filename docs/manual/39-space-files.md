@@ -113,8 +113,10 @@ agents:
   workspace's Network card shows. `allow:` holds host names (no port). A file that says none is `locked`. A later `up`
   of a changed `network:` changes the workspace's default (the plan names the change); an agent already running keeps
   the network it started with until it starts again.
-- An agent's own `network` outside a place, and **`restart`** (`no` or `on-failure`), are recorded and noted, not applied
-  in this version.
+- **`restart: on-failure`** keeps an agent on this Mac running: Dozable restarts it when its program dies, never when it
+  is quiet ([Keep an agent running](45-keep-an-agent-running.md)); the held `x-dozable: { keep: {} }` says the same, and
+  `restart: no` beside it is refused. An agent in a Sandbox's `restart` is noted, not applied in this version. An agent's
+  own `network` outside a place is recorded and noted, not applied.
 - **The lifetime is not a 3.1 key**: it stays under `x-dozable` in either version and is never required (a file that says
   none is read as `runs`). A top-level `lifetime:` in a 3.1 file is refused (65) with the fix.
 - **`agent_defaults: { where: sandbox }`** runs every agent that does not say where in the workspace's own Sandbox, a sandbox

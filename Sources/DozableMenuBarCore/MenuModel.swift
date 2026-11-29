@@ -223,11 +223,24 @@ public enum MenuModel {
         return "Daemon stopped"
     }
 
+    /// "1 agent needs you ▸ Open" / "2 agents need you ▸ Open" (nil: none); its tooltip-free title names the first.
+    static func needsYouRow(_ s: Snapshot) -> MenuItem? {
+        guard let st = s.status, st.isRunning else { return nil }
+        let rows = (st.needsYou ?? []).filter(\.needsPerson)
+        guard !rows.isEmpty else { return nil }
+        let first = rows.first?.title.map { " — " + $0 } ?? ""
+        let title = (rows.count == 1 ? "1 agent needs you" + first : "\(rows.count) agents need you") + " ▸ Open"
+        return MenuItem(kind: .action, title: title, enabled: s.busy == nil, action: .dashboard)
+    }
+
     public static func items(for s: Snapshot) -> [MenuItem] {
         var items: [MenuItem] = []
         // The dev flavour names itself first, so it is never mistaken for the release app beside it.
         if s.flavour.isDev { items.append(MenuItem(kind: .header, title: MenuBarFlavour.devName, enabled: false)) }
         items.append(MenuItem(kind: .header, title: header(for: s), enabled: false))
+        // 790c: one row when agents need you (stopped restarting, waiting for consent or their account) — Open is the
+        // dashboard, where each says what to do. The app reads `daemon status --json` only.
+        if let row = needsYouRow(s) { items.append(row) }
         let found: Bool = { if case .found = s.doz { return true }; return false }()
         let idle = s.busy == nil
         let st = s.status

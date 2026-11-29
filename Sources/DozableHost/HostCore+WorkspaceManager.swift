@@ -792,6 +792,7 @@ extension HostCore {
             if let i = file.index(b.name) { file.bots[i].session = place; try bots.write(file) }
             try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "bot-invited", agent: b.name, place: "mac:" + place,
                                                         reason: "its inbox now names this session"))
+            await bindInboxes(session: place)
             return ["\(b.name)'s inbox now names the session \(place)"]
         } catch {
             return ["\(b.name)'s inbox still names \(b.session ?? "another session"): \(HostError.from(error).message)"]

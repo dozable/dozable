@@ -9,6 +9,7 @@ public struct ChatParticipant: Sendable, Equatable {
     public var kind: String       // human, claude-session, grok-bot
     public var deliver: String    // web, inbox-socket, webhook, poll
     public var session = ""       // inbox-socket: the session's name
+    public var sessionID = ""     // inbox-socket: the Claude conversation id it is bound to (set: the id decides, not the name)
     public var webhook = ""       // webhook: the name of its stored address, never the address
     public var launcher = ""      // poll: who registered it
     public var identity = ""      // vendor:product:name; from the kind when empty
@@ -18,8 +19,8 @@ public struct ChatParticipant: Sendable, Equatable {
     public var roles: [String] = []
 
     public init(name: String, kind: String, deliver: String, session: String = "", webhook: String = "", launcher: String = "",
-                identity: String = "", avatar: String = "", roles: [String] = []) {
-        self.name = name; self.kind = kind; self.deliver = deliver; self.session = session; self.webhook = webhook
+                identity: String = "", avatar: String = "", roles: [String] = [], sessionID: String = "") {
+        self.name = name; self.kind = kind; self.deliver = deliver; self.session = session; self.webhook = webhook; self.sessionID = sessionID
         self.launcher = launcher; self.identity = identity; self.avatar = avatar; self.roles = roles
     }
 
@@ -48,7 +49,7 @@ public struct ChatParticipant: Sendable, Equatable {
     public var json: JValue {
         var o = JObject()
         o.add("name", .string(name)); o.add("kind", .string(kind)); o.add("deliver", .string(deliver))
-        o.omitEmpty("session", session); o.omitEmpty("webhook", webhook); o.omitEmpty("launcher", launcher)
+        o.omitEmpty("session", session); o.omitEmpty("session_id", sessionID); o.omitEmpty("webhook", webhook); o.omitEmpty("launcher", launcher)
         o.omitEmpty("identity", identity); o.omitEmpty("avatar", avatar)
         if !roles.isEmpty { o.add("roles", .strings(roles)) }
         return o.value
@@ -57,14 +58,14 @@ public struct ChatParticipant: Sendable, Equatable {
     /// Reads one entry. Strict: every key must be one of the fields, and each a string.
     public static func read(_ v: JValue, strict: Bool) throws -> ChatParticipant {
         guard case .object(let members) = v else { throw ChatFieldError(description: "a participant is not an object") }
-        let known: Set<String> = ["name", "kind", "deliver", "session", "webhook", "launcher", "identity", "avatar", "roles"]
+        let known: Set<String> = ["name", "kind", "deliver", "session", "session_id", "webhook", "launcher", "identity", "avatar", "roles"]
         if strict, let bad = members.first(where: { !known.contains($0.key) }) {
             throw ChatFieldError(description: "a participant has the unknown key \"\(bad.key)\"")
         }
         func s(_ k: String) throws -> String { try v.field(k)?.goString(k) ?? "" }
         return ChatParticipant(name: try s("name"), kind: try s("kind"), deliver: try s("deliver"), session: try s("session"),
                                webhook: try s("webhook"), launcher: try s("launcher"), identity: try s("identity"),
-                               avatar: try s("avatar"), roles: try v.field("roles")?.goStrings("roles") ?? [])
+                               avatar: try s("avatar"), roles: try v.field("roles")?.goStrings("roles") ?? [], sessionID: try s("session_id"))
     }
 }
 

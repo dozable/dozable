@@ -32,6 +32,7 @@ public enum HostLauncher {
     /// a caller's tree, and only when a person asks for it.
     @discardableResult
     public static func spawn(store: DozableStore, executable: String = executablePath, extra: [String] = []) throws -> pid_t {
+        CommandName.record(store)                       // 790c (F4): the daemon names what the person types
         try store.ensureDirectory()
         // 679 B6: a host started from here could not read the login keychain — say so, loudly, before it exists.
         if let why = HostSessionKind.lockedReason() {

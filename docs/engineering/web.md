@@ -1288,6 +1288,13 @@ browser only and `heldOnly`.
 - **End / Restart are their own actions**, `mac-session-end` / `mac-session-restart` (one HostOp each — the daemon's
   `session-end` / `session-restart` on the place; `confirm` = the session), never the sandbox actions with a made-up name
   (a sandbox name is `a-z0-9-`: `@mac` is refused there). `WebActionTests` pins one action per HostOp and place.
+- **Keep running is this Mac's own browser only** (790a): `agent-keep` `{session, keep}` (strictly decoded: a session name, a
+  real boolean) is exactly `session-keep` carrying `HostProtocol.keepVersion` (`doz sessions keep|unkeep @mac S`; a
+  workspace's agent too); `WebAction.isMacKeep` → `WebExposure.decideMacKeepAction` → 403 `mac-only` (`macOnlyKeep`, one
+  audit line) whatever `serve.mac_sessions` says — a kept agent is started again with nobody there. The switch, the chip
+  (Kept running · Restarting in N s · Stopped restarting · Waiting for you · Ended by you) and the "Kept running" line are
+  `components/keep-running.js`, drawn on a workspace's Agents tab (`views/ws-agents.js`, from `WebWorkspaceAgent.keep`)
+  and This Mac's tiles and pane (`views/mac.js`, `WebMacSession.keep`); another computer sees the switch disabled.
 - **Remove (forget) is this Mac's own browser only**: `mac-session-forget` `{session}` and `mac-sessions-forget-ended`
   `{sessions: [the names the page showed]}`, each exactly `session-forget` (`doz sessions @mac --forget S` /
   `--forget-ended`); `WebAction.isMacForget` → `WebExposure.decideMacForgetAction` → 403 `mac-only` (`macOnlySessions`,

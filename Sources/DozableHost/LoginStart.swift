@@ -7,7 +7,14 @@ import DozableKit
 /// within seconds (≤ 300 ms when there is nothing to do). It never becomes the daemon: a daemon it starts is started the
 /// usual way (`HostLauncher.spawn` — parent launchd, its own session), from the STABLE path.
 ///
-///   (a) `<store>/daemon.held` is newer than this boot: `doz daemon stop` was the person's last word — nothing;
+///   (a) `<store>/daemon.held` is newer than this boot AND was written in this login (790b: it records the login's asid; a
+///       hold from a login that has ended is no hold — the 28 Nov outage's "kickstart started nothing while held"):
+///       `doz daemon stop` was the person's last word — nothing;
+///   (e) 790b: a daemon answers from a login that is not live (`HostStatus.login` dead or background) while THIS job runs in
+///       a live one, and it is not this login (`loginSession` differs, or either is unknown): a SURVIVOR — asked to hand over
+///       (`daemon-handover`, `dead-login`: it hibernates its sandboxes, ends its kept agents' holders as resumable, exits),
+///       then (d); the new daemon resumes the kept agents and lists the rest as left in the old login. Only this store's
+///       daemon is ever asked (its own socket): a daemon on another store is never a survivor;
 ///   (b) a daemon answers: nothing — unless it cannot read the login keychain (started over ssh) and runs nothing (no
 ///       sandbox, no preparation, no fenced or kept session) while THIS session can: then it is asked to stop, and (d);
 ///   (c) `daemon.always_on` is off and nothing is kept: nothing;
@@ -17,6 +24,8 @@ public enum LoginStart {
         case held
         case running(Int32)
         case replaceLocked(Int32)
+        /// 790b: a daemon in a login that has ended (or that is not a desktop login): hand over, then start.
+        case replaceSurvivor(Int32)
         case notNeeded
         case start
     }
@@ -29,23 +38,41 @@ public enum LoginStart {
         public var preparations: [String]
         public var fenced: [String]
         public var keepers: Int
-        public init(pid: Int32, keychainLocked: String?, live: [String] = [], preparations: [String] = [], fenced: [String] = [], keepers: Int = 0) {
+        /// 790b: its login (nil: an older daemon — never a survivor) and that login's asid.
+        public var login: LoginGeneration.State?
+        public var loginSession: Int32?
+        public init(pid: Int32, keychainLocked: String?, live: [String] = [], preparations: [String] = [], fenced: [String] = [], keepers: Int = 0,
+                    login: LoginGeneration.State? = .live, loginSession: Int32? = nil) {
             self.pid = pid; self.keychainLocked = keychainLocked; self.live = live; self.preparations = preparations
-            self.fenced = fenced; self.keepers = keepers
+            self.fenced = fenced; self.keepers = keepers; self.login = login; self.loginSession = loginSession
         }
         public init(_ st: HostStatus) {
             self.init(pid: st.pid, keychainLocked: st.keychainLocked, live: st.liveSandboxes, preparations: st.preparations ?? [],
-                      fenced: st.fencedSessions ?? [], keepers: st.keepers ?? 0)
+                      fenced: st.fencedSessions ?? [], keepers: st.keepers ?? 0,
+                      login: st.login.flatMap(LoginGeneration.State.init(rawValue:)), loginSession: st.loginSession)
         }
         /// Nothing a new daemon would cost: no sandbox with a VM, no preparation, no session on this Mac it serves or keeps.
         public var idle: Bool { live.isEmpty && preparations.isEmpty && fenced.isEmpty && keepers == 0 }
     }
 
-    /// `heldAt`: the held marker's time (nil: none). `selfLocked`: THIS process cannot read the login keychain either (a
-    /// person ran it from ssh) — then a locked daemon is not worth replacing.
-    public static func decide(heldAt: Date?, bootTime: Date, daemon: Daemon?, alwaysOn: Bool, keepers: Int, selfLocked: Bool = false) -> Action {
-        if let h = heldAt, h > bootTime { return .held }
+    /// THIS job's login: its asid (nil: unknown) and its state.
+    public struct Me: Equatable, Sendable {
+        public var asid: Int32?
+        public var state: LoginGeneration.State
+        public init(asid: Int32? = nil, state: LoginGeneration.State = .live) { self.asid = asid; self.state = state }
+    }
+
+    /// `heldAt`: the held marker's time (nil: none), `heldLogin` the login it was written in (nil: an older marker, or
+    /// unknown). `selfLocked`: THIS process cannot read the login keychain either (a person ran it from ssh) — then a locked
+    /// daemon is not worth replacing. `me`: this job's login.
+    public static func decide(heldAt: Date?, heldLogin: Int32? = nil, bootTime: Date, daemon: Daemon?, alwaysOn: Bool, keepers: Int,
+                              selfLocked: Bool = false, me: Me = Me()) -> Action {
+        if let h = heldAt, h > bootTime, LoginGeneration.differs(heldLogin, from: me.asid) != true { return .held }
         if let d = daemon {
+            // 790b (e): a survivor of a login that is not live, seen from a live one that is not its own.
+            if me.state == .live, let l = d.login, l != .live, LoginGeneration.differs(d.loginSession, from: me.asid) != false {
+                return .replaceSurvivor(d.pid)
+            }
             if d.keychainLocked != nil, d.idle, !selfLocked { return .replaceLocked(d.pid) }
             return .running(d.pid)
         }
@@ -60,10 +87,19 @@ public enum LoginStart {
         (try? FileManager.default.attributesOfItem(atPath: store.heldFile.path))?[.modificationDate] as? Date
     }
 
-    /// `doz daemon stop` while always on: the 15-minute look starts nothing until the next boot or any command's start.
-    public static func hold(_ store: DozableStore) {
+    /// `doz daemon stop` while always on: the 15-minute look starts nothing until the next boot, any command's start, or
+    /// (790b) a login other than `asid`'s — the login it was written in, recorded in it.
+    public static func hold(_ store: DozableStore, asid: Int32? = LoginGeneration.asid()) {
         try? store.ensureDirectory()
-        try? Data("held by doz daemon stop — removed by the next command that starts the daemon\n".utf8).write(to: store.heldFile, options: .atomic)
+        let login = asid.map { "login \($0)\n" } ?? ""
+        try? Data(("held by \(CommandName.current) daemon stop — removed by the next command that starts the daemon\n" + login).utf8).write(to: store.heldFile, options: .atomic)
+    }
+
+    /// 790b: the login the held marker was written in (nil: none recorded — a marker from before 790b).
+    public static func heldLogin(_ store: DozableStore) -> Int32? {
+        guard let t = try? String(contentsOf: store.heldFile, encoding: .utf8) else { return nil }
+        for line in t.split(separator: "\n") where line.hasPrefix("login ") { return Int32(line.dropFirst("login ".count)) }
+        return nil
     }
 
     /// Any start of a daemon lets go of the hold.
@@ -95,7 +131,7 @@ public enum LoginStart {
         let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard fd >= 0 else { return }
         defer { close(fd) }
-        let d = Data("\(f.string(from: now)) doz daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
+        let d = Data("\(f.string(from: now)) \(CommandName.current) daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
         _ = d.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
     }
 
@@ -116,12 +152,33 @@ public enum LoginStart {
             daemon = Daemon(st)
         }
         let selfLocked = HostSessionKind.lockedReason(environment: env) != nil
-        let action = decide(heldAt: heldAt(store), bootTime: bootTime(environment: env), daemon: daemon, alwaysOn: alwaysOn,
-                            keepers: keepers, selfLocked: selfLocked)
+        let (myState, myFacts) = LoginGeneration.state(environment: env)
+        let me = Me(asid: myFacts.asid, state: myState)
+        let action = decide(heldAt: heldAt(store), heldLogin: heldLogin(store), bootTime: bootTime(environment: env), daemon: daemon,
+                            alwaysOn: alwaysOn, keepers: keepers, selfLocked: selfLocked, me: me)
         switch action {
         case .held:
-            log(store, "held — doz daemon stop was the last word; nothing started (until a doz command, or the next login)")
+            log(store, "held — \(CommandName.current) daemon stop was the last word in this login; nothing started (until a doz command, or the next login)")
             return 0
+        case .replaceSurvivor(let pid):
+            let d = daemon
+            log(store, "the running daemon (pid \(pid)) is in a login that is \(d?.login?.rawValue ?? "not live")"
+                + (d?.loginSession.map { " (login \($0)" + (me.asid.map { "; this is login \($0))" } ?? ")") } ?? "")
+                + " — asking it to hand over (its sandboxes hibernate; its kept agents resume here)")
+            var req = HostRequest(.daemonHandover)
+            req.handoverReason = "dead-login"
+            let answer = try? HostClient.request(req, store: store, autostart: false)
+            if answer?.ok != true {
+                log(store, "the daemon (pid \(pid)) did not hand over: \(answer?.error?.message ?? "no answer") — left as it is")
+                if answer?.error != nil { return 0 }
+            }
+            let deadline = Date().addingTimeInterval(120)
+            while (store.hostIsRunning() || kill(pid, 0) == 0) && Date() < deadline { usleep(100_000) }
+            if store.hostIsRunning() || kill(pid, 0) == 0 {
+                log(store, "the daemon (pid \(pid)) did not exit within 120 s of its hand-over — left as it is")
+                return 0
+            }
+            log(store, "replace-survivor: the daemon (pid \(pid)) handed over and exited — starting one in this login")
         case .running(let pid):
             if daemon?.keychainLocked != nil {
                 log(store, "a daemon runs (pid \(pid)); it cannot read the login keychain, but it serves something — left running")

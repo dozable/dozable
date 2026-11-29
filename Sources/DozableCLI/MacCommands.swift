@@ -9,6 +9,7 @@ import DozableHost
 enum MacCLI {
     /// The commands that take `@mac`.
     static let takes: Set<ObjectIdentifier> = Set([Run.self, Attach.self, SessionsList.self, SessionsEnd.self, SessionsRestart.self,
+                                                   SessionsKeep.self, SessionsUnkeep.self, SessionsConsentGive.self, SessionsConsentRevoke.self,
                                                    SessionsSend.self, SessionsScreen.self, SessionsWait.self, SessionsResume.self, SessionsBridges.self,
                                                    // a FENCED session's network: doz net … @mac --session S
                                                    NetShow.self, NetAllow.self, NetDeny.self, NetPolicyCommand.self, NetLog.self,
@@ -33,10 +34,12 @@ enum MacCLI {
         let ended = rows.count - running - gone
         let fenced = rows.filter { !$0.ended && $0.fenced == true }.count
         var parts = ["\(running) session\(running == 1 ? "" : "s") running"]
+        let kept = rows.filter { $0.keep != nil }.count
+        if kept > 0 { parts.append("\(kept) kept") }
         if gone > 0 { parts.append("\(gone) gone") }
         if ended > 0 { parts.append("\(ended) ended") }
         let how = fenced == 0 ? "no isolation" : fenced == running ? "fenced" : "\(fenced) fenced, \(running - fenced) no isolation"
-        return "this Mac: " + parts.joined(separator: ", ") + " (\(how)) — doz sessions @mac"
+        return "this Mac: " + parts.joined(separator: ", ") + " (\(how)) — \(CommandName.current) sessions @mac"
     }
 
     /// The sessions on this Mac that run now (read from the socket folder; no host asked).
@@ -87,6 +90,12 @@ enum MacCLI {
             if !s.ended, f.network == "waiting (no daemon)" { t += " · network waiting (no daemon)" }
         } else if !s.ended { t += " · no isolation" }
         if s.bypassed == true { t += " · " + (s.fence != nil ? "permissions bypassed — fenced" : MacPlace.bypassedMark) }
+        if let b = s.bypassFrom { t += " (\(b))" }                    // 790c (F6)
+        for m in s.claudeMarks ?? [] { t += " · " + m }                // 790c
+        if let k = s.keep { t += " · " + k.words() }          // 790a
+        // 790b: left in an older login; a kept No-fence bypass agent's standing consent.
+        if s.oldLogin == true { t += " · left in the old login (restart it)" }
+        if s.consentNeeded == true, s.keep?.waiting != "consent" { t += s.consent != nil ? " · starts by itself (your consent)" : " · starts by itself only with your consent" }
         return t
     }
 

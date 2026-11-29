@@ -36,7 +36,7 @@ sleep 600
 /// conversation it holds as Claude does (`<sessions>/<its pid>.json`, unless its folder has `no-pidfile`), writes a
 /// transcript for `--session-id X` (it talked), says how it was started and waits. `@PROJECTS@`/`@SESSIONS@`: the suite's
 /// scratch folders (never `$HOME`).
-private let fakeClaude = #"""
+let fakeClaude = #"""
 #!/bin/sh
 P='@PROJECTS@'; S='@SESSIONS@'
 sid=""; res=""; cont=""; fork=""; prev=""
@@ -445,6 +445,10 @@ func cliHostSuite(binary: String) async {
     check(row("byp")?.bypassed == true, "sessions @mac --json: bypassed")
     check(t.run(["sessions", "@mac"]).out.contains("permissions bypassed"), "sessions @mac: marked")
     check(row("envs")?.bypassed == nil, "a session without one is not marked")
+
+    // KR1–KR9 (790a): kept sessions — restarted when they die, never when you ended them; two stores never cross.
+    cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+    cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
 
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that
     // would run any other) and a scratch credentials file (DOZ_TEST_CLAUDE_CREDENTIALS_FILE). Never the real `claude -p`.

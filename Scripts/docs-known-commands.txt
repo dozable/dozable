@@ -40,12 +40,15 @@ ls
 inspect
 sessions
 sessions/bridges
+sessions/consent
 sessions/end
+sessions/keep
 sessions/ls
 sessions/restart
 sessions/resume
 sessions/screen
 sessions/send
+sessions/unkeep
 sessions/wait
 attach
 run
@@ -137,6 +140,7 @@ daemon/restart
 daemon/status
 daemon/login-item
 daemon/upgrade-check
+daemon/dismiss
 app
 app/install
 app/status
@@ -254,6 +258,7 @@ bot/retire
 bot/adopt
 bot/token
 bot/ceiling
+bot/consent
 worker
 worker/add
 worker/ls

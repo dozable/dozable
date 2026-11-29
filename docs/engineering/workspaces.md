@@ -634,6 +634,22 @@ the gate anyway. **The one command source** is `WorkerAddCommand` (`argv`: the p
 added: …", the notes and the command exactly; it exits 0, else with the add's code; `--json` is the plan.
 `WorkerPlanTests`, `WorkerAddCommandTests`; `make test-cli-workspace` rows 45–47.
 
+### The keeper (790a)
+
+A workspace's agent on this Mac may be **kept running** (sessions.md, "Kept agents"): its identity's policy is
+`WorkspaceAgent.keep: AgentKeep?` (additive, on the identity half — `{atLogin?}`), set by `doz worker add --keep`,
+`doz workspace edit --keep-agent|--no-keep-agent` (`WorkspaceRequest.keepAgents|unkeepAgents`; classified `agent.start`),
+`doz sessions keep|unkeep @mac W-NAME`, the dashboard's Keep running switch, and — at each up, from the file — a space
+file's `restart: on-failure` or held `x-dozable.keep`. A Sandbox agent is refused (`not-implemented`). The daemon copies
+the policy onto the session's record (`syncWorkspaceKeeps`: after an add, an edit, an up, a death, and at each tick),
+marked `keep.workspace`, and clears it when the policy goes. A death is restarted by the workspace's own wake of that one
+agent (`wakeChange`, under the workspace's gate), only while it runs in a workspace not changing, finished or archived —
+so a manager's start, a worker's new token (776), START and its secrets are exactly a wake's. Every stop, sleep and finish
+ends it through `macEnd` (ended by you: no restart); a wake is a person's start (the streak cleared). The log says
+`agent-restarted`, `agent-stopped-restarting`, `agent-kept`, `agent-unkept`; `WorkspaceAgentRow.keep` and
+`AgentCondition.keep` carry its state to `workspace show`, `workspace state` and the Agents tab. Stopped restarting: a
+`health.stopped-restarting` notice and Dozable's own Ask (Restart again / Leave it stopped) in the main room.
+
 **`doz worker ls W`** shows every agent — manager, adopted, workers — with CONTROL (`WorkerLaunch.control`: fenced
 `proxy · placeholders · guard`, vm `micro VM · proxy · placeholders`, unfenced `no proxy · no placeholders · no guard ·
 acts as you`, `· shares X` in a shared sandbox), NETWORK (a session's preset, a sandbox's network, unfenced "not

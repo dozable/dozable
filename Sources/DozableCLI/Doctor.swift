@@ -292,6 +292,18 @@ struct Doctor: AsyncParsableCommand {
         // 694: the login item — present, loaded, switched off, out of date, or missing (read only; starts nothing).
         out.append(Self.loginItemCheck(DaemonLoginItem.status(store: store), daemonLocked: hostKeychain?.reason,
                                        held: LoginStart.heldAt(store) != nil && !store.hostIsRunning()))
+        // 790b: the live login — the daemon's (dead, or not a desktop login, with what to do), sessions left in an older login,
+        // and what still runs from an older login (Dozable's own programs and Claude Code's background host; read only).
+        out += Self.liveLoginChecks(daemon: daemonStatus, mine: LoginGeneration.state().0,
+                                    stranded: StrandedProcesses.look().map { StrandedProcesses.stranded($0.procs, uid: getuid(), windowServerStart: $0.windowServer,
+                                                                                                         store: store.root.path, command: CommandName.current) })
+        // 790c: with a kept agent, what would stop it coming back by itself (read only, never a token).
+        let macRecords = MacSessions(store: store, readOnly: true).records()
+        if macRecords.sessions.values.contains(where: { $0.keep != nil }) {
+            let accountRows = daemonStatus == nil ? [] : ((try? HostClient.request(HostRequest(.accountList), store: store, autostart: false))?
+                .result.flatMap { try? $0.decode([AccountRow].self) } ?? [])
+            if let f = Self.keptAgentFacts(records: macRecords, accounts: accountRows) { out += Self.keptAgentChecks(f) }
+        }
         // The chat server the daemon runs (read only: the setting, the supervisor's record, the server's own status).
         out.append(chatDoctorCheck(store))
         out += chatRemoteDoctorChecks(store)
@@ -425,6 +437,44 @@ struct Doctor: AsyncParsableCommand {
                                detail: rows.joined(separator: " · ") + (accounts.defaultAccount == "none" ? " · default: none" : "")
                                + (accounts.keepalive ? " · keep-alive \(KeepaliveMode.of(accounts).rawValue)" : "")
                                + (expiring.isEmpty ? "" : " — \(expiring.map(\.name).joined(separator: ", ")) expire\(expiring.count == 1 ? "s" : "") within 30 days: claude setup-token, then doz account add NAME --setup-token --force")))
+        return out
+    }
+
+    /// 790b: the "live login" row (the daemon's login; with no daemon, this command's own) and, when there are any, the
+    /// "stranded" row: programs still running from an older login (nil `stranded`: not looked at — a test run).
+    static func liveLoginChecks(daemon st: HostStatus?, mine: LoginGeneration.State, stranded: [StrandedProcesses.Found]?) -> [DoctorCheck] {
+        var out: [DoctorCheck] = []
+        let f = DateFormatter()
+        f.dateFormat = "d MMM HH:mm"
+        if let st, let l = st.login.flatMap(LoginGeneration.State.init(rawValue:)) {
+            let since = st.loginSince.map { " since " + f.string(from: $0) } ?? ""
+            switch l {
+            case .live:
+                var d = "the daemon (pid \(st.pid)) is in your live login" + (st.loginSession.map { " (login \($0))" } ?? "")
+                var status: DoctorCheck.Status = .ok
+                if let h = st.health, h.verdict == "network-trouble" { status = .warn; d += " — " + h.words }
+                if let old = st.oldLoginSessions, !old.isEmpty {
+                    status = .warn
+                    d += " — left in the old login (not kept): \(old.joined(separator: ", ")): restart them (" + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", ") + ")"
+                }
+                out.append(DoctorCheck(check: "live login", status: status, detail: d))
+            case .dead, .background:
+                out.append(DoctorCheck(check: "live login", status: .warn,
+                                       detail: "the daemon (pid \(st.pid)) is in a login that is \(l == .dead ? "dead" : "not your desktop login")\(since) — " + (LoginGeneration.advice(l) ?? "")))
+            }
+        } else if st != nil {
+            out.append(DoctorCheck(check: "live login", status: .ok, detail: "the daemon is older than this doz and does not say which login it is in"))
+        } else {
+            out.append(DoctorCheck(check: "live login", status: mine == .live ? .ok : .warn,
+                                   detail: mine == .live ? "no daemon runs; this command runs in your live login"
+                                       : "no daemon runs; this command runs \(mine == .dead ? "in a login that has ended — open a new Terminal after logging in again" : "outside your desktop login (ssh?)")"))
+        }
+        if let stranded, !stranded.isEmpty {
+            let list = stranded.prefix(8).map { "pid \($0.pid), \($0.what), since \(f.string(from: $0.startedAt)) — \($0.todo)" }.joined(separator: "; ")
+            out.append(DoctorCheck(check: "older login", status: .warn,
+                                   detail: "still running from a login that has ended (no DNS, user lookup or Keychain): \(list)"
+                                       + (stranded.count > 8 ? "; and \(stranded.count - 8) more" : "")))
+        }
         return out
     }
 

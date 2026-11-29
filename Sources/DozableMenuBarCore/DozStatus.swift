@@ -22,6 +22,20 @@ public struct DozStatus: Decodable, Equatable, Sendable {
     public var idleTimeoutMinutes: Double?
     public var held: Bool?
     public var loginItem: LoginItem?
+    /// 790c: this Mac's own Needs you — an agent stopped restarting, waiting for your consent or its account (title, text,
+    /// kind only; never a token, a screen or a command line). nil: none, or an older doz.
+    public var needsYou: [NeedsYou]?
+
+    public struct NeedsYou: Decodable, Equatable, Sendable {
+        public var kind: String?
+        public var title: String?
+        public var text: String?
+        public init(kind: String? = nil, title: String? = nil, text: String? = nil) { self.kind = kind; self.title = title; self.text = text }
+        /// Whether it needs the person (an information-only notice — a restart, a nudge — does not).
+        public var needsPerson: Bool {
+            ["health.stopped-restarting", "health.waiting-consent", "account.trouble", "claude.question"].contains(kind ?? "")
+        }
+    }
 
     public struct LoginItem: Decodable, Equatable, Sendable {
         /// `doz` (its own plist for this store), `app` (the menu bar app's job), `none`.

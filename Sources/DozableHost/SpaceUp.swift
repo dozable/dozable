@@ -484,9 +484,11 @@ public enum SpaceUp {
                     : sandboxMade.contains(a.sandbox ?? "") && w.newSandbox != nil ? ", made from the place \(pn) (network \(pl.network.words); credentials \(pl.credentials.words))" : ""
             }
             w.rooms = a.rooms.isEmpty ? nil : a.rooms.compactMap { n in i.rooms.first { $0.name == n }?.chatRoom }
+            if a.keep == true, w.isolation != "vm", w.sandbox == nil { w.keep = true }              // 790a
             let bypass = a.permissions?.value == "bypass"
             if bypass { w.permissionMode = "bypass" }
             var text = "start \(a.name) " + whereText
+            if w.keep == true { text += ", kept running (restarted when it dies)" }
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
             if let m = a.memory { text += "; its memory persisted (\(m.source)): it continues its conversation" }
             let entry = rec?.agents.last { $0.name == a.name && $0.isWorker && $0.endedAt == nil }

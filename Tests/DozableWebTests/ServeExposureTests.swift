@@ -276,6 +276,34 @@ final class ServeExposureTests: XCTestCase {
         }
     }
 
+    /// 790a: Keep running (`agent-keep`) is this Mac's own browser only, whatever serve.mac_sessions says — the `mac-only` code.
+    /// 790b: Start at login (`agent-consent`, `agent-consent-revoke`) is this Mac's own browser only — the `mac-only` code.
+    func testStartAtLoginConsentIsThisMacsOnly() throws {
+        XCTAssertNil(WebExposure.decideMacConsentAction(.mac))
+        for p: WebExposure.Principal in [.remote(secure: false), .remote(secure: true)] {
+            XCTAssertEqual(WebExposure.decideMacConsentAction(p), .macOnlyConsent, "\(p)")
+        }
+        XCTAssertEqual(WebRejection.macOnlyConsent.code, WebRejection.macOnly.code)
+        XCTAssertEqual(WebRejection.macOnlyConsent.status, 403)
+        XCTAssertTrue(WebRejection.macOnlyConsent.message.contains("doz sessions consent @mac"))
+        let a = try WebAction.decode(Data(#"{"action":"agent-consent-revoke","session":"admin"}"#.utf8))
+        XCTAssertTrue(a.isMacConsent)
+        XCTAssertFalse(a.isMacSession, "never decided by serve.mac_sessions")
+    }
+
+    func testKeepRunningIsThisMacsOnly() throws {
+        XCTAssertNil(WebExposure.decideMacKeepAction(.mac))
+        for p: WebExposure.Principal in [.remote(secure: false), .remote(secure: true)] {
+            XCTAssertEqual(WebExposure.decideMacKeepAction(p), .macOnlyKeep, "\(p)")
+        }
+        XCTAssertEqual(WebRejection.macOnlyKeep.code, WebRejection.macOnly.code)
+        XCTAssertEqual(WebRejection.macOnlyKeep.status, 403)
+        XCTAssertTrue(WebRejection.macOnlyKeep.message.contains("doz sessions keep|unkeep @mac"))
+        let a = try WebAction.decode(Data(#"{"action":"agent-keep","session":"admin","keep":true}"#.utf8))
+        XCTAssertTrue(a.isMacKeep)
+        XCTAssertFalse(a.isMacSession, "never decided by serve.mac_sessions")
+    }
+
     func testMacNetIsThisMacsOnly() throws {
         for r: WebRoute in [.workspaceReach, .workspaceFolders, .workspaceActivity] {
             XCTAssertEqual(WebExposure.kind(r), .read, "\(r)")

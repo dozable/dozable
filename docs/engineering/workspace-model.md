@@ -485,7 +485,7 @@ validator checks a key by place and name whichever form it is in (`Schema.dozVal
 |---|---|---|
 | top level | `brief:` a path, `{text}` or `{file}` with `refs:` (and `addenda: [{run, at, by, text}]`, written by the document — up keeps the record's own), `about: {title, summary, description, icon, tags, category, needs}` (`about.title` in place of the top-level `title:`), `layout: {…}` (never acted on), `network: locked\|standard\|open` or `{preset, allow: [HOST…]}` | `lifetime: standing\|runs` (never required), `permissions: {IDENTITY: [ROLE or PERMISSION, …]}` (requests only), `places: {NAME: {isolation, image?, cpus?, memory?, view?, network?, credentials?, external?}}` ("Place", above) |
 | a folder | `main: true` (at most one) | `lifetime: run` |
-| an agent | `restart: no\|on-failure`, `network:`, `external: {sandbox: NAME}` | `lifetime: run` |
+| an agent | `restart: no\|on-failure`, `network:`, `external: {sandbox: NAME}` | `lifetime: run`, `keep: {at_login?: bool}` (790a; `restart: no` beside it → 65) |
 | a room, a sandbox | — | `lifetime: run` |
 | `agent_defaults` | `where: sandbox` (the workspace's own VM: `mac` and `sandbox` are the keywords, `sandbox:NAME` a declared sandbox) | `isolation: fenced\|vm` (where a record's new workers run; `vm` gets a note naming `where: sandbox`) |
 
@@ -522,7 +522,9 @@ Rules (`SpaceValidator` + `SpaceDozable.swift`):
   `network.allow` → 65 (`… can't be empty`). A per-resource `lifetime:` in a 3.1 file gets the lifetime's own words.
 - A space/3 file extends only `space-defaults/3` files: a `space-defaults/3.1` one → 65 at its `/doz`.
 - At most one folder with `main` (either form).
-- `restart` is recorded and noted, not applied yet; an agent's own `network` outside a place, `about`, `layout` and the
+- 790a: `restart: on-failure` (or the held `keep`) is APPLIED to an agent on this Mac: `SpaceIntent.Agent.keep`, the plan's
+  `worker-add` step carries `WorkerRequest.keep`, and up sets each owned agent's identity policy (`WorkspaceAgent.keep`)
+  from the file (workspaces.md, "The keeper"); a Sandbox agent's is noted, not applied. An agent's own `network` outside a place, `about`, `layout` and the
   per-resource `lifetime: run` are checked and kept, not acted on yet. 779: the top-level `network` is the workspace's
   network — `SpaceIntent.network`/`sites`, recorded by up as `defaults.network`/`sites` (every agent it starts; a place
   that declares none, `WorkspacePlaces.declared`), a later up's change applied by its edit step (`SpaceUp.networkChange`);

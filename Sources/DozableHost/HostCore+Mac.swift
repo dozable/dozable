@@ -51,6 +51,8 @@ extension HostCore {
             return try JSONValue(encoding: try macTranscriptsList(r))
         case .sessionForget:
             return try JSONValue(encoding: try await macForgetSessions(r))
+        case .sessionKeep:
+            return try JSONValue(encoding: try await macKeep(r))
         default:
             throw MacPlace.refusal(r.op.rawValue)
         }
@@ -528,7 +530,8 @@ extension HostCore {
     func macOpenFenced(_ r: HostRequest, request: MacFenceRequest, holder: URL, name: String, argv: [String]?, workdir: String?,
                        recordedArgv: [String]?, previous: MacFenceRecord?, size: TermSize, extra: [String: String]?,
                        claudeSessionID: String? = nil, secrets given: [LaunchSecretGrant]? = nil, botSecrets: [LaunchSecret]? = nil,
-                       managerStart: Data? = nil, startFolder: String = "manager") async throws -> (MacSessions.Opened, MacFence, [String], [String]) {
+                       managerStart: Data? = nil, startFolder: String = "manager",
+                       keep: MacSessions.KeepOnOpen = .preserve) async throws -> (MacSessions.Opened, MacFence, [String], [String]) {
         // 691: `--permissions host:PORT` words are this Mac's ports (`--host-port`), never the policy's.
         var request = request
         if let words = request.permissions {
@@ -642,7 +645,7 @@ extension HostCore {
             o = try await mac.open(session: name, argv: launch, workdir: f.workdir, extra: extra, size: size, holder: holder,
                                    recordedArgv: recordedArgv ?? argv, fence: f, gitBaseline: baseline,
                                    proxy: .init(fd: lfd, password: password, secretSHA256: secret, policy: policy, ca: ca != nil),
-                                   claudeSessionID: claudeSessionID)
+                                   claudeSessionID: claudeSessionID, keep: keep)
         } catch {
             close(lfd)
             dropFenceProxy(name)
@@ -687,6 +690,32 @@ extension HostCore {
 
     func macRows() async -> [SessionRow] {
         var rows = await mac.rows()
+        // 790b: a holder still in an older login than this daemon's; a kept agent's standing consent (when it needs one).
+        let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
+        let loginRecs = mac.records().sessions
+        let consents = StartConsent.read(store)
+        for i in rows.indices {
+            let s = rows[i].name
+            if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
+               loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
+            // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
+            if let rec = loginRecs[s], rec.keep != nil {
+                let (needed, cmd, eff) = consentFacts(rec)
+                rows[i].consentNeeded = needed ? true : nil
+                if eff.bypass { rows[i].bypassed = true; rows[i].bypassFrom = eff.from == "command" ? nil : eff.words }
+                if needed {
+                    let subject = consentSubject(session: s)
+                    rows[i].consent = consents.consents.last { $0.subject == subject }
+                    rows[i].consentQuestion = StartConsent.question(subject.hasPrefix(MacPlace.name + "/") ? s : String(subject.split(separator: "/").last ?? ""), cmd)
+                    rows[i].consentCommand = cmd.sha256
+                }
+            }
+            if !rows[i].ended, let w = claudeWatch[s], !w.marks.isEmpty { rows[i].claudeMarks = w.marks }
+            if let rec = loginRecs[s], rec.keep == nil, !rows[i].ended {
+                let eff = effectiveMode(rec)
+                if eff.bypass, eff.from != "command" { rows[i].bypassed = true; rows[i].bypassFrom = eff.words }
+            }
+        }
         for i in rows.indices where rows[i].ended {
             rows[i].status = statuses[MacPlace.name]?[rows[i].name]          // done/error outlive the program
         }
@@ -733,6 +762,9 @@ extension HostCore {
 
     func macOpen(_ given: HostRequest, botSecrets: [LaunchSecret]? = nil, managerStart: Data? = nil, startFolder: String = "manager") async throws -> SessionOpened {
         guard !readOnly else { throw HostError(.unavailable, "open-session needs the daemon") }
+        // 790a: a kept session is restarted from its record, which never holds an -e value.
+        if given.keep == true, given.environment?.isEmpty == false { throw Self.keepWithEnvironmentRefusal }
+        let keepOnOpen: MacSessions.KeepOnOpen = .set(given.keep == true ? MacKeep(since: Date()).startedNow() : nil)
         var r = given
         // 771: a session opened in a workspace's place on this Mac reaches THIS store's chat server; an adopted agent's gets
         // its chat token too (`adoptedMacDelivery`, shared with the restart's reopen).
@@ -762,7 +794,7 @@ extension HostCore {
             let (o, f, notes, secretLines) = try await macOpenFenced(r, request: req, holder: holder, name: name, argv: r.argv, workdir: r.folder,
                                                                      recordedArgv: nil, previous: mac.records().sessions[name]?.fence, size: size,
                                                                      extra: r.environment, secrets: r.secrets ?? [], botSecrets: botSecrets,
-                                                                     managerStart: managerStart, startFolder: startFolder)
+                                                                     managerStart: managerStart, startFolder: startFolder, keep: keepOnOpen)
             note(MacPlace.name, "session \(o.session) opened on this Mac, fenced" + (f.keychain ? " (Keychain open)" : "")
                  + (o.bypassed ? " — its own argv bypasses permissions" : ""))
             metrics?.record(run: metricsRun, action: "mac session open", sandbox: MacPlace.name, image: "", startedAt: Date(), durationMs: 0,
@@ -776,10 +808,11 @@ extension HostCore {
             s.fenceLine = f.line()
             s.fenceNotes = notes.isEmpty ? nil : notes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
+            if o.created, given.keep == true { s.kept = true; syncLoginItemForKeepers() }
             return s
         }
         let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(r.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
-                                   size: size, holder: holder, recordedArgv: r.argv)
+                                   size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen)
         if o.created {
             note(MacPlace.name, "session \(o.session) opened on this Mac (no isolation)" + (o.bypassed ? " — its own argv bypasses permissions" : "")
                  + (o.pathSource.map { "; PATH from the \($0)" } ?? ""))
@@ -791,8 +824,12 @@ extension HostCore {
         if o.created { macScheduleLearn(o.session) }
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
+        if o.created, given.keep == true { s.kept = true; syncLoginItemForKeepers() }
         return s
     }
+
+    /// 790a: `--keep` with `-e`.
+    public static let keepWithEnvironmentRefusal = HostError(.invalid, "a kept session restarts without -e values (they are never stored) — put them in the program's own config, or run it without --keep")
 
     /// 683: an UNFENCED Claude Code session's facts, only with `mac.agent_prompt = always` (nil argv: unchanged).
     static func macPromptArgv(_ argv: [String]?, workdir: String?) -> [String]? {
@@ -918,6 +955,15 @@ extension HostCore {
         }
         // 685 M1: the conversation it holds, recorded before it ends (a restart later resumes it).
         await macLearnClaudeID(s)
+        // 790a: your end is never a death — a kept session is not restarted until you start it (marked BEFORE it ends, so
+        // neither the watcher nor the backstop can take its exit for one).
+        let kept = mac.records().sessions[s]?.keep
+        if kept != nil, case .info = await mac.state(s) {
+            let at = Date()
+            await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.endedByYou($0, now: at) } }
+            keeperPending.remove(s)
+            syncLoginItemForKeepers()
+        }
         let how = try await mac.end(s)
         // Whatever of the fence outlived its program (a detached child) ends with it: nothing would watch it any more.
         // Its proxy ends too (its holder, gone, closed its copy of the socket; this host closes its own).
@@ -945,6 +991,10 @@ extension HostCore {
         }
         var out = SessionEnded(name: MacPlace.name, session: s, how: how.rawValue)
         out.notice = carried
+        if kept != nil, how != .notRunning, workspaces.membership()["mac:" + s] == nil {
+            let k = "it stays kept, and is not restarted until you start it: doz sessions restart @mac \(s) starts it again; doz sessions unkeep @mac \(s) stops keeping it"
+            out.notice = carried.map { $0 + "; " + k } ?? k
+        }
         return out
     }
 
@@ -1136,6 +1186,13 @@ extension HostCore {
             o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
                                    holder: holder, recordedArgv: rec.argv, claudeSessionID: carried)
         }
+        // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
+        if o.created, !Self.keeperRestarting, mac.records().sessions[s]?.keep != nil {
+            let at = Date()
+            await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.startedByPerson($0, now: at) } }
+            keeperPending.remove(s)
+            syncLoginItemForKeepers()
+        }
         await watchStatus(MacPlace.name, session: s)
         if o.created {
             if let code = await macExitedAtOnce(s) {
@@ -1218,7 +1275,21 @@ extension HostCore {
             }
             HostLog.line("\(MacPlace.name): session \(s): its Claude conversation is \(id)")
         }
+        await bindInboxes(session: s)
         return id
+    }
+
+    /// 790a-fix (F5): every inbox participant delivered into session `s` is bound to the conversation id THIS store recorded
+    /// for it — the chat server then finds the Claude session by that id, never by a name another store's session could
+    /// share. Nothing when no id is known yet (delivery stays by name until then).
+    func bindInboxes(session s: String) async {
+        guard !readOnly, let id = mac.records().sessions[s]?.claudeSessionID, let chat = botChat,
+              let d = try? ChatDirectory.load(ChatPaths(store: store)) else { return }
+        for p in d.participants where p.inboxSession == s && p.sessionID != id {
+            do { try await chat.bindInbox(p.name, sessionID: id) } catch {
+                note(MacPlace.name, "\(p.name)'s inbox could not be bound to session \(s)'s conversation: \(HostError.from(error).message)")
+            }
+        }
     }
 
     /// Learn a Claude Code session's conversation `seconds` after it opened (it writes its record once it starts).
@@ -1233,6 +1304,8 @@ extension HostCore {
     /// A session on this Mac turned idle after working: its conversation may have changed (`/clear`, `/resume`) — read
     /// again, at most once a minute.
     func macStatusChanged(_ s: String, from old: ProgramStatus.State?, to new: ProgramStatus.State?) {
+        // 790a-fix: whether it is mid-turn (what a restart loses) follows each change it reports; an end reports none.
+        if new == .working { keeperWorking.insert(s) } else if let new, new != .working { keeperWorking.remove(s) }
         guard old == .working, new == .idle, Date().timeIntervalSince(macLearnedAt[s] ?? .distantPast) >= 60 else { return }
         macLearnedAt[s] = Date()
         Task { await self.macLearnClaudeID(s) }

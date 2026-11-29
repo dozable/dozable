@@ -69,6 +69,10 @@ final class WebActionTests: XCTestCase {
         "mac-net-policy": #"{"action":"mac-net-policy","session":"agent","grant":["site:fonts.example-cdn.com"]}"#,
         // Remove an ended session on this Mac, and Remove all ended (the names the page showed) — this Mac's own browser only.
         "mac-session-forget": #"{"action":"mac-session-forget","session":"old"}"#,
+        "agent-keep": #"{"action":"agent-keep","session":"admin","keep":true}"#,
+        "agent-consent": #"{"action":"agent-consent","session":"admin","ifCommand":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+        "agent-consent-revoke": #"{"action":"agent-consent-revoke","session":"admin"}"#,
+        "needs-you-dismiss": #"{"action":"needs-you-dismiss","id":"a1b2c3d4"}"#,
         "mac-sessions-forget-ended": #"{"action":"mac-sessions-forget-ended","sessions":["old","older"]}"#,
         // 644: the Files panel's changes.
         "files-mkdir": #"{"action":"files-mkdir","sandbox":"web","path":"/workspace/src/new"}"#,
@@ -182,6 +186,12 @@ final class WebActionTests: XCTestCase {
     /// Everything the web layer may send to the host — and, as important, what it may never.
     static let allowedOps: Set<HostOp> = [
         .filesMkdir, .filesNew, .filesMove, .filesRm,
+        // 790a: Keep running — exactly `doz sessions keep|unkeep @mac S`, this Mac's own browser only.
+        .sessionKeep,
+        // 790b: Start at login — exactly `doz sessions consent @mac S` / `… consent revoke`, this Mac's own browser only.
+        .consentGive, .consentRevoke,
+        // 790c: a notice of this Mac's Needs you dismissed, this Mac's own browser only.
+        .needsYouDismiss,
         // Owner, 2026-10-23: a shut-down sandbox's new name (nothing is lost).
         .rename,
         // 669: a sandbox's own value of a per-sandbox setting, or Follow the Mac (doz config set|unset --sandbox).
@@ -547,14 +557,15 @@ final class WebActionTests: XCTestCase {
             let a = try decode(json)
             XCTAssertTrue(Self.allowedOps.contains(a.hostOp), "\(name) → \(a.hostOp)")
             XCTAssertEqual(a.hostRequest.op, a.hostOp)
-            XCTAssertEqual(a.hostRequest.v, HostProtocol.version)
+            // 790a: a keep carries keepVersion, so an older daemon refuses it rather than not keeping.
+            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke, .needsYouDismiss].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
             XCTAssertNil(a.hostRequest.secret, "no action ever carries a secret")
             ops.append(a.hostOp)
             // The sessions on this Mac have their own two actions: the same HostOp, on the place @mac.
             // Remove and Remove all ended are both `session-forget`: one names a session, the other the list the page showed.
-            places.append(a.hostOp.rawValue + (a.isMacSession || a.isMacNet || a.isMacForget ? " @mac" : "") + (a.hostRequest.sessions != nil ? " (the list)" : "")
+            places.append(a.hostOp.rawValue + (a.isMacSession || a.isMacNet || a.isMacForget || a.isMacKeep ? " @mac" : "") + (a.hostRequest.sessions != nil ? " (the list)" : "")
                           + (a.isMakeRoom ? " (its room)" : ""))
-            XCTAssertEqual(a.isMacSession || a.isMacNet || a.isMacForget, a.hostRequest.name == "@mac", "\(name): @mac only through its own actions")
+            XCTAssertEqual(a.isMacSession || a.isMacNet || a.isMacForget || a.isMacKeep, a.hostRequest.name == "@mac", "\(name): @mac only through its own actions")
         }
         XCTAssertEqual(places.count, Set(places).count, "one action per HostOp (and place)")
         XCTAssertEqual(Set(Self.samples.compactMap { (try? decode($0.value))?.isMacSession == true ? (try? decode($0.value))?.hostOp : nil }),
@@ -645,6 +656,65 @@ final class WebActionTests: XCTestCase {
         }
         let end = try decode(Self.samples["mac-session-end"]!)
         XCTAssertEqual(end.hostRequest.onlyRunning, true, "the dashboard's End never forgets an ended session")
+    }
+
+    /// 790a: Keep running is exactly `session-keep` on @mac with the session and the switch's value (`doz sessions keep|unkeep
+    /// @mac S`), carrying keepVersion; strictly decoded (a session name, a real boolean); this Mac's own, never a serve setting.
+    /// 790b: Start at login — `agent-consent` is exactly `consent-give` with the session, `from: browser` and the command's
+    /// hash the page showed; `agent-consent-revoke` exactly `consent-revoke`; both carry keepVersion, strictly decoded, this
+    /// Mac's own.
+    func testTheStartAtLoginConsent() throws {
+        let give = try decode(Self.samples["agent-consent"]!)
+        var want = HostRequest(.consentGive)
+        want.consent = ConsentRequest(session: "admin", from: "browser", ifCommand: String(repeating: "a", count: 64))
+        want.v = HostProtocol.keepVersion
+        XCTAssertEqual(give.hostRequest, want)
+        XCTAssertTrue(give.isMacConsent)
+        XCTAssertFalse(give.isMacSession || give.isMacKeep || give.isWorkspace, "decided as this Mac's own")
+        let revoke = try decode(Self.samples["agent-consent-revoke"]!)
+        XCTAssertEqual(revoke.hostRequest.op, .consentRevoke)
+        XCTAssertEqual(revoke.hostRequest.consent, ConsentRequest(session: "admin"))
+        XCTAssertTrue(revoke.isMacConsent)
+        for bad in [#"{"action":"agent-consent","session":"admin"}"#,
+                    #"{"action":"agent-consent","session":"admin","ifCommand":"abc"}"#,
+                    #"{"action":"agent-consent","session":"../x","ifCommand":"\#(String(repeating: "a", count: 64))"}"#,
+                    #"{"action":"agent-consent","session":"admin","ifCommand":"\#(String(repeating: "a", count: 64))","from":"terminal"}"#,
+                    #"{"action":"agent-consent-revoke"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
+    /// 790c (F7): Dismiss is exactly `needs-you-dismiss` with its id; strictly decoded; this Mac's own.
+    func testDismissingANotice() throws {
+        let a = try decode(Self.samples["needs-you-dismiss"]!)
+        XCTAssertEqual(a.hostRequest.op, .needsYouDismiss)
+        XCTAssertEqual(a.hostRequest.needsYouID, "a1b2c3d4")
+        XCTAssertTrue(a.isMacConsent, "this Mac's own browser only")
+        for bad in [#"{"action":"needs-you-dismiss"}"#, #"{"action":"needs-you-dismiss","id":"../x"}"#, #"{"action":"needs-you-dismiss","id":"a b"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
+    func testTheKeepRunningSwitch() throws {
+        let on = try decode(Self.samples["agent-keep"]!)
+        var want = HostRequest(.sessionKeep, name: "@mac")
+        want.session = "admin"
+        want.keep = true
+        want.v = HostProtocol.keepVersion
+        XCTAssertEqual(on.hostRequest, want)
+        XCTAssertTrue(on.isMacKeep)
+        XCTAssertFalse(on.isMacSession || on.isMacForget || on.isMacNet || on.isWorkspace || on.isLifecycle, "decided as this Mac's own")
+        XCTAssertNil(on.sandbox)
+        let off = try decode(#"{"action":"agent-keep","session":"admin","keep":false}"#)
+        XCTAssertEqual(off.hostRequest.keep, false, "off is sent as false — the daemon stops keeping it")
+        for bad in [#"{"action":"agent-keep","session":"admin"}"#,
+                    #"{"action":"agent-keep","session":"admin","keep":"yes"}"#,
+                    #"{"action":"agent-keep","session":"admin","keep":1}"#,
+                    #"{"action":"agent-keep","session":"../x","keep":true}"#,
+                    #"{"action":"agent-keep","keep":true}"#,
+                    #"{"action":"agent-keep","session":"admin","keep":true,"workspace":"w"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
     }
 
     func testTheMacNetPolicyIsExactlyNetPolicyWithSitesOnly() throws {

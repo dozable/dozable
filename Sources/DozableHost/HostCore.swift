@@ -112,6 +112,23 @@ public actor HostCore {
     var macLastCopy: [String: Date] = [:]
     /// 685 M1: when each session on this Mac last had its Claude conversation id read (≤ once a minute on idle).
     var macLearnedAt: [String: Date] = [:]
+    /// 790a: the kept sessions on this Mac with a restart scheduled (the backoff's task is sleeping), and those whose exit
+    /// the keeper is handling now — one exit, one decision (`HostCore+Keep`).
+    var keeperPending: Set<String> = []
+    var keeperBusy: Set<String> = []
+    /// 790b: this daemon's login as last looked at, since when, the last health look, and a hand-over under way (the keeper
+    /// then restarts nothing). Per kept session, from the keeper's 15 s tick: its child programs (names, listening ports) and
+    /// whether it was mid-turn — what an automatic restart loses, said in its notice.
+    var loginState: LoginGeneration.State = .live
+    var loginSince: Date?
+    var healthReport: HealthReport?
+    var handingOver = false
+    var keeperChildren: [String: [ChildProgram]] = [:]
+    var keeperWorking: Set<String> = []
+    /// 790c: what each Claude Code agent's screen last said, its marks and its Remote Control nudges (`HostCore+ClaudeWatch`).
+    var claudeWatch: [String: ClaudeWatchState] = [:]
+    /// The sessions already said to be left in an older login (once each per daemon).
+    var oldLoginNoted: Set<String> = []
     /// The fence's refusals from the system log (`MacFenceDenials`) — one `log stream` while a fenced session lives.
     lazy var macDenials = MacFenceDenials(environment: mac.hostEnvironment)
     /// Names being created right now (so two `create`s cannot race).
@@ -880,6 +897,18 @@ public actor HostCore {
             throw HostError(.invalid, "only a fenced session on this Mac has these (doz sessions bridges @mac SESSION, doz sessions @mac --transcripts SESSION) — a sandbox's bridges are doz config set --sandbox NAME")
         case .sessionForget:
             throw HostError(.invalid, "only a session on this Mac is forgotten this way (doz sessions @mac --forget-ended) — a sandbox's sessions end with it")
+        case .sessionKeep:
+            throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
+        case .consentGive:
+            return try JSONValue(encoding: try await consentGive(r))
+        case .consentRevoke:
+            return try JSONValue(encoding: try await consentRevoke(r))
+        case .consentList:
+            return try JSONValue(encoding: consentList())
+        case .needsYouDismiss:
+            return try JSONValue(encoding: try needsYouDismiss(r))
+        case .daemonHandover:
+            throw HostError(.invalid, "daemon-handover is answered by a running daemon only (the login item asks it)")
         case .bootLog:
             return try bootLog(r)
         case .buildLog:

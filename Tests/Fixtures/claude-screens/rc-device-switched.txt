@@ -1,0 +1,7 @@
+Remote Control on this device switched to another account, so this session can no longer read its inbox from here.
+
+───────────────────────────────────────────────────────────────────────── agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  project │ ⎇ main │ Opus 5.5 │ Ctx: 4% │ Usage: 0% ┃░░░░░░░░░ → Reset: 04:50…
+  ⏵⏵ accept edits on (shift+tab to cycle)

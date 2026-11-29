@@ -95,6 +95,10 @@ public struct ChatDirectory: Codable, Equatable, Sendable {
         public var webhook: String?
         /// With `inbox`: the Claude Code session's name, as its record says it (nil: its own name).
         public var session: String?
+        /// With `inbox`: the Claude conversation id this store recorded for that session (`MacSessionRecord.claudeSessionID`).
+        /// Set: the chat server delivers to the running Claude session holding THIS id, whatever its name (two stores'
+        /// same-named sessions never cross); nil (every directory before): by name, as before. Additive.
+        public var sessionID: String? = nil
         /// The roles the owner gave it (`doz chat set NAME --role decider`): `decider` lets a participant that is not human be
         /// named as a decider of an ask, and decide it. nil: none. An older doz drops it when it rewrites the file.
         public var roles: [String]?
@@ -292,7 +296,10 @@ public enum ChatConfigFile {
         for p in d.participants {
             var fields = [JMember("name", .string(p.name)), JMember("kind", .string(p.kind))]
             if let e = p.webhookEntry { fields += [JMember("deliver", .string("webhook")), JMember("webhook", .string(e))] }
-            if let s = p.inboxSession { fields += [JMember("deliver", .string("inbox-socket")), JMember("session", .string(s))] }
+            if let s = p.inboxSession {
+                fields += [JMember("deliver", .string("inbox-socket")), JMember("session", .string(s))]
+                if let id = p.sessionID, !id.isEmpty { fields.append(JMember("session_id", .string(id))) }
+            }
             if p.isDecider { fields.append(JMember("roles", .strings(["decider"]))) }
             people.append(.object(fields))
         }

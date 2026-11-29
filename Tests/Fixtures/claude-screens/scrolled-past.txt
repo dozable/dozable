@@ -1,0 +1,27 @@
+⏺ API Error: 401 · Your session has expired. Please run /login to sign in again.
+⏺ line 1 of later work
+⏺ line 2 of later work
+⏺ line 3 of later work
+⏺ line 4 of later work
+⏺ line 5 of later work
+⏺ line 6 of later work
+⏺ line 7 of later work
+⏺ line 8 of later work
+⏺ line 9 of later work
+⏺ line 10 of later work
+⏺ line 11 of later work
+⏺ line 12 of later work
+⏺ line 13 of later work
+⏺ line 14 of later work
+⏺ line 15 of later work
+⏺ line 16 of later work
+⏺ line 17 of later work
+⏺ line 18 of later work
+⏺ line 19 of later work
+⏺ line 20 of later work
+
+───────────────────────────────────────────────────────────────────────── agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  project │ ⎇ main │ Opus 5.5 │ Ctx: 4% │ Usage: 0% ┃░░░░░░░░░ → Reset: 04:50…
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 5 agents

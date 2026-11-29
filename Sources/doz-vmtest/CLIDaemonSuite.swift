@@ -16,9 +16,13 @@
 //    8. A locked `daemon restart` against an unlocked daemon with no item loaded → refused, exit ≠ 0; with it → done there.
 //    9. doz in a scratch Homebrew-shaped layout (Cellar + opt): the plist runs the opt path; a new keg linked in → a new
 //       daemon within 20 s, from the stable path, running the new build.
-//   10. `daemon.always_on off` → removed; on again → added. (With a kept session it stays: kept sessions come later — the
-//       unit table pins it.)
+//   10. `daemon.always_on off` → removed; on again → added. 10b (790a): always_on off with one kept agent (`--keep`) → added;
+//       unkeep → removed.
 //   11. `nuke --yes` and `uninstall --yes` remove only this store's label; another store's and an unrelated agent stay.
+//   13. 790b — a simulated dead login (CLIDaemonLoginRows.swift): status and doctor say it; a consent only on a terminal;
+//       the old login's hold ignored; the job replaces the daemon (new pid, parent 1, the new login); the kept agent with
+//       consent resumed with the same conversation; the one without waits for consent; the one not kept is left in the
+//       old login and listed; another store's daemon is never touched.
 //   12. The menu bar app's job loaded → doz removes its own and never writes one; the app's program gone → doz adds its own.
 //       The same with the job in the shape SMAppService gives it (a program relative to the bundle): owner app while an
 //       installed copy of the app is in its place (a scratch Applications folder), absent once it is deleted.
@@ -243,9 +247,21 @@ func cliDaemonSuite(binary: String) async {
     r = h.run(["config", "set", "daemon.always_on", "off"])
     check(r.code == 0 && ourPlists().isEmpty && lcLog().contains("bootout gui/\(uid)/\(label)") && r.out.contains("removed the login item"),
           "login item 10: daemon.always_on off (nothing kept) → removed, booted out, said")
+    // 10b (790a): always_on off, one kept agent → the item is added; unkeep → removed again.
+    let macPath = h.env["DOZ_TEST_MAC_PATH"]
+    h.env["DOZ_TEST_MAC_PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    r = h.run(["run", "@mac", "-d", "--unfenced", "--keep", "--session", "kept1", "--folder", base.appendingPathComponent("w").path, "--", "/bin/sleep", "600"], timeout: 60)
+    if r.code == 0 { fenced.append("kept1") }
+    check(r.code == 0 && h.waitFor(10) { ourPlists() == [label + ".plist"] },
+          "login item 10b: always_on off and one kept agent → the item is added (\(r.code) \(r.err.prefix(160)); \(ourPlists()))")
+    check(status()?.keepers == 1, "login item 10b: daemon status --json keepers 1 (\(status()?.keepers ?? -1))")
+    r = h.run(["sessions", "unkeep", "@mac", "kept1"], timeout: 30)
+    check(r.code == 0 && h.waitFor(10) { ourPlists().isEmpty }, "login item 10b: unkeep → nothing kept, the item is removed (\(ourPlists()))")
+    h.run(["sessions", "end", "@mac", "kept1", "--yes"], timeout: 30)
+    fenced.removeAll { $0 == "kept1" }
+    h.env["DOZ_TEST_MAC_PATH"] = macPath
     r = h.run(["config", "set", "daemon.always_on", "on"])
     check(r.code == 0 && ourPlists() == [label + ".plist"], "login item 10: daemon.always_on on → added again (daemon.login_item is on)")
-    info("login item 10: with a kept session it stays — kept sessions come in a later release (DaemonLoginItemTests pins the rule)")
 
     // 12. The menu bar app's job.
     let appProgram = base.appendingPathComponent("Dozable.app-doz")
@@ -287,6 +303,10 @@ func cliDaemonSuite(binary: String) async {
 
     // 9. A Homebrew-shaped layout: the plist runs the opt path; a new keg linked in → the daemon restarts from it.
     await loginItemStablePathChecks(h, binary: binary, base: base, store: store, plist: plist, killDaemon: killDaemon, pidFile: pidFile)
+
+    // 13 (790b). A simulated dead login: the job replaces the survivor; kept agents resume as themselves; the rest are listed.
+    loginItemDeadLoginChecks(h, binary: binary, base: base, store: store, killDaemon: killDaemon, pidFile: pidFile,
+                             runJob: { runJob(extraEnv: $0) }, jobLog: jobLog, started: { fenced.append($0) })
 
     // 11. nuke and uninstall remove only this label.
     killDaemon()

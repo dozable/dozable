@@ -1,0 +1,158 @@
+import Foundation
+
+/// 790c — what a Claude Code agent's screen says, read from its bottom rows only (`ClaudeScreenSignalsTests`, the fixtures
+/// in `Tests/Fixtures/claude-screens/`, captured from Claude Code 2.1.332 and its own strings). Pure.
+///
+/// Only the bottom `rows` (15) are read — anything older has scrolled past and is history, never the state now. Rows are
+/// joined (a phrase wrapped at the terminal's width still matches) and spaces collapsed.
+///
+/// What counts (790.03 #6, #7):
+///   · account trouble is ONLY an error on screen — expired, spent, refused — never an account switch;
+///   · idle is ONLY the screen: the prompt box (`❯` between its two rules) empty (or showing Claude's dimmed suggestion)
+///     and no spinner line — never time since output: an agent mid-turn for an hour is not idle;
+///   · Remote Control dropped (`Remote Control disconnected.`, the device switched account at the owner's `/login`) and
+///     Remote Control unavailable after a restart (`can't use Remote Control`, `not started here`, `Previous session is
+///     unavailable`) are the nudge's two cases; turned off by the organisation is said and never nudged.
+public enum ClaudeScreenSignals {
+    public static let rows = 15
+
+    public struct Read: Equatable, Sendable {
+        public var rcDropped = false
+        public var rcUnavailable = false
+        public var rcPolicyOff = false
+        /// "Your login expires in N days".
+        public var loginExpiresInDays: Int?
+        /// The account error on screen, in words (nil: none).
+        public var accountTrouble: String?
+        /// Claude's "Do you trust this folder?" question — shown, never answered by Dozable.
+        public var trustPrompt = false
+        /// Claude's "running in Bypass Permissions mode … Yes, I accept" question at its start — shown, never answered
+        /// (a fenced agent's home is fresh each start, so Claude asks every time).
+        public var bypassQuestion = false
+        /// The footer says "bypass permissions on" (whatever its argv said: its settings may set it — F6).
+        public var bypassOn = false
+        /// A prompt box was found; it is empty (or holds Claude's suggestion only).
+        public var promptFound = false
+        public var promptEmpty = false
+        /// A spinner line (a turn under way).
+        public var working = false
+
+        /// Idle, from the screen alone: an empty prompt box, no spinner, no question.
+        public var idle: Bool { promptFound && promptEmpty && !working && !trustPrompt && !bypassQuestion }
+
+        /// The question Claude asks, in words (nil: none on screen) — the person answers it in the agent, never Dozable.
+        public var question: String? {
+            if bypassQuestion { return "Claude asks you to accept bypass permissions" }
+            return nil
+        }
+        public init() {}
+    }
+
+    /// The bottom `rows` rows of `text`, trailing blank rows dropped first.
+    static func bottom(_ text: String, _ n: Int) -> [String] {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+        while let l = lines.last, l.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
+        return Array(lines.suffix(n))
+    }
+
+    static let spinners: Set<Character> = ["✻", "✽", "✶", "✳", "✢", "·", "*", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+    /// Read `text` (a screen's text, rows separated by newlines).
+    public static func read(_ text: String, rows n: Int = rows) -> Read {
+        let rs = bottom(text, n)
+        let joined = rs.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+            .split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
+        let l = joined.lowercased()
+        var r = Read()
+        // Remote Control.
+        if l.contains("remote control disconnected") || l.contains("remote control on this device switched to another account") { r.rcDropped = true }
+        if l.contains("can't use remote control") || l.contains("remote control not started here") || l.contains("previous session is unavailable") {
+            r.rcUnavailable = true
+        }
+        if l.contains("remote control was turned off") || l.contains("remote control is disabled by your organization") { r.rcPolicyOff = true }
+        // The login's days left.
+        if let m = joined.range(of: #"login expires in (\d+) day"#, options: [.regularExpression, .caseInsensitive]) {
+            let digits = joined[m].filter(\.isNumber)
+            r.loginExpiresInDays = Int(digits)
+        }
+        // Account trouble: an error on screen, never a switch.
+        let troubles: [(String, String)] = [
+            ("please run /login", "its login has expired — sign in again on the Mac (claude, then /login)"),
+            ("session has expired", "its login has expired — sign in again on the Mac (claude, then /login)"),
+            ("session expired.", "its login has expired — sign in again on the Mac (claude, then /login)"),
+            ("failed to refresh oauth token", "its login could not be renewed — sign in again on the Mac (claude, then /login)"),
+            ("saved sign-in token has expired", "its login has expired — sign in again on the Mac (claude, then /login)"),
+            ("you've hit your", "its account is spent for now — it resets later, or switch account"),
+            ("usage limit reached", "its account is spent for now — it resets later, or switch account"),
+            ("credit balance is too low", "its account has no credit left"),
+            ("you're out of extra usage", "its account is out of extra usage"),
+            ("invalid api key", "its API key is refused"),
+        ]
+        r.accountTrouble = troubles.first { l.contains($0.0) }?.1
+        r.trustPrompt = l.contains("yes, i trust this folder") || l.contains("do you trust the files in this folder")
+        r.bypassOn = l.contains("bypass permissions on")
+        r.bypassQuestion = l.contains("warning: claude code running in bypass permissions mode")
+            || l.contains("you accept all responsibility for actions taken while running in bypass permissions mode")
+        // The prompt box: the last `❯` row with a rule above it.
+        // (A rule wider than the terminal wraps: the row above may be a lone "─".)
+        if let i = rs.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("❯") }), i > 0,
+           rs[i - 1].contains("─") {
+            r.promptFound = true
+            let after = rs[i].trimmingCharacters(in: .whitespaces).dropFirst().trimmingCharacters(in: .whitespaces)
+            // Empty, or Claude's own suggestion (`Try "…"`), shown dimmed in an empty box.
+            r.promptEmpty = after.isEmpty || (after.hasPrefix("Try \"") && after.hasSuffix("\""))
+            // A spinner: a row above the box starting with a spinner glyph whose line runs on ("…") or can be interrupted.
+            for row in rs[..<(i - 1)] {
+                let t = row.trimmingCharacters(in: .whitespaces)
+                guard let c = t.first, spinners.contains(c) else { continue }
+                let lt = t.lowercased()
+                if lt.contains("esc to interrupt") || (t.contains("…") && !lt.contains("· done") && !lt.contains(" done ")) { r.working = true }
+            }
+        }
+        return r
+    }
+}
+
+/// 790c — whether to type `/remote-control` now (pure; the send-decision table in `ClaudeScreenSignalsTests`).
+public enum RemoteControlNudge {
+    public static let droppedEvery: TimeInterval = 600
+    public static let droppedPerHour = 3
+
+    public struct History: Codable, Equatable, Sendable {
+        /// The nudges sent, oldest first (the last hour's are kept).
+        public var sent: [Date] = []
+        /// A nudge for "unavailable" was sent since the program last started.
+        public var sentThisRun = false
+        public init() {}
+    }
+
+    public enum Decision: Equatable, Sendable {
+        case send(String)
+        case wait(String)
+        case none
+    }
+
+    /// `mode`: `mac.remote_control`; `asked`: its command asked for Remote Control (`--remote-control`); `settled`: the
+    /// minutes a resumed agent gets before it is judged have passed (790.03 #5).
+    public static func decide(_ r: ClaudeScreenSignals.Read, mode: String, asked: Bool, settled: Bool, history h: History, now: Date) -> Decision {
+        guard mode != "off", asked, !r.rcPolicyOff, r.accountTrouble == nil else { return .none }
+        guard r.rcDropped || r.rcUnavailable else { return .none }
+        guard settled else { return .wait("it was started a moment ago: a resumed conversation takes minutes") }
+        guard r.idle else { return .wait(r.working ? "it is working" : r.promptFound ? "its prompt holds text" : "its prompt is not on screen") }
+        if r.rcUnavailable && !r.rcDropped {
+            return h.sentThisRun ? .none : .send("Remote Control did not come back after its restart")
+        }
+        let hour = h.sent.filter { now.timeIntervalSince($0) < 3600 }
+        if let last = hour.last, now.timeIntervalSince(last) < droppedEvery { return .wait("one nudge in 10 minutes") }
+        if hour.count >= droppedPerHour { return .wait("3 nudges this hour") }
+        return .send("Remote Control disconnected")
+    }
+
+    /// The history after a send at `now`.
+    public static func sent(_ h: History, now: Date) -> History {
+        var h = h
+        h.sent = h.sent.filter { now.timeIntervalSince($0) < 3600 } + [now]
+        h.sentThisRun = true
+        return h
+    }
+}

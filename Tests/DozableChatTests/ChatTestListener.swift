@@ -166,14 +166,20 @@ final class TestClaudeSession: @unchecked Sendable {
     private var got: [[String: Any]] = []
     private var stopped = false
 
-    init(name: String, sessionsDir: String, status: String = "idle", token: String = "peer-token-0123456789abcdef") throws {
+    /// `sessionID`: the conversation its record says it holds (`sessionId`); `pid`: the live process its record is named by
+    /// (default this test's — two sessions in one folder need two live pids).
+    let sessionID: String?
+    let pid: Int32
+    init(name: String, sessionsDir: String, status: String = "idle", token: String = "peer-token-0123456789abcdef",
+         sessionID: String? = nil, pid: Int32 = getpid()) throws {
+        self.sessionID = sessionID; self.pid = pid
         let home = NSHomeDirectory()
         precondition(!sessionsDir.hasPrefix(home + "/.claude") && !sessionsDir.hasPrefix("/tmp/cc-socks"), "a test never uses a real sessions folder")
         self.name = name; self.sessionsDir = sessionsDir; self.token = token
         var template = Array("/tmp/dzc-XXXXXX".utf8CString)
         guard let made = mkdtemp(&template) else { throw NSError(domain: "TestClaudeSession", code: Int(errno)) }
         socketDir = String(cString: made)
-        record = (sessionsDir as NSString).appendingPathComponent("\(getpid()).json")
+        record = (sessionsDir as NSString).appendingPathComponent("\(pid).json")
         let s = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -184,7 +190,7 @@ final class TestClaudeSession: @unchecked Sendable {
         fd = s
         try FileManager.default.createDirectory(atPath: sessionsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let key = #"{"peerToken":"\#(token)"}"#
-        try Data(key.utf8).write(to: URL(fileURLWithPath: (sessionsDir as NSString).appendingPathComponent("\(getpid()).0a1b2c3d.key")))
+        try Data(key.utf8).write(to: URL(fileURLWithPath: (sessionsDir as NSString).appendingPathComponent("\(pid).0a1b2c3d.key")))
         setStatus(status)
         Thread.detachNewThread { [self] in acceptLoop() }
     }
@@ -194,7 +200,8 @@ final class TestClaudeSession: @unchecked Sendable {
     /// Rewrites the record with a status, stamped now, as Claude Code writes it.
     func setStatus(_ status: String) {
         let ms = Int64(Date().timeIntervalSince1970 * 1000)
-        let rec = #"{"pid":\#(getpid()),"name":"\#(name)","messagingSocketPath":"\#(socket)","status":"\#(status)","statusUpdatedAt":\#(ms),"updatedAt":\#(ms),"kind":"interactive","peerProtocol":1}"#
+        let sid = sessionID.map { #","sessionId":"\#($0)""# } ?? ""
+        let rec = #"{"pid":\#(pid)\#(sid),"name":"\#(name)","messagingSocketPath":"\#(socket)","status":"\#(status)","statusUpdatedAt":\#(ms),"updatedAt":\#(ms),"kind":"interactive","peerProtocol":1}"#
         try? Data(rec.utf8).write(to: URL(fileURLWithPath: record))
     }
 

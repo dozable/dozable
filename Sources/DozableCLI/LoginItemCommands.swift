@@ -40,8 +40,10 @@ func setLoginItem(_ value: String, _ g: GlobalOptions) throws {
     do { now = try DozableSettings.load().writing(SettingKey.loginItem, .string(value)) } catch let e as SettingsError {
         throw fail(HostError(.failed, e.message), g)
     }
-    let r = DaemonLoginItem.sync(store: store, mode: .command, settings: now)
-    let st = DaemonLoginItem.status(store: store, settings: now)
+    // 790a: kept agents on this Mac count (this store's records): with one, the item is wanted even with always on off.
+    let kept = MacSessions.keptCount(store: store)
+    let r = DaemonLoginItem.sync(store: store, mode: .command, settings: now, keepers: kept)
+    let st = DaemonLoginItem.status(store: store, settings: now, keepers: kept)
     if g.json {
         Out.json(LoginItemChange(setting: value, action: r.decision.action.rawValue, reason: r.decision.reason, loaded: r.loaded,
                                  problem: r.problem, loginItem: st))
@@ -98,7 +100,7 @@ struct LoginItemStatusCommand: AsyncParsableCommand {
 /// After `doz config set|unset` (and the web settings route) of a daemon setting: the login item follows the rule.
 func syncLoginItemAfterSettingChange(_ key: String, _ settings: DozableSettings, _ g: GlobalOptions) {
     guard [SettingKey.loginItem, SettingKey.alwaysOn, SettingKey.idleTimeout].contains(key) else { return }
-    let r = DaemonLoginItem.sync(store: g.dozableStore, mode: .command, settings: settings)
+    let r = DaemonLoginItem.sync(store: g.dozableStore, mode: .command, settings: settings, keepers: MacSessions.keptCount(store: g.dozableStore))
     guard r.decision.action != .none, !g.json, !g.quiet else { return }
     Out.stdout("note: " + r.line + "\n")
 }

@@ -1,0 +1,7 @@
+Remote Control was turned off by your organization's policy.
+
+───────────────────────────────────────────────────────────────────────── agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  project │ ⎇ main │ Opus 5.5 │ Ctx: 4% │ Usage: 0% ┃░░░░░░░░░ → Reset: 04:50…
+  ⏵⏵ accept edits on (shift+tab to cycle)

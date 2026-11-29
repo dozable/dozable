@@ -137,9 +137,16 @@ extension HostCore {
             ref.planSHA = plan.sha
             let store = workspaces
             let held = intent.briefText != nil
+            let keepOf = Dictionary(intent.ownedAgents.map { ($0.name, $0) }) { a, _ in a }
             let r = try await workspaceUpdate(name) { r in
                 ref.store(in: &r)
                 var log = [WorkspaceLogEntry(action: "space-up", sha256: plan.specSHA, reason: failed ? "stopped at a failure; the rest not run" : nil)]
+                // 790a: each owned agent on this Mac is kept running as its file says now (restart: on-failure, x-dozable.keep).
+                for i in r.agents.indices where r.agents[i].endedAt == nil && r.agents[i].place.mac == true {
+                    guard let a = keepOf[r.agents[i].name] else { continue }
+                    let want: AgentKeep? = a.keep == true ? AgentKeep(atLogin: a.keepAtLogin) : nil
+                    if r.agents[i].keep != want { r.agents[i].keep = want }
+                }
                 // 755: a brief held in the document that changed since the last up: the store's copy follows it.
                 if held, r.brief.sha256 != brief.sha256, (try? store.writeBrief(name, Data(brief.text.utf8))) != nil {
                     r.brief.sha256 = brief.sha256
@@ -152,6 +159,7 @@ extension HostCore {
             try? MacFenceHostFS.writeAtomically(Data(q.spec.utf8), dir: WorkspaceStore.resolved(workspaces.folder(name)), name: "space.json", mode: 0o600)
             out.run = r.openRun?.id
             out.workspace = await workspaceDetail(r, withBrief: false)
+            await syncWorkspaceKeeps()
         }
         if failed { out.notes.append("up stopped at a failure: the steps after it were not run; the run stays open — doz workspace up again makes only what is missing") }
         note(nil, "space \(name): up — \(out.results.filter { $0.status == "done" }.count) done, \(out.results.filter { $0.status == "skipped" }.count) already there" + (failed ? ", stopped at a failure" : ""))

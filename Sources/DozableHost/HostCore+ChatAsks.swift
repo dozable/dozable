@@ -90,6 +90,8 @@ extension HostCore {
             let out = try askDecide(chat, room: room, q, actionID: actionID)
             // 766: a proposal's Ask answered: its outcome taken now (the addendum applied, or the proposal declined).
             await proposalsAfterDecision(room: room)
+            // 790a: a kept agent's "stopped restarting" Ask answered: Restart again restarts it now.
+            await keeperAsksAnswered(room: room)
             return try JSONValue(encoding: out)
         case .chatWithdraw: return try JSONValue(encoding: try askWithdraw(chat, room: room, q, actionID: actionID))
         default: throw HostError(.invalid, "not an ask operation")

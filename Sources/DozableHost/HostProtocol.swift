@@ -24,8 +24,12 @@ public enum HostProtocol {
     public static let version = 3
     /// What an open-session asking for a FENCED session on this Mac carries (2 when fences came; any request now).
     public static let fencedVersion = 3
+    /// 790a: what a request that KEEPS a session on this Mac carries (`doz run @mac --keep`, `session-keep`): an older daemon
+    /// refuses it ("version") rather than silently not keeping — the pattern `fencedVersion` began. Every other request is
+    /// still `version`, so this doz and an older daemon go on talking.
+    public static let keepVersion = 4
     /// The newest request this host answers.
-    public static let accepted = 3
+    public static let accepted = 4
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -185,6 +189,23 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     case sessionBridges = "session-bridges"
     /// 683, `@mac` only: a fenced session's archived conversations (`MacTranscripts.Listing`). Read-only.
     case sessionTranscripts = "session-transcripts"
+    /// 790a, `@mac` only: keep a session running (`keep` true: its program is restarted when it dies, never when it is
+    /// quiet) or stop keeping it (`keep` false) — `SessionKept`. Carries `HostProtocol.keepVersion`.
+    case sessionKeep = "session-keep"
+    /// 790b: standing consent for a kept agent with No fence whose command bypasses its permissions to start by itself (the
+    /// login start, the keeper after a lost login) — give (`consent`: `ConsentRequest`, the command read from the record),
+    /// revoke, list (`ConsentAnswer`). Given only at a terminal on this Mac or in this Mac's own browser.
+    case consentGive = "consent-give"
+    case consentRevoke = "consent-revoke"
+    case consentList = "consent-list"
+    /// 790b: the login item's job asks a daemon whose login has ended (`reason` `dead-login`) to hand over: it hibernates its
+    /// sandboxes, ends each kept agent's holder as resumable (its conversation kept, never "ended by you"), answers
+    /// `HostStopResult` and exits; the job then starts a daemon in the live login, which resumes the kept agents. A daemon
+    /// whose login is live refuses it.
+    case daemonHandover = "daemon-handover"
+    /// 790c (F7): an informational notice of this Mac's Needs you dismissed (`needsYouID`) — `NeedsYouDismissed`. One
+    /// that needs you clears only with its cause.
+    case needsYouDismiss = "needs-you-dismiss"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -724,6 +745,15 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// open-session on `@mac`: run it FENCED (a Seatbelt profile around the program) with these grants; nil: unfenced.
     /// Such a request carries `HostProtocol.fencedVersion`.
     public var macFence: MacFenceRequest?
+    /// 790a: open-session on `@mac`: keep it running (`doz run @mac --keep`); `session-keep`: keep (true) or unkeep (false).
+    /// Such a request carries `HostProtocol.keepVersion`.
+    public var keep: Bool?
+    /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
+    public var consent: ConsentRequest?
+    /// 790b: `daemon-handover`'s reason (`dead-login`).
+    public var handoverReason: String?
+    /// 790c (F7): `needs-you-dismiss`'s notice id.
+    public var needsYouID: String?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,
@@ -1341,6 +1371,22 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var capabilities: [MacCapability]? = nil
     /// The workspace this session (on this Mac) or its sandbox was adopted into; nil: loose.
     public var workspace: String? = nil
+    /// 790a: a session on this Mac that is kept running (restarted when it dies) — its state and counts; nil: not kept.
+    public var keep: MacKeepRow? = nil
+    /// 790b: it runs in an OLDER login than the daemon's (a lost login left it there): restart it. nil: no.
+    public var oldLogin: Bool? = nil
+    /// 790b: its standing consent to start at login (nil: none, or not needed); `consentNeeded`: it is kept with No fence and
+    /// bypasses its permissions, so it starts by itself only with one.
+    public var consent: StartConsent.Record? = nil
+    public var consentNeeded: Bool? = nil
+    /// 790b: when a consent is needed — the one plain line the person agrees to, and the command's hash it is for (`ifCommand`).
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
+    /// 790c (F6): what says it is bypassed when its command does not ("bypass: from its settings" / "… its screen").
+    public var bypassFrom: String? = nil
+    /// 790c: what its screen says, as marks ("login expires in 3 days", "asks whether to trust its folder", "Remote
+    /// Control turned back on 09:02", "waiting for you: …"). nil: none, or not a Claude Code agent.
+    public var claudeMarks: [String]? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -1558,6 +1604,8 @@ public struct SessionOpened: Codable, Equatable, Sendable {
     public var name: String
     public var session: String
     public var created: Bool
+    /// 790a: `@mac` — it is kept running (`--keep`).
+    public var kept: Bool? = nil
     /// 594 (W17): the sandbox's default session (what `doz attach NAME` attaches to).
     public var defaultSession: String? = nil
     /// 594 W27: as `ExecOutput` — a cold start or a wake before the session opened.
@@ -1759,6 +1807,21 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var keepalive: KeepaliveStatus? = nil
     /// The chat server this daemon runs (`ChatSupervisor`). nil: an older daemon.
     public var chat: ChatServerState? = nil
+    /// 790b: the login this daemon was started in — its audit session id (`LoginGeneration`); nil: not known (a guarded run
+    /// without its seam, an older daemon).
+    public var loginSession: Int32? = nil
+    /// 790b: that login now — `live` | `dead` | `background` (looked at for each status); `loginDead` is `login == dead`, and
+    /// `loginSince` when it was first seen so. nil: an older daemon.
+    public var login: String? = nil
+    public var loginDead: Bool? = nil
+    public var loginSince: Date? = nil
+    /// 790b: the last health look ("up means working": its login, DNS, the model's API). nil: none yet, or an older daemon.
+    public var health: HealthReport? = nil
+    /// 790b: the sessions on this Mac still running in an older login than this daemon's (left there by a lost login).
+    public var oldLoginSessions: [String]? = nil
+    /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
+    /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
+    public var needsYou: [FeedNeedsYou]? = nil
 }
 
 /// What a `chat-*` request carries.
@@ -1881,6 +1944,9 @@ public struct WorkspaceRequest: Codable, Equatable, Sendable {
     /// new: the folders, the first the main one; edit: added, and removed by path.
     public var folders: [WorkspaceFolder]?
     public var addFolders: [WorkspaceFolder]?
+    /// 790a edit: keep these agents running (`--keep-agent NAME`) / stop keeping them (`--no-keep-agent NAME`). Additive.
+    public var keepAgents: [String]?
+    public var unkeepAgents: [String]?
     public var removeFolders: [String]?
     /// new: link this existing room as the main one instead of making one (nothing is posted there).
     public var room: String?
@@ -2127,6 +2193,14 @@ public struct WorkspaceAgentRow: Codable, Equatable, Sendable {
     public var session: String?
     /// 776: who owns its identity — `workspace` (lasting) or `run`. Additive.
     public var lifetime: String?
+    /// 790a: kept running (an agent on this Mac): its state and counts. Additive.
+    public var keep: MacKeepRow? = nil
+    /// 790b: an agent on this Mac — left in an older login; its start-at-login consent (needed, given, the line and command).
+    public var oldLogin: Bool? = nil
+    public var consentNeeded: Bool? = nil
+    public var consent: StartConsent.Record? = nil
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
     public init(name: String, role: String, place: String, state: String, startedAt: Date, bot: String? = nil, isolation: String? = nil,
                 actsAsYou: Bool? = nil, task: String? = nil, control: String? = nil, activity: String? = nil, startedBy: String? = nil,
                 session: String? = nil) {
@@ -2424,6 +2498,8 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var newSandbox: String?
     /// add: 774: the declared place it runs in (a space file's place, by name) — recorded on the agent. Additive.
     public var placeName: String?
+    /// 790a add: keep it running — its program on this Mac is restarted when it dies (not for a Sandbox). Additive.
+    public var keep: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

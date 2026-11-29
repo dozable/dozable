@@ -25,6 +25,7 @@ import { restartSessionDialog } from '../components/session-actions-1d5ffa7455eb
 import { programName } from '../components/ws-panel-7425c5f4b8b3576a.js';
 import { workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { addWorkerLink, endWorkerItem } from '../components/worker-end-9633696897bffec8.js';
+import { consentLine, keepChip, keepLine, keepSwitch, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-9b77d784087d3351.js';
 import { openInTerminal } from './sandbox-dialogs-7e89466127669e55.js';
 
 /// An agent's state as a phase the dots and pills know.
@@ -106,11 +107,14 @@ function agentRow(d, a, opts) {
       runs ? h('div', { class: 'wsa-sub' }, runs) : null),
     h('td', { 'data-label': 'Where' }, h('div', { class: 'wsa-chips' }, h('span', { class: 'ws-chip wsa-place', 'data-place': where }, a.kind === 'elsewhere' ? '⇢ elsewhere' : 'this Mac'),
       ...agentChips(a).filter((c) => !c.matches || !c.matches('.ws-chip:not(.acts-as-you)')))),
-    h('td', { 'data-label': 'State' }, h('span', { class: 'pill ph-' + phase(a.state) }, a.state), a.activity ? h('div', { class: 'wsa-sub' }, a.activity) : null),
+    h('td', { 'data-label': 'State' }, h('span', { class: 'pill ph-' + phase(a.state) }, a.state), keepChip(a.keep),
+      a.activity ? h('div', { class: 'wsa-sub' }, a.activity) : null, keepLine(a.keep), consentLine(a)),
     h('td', { 'data-label': 'Task', class: 'wsa-task', title: a.task || null }, a.task || (a.role === 'manager' ? 'runs the workspace' : h('span', { class: 'muted' }, 'adopted'))),
     h('td', { 'data-label': 'Uses · control' }, ...usesLine(a).map((x) => h('div', { class: 'wsa-uses' }, x))),
     h('td', { 'data-label': 'Started' }, h('span', { title: full(a.startedAt) }, (a.startedBy || 'you') + ' · ' + when(a.startedAt))),
-    h('td', { class: 'wsa-acts' }, watch, moreMenu('More for ' + a.name, agentMenuItems(d, a, opts), { small: true }).el));
+    h('td', { class: 'wsa-acts' }, watch, a.kind === 'mac' && a.session && a.state !== 'ended' ? keepSwitch(a.session, a.keep, { name: a.name, onDone: opts.onDone }) : null,
+      a.kind === 'mac' && a.session && a.keep ? startAtLoginSwitch(a.session, a, { name: a.name, onDone: opts.onDone }) : null,
+      moreMenu('More for ' + a.name, agentMenuItems(d, a, opts), { small: true }).el));
 }
 
 /// The Agents tab. o: {detail, lines (the log's), onChanged}.
@@ -136,6 +140,8 @@ export function agentsTab(o) {
     h('div', { class: 'wsa-tools' }, h('p', { class: 'muted wsa-count' }, d.agents.length + ' agent' + (d.agents.length === 1 ? '' : 's') + ' in ' + d.name), h('span', { class: 'ws-sp' }), views, add),
     d.agents.length ? null : callout('info', { compact: true, title: 'No agent yet',
       body: ['A loose sandbox or session joins with Put in a workspace… (This Mac › Loose agents); a worker with ', h('code', null, 'doz worker add'), '.'] }),
+    oldLoginNotice(d.agents.filter((a) => a.kind === 'mac' && a.session && a.oldLogin && a.state !== 'ended')
+      .map((a) => ({ name: a.name, session: a.session })), { onDone: o.onChanged }),
     table,
     d.hidden ? h('p', { class: 'muted wsa-hidden' }, d.hidden + ' on this Mac not shown to this browser (serve.mac_sessions).') : null,
     ended.length ? h('details', { class: 'wsa-ended' }, h('summary', null, 'Ended workers (' + ended.length + ')'),

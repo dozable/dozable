@@ -81,7 +81,10 @@ under it — `AppOnDisk.version` reads its Info.plist again at each refresh): it
 new instance (`NSWorkspace.openApplication`, `createsNewApplicationInstance`) and quits this one; "Quit Dozable Menu"
 quits the app only — never the daemon. The icon is an SF Symbol drawn as a template (a placeholder until there is art):
 `cube.fill` running, `cube` stopped, `exclamationmark.triangle` when a Restart is due or the state cannot be read,
-`cube.transparent` with no doz. This version has no kept sessions.
+`cube.transparent` with no doz. 790c: right under the header, ONE row when agents need you — `daemon status --json`
+`needsYou` entries of kind `health.stopped-restarting`, `health.waiting-consent` or `account.trouble` ("1 agent needs you —
+TITLE ▸ Open", "N agents need you ▸ Open"): its action is Open Dashboard; information-only entries (a restart, a Remote
+Control nudge) add none. The app reads the field only (`DozStatus.needsYou`: kind, title, text). `MenuModelTests.testAgentsThatNeedYouAreOneRow`.
 
 ## Workspaces (`MenuModel.workspaceItems(for:)`)
 

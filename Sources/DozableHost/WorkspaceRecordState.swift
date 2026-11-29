@@ -23,6 +23,9 @@ public struct AgentCondition: Codable, Equatable, Sendable {
     public var place: String
     /// Since when (ISO 8601), when the record or its log says.
     public var since: String?
+    /// 790a: kept running — its state (`kept`, `restarting`, `stopped-restarting`, `waiting`, `ended-by-you`) and counts;
+    /// nil: not kept. Additive.
+    public var keep: MacKeepRow? = nil
 
     public init(condition: String, reason: String? = nil, role: String, place: String, since: String? = nil) {
         self.condition = condition; self.reason = reason; self.role = role; self.place = place; self.since = since
@@ -193,7 +196,7 @@ public enum LayerConditionsBuilder {
 
 public enum WorkspaceConditionsBuilder {
     /// The log actions that say what last happened to one agent.
-    static let agentEvents: Set<String> = ["agent-crashed", "agent-slept", "agent-stopped", "agent-woke", "manager-started", "manager-stopped", "worker-added",
+    static let agentEvents: Set<String> = ["agent-crashed", "agent-restarted", "agent-slept", "agent-stopped", "agent-woke", "manager-started", "manager-stopped", "worker-added",
                                            "adopted", "restored", "reopened"]
 
     /// The last line of `log` about each agent (by name).
@@ -219,6 +222,7 @@ public enum WorkspaceConditionsBuilder {
             return c
         }
         let fact = fact ?? SpaceStateFacts.Agent(state: "missing")
+        c.keep = fact.keep
         let since = last.map { SpaceState.time($0.at) }
         switch fact.state {
         case "running":

@@ -52,4 +52,20 @@ final class HostSessionKindTests: XCTestCase {
         s.keychainLocked = "ssh"
         XCTAssertEqual(try HostWire.decoder.decode(HostStatus.self, from: HostWire.encoder.encode(s)).keychainLocked, "ssh")
     }
+
+    /// 790c (F8): a tool shell (no tty, no graphic bit) in the live desktop login with an unlocked keychain is a good
+    /// session — never called ssh; real ssh (not Aqua, or a locked keychain) still is.
+    func testAToolShellInTheLiveLoginIsNotSSH() {
+        let toolShell = HostSessionKind.Attributes(hasGraphicAccess: false, isRemote: false, sshEnvironment: false)
+        XCTAssertEqual(HostSessionKind.lockedReason(toolShell), "no login session", "the attributes alone would say so")
+        XCTAssertNil(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: true))
+        XCTAssertEqual(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: false), "no login session", "a locked keychain is locked")
+        XCTAssertEqual(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: nil), "no login session")
+        let ssh = HostSessionKind.Attributes(hasGraphicAccess: false, isRemote: true, sshEnvironment: true)
+        XCTAssertEqual(HostSessionKind.decide(ssh, login: .background, keychainUnlocked: true), "ssh", "ssh's login is not Aqua")
+        XCTAssertEqual(HostSessionKind.decide(ssh, login: .dead, keychainUnlocked: false), "ssh")
+        XCTAssertNil(HostSessionKind.decide(ssh, login: .live, keychainUnlocked: true), "the login and the keychain decide, never the tty")
+        let gui = HostSessionKind.Attributes(hasGraphicAccess: true, isRemote: false, sshEnvironment: false)
+        XCTAssertNil(HostSessionKind.decide(gui, login: .dead, keychainUnlocked: false), "a good first look needs no second")
+    }
 }

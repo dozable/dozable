@@ -44,6 +44,22 @@ final class ChatInboxDirectoryTests: XCTestCase {
         XCTAssertEqual(c.access.page(remote: "127.0.0.1", agentPath: false), ChatAccess.agentOnly)
     }
 
+    /// 790a-fix (F5): a bound inbox carries its conversation id into the server's config (`session_id`); an unbound one none.
+    func testTheGeneratedConfigCarriesTheBoundConversationId() throws {
+        var bound = ChatDirectory.Participant(name: "bot1", kind: "claude-session", added: "2026-01-01T00:00:00Z", deliver: "inbox", session: "admin")
+        bound.sessionID = "aaaaaaaa-1111-4000-8000-00000000000a"
+        let d = ChatDirectory(human: "ada", participants: [bound,
+            .init(name: "bot2", kind: "claude-session", added: "2026-01-01T00:00:00Z", deliver: "inbox")])
+        let c = try ChatConfig.parse(Data(try ChatConfigFile.bytes(d, paths: paths, pagePort: 8790, linePort: 8791)))
+        let byName = Dictionary(uniqueKeysWithValues: c.participants.map { ($0.name, $0) })
+        XCTAssertEqual(byName["bot1"]?.sessionID, "aaaaaaaa-1111-4000-8000-00000000000a")
+        XCTAssertEqual(byName["bot1"]?.session, "admin")
+        XCTAssertEqual(byName["bot2"]?.sessionID, "", "an older directory: by name")
+        // An older directory.json (no sessionID) still reads.
+        let old = #"{"version":1,"human":"ada","participants":[{"name":"bot2","kind":"claude-session","added":"x","deliver":"inbox"}]}"#
+        XCTAssertNil(try JSONDecoder().decode(ChatDirectory.self, from: Data(old.utf8)).participants.first?.sessionID)
+    }
+
     func testTheGeneratorRefusesInboxForAnotherKindOrABadSessionName() {
         for p in [ChatDirectory.Participant(name: "bot1", kind: "agent", added: "x", deliver: "inbox"),
                   ChatDirectory.Participant(name: "bot1", kind: "claude-session", added: "x", deliver: "inbox", session: "../../x"),

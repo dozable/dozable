@@ -564,6 +564,9 @@ public enum SettingKey {
     public static let macOpenURL = "mac.open_url"
     public static let macOpenFiles = "mac.open_files"
     public static let macClipboard = "mac.clipboard"
+    /// 790c: a kept Claude Code agent with Remote Control whose Remote Control did not come back or dropped gets
+    /// `/remote-control` typed when it is idle (`reconnect`), or nothing (`off`).
+    public static let macRemoteControl = "mac.remote_control"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
     public static let macFenceLoopbackListen = "mac.fence_loopback_listen"
     /// 691: `doz net allow NAME host:PORT` opens a port of this Mac to a running sandbox or session (on), or this Mac's
@@ -917,6 +920,9 @@ public struct DozableSettings: Sendable {
             .init("mac", "clipboard", .choice(["write", "off"]), .string("write"),
                   "A fenced session may put text on your clipboard, never read it; each copy announced (write, off).",
                   flag: "doz run @mac --clipboard", applies: .nextSession, ui: false),
+            .init("mac", "remote_control", .choice(["reconnect", "off"]), .string("reconnect"),
+                  "When a Claude Code agent on this Mac started with Remote Control shows it is off or disconnected, Dozable types /remote-control into it once it is idle (an empty prompt and nothing running), each time said: once after a restart, and at most once in 10 minutes and 3 times an hour for a dropped one (reconnect, off). Never while it works or holds unsent input.",
+                  applies: .now, ui: false),
             .init("mac", "fence_loopback_listen", .choice(["off", "on"]), .string("off"),
                   "Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server to this Mac's loopback: one that listens on every address is reachable from your network too (your firewall decides). The program still cannot connect to its own server from inside (its only way out is Dozable's proxy) — use --local-port N for that. From the next session (or restart).",
                   applies: .nextSession, ui: false),

@@ -1945,8 +1945,19 @@ public struct WebWorkspaceAgent: Codable, Equatable, Sendable {
     /// Who brought it in (`you`, `doz`; nil: an older daemon) and when.
     public var startedBy: String?
     public var startedAt: Date
+    /// 790a: kept running — `{state, total, lastExit, lastRestartAt, nextAt, stoppedWhy, …}` (nil: not kept).
+    public var keep: MacKeepRow?
+    /// 790b: left in an older login; its start-at-login consent.
+    public var oldLogin: Bool?
+    public var consentNeeded: Bool?
+    public var consent: StartConsent.Record?
+    public var consentQuestion: String?
+    public var consentCommand: String?
 
     public init(_ a: WorkspaceAgentRow) {
+        keep = a.keep
+        oldLogin = a.oldLogin; consentNeeded = a.consentNeeded; consent = a.consent
+        consentQuestion = a.consentQuestion; consentCommand = a.consentCommand
         name = a.name; role = a.role; place = a.place; state = a.state; activity = a.activity; bot = a.bot; isolation = a.isolation
         actsAsYou = a.actsAsYou == true; task = a.task; control = a.control; startedBy = a.startedBy; startedAt = a.startedAt
         if a.place.hasPrefix(MacPlace.name + "/") {

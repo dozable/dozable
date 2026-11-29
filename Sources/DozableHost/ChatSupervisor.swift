@@ -358,15 +358,34 @@ public final class ChatSupervisor: @unchecked Sendable {
             if entry != nil && deliver != "webhook" { throw HostError(.invalid, "--webhook-entry goes with --deliver webhook") }
             if deliver == "webhook", let why = ChatWebhookEntries.nameRefusal(entry ?? name) { throw HostError(.invalid, why) }
             switch deliver {
-            case "inbox": p.deliver = "inbox"; p.webhook = nil; p.session = session != nil && session != name ? session : nil
-            case "webhook": p.deliver = "webhook"; p.session = nil; p.webhook = entry != nil && entry != name ? entry : nil
-            default: p.deliver = nil; p.webhook = nil; p.session = nil
+            case "inbox":
+                // Another session named: its id binding goes (the daemon binds the new one).
+                if (session ?? name) != (p.session ?? name) { p.sessionID = nil }
+                p.deliver = "inbox"; p.webhook = nil; p.session = session != nil && session != name ? session : nil
+            case "webhook": p.deliver = "webhook"; p.session = nil; p.sessionID = nil; p.webhook = entry != nil && entry != name ? entry : nil
+            default: p.deliver = nil; p.webhook = nil; p.session = nil; p.sessionID = nil
             }
             d.participants[i] = p
             try self.paths.write("directory.json", d.bytes())
             HostLog.line("chat: \(name) is now reached by \(p.delivery)")
             self.look(blocked: false, force: true)
             return p
+        }
+    }
+
+    /// An inbox participant bound to the Claude conversation id `id` (nil: unbound — by name). Nothing for any other.
+    /// Answers whether it changed.
+    @discardableResult
+    public func bindInbox(_ name: String, sessionID id: String?) async throws -> Bool {
+        try await runThrowing {
+            var d = try ChatDirectory.load(self.paths)
+            guard let i = d.participants.firstIndex(where: { $0.name == name }), d.participants[i].deliver == "inbox",
+                  d.participants[i].sessionID != id else { return false }
+            d.participants[i].sessionID = id
+            try self.paths.write("directory.json", d.bytes())
+            HostLog.line("chat: \(name)'s inbox is bound to its Claude conversation " + (id ?? "(none: by name)"))
+            self.look(blocked: false, force: true)
+            return true
         }
     }
 

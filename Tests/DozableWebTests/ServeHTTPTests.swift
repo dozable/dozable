@@ -1020,6 +1020,57 @@ final class ServeHTTPTests: XCTestCase {
         XCTAssertEqual(fake.performedOps, [.sessionEnd, .sessionForget])
     }
 
+    /// 790a: Keep running answers another computer 403 `mac-only` whatever serve.mac_sessions says (one audit line each,
+    /// nothing reaches the daemon); this Mac's own browser: 202, exactly session-keep.
+    /// 790b: a standing consent answers another computer 403 `mac-only` whatever serve.mac_sessions says (nothing reaches the
+    /// daemon); this Mac's own browser: 202, exactly consent-give from the browser.
+    func testStartAtLoginConsentIsThisMacsBrowserOnlyWhateverTheServeSettings() async throws {
+        try await start(macSessions: "interactive", chat: "write")
+        let (devCookie, devCSRF) = try await admit()
+        let sha = String(repeating: "b", count: 64)
+        for ms in ["interactive", "off", "watch"] {
+            try "[serve]\nmac_sessions = \"\(ms)\"\n".write(to: dir.appendingPathComponent("xdg/doz/doz.toml"), atomically: true, encoding: .utf8)
+            for body in [#"{"action":"agent-consent","session":"admin","ifCommand":"\#(sha)"}"#, #"{"action":"agent-consent-revoke","session":"admin"}"#] {
+                let r = try macJSON(devCookie, devCSRF, "/api/v1/actions", body, remote: true)
+                XCTAssertEqual(r.status, 403, r.text)
+                XCTAssertTrue(r.text.contains("\"mac-only\""), r.text)
+                XCTAssertTrue(fake.performedOps.isEmpty, "nothing reached the daemon (\(ms))")
+            }
+        }
+        let (macCookie, macCSRF) = try macSignIn()
+        let r = try macJSON(macCookie, macCSRF, "/api/v1/actions", #"{"action":"agent-consent","session":"admin","ifCommand":"\#(sha)"}"#, remote: false)
+        XCTAssertEqual(r.status, 202, r.text)
+        let deadline = Date().addingTimeInterval(5)
+        while fake.performed.isEmpty && Date() < deadline { usleep(10_000) }
+        XCTAssertEqual(fake.performedOps, [.consentGive])
+        XCTAssertEqual(fake.performed.first?.consent?.from, "browser")
+        XCTAssertEqual(fake.performed.first?.consent?.ifCommand, sha)
+    }
+
+    func testKeepRunningIsThisMacsBrowserOnlyWhateverTheServeSettings() async throws {
+        try await start(macSessions: "interactive", chat: "write")
+        let (devCookie, devCSRF) = try await admit()
+        for ms in ["interactive", "off", "watch"] {
+            try "[serve]\nmac_sessions = \"\(ms)\"\n".write(to: dir.appendingPathComponent("xdg/doz/doz.toml"), atomically: true, encoding: .utf8)
+            for body in [#"{"action":"agent-keep","session":"admin","keep":true}"#, #"{"action":"agent-keep","session":"admin","keep":false}"#] {
+                let r = try macJSON(devCookie, devCSRF, "/api/v1/actions", body, remote: true)
+                XCTAssertEqual(r.status, 403, r.text)
+                XCTAssertTrue(r.text.contains("\"mac-only\""), r.text)
+                XCTAssertTrue(fake.performedOps.isEmpty, "nothing reached the daemon (\(ms))")
+            }
+        }
+        let log = WebServeAudit.recent(dir.appendingPathComponent("serve/audit.jsonl"))
+        XCTAssertTrue(log.contains { $0.kind == "refused" && $0.outcome == "mac-only" && $0.route == "actions" }, "audited")
+        let (macCookie, macCSRF) = try macSignIn()
+        let r = try macJSON(macCookie, macCSRF, "/api/v1/actions", #"{"action":"agent-keep","session":"admin","keep":true}"#, remote: false)
+        XCTAssertEqual(r.status, 202, r.text)
+        let deadline = Date().addingTimeInterval(5)
+        while fake.performed.isEmpty && Date() < deadline { usleep(10_000) }
+        XCTAssertEqual(fake.performedOps, [.sessionKeep])
+        XCTAssertEqual(fake.performed.first?.keep, true)
+        XCTAssertEqual(fake.performed.first?.session, "admin")
+    }
+
     static let botActions = [
         #"{"action":"bot-new","name":"mira","agent":"claude-code","isolation":"fenced"}"#,
         #"{"action":"bot-set","name":"mira","model":"sonnet"}"#,

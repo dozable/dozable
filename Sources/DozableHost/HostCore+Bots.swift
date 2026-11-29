@@ -13,10 +13,17 @@ public protocol BotChat: Sendable {
     func add(_ name: String, token: String, kind: String, deliver: String, entry: String?, session: String?) async throws
     /// How it is reached, changed — its token, rooms and history kept.
     func set(_ name: String, deliver: String, entry: String?, session: String?) async throws
+    /// 790a-fix (F5): an inbox participant bound to the Claude conversation id this store recorded for its session.
+    func bindInbox(_ name: String, sessionID: String?) async throws
     /// Its token replaced (the old one refused from now on).
     func replaceToken(_ name: String, token: String) async throws
     /// It and its token go; it leaves every room.
     func remove(_ name: String) async throws
+}
+
+extension BotChat {
+    /// Not every chat binds (a test's fake): nothing.
+    public func bindInbox(_ name: String, sessionID: String?) async throws {}
 }
 
 /// What `doz chat` refuses for a bot's name — pure (`BotGuardsTests`). Everything else is unchanged.

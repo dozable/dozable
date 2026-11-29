@@ -38,6 +38,14 @@ public struct WebMacSession: Codable, Equatable, Sendable {
     public var moreCapabilities: Int = 0
     /// The workspace it is an agent of (nil: loose) — a workspace's session is never removed from This Mac's page.
     public var workspace: String? = nil
+    /// 790a: kept running — its state and counts (nil: not kept).
+    public var keep: MacKeepRow? = nil
+    /// 790b: left in an older login (restart it); its start-at-login consent — needed, given, the line agreed to, the command.
+    public var oldLogin: Bool? = nil
+    public var consentNeeded: Bool? = nil
+    public var consent: StartConsent.Record? = nil
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
 
     public init(_ s: SessionRow) {
         name = s.name
@@ -57,6 +65,9 @@ public struct WebMacSession: Codable, Equatable, Sendable {
         capabilities = (s.capabilities ?? []).map(WebMacCapability.init)
         (chips, moreCapabilities) = WebMacChips.pick(capabilities, fenced: fenced)
         workspace = s.workspace
+        keep = s.keep
+        oldLogin = s.oldLogin; consentNeeded = s.consentNeeded; consent = s.consent
+        consentQuestion = s.consentQuestion; consentCommand = s.consentCommand
     }
 }
 
@@ -184,6 +195,9 @@ public struct WebMacSessions: Codable, Equatable, Sendable {
     /// 683 M5: whether this browser may use the New session wizard (the Mac's own browser only).
     public var plan: Bool = false
 
+    /// 790c (F7): this Mac's own Needs you (`daemon status`'s), for This Mac's page — information only to this Mac's own
+    /// browser (`plan`); nil: none.
+    public var needsYou: [FeedNeedsYou]? = nil
     public init(sessions: [WebMacSession], access: String, plan: Bool = false) {
         self.sessions = sessions
         self.access = access

@@ -47,10 +47,24 @@ extension ChatServerCore {
         return out
     }
 
-    /// Whether a running Claude Code session has this name, its status, and when that status was set (seconds).
-    func sessionStatusAt(_ name: String) -> (running: Bool, status: String, at: Double) {
-        guard !name.isEmpty else { return (false, "", 0) }
-        for (pid, r) in sessionRecords() where r.field("name")?.stringValue == name {
+    /// Whether session record `r` is the one a participant names: bound to a Claude conversation id (`session_id`, the id
+    /// the store recorded) — that id decides, whatever the record's name; else (an older directory) its name.
+    static func recordIs(_ r: JValue, name: String, id: String) -> Bool {
+        if !id.isEmpty { return r.field("sessionId")?.stringValue?.lowercased() == id.lowercased() }
+        return !name.isEmpty && r.field("name")?.stringValue == name
+    }
+
+    /// The status of participant `p`'s running Claude Code session (its id, else its name).
+    func sessionStatusAt(_ p: ChatParticipant) -> (running: Bool, status: String, at: Double) { sessionStatusAt(p.session, id: p.sessionID) }
+    func sessionStatus(_ p: ChatParticipant) -> (running: Bool, status: String) { let s = sessionStatusAt(p); return (s.running, s.status) }
+    /// The inbox of participant `p`'s running Claude Code session (its id, else its name).
+    func claudeSession(_ p: ChatParticipant) -> ChatClaudeSession? { claudeSession(p.session, id: p.sessionID) }
+
+    /// Whether a running Claude Code session has this name (or, given, this conversation id), its status, and when that
+    /// status was set (seconds).
+    func sessionStatusAt(_ name: String, id: String = "") -> (running: Bool, status: String, at: Double) {
+        guard !name.isEmpty || !id.isEmpty else { return (false, "", 0) }
+        for (pid, r) in sessionRecords() where Self.recordIs(r, name: name, id: id) {
             if kill(pid, 0) == 0 {
                 let ms = (try? r.field("statusUpdatedAt")?.goInt("statusUpdatedAt")) ?? nil
                 return (true, r.field("status")?.stringValue ?? "", Double(ms ?? 0) / 1000)
@@ -66,10 +80,10 @@ extension ChatServerCore {
 
     /// The inbox of the running Claude Code session with this name: the socket its record names, and the token of its
     /// key file. nil when no session that runs has that name and a socket.
-    func claudeSession(_ name: String) -> ChatClaudeSession? {
-        guard !name.isEmpty else { return nil }
+    func claudeSession(_ name: String, id: String = "") -> ChatClaudeSession? {
+        guard !name.isEmpty || !id.isEmpty else { return nil }
         for (pid, r) in sessionRecords() {
-            guard r.field("name")?.stringValue == name, let sock = r.field("messagingSocketPath")?.stringValue, !sock.isEmpty else { continue }
+            guard Self.recordIs(r, name: name, id: id), let sock = r.field("messagingSocketPath")?.stringValue, !sock.isEmpty else { continue }
             if kill(pid, 0) != 0 { continue }   // a record left by a session that has ended
             var token = ""
             let prefix = "\(pid)."
@@ -101,7 +115,7 @@ extension ChatServerCore {
         }
         let t0 = chatNow()
         do {
-            guard let s = claudeSession(p.session) else { throw ChatStoreError(description: Self.noSession) }
+            guard let s = claudeSession(p) else { throw ChatStoreError(description: Self.noSession) }
             try Self.writeInbox(s, msgID: m.msgID, text: inboxText(room, m, p))
             lock.withLock {
                 live.last[p.name] = ChatLastHanded(room: room, msgID: m.msgID, privateFrom: m.isPrivate ? m.from : "")
@@ -163,10 +177,10 @@ extension ChatServerCore {
         let text = kind == "edited"
             ? "[room \(room) · from \(m.from) · msg \(Self.short(m.msgID)) · edited]\n\(Self.indent(m.content))\n\n\(Self.editedNote(m.msgID))"
             : "[room \(room) · msg \(Self.short(m.msgID)) · deleted] \(deletedNote(m, by: by))"
-        let (session, id, to) = (p.session, m.msgID, p.name)
+        let (target, id, to) = (p, m.msgID, p.name)
         background {
             do {
-                guard let s = self.claudeSession(session) else { throw ChatStoreError(description: Self.noSession) }
+                guard let s = self.claudeSession(target) else { throw ChatStoreError(description: Self.noSession) }
                 try Self.writeInbox(s, msgID: chatNewID(), text: text)
             } catch { self.log("chat: notice of \(kind) \(id) to \(to): \(error)") }
         }
@@ -183,7 +197,7 @@ extension ChatServerCore {
         for p in people() where p.deliver == "inbox-socket" {
             let (handed, last) = lock.withLock { (live.pending[p.name], live.last[p.name]) }
             guard let handed, let last, !last.msgID.isEmpty else { continue }
-            let s = sessionStatusAt(p.session)
+            let s = sessionStatusAt(p)
             if s.running && s.status == "busy" && s.at >= handed - 1 {
                 started(p.name, room: last.room, msgID: last.msgID, detail: "the session went busy after it was handed the message")
             }

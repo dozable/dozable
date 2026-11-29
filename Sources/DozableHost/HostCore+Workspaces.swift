@@ -279,6 +279,16 @@ extension HostCore {
                                         activity: readOnly ? nil : WorkspaceState.activity(counted), startedBy: a.startedBy,
                                         session: a.place.sandbox != nil ? a.place.session : nil)
             row.lifetime = a.effectiveLifetime
+            // 790a: kept running — the identity's policy, and what its session's record says the keeper did.
+            if a.place.mac == true, let s = a.place.session {
+                row.keep = macs[s]?.keep ?? (a.keep != nil ? MacKeepRow(MacKeep(since: a.startedAt, workspace: rec.name)) : nil)
+                // 790b: left in an older login; its start-at-login consent.
+                row.oldLogin = macs[s]?.oldLogin
+                row.consentNeeded = macs[s]?.consentNeeded
+                row.consent = macs[s]?.consent
+                row.consentQuestion = macs[s]?.consentQuestion
+                row.consentCommand = macs[s]?.consentCommand
+            }
             out.append((row, counted))
         }
         return out
@@ -918,8 +928,12 @@ extension HostCore {
             guard let c = try await workspaceRoomCheck(n) else { throw HostError(.unavailable, "chat is off — doz chat on, then try again") }
             chat = c
         }
-        guard brief != nil || refsAdded + refsRemoved + foldersAdded + foldersRemoved > 0 || chat != nil || managerChanged else {
-            throw HostError(.invalid, "nothing to change — give --prompt-file, --add-ref, --remove-ref, --add-folder, --remove-folder, --make-room, --manager or --no-manager")
+        // 790a: agents kept running, or no longer (an agent on this Mac only).
+        let keepLog = try Self.applyKeepEdits(&rec, keep: w.keepAgents ?? [], unkeep: w.unkeepAgents ?? [])
+        let keepAsked = !(w.keepAgents ?? []).isEmpty || !(w.unkeepAgents ?? []).isEmpty
+        log += keepLog
+        guard brief != nil || refsAdded + refsRemoved + foldersAdded + foldersRemoved > 0 || chat != nil || managerChanged || keepAsked else {
+            throw HostError(.invalid, "nothing to change — give --prompt-file, --add-ref, --remove-ref, --add-folder, --remove-folder, --make-room, --manager, --no-manager, --keep-agent or --no-keep-agent")
         }
         // Then the room, then the files.
         if let chat {
@@ -946,9 +960,15 @@ extension HostCore {
         if foldersAdded + foldersRemoved > 0 { log.append(WorkspaceLogEntry(at: now, action: "folders-edited", added: foldersAdded, removed: foldersRemoved)) }
         try workspaces.write(rec)
         for e in log { try? workspaces.append(n, e) }
+        var keepNotes: [String] = []
+        if !keepLog.isEmpty {
+            await syncWorkspaceKeeps()
+            keepNotes = keepLog.map(\.sentence)
+            if SpaceRecordRef.of(rec) != nil { keepNotes.append("its space file decides again at the next up (restart: on-failure keeps an agent running)") }
+        }
         // After the start, a new brief is announced as your message in the main room — once per edit; while setting up
         // nothing is posted (the start posts the brief). The edit is kept whatever the chat server says.
-        var notes: [String] = []
+        var notes: [String] = keepNotes
         if let brief, rec.flags.startedAt != nil, let room = rec.mainRoom?.chatRoom {
             notes += await workspaceAnnounceBrief(n, room: room, brief: String(decoding: brief, as: UTF8.self), refs: rec.brief.refs)
         }

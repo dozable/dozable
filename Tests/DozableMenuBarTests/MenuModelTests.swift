@@ -375,4 +375,23 @@ final class MenuModelTests: XCTestCase {
         let under = try XCTUnwrap(row["submenu"] as? [[String: Any]])
         XCTAssertEqual(under.compactMap { $0["action"] as? String }, ["open-workspace", "wake-workspace"])
     }
+
+    /// 790c: agents that need you are one row under the header — Open is the dashboard; information alone adds none.
+    func testAgentsThatNeedYouAreOneRow() {
+        var st = DozStatus(version: "0.50.7", pid: 42, alwaysOn: true)
+        st.needsYou = [.init(kind: "account.trouble", title: "admin needs you: its account", text: "its login has expired"),
+                       .init(kind: "health.restarted", title: "kp was restarted", text: "x")]
+        let items = MenuModel.items(for: snap(st))
+        let row = items.first { $0.title.contains("needs you") }
+        XCTAssertEqual(row?.title, "1 agent needs you — admin needs you: its account ▸ Open")
+        XCTAssertEqual(row?.action, .dashboard)
+        XCTAssertEqual(items.firstIndex { $0 == row }, 1, "right under the header")
+        st.needsYou?.append(.init(kind: "health.waiting-consent", title: "b needs your consent to restart"))
+        XCTAssertEqual(MenuModel.items(for: snap(st)).first { $0.title.contains("need you") }?.title, "2 agents need you ▸ Open")
+        st.needsYou = [.init(kind: "health.restarted", title: "kp was restarted")]
+        XCTAssertNil(MenuModel.items(for: snap(st)).first { $0.title.contains("need") }, "a restart alone needs nobody")
+        // It is read from daemon status --json as doz prints it (unknown fields ignored).
+        let json = #"{"pid":1,"version":"0.60.10","needsYou":[{"at":"2026-11-30T00:00:00Z","feed":"accounts","kind":"account.trouble","title":"t","text":"x","source":"this Mac · a"}]}"#
+        XCTAssertEqual(DozStatus.decode(Data(json.utf8))?.needsYou?.first?.needsPerson, true)
+    }
 }

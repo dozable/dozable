@@ -12,7 +12,7 @@ for it. A notice is never a person or an agent speaking, never a question, and n
 | `journal` | an entry's **outcome**, and a **review that is not met** (`met: no` or `partly`), "from NAME's journal" — never working notes or any other kind | the workspace's room |
 | `accounts` | this Mac's Claude login expired (a warning), or Claude Code signed out (critical) | the manager, as a direct message |
 | `network` | the network refused one agent's connections to the same host 3 times in 10 minutes | the manager |
-| `health` | an agent's program on this Mac exited with an error | the manager |
+| `health` | an agent's program on this Mac exited with an error (a kept one's says "restarting in N s"), or a kept agent stopped restarting ([Keep an agent running](45-keep-an-agent-running.md)) | the manager |
 | `resources` | the disk Dozable keeps its store on has less than 10 GiB free (a warning), or less than 2 GiB (critical) | the manager |
 
 - **The manager** is the one identity that holds the manager role in the workspace: its manager agent, or an Agent / Bot

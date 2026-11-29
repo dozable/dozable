@@ -76,7 +76,7 @@ struct Sessions: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "The sandbox's terminal sessions: list them (the default), end one, restart one, type into one, or read its screen.",
         subcommands: [SessionsList.self, SessionsEnd.self, SessionsRestart.self, SessionsSend.self, SessionsScreen.self, SessionsWait.self,
-                      SessionsResume.self, SessionsBridges.self],
+                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self],
         defaultSubcommand: SessionsList.self)
 }
 
@@ -694,6 +694,7 @@ struct Run: AsyncParsableCommand {
     var github: String?
     @Flag(name: .customLong("ssh-agent"), help: "@mac, fenced: your SSH agent, filtered to listing keys and signing (git over ssh, signed commits); never adding, removing or reading keys.") var sshAgent = false
     @Flag(name: .customLong("dry-run"), help: "@mac: say what the session would be able to do, and open nothing.") var dryRun = false
+    @Flag(name: .long, help: "@mac: keep it running — Dozable restarts its program when it exits or dies (quitting it included), never when it is quiet; doz sessions end does not restart it. Not with -e.") var keep = false
     @Argument(parsing: .postTerminator, help: "The program and its arguments, after --.") var command: [String] = []
 
     var fenceFlags: Bool {
@@ -716,6 +717,9 @@ struct Run: AsyncParsableCommand {
             throw ValidationError("--fenced, --unfenced, --keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github, --ssh-agent and --dry-run are for doz run @mac (a sandbox is a small Linux machine of its own)")
         }
         if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
+        // 790a: a kept session restarts from its record, which never holds an -e value.
+        if keep, !MacPlace.isPlace(name) { throw ValidationError("--keep is for doz run @mac: keeping a Sandbox's program running comes in a later version") }
+        if keep, !env.isEmpty { throw ValidationError(HostCore.keepWithEnvironmentRefusal.message) }
         if unfenced && fenceFlags {
             throw ValidationError("--keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github and --ssh-agent are for a fenced session — not with --unfenced")
         }
@@ -816,6 +820,11 @@ struct Run: AsyncParsableCommand {
             r.v = HostProtocol.fencedVersion
             r.macFence = fenceRequest(settings, absolute: absolute)
         }
+        // 790a: an older daemon refuses it ("version") rather than silently not keeping it.
+        if keep {
+            r.keep = true
+            r.v = HostProtocol.keepVersion
+        }
         let size = terminalSize()
         r.cols = size.cols
         r.rows = size.rows
@@ -837,6 +846,14 @@ struct Run: AsyncParsableCommand {
             for n in opened.fenceNotes ?? [] { Out.stderr("[doz] note: \(n)\n") }
         }
         if !g.quiet, !g.json { for l in opened.secretLines ?? [] { Out.stderr("[doz] \(l)\n") } }          // 692
+        if keep, opened.created, opened.kept != true {
+            throw fail(HostError(.failed, "the daemon did not keep \(opened.session) — doz daemon stop, then doz sessions keep @mac \(opened.session)"), g)
+        }
+        if keep, !opened.created, !g.json {
+            Out.stderr("[doz] \(opened.session) was already running, so --keep did nothing: doz sessions keep @mac \(opened.session) keeps it\n")
+        } else if keep, !g.quiet, !g.json {
+            Out.stderr("[doz] session \(opened.session) is kept running: restarted when it dies, never when it is quiet (\(CommandName.current) sessions unkeep @mac \(opened.session) stops that)\n")
+        }
         if onMac, opened.bypassed == true, !g.quiet {
             Out.stderr("[doz] session \(opened.session): \(fence ? "permissions bypassed — fenced" : MacPlace.bypassedMark) (its own command line asked for it)\n")
         }

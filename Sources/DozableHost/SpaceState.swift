@@ -173,6 +173,8 @@ public struct SpaceState: Codable, Equatable, Sendable {
                 if let r = a.reason { o.append(JMember("reason", .string(r))) }
                 o += [JMember("role", .string(a.role)), JMember("place", .string(a.place))]
                 if let s = a.since { o.append(JMember("since", .string(s))) }
+                // 790a: kept running — its state and counts. Additive.
+                if let kp = a.keep, let d = try? HostWire.encoder.encode(kp), let v = try? ChatJSON.parse(d) { o.append(JMember("keep", v)) }
                 return JMember(k, .object(o))
             })))
             // 764: one condition per layer beside `ready` (never replacing it).
@@ -296,6 +298,8 @@ public struct SpaceStateFacts: Sendable {
         public var detail: String?
         /// Its sandbox failed (attention `health`).
         public var failed: Bool
+        /// 790a: kept running (its session on this Mac's record).
+        public var keep: MacKeepRow? = nil
         public init(state: String, status: SessionStatus? = nil, detail: String? = nil, failed: Bool = false) {
             self.state = state; self.status = status; self.detail = detail; self.failed = failed
         }

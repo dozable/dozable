@@ -122,7 +122,8 @@ A bare file name is in `Sources/DozableKit/`.
     a cleanup leaves the old keg in place, so by its own path alone the daemon saw no change. `StableExecutableTests`.
     `homebrewKeg`, `formula` and `installation` live there too (`doz uninstall` uses them).
   - **Status:** `HostStatus.alwaysOn` (effective — false for a locked daemon), `keepers` (sessions on this Mac kept
-    running, which keep the daemon up whatever `alwaysOn` says; 0 until kept sessions exist), and `idleTimeoutMinutes`
+    running, which keep the daemon up whatever `alwaysOn` says — 790a: `MacSessions.keptCount(store:)`, this store's
+    records only: kept, not stopped, not ended by you; sessions.md, "Kept agents"), and `idleTimeoutMinutes`
     is the EFFECTIVE timeout (0 while always on). `doz daemon status` says it in one line; `doctor` says "always on".
     One warning, `DozableSettings.daemonIdleWarning` (nil unless always-on is off AND the timeout is 0: nothing then
     switches the daemon off by idling), in the same words in `doz config show` / `config set|unset` (of either key or
@@ -149,8 +150,9 @@ A bare file name is in `Sources/DozableKit/`.
     `StandardOutPath`/`StandardErrorPath` = `<store>/login-item.log` (cut back above 256 KiB), `EnvironmentVariables
     {XDG_CONFIG_HOME}` only when set and not the default. Never `KeepAlive`, `Sockets` or `MachServices`.
     `DaemonLoginItemTests` round-trips it through `PropertyListSerialization`.
-  - **The rule**: present ⇔ `login_item == on` AND (`always_on` OR ≥ 1 kept session — `HostServer.keepers`, 0 until kept
-    sessions exist) AND no app-owned job (`com.dozable.app.daemon`, the menu bar app's SMAppService agent; loaded AND its program
+  - **The rule**: present ⇔ `login_item == on` AND (`always_on` OR ≥ 1 kept session — `HostServer.keepers`; 790a: a keep,
+    unkeep, end or stop re-runs the rule with `mode: .command`, so a kept agent installs the item and the last one gone
+    removes it) AND no app-owned job (`com.dozable.app.daemon`, the menu bar app's SMAppService agent; loaded AND its program
     still on disk — one whose program is gone counts as absent. Its program is the app's own executable named RELATIVE
     to the bundle (`BundleProgram`), so `print` shows no absolute path: then it counts while a plist path in a bundle that
     `print` names, or an installed `Dozable.app` in /Applications or ~/Applications (`MenuBarAppPlaces`; a test run: the
@@ -162,7 +164,19 @@ A bare file name is in `Sources/DozableKit/`.
     with no plist it looks at nothing). Load: `launchctl bootstrap gui/<uid> <plist>` (best effort: from ssh the file is
     still written and "it loads at your next login" said); unload: `bootout gui/<uid>/<label>`, then unlink.
   - **The job** (`LoginStart`, `doz daemon start --login-item`, hidden): (a) `<store>/daemon.held` newer than
-    `kern.boottime` → nothing; (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
+    `kern.boottime` AND written in this login (790b: the marker records its login's asid; a hold from a login that has
+    ended is no hold — the 28 Nov outage's "kickstart started nothing while held"; a marker without one keeps the boot
+    rule) → nothing; (e) 790b, a SURVIVOR: a daemon answers whose `HostStatus.login` is `dead` or `background` while this
+    job's login is `live` and not the same (`loginSession` differs, or either is unknown) → `daemon-handover` (reason
+    `dead-login`; a live daemon refuses it): the old daemon stops its keeper, reads each running kept agent's
+    conversation, marks it `MacKeep.loginResume` and ends its holder (never "ended by you"), hibernates its sandboxes
+    (`shutdown(prepare: true)`, the guarded test end skipped), answers and exits; the job waits ≤ 120 s for it to go, logs
+    `replace-survivor`, then (d). The new daemon's keeper resumes each kept agent with `loginResume`, `waiting: login`, or
+    a record of an older login whose program is gone (a reboot) — `keeperLoginStart`: a No-fence bypass agent needs a
+    standing consent (`StartConsent`; else `waiting: consent`), then `macReopen` from the record (`--resume ID`, the same
+    flags), `KeepPolicy.resumedAtLogin` (`lastRestartBy login`, never in the streak); running agents that were not kept
+    are listed (`SessionRow.oldLogin`, `HostStatus.oldLoginSessions`, a `health.old-login` notice once) — never
+    restarted. Only this store's socket is asked: another store's daemon is never a survivor (13h); (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
     (no sandbox, preparation, fenced or kept session — `HostStatus.fencedSessions`/`preparations`) while this session can:
     it is asked to stop, then (d); (c) always on off and nothing kept → nothing; (d) `HostLauncher.spawn` from the stable
     path, wait ≤ 90 s for the socket. One line in `login-item.log` per action (the app's job has no StandardOutPath, so doz
@@ -170,6 +184,10 @@ A bare file name is in `Sources/DozableKit/`.
   - **The hold** (decision 7): `doz daemon stop` while `daemon.always_on` is on writes `daemon.held`; the job starts nothing
     until the next boot, or until any daemon starts (`HostServer.run` and `DaemonStarter.start` remove it). The answer
     says "it stays stopped until a doz command or your next login".
+  - **What "locked" means** (790c F8): `HostSessionKind.lockedReason` takes the session's attributes as a first look
+    only — a tool shell with no tty in the live desktop login (how agents drive doz) carries no graphic-access bit —
+    and decides by the login (`LoginGeneration`: Aqua plus the user lookup) and the keychain's own unlock state
+    (`SecKeychainGetStatus`): live and unlocked is never "ssh" (`HostSessionKindTests.testAToolShellInTheLiveLoginIsNotSSH`).
   - **The locked-Keychain guard** (decision 8, `DaemonStarter`): a client that would autostart a daemon from a session
     where the login keychain is locked (ssh), while a login item is LOADED (`launchctl print` = 0: this store's, or the
     app's), runs `launchctl kickstart gui/<uid>/<label>` instead, waits 15 s for the socket and says "doz: started the
@@ -180,12 +198,29 @@ A bare file name is in `Sources/DozableKit/`.
     doz|app|none, label, path, program, installed, loaded, disabled — `print-disabled` —, stale, wanted, note) and `held`,
     filled by the CLI (never the daemon's ping); with no daemon it is `{running: false, store, held, alwaysOn, loginItem}`.
     `doctor`'s "login item" row: not set up, missing, not loaded, switched off, stale, a locked daemon. All read only.
+  - **The login generation** (790b, `LoginGeneration.swift`, `AgentHealth.swift`): the daemon records its audit session
+    id (`SessionGetInfo`'s session id = `getaudit_addr`'s `ai_asid`) in `HostStatus.loginSession`, each holder it starts in
+    `MacSessionRecord.loginSession`. Live/dead is decided by `launchctl managername` run BY the daemon (`Aqua` = live; a
+    Terminal of a live login counts) plus `getpwuid_r` of its own uid: both failing is `dead` (the outage: "Could not get
+    manager name." exit 6, `id -un` the bare uid); anything else not `Aqua` is `background` (ssh). The asid never decides
+    alone (the same asid = the same login: never a survivor; unknown: the probes decide). Every status and every 5 minutes
+    (`runHealth`) it looks again, with DNS (`getaddrinfo`, 3 s, its own thread) and one credential-less HEAD of the model's
+    API (ANY HTTP status is up): in a live login their failure is "network trouble" — said (`health`, the health feed),
+    nothing restarted. A daemon whose login is not live restarts no kept agent (`waiting: login`). `daemon status`:
+    `login: live|dead (since …)`; doctor's "live login" row, and an "older login" row naming Dozable's own programs and
+    Claude Code's background host started before the running WindowServer (`StrandedProcesses`; not looked at in a test).
+    Each automatic restart's note says what it lost (`lostWords`: the turn in progress, the child programs with their
+    listening ports from the keeper's 15 s tick — `ChildProgram` —, anything scheduled inside its session).
   - **The seams** (`Launchctl.swift`): `Launchctl` is `/bin/launchctl`, or `DOZ_TEST_LAUNCHCTL` in a test run;
-    `LaunchAgentsFolder` is the real folder, or `DOZ_TEST_LAUNCH_AGENTS_DIR`; `DOZ_TEST_BOOT_TIME` stands in for the boot.
+    `LaunchAgentsFolder` is the real folder, or `DOZ_TEST_LAUNCH_AGENTS_DIR`; `DOZ_TEST_BOOT_TIME` stands in for the boot;
+    790b: `DOZ_TEST_LOGIN_SESSION` (the asid; with it `managername` asks the launchctl seam — the fake answers
+    `FAKE_LAUNCHCTL_MANAGERNAME`, `fail` = exit 6), `DOZ_TEST_HEALTH_USER=fail`, `DOZ_TEST_HEALTH_DNS=ok|fail`,
+    `DOZ_TEST_HEALTH_API` (a loopback URL), `DOZ_TEST_HEALTH_INTERVAL`; a guarded run without them looks at nothing of the
+    real login (no asid, live).
     `TestSafety` STOPS a guarded process that would run the real launchctl or touch the real folder; a LOOK with no seam
     (`forLooking`) looks at nothing. The Makefile sets a scratch folder and `Scripts/launchctl-refuse.sh` for every test
     target; `make test-cli-daemon` (`CLIDaemonSuite`, `Scripts/fake-launchctl.py`: records argv, keeps a state, runs a
-    kickstarted job without `DOZ_TEST_KEYCHAIN_LOCKED`) checks rows 1–12. Uninstall and nuke boot out and remove THIS
+    kickstarted job without `DOZ_TEST_KEYCHAIN_LOCKED`) checks rows 1–13 (13: a simulated dead login — `CLIDaemonLoginRows.swift`). Uninstall and nuke boot out and remove THIS
     store's item (listed in what they remove) and list other stores' read-only.
 - **A daemon stop shows its progress** (`HostStop.swift`): `host-stop` streams, per sandbox, a
   `started` "hibernating X" and a `step` "hibernated X (snapshot …)" / `failed` (why + "shut down

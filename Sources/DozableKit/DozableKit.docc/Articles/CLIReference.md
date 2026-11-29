@@ -211,6 +211,8 @@ doz builder start [--yes]      # container system start --enable-kernel-install 
 | `run @mac [--fenced] [--keychain] [--read DIR]… [--write DIR]… [--permissions P] [--local-port N]… [--agent-config private\|shared] [--github read\|push] [--ssh-agent] [--xcode \| --simulator] [--dry-run] -- CMD` · `--unfenced` | A session on this Mac, fenced by default (the setting `mac.fence`, `on`): it reads and writes only its folder (`--folder DIR`; default: the one you are in) and its own temp and caches, reads your tools but not your secrets or other folders, has no Keychain unless `--keychain`, and reaches the network only through Dozable's proxy by its permissions; `--read`/`--write` add a folder (never your home, `~/.ssh`, `~/.config`, `~/Library` or the store). `--unfenced` is no isolation, as before; a session keeps its mode when restarted. `--dry-run` says what it could do. |
 | `sessions @mac --transcripts SESSION [--export DIR]` | Its conversations: a fenced one's archived and carried-back copies, an unfenced one's recorded ones (each `/clear` or `/resume` adds one). `--export` copies exactly those into a new or empty folder with `manifest.json` (each file's source and the sha256 of the original and the copy), never following a link, every file swept for chat tokens. No daemon needed. |
 | `sessions @mac --forget-ended [--dry-run] [--yes]` · `--forget SESSION` | Forget ended and gone sessions on this Mac (asked once): each one's conversations carried back first; never a running session or a workspace's (kept, with why); a gone one can no longer be restarted. `--dry-run` says what would go, with no daemon. A second run forgets nothing. `--forget SESSION --discard-transcripts` also removes its conversations — each only while it is the copy a closed run's verified archive holds (a finished workspace's session too: it starts fresh on wake); a changed one is kept, with why. |
+| `sessions consent @mac SESSION --start-at-login` · `sessions consent ls` · `sessions consent revoke @mac SESSION`; `bot consent WORKSPACE/AGENT --start-at-login` · `bot consent ls` · `bot consent revoke WORKSPACE/AGENT` | Standing consent: a kept agent with No fence whose command bypasses its permissions starts by itself — at login, after a lost login — only with it. Given only at a terminal on this Mac, the agent's name typed (refused off a terminal or over ssh; never `--yes`, an environment value or a space file), or with the Start at login switch in this Mac's own browser. It covers every start Dozable makes by itself — the keeper's restart after a death too (without one it is not restarted: "stopped: restarting it needs your consent (…)") —; your own start still confirms. It is for the command's program, permission mode, model, folder and fence — a change to any voids it; its conversation id, `--resume` and display name are not part of it. Without one the agent waits: `sessions @mac` says "start at login needs your consent" (`--json`: `keep.waiting` `consent`, `consentNeeded`, `consent`). Kept in `<store>/consents.json`. |
+| `run @mac --keep …` · `sessions keep @mac SESSION` · `sessions unkeep @mac SESSION` | Keep an agent on this Mac running: Dozable restarts its program when it exits or dies — quitting it (`/exit`) included — and never when it is quiet. After 2 s, then 10 s, 60 s and 300 s for quick deaths in a row (a run of 10 minutes starts the count again); a sixth quick death stops it ("stopped restarting after 5 restarts in N min"), and `sessions restart` starts it again. `sessions end` ends it with no restart ("it stays kept"); `unkeep` stops keeping it. A kept agent keeps the daemon running, and turns on the login item's rule (`daemon login-item on`). `--keep` with `-e` is refused: a restart never has an `-e` value. A command that can't start (the same non-zero exit twice, each within 5 s of its start) stops at once: "stopped: it can't start …", with its last line (`keep.lastLine`). An agent in no workspace that stops, or waits for your consent, and each restart with what it lost, are in `daemon status --json` `needsYou`. A workspace's agent too (or `workspace edit W --keep-agent NAME`). `sessions @mac` shows `kept · restarted 2× (last 09:02, after exit 137)`; `--json`: `keep` {state — `kept`, `restarting`, `stopped-restarting`, `waiting`, `ended-by-you` —, total, lastExit, lastExitAt, lastRestartAt, lastRestartBy, nextAt, stoppedWhy}. An older daemon refuses a keep (version) rather than not keeping. |
 | `sessions resume @mac SESSION` · `sessions @mac --quarantine SESSION` | A fenced session that changed a git config in a way it may not (a hook path, an fsmonitor, a pager, an unknown key) is stopped at once and the change taken out: `--quarantine` shows what was taken out; `resume` continues it (refused while such a change is there again). |
 | `ls` · `inspect NAME` | Every sandbox: image, phase, RAM held, disk, sessions, network · everything as JSON. |
 
@@ -666,9 +668,10 @@ sandboxes created from now on; existing ones keep theirs, and a wake keeps its s
 doz daemon [--foreground] [--idle-timeout MIN]   # run it by hand
 doz daemon stop                                    # hibernates everything running (a line each, then a summary), then exits
 doz daemon restart                                 # stop it (sandboxes hibernate) and start it again — on this doz's build, after an update
-doz daemon status                                  # is one running, and what does it hold? never starts one (no daemon: the store, the hold, the login item)
+doz daemon status                                  # is one running, and what does it hold? never starts one (no daemon: the store, the hold, the login item); login: live|dead (since …)
 doz daemon login-item [status|on|off]              # start the daemon when you log in: ONE login item in ~/Library/LaunchAgents, only with on
 doz daemon upgrade-check                           # after an upgrade: is a daemon of an older build still running?
+doz daemon dismiss ID                              # dismiss a notice of this Mac's Needs you that only informs (daemon status --json: needsYou[].id); one that needs you clears with its cause
 ```
 
 **The login item.** Nothing is written to `~/Library/LaunchAgents` unless you say `on` (the setting
@@ -676,6 +679,16 @@ doz daemon upgrade-check                           # after an upgrade: is a daem
 --login-item` at login and every 15 minutes: it starts the daemon from your desktop session the usual way and exits
 (launchd never runs the daemon itself). `doz daemon stop` keeps it stopped until a doz command or the next login;
 `doz uninstall` and `doz nuke` remove it.
+
+**A lost login.** macOS can end your login without restarting the Mac (WindowServer quitting under memory pressure);
+what ran in it keeps running with no DNS, user lookup or Keychain. `doz daemon status` says `login: dead (since …)`
+(`--json`: `login` live|dead|background, `loginDead`, `loginSession`, `loginSince`, `health`, `oldLoginSessions`) and
+`doctor`'s "live login" row warns, with what to do, and names programs still running from an older login. When you log
+in again, the login item's job asks that daemon to hand over: its sandboxes hibernate, its kept agents are ended to be
+resumed, and a daemon started in your new login resumes each kept agent with its conversation and flags; agents that
+were not kept are listed as left in the old login (`sessions @mac`, `daemon status`), never restarted silently. A hold
+from `doz daemon stop` counts only in the login it was written in. DNS or the model's API failing in a live login is
+network trouble: said, nothing restarted.
 
 **Upgrades.** `brew upgrade doz` (or `make install-cli`) puts the new build next to the running
 one; the daemon keeps running its own copy until `doz daemon stop`, and Homebrew's post-install runs
@@ -1015,6 +1028,7 @@ doz workspace adopt W SANDBOX|@mac/SESSION [--as NAME] [--no-token] [--request-i
 doz workspace release W AGENT                   # loose again
 doz workspace edit W [--prompt-file F] [--add-ref X]… [--remove-ref X]… [--add-folder DIR[:ro]]… [--remove-folder DIR]… [--make-room]
                   [--manager BOT [--manager-isolation fenced|vm|unfenced] | --no-manager] [--if-brief SHA256]
+                  [--keep-agent NAME]… [--no-keep-agent NAME]…   # an agent on this Mac kept running (restarted when it dies), or no longer
 doz workspace edit W --space-file F|- --if-match SHA256   # save over the space file it was made from, only if it is still the one you read; never applied (up applies it)
 doz workspace edit W --addendum TEXT [--run RUN]  # add TEXT to the work description directly — no proposal, no Ask
 doz workspace log W [--since T]                 # what happened and who did it (T: ISO 8601, or 30m, 2h, 3d)
@@ -1186,7 +1200,8 @@ manager, `start` posts the brief and you drive. `doz bot ls` shows what each bot
 
 ```bash
 doz worker add W [NAME] --task "…" [--agent claude-code|codex] [--isolation fenced|vm|unfenced] [--sandbox X] [--session S]
-               [--cpus N --memory M] [--from-bot BOT] [--room LABEL]… [--allow-tool T]… [--dry-run] [--request-id ID]
+               [--cpus N --memory M] [--from-bot BOT] [--room LABEL]… [--allow-tool T]… [--keep] [--dry-run] [--request-id ID]
+               # --keep: its program on this Mac is restarted when it dies, never when it is quiet (not with --isolation sandbox)
 doz worker ls W [--all] [--json]                # NAME  ROLE  LIFETIME  BOT  PLACE  ISOLATION  CONTROL  NETWORK  STATE  TASK — every agent
 doz worker end W NAME [--rm]                    # its session (or its own sandbox) ends; the run's identity leaves chat, a lasting one is kept
 doz worker reset W NAME [--yes]                 # a lasting identity's kept memory cleared (refused while its session runs)

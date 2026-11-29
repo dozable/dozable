@@ -152,6 +152,14 @@ public enum WebExposure {
     /// restarted. Another computer is shown the command instead; its attempt is one audit line.
     public static func decideMacForgetAction(_ who: Principal) -> WebRejection? { who.isRemote ? .macOnlySessions : nil }
 
+    /// 790a: an agent on this Mac kept running, or no longer (`agent-keep`) for `who`: this Mac's own browser only, whatever
+    /// `serve.mac_sessions` says — a kept agent is started again with nobody there.
+    public static func decideMacKeepAction(_ who: Principal) -> WebRejection? { who.isRemote ? .macOnlyKeep : nil }
+
+    /// 790b: a standing consent given or revoked (`agent-consent`) for `who`: this Mac's own browser only, whatever
+    /// `serve.mac_sessions` says — it lets an agent with No fence start by itself, as you.
+    public static func decideMacConsentAction(_ who: Principal) -> WebRejection? { who.isRemote ? .macOnlyConsent : nil }
+
     /// 683 M5: a conversation exported (its whole text) — another computer only with `serve.mac_sessions = interactive`
     /// (watching shows screens, never a session's history).
     public static func decideMacExport(_ who: Principal, _ allowed: MacSessions) -> WebRejection? { decideMacAction(who, allowed) }
