@@ -1377,6 +1377,11 @@ public struct SessionRow: Codable, Equatable, Sendable {
     /// 790b: when a consent is needed — the one plain line the person agrees to, and the command's hash it is for (`ifCommand`).
     public var consentQuestion: String? = nil
     public var consentCommand: String? = nil
+    /// 790c (F6): what says it is bypassed when its command does not ("bypass: from its settings" / "… its screen").
+    public var bypassFrom: String? = nil
+    /// 790c: what its screen says, as marks ("login expires in 3 days", "asks whether to trust its folder", "Remote
+    /// Control turned back on 09:02", "waiting for you: …"). nil: none, or not a Claude Code agent.
+    public var claudeMarks: [String]? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name

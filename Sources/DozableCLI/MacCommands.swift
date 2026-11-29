@@ -90,6 +90,8 @@ enum MacCLI {
             if !s.ended, f.network == "waiting (no daemon)" { t += " · network waiting (no daemon)" }
         } else if !s.ended { t += " · no isolation" }
         if s.bypassed == true { t += " · " + (s.fence != nil ? "permissions bypassed — fenced" : MacPlace.bypassedMark) }
+        if let b = s.bypassFrom { t += " (\(b))" }                    // 790c (F6)
+        for m in s.claudeMarks ?? [] { t += " · " + m }                // 790c
         if let k = s.keep { t += " · " + k.words() }          // 790a
         // 790b: left in an older login; a kept No-fence bypass agent's standing consent.
         if s.oldLogin == true { t += " · left in the old login (restart it)" }

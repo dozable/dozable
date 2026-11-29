@@ -1,0 +1,9 @@
+⏺ Reading the tests
+
+✻ Pondering… (42s · ↓ 1.2k tokens · esc to interrupt)
+
+───────────────────────────────────────────────────────────────────────── agent ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  project │ ⎇ main │ Opus 5.5 │ Ctx: 4% │ Usage: 0% ┃░░░░░░░░░ → Reset: 04:50…
+  ⏵⏵ accept edits on (shift+tab to cycle)

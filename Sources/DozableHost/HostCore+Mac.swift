@@ -693,17 +693,27 @@ extension HostCore {
         // 790b: a holder still in an older login than this daemon's; a kept agent's standing consent (when it needs one).
         let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
         let loginRecs = mac.records().sessions
-        let consents = rows.contains { $0.consentNeeded == true } ? StartConsent.read(store) : StartConsent.File()
+        let consents = StartConsent.read(store)
         for i in rows.indices {
             let s = rows[i].name
             if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
                loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
-            if rows[i].consentNeeded == true, let rec = loginRecs[s] {
-                let subject = consentSubject(session: s)
-                rows[i].consent = consents.consents.last { $0.subject == subject }
-                let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil)
-                rows[i].consentQuestion = StartConsent.question(subject.hasPrefix(MacPlace.name + "/") ? s : String(subject.split(separator: "/").last ?? ""), cmd)
-                rows[i].consentCommand = cmd.sha256
+            // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
+            if let rec = loginRecs[s], rec.keep != nil {
+                let (needed, cmd, eff) = consentFacts(rec)
+                rows[i].consentNeeded = needed ? true : nil
+                if eff.bypass { rows[i].bypassed = true; rows[i].bypassFrom = eff.from == "command" ? nil : eff.words }
+                if needed {
+                    let subject = consentSubject(session: s)
+                    rows[i].consent = consents.consents.last { $0.subject == subject }
+                    rows[i].consentQuestion = StartConsent.question(subject.hasPrefix(MacPlace.name + "/") ? s : String(subject.split(separator: "/").last ?? ""), cmd)
+                    rows[i].consentCommand = cmd.sha256
+                }
+            }
+            if !rows[i].ended, let w = claudeWatch[s], !w.marks.isEmpty { rows[i].claudeMarks = w.marks }
+            if let rec = loginRecs[s], rec.keep == nil, !rows[i].ended {
+                let eff = effectiveMode(rec)
+                if eff.bypass, eff.from != "command" { rows[i].bypassed = true; rows[i].bypassFrom = eff.words }
             }
         }
         for i in rows.indices where rows[i].ended {

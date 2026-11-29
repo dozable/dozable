@@ -31,6 +31,9 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     /// 790b: the login its holder was started in — the daemon's audit session id at the open (`LoginGeneration`; a holder
     /// inherits it). nil: not known (a guarded run without its seam; every record before 790b).
     public var loginSession: Int32? = nil
+    /// 790c (F6): what else says its permissions are bypassed when its argv does not: `settings` (Claude's own settings)
+    /// or `screen` (its footer said "bypass permissions on"). nil: nothing, or its argv says so. Additive.
+    public var bypassFrom: String? = nil
 }
 
 extension MacSessionRecord {

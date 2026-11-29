@@ -126,6 +126,7 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
             switch waiting {
             case "consent": t = "kept · " + (waitingWhy ?? "start at login needs your consent")
             case "login": t = "kept · waiting for a daemon from your login"
+            case "account": t = "kept · " + (waitingWhy ?? "waiting for you: its account")
             default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
             }
         case "ended-by-you": t = "kept · ended by you (not restarted until you start it)"

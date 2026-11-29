@@ -161,9 +161,8 @@ extension HostCore {
         guard !readOnly, !handingOver, let rec = mac.records().sessions[s], let k = rec.keep else { return }
         guard keeperBusy.insert(s).inserted else { return }
         defer { keeperBusy.remove(s) }
-        let needed = StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil)
+        let (needed, cmd, _) = consentFacts(rec)
         let subject = consentSubject(session: s)
-        let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil)
         switch StartConsent.check(StartConsent.read(store), subject: subject, command: cmd, needed: needed) {
         case .missing, .voided:
             let why: String
@@ -256,6 +255,19 @@ extension HostCore {
 
     // MARK: standing consent
 
+    /// F6: whether session `rec` needs a consent to start by itself, the command one is for (its EFFECTIVE permission mode),
+    /// and what says it is bypassed.
+    nonisolated func consentFacts(_ rec: MacSessionRecord) -> (needed: Bool, command: StartConsent.Command, effective: ClaudePermissionMode.Effective) {
+        let eff = effectiveMode(rec)
+        let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil, mode: eff.mode)
+        return (rec.fence == nil && eff.bypass, cmd, eff)
+    }
+
+    /// F6: its effective permission mode — its command, Claude's settings (read only), what its screen showed.
+    nonisolated func effectiveMode(_ rec: MacSessionRecord) -> ClaudePermissionMode.Effective {
+        ClaudePermissionMode.effective(argv: rec.argv, workdir: rec.workdir, environment: mac.hostEnvironment, screenBypass: rec.bypassFrom == "screen")
+    }
+
     /// The consent subject of session `s`: its workspace's agent (`W/NAME`), else the loose `@mac/S`.
     nonisolated func consentSubject(session s: String) -> String {
         if let w = workspaces.membership()["mac:" + s], let name = workspaceAgentName(w, session: s) { return StartConsent.subject(workspace: w, agent: name) }
@@ -284,12 +296,13 @@ extension HostCore {
         let c = r.consent ?? ConsentRequest()
         let s = try consentSession(c)
         guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (\(CommandName.current) sessions @mac)") }
-        let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil)
+        let (isNeeded, cmd, eff) = consentFacts(rec)
         if c.preview == true {
             var a = ConsentAnswer(subject: consentSubject(session: s), given: false)
             a.command = cmd
             a.commandSHA256 = cmd.sha256
-            a.needed = StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil)
+            a.needed = isNeeded
+            a.bypassFrom = eff.words
             return a
         }
         guard c.from == "terminal" || c.from == "browser" else {
@@ -299,7 +312,7 @@ extension HostCore {
             throw HostError(.conflict, "its command changed since it was shown — nothing given; look again")
         }
         let subject = consentSubject(session: s)
-        guard StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil) else {
+        guard isNeeded else {
             return ConsentAnswer(subject: subject, given: false, notice: "\(s) needs no consent: it is Fenced, or its command does not bypass its permissions — it starts at login when kept")
         }
         let record = try StartConsent.give(store, subject: subject, command: cmd, by: c.from ?? "terminal")

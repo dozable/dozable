@@ -90,6 +90,7 @@ public final class HostServer: @unchecked Sendable {
     public static func run(store: DozableStore, idleTimeoutMinutes: Double, version: String, launched: Bool = false,
                            restartExtra: [String] = []) async throws -> Never {
         TestSafety.checkStore(store.root)          // 611
+        CommandName.adopt(store)                   // 790c (F4): the name hints print, however it was started
         launchedDetached = launched
         // 678 (the plan's default, owner to confirm): a host a client started inherits that client's background
         // state (a `taskpolicy -b` tool, a background agent worker) — and every wake it runs crawls. A launched host
@@ -223,6 +224,8 @@ public final class HostServer: @unchecked Sendable {
         }
         // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
         Task.detached { await server.core.runHealth() }
+        // 790c: Claude Code agents' screens (Remote Control, account trouble, bypass, marks).
+        Task.detached { await server.core.runClaudeWatch() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
         // are then known to its look at the holders).
         Task.detached { await server.core.ensureStandingWatchers() }

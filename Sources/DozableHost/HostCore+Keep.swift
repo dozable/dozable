@@ -188,7 +188,7 @@ extension HostCore {
     /// every automatic start, the keeper's and the login's).
     func keeperConsentRefusal(_ s: String, _ rec: MacSessionRecord) -> String? {
         StartConsent.keeperRefusal(StartConsent.read(store), subject: consentSubject(session: s), argv: rec.argv, workdir: rec.workdir,
-                                   fenced: rec.fence != nil, command: CommandName.current)
+                                   fenced: rec.fence != nil, command: CommandName.current, effective: effectiveMode(rec))
     }
 
     /// The command that gives `subject` its consent.
@@ -220,6 +220,9 @@ extension HostCore {
             if k.stoppedAt != nil, !out.contains(where: { $0.source == src && $0.kind == "health.stopped-restarting" }) {
                 out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(s) stopped restarting",
                                         text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src))
+            } else if k.waiting == "account", !out.contains(where: { $0.source == src && $0.kind == "account.trouble" }) {
+                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "accounts", kind: "account.trouble", title: "\(s) needs you: its account",
+                                        text: k.waitingWhy ?? "its account needs you", source: src))
             } else if k.waiting == "consent", !out.contains(where: { $0.source == src && $0.kind == "health.waiting-consent" }) {
                 out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "health.waiting-consent", title: "\(s) needs your consent to restart",
                                         text: k.waitingWhy ?? "it needs your consent", source: src))

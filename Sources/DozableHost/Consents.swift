@@ -50,6 +50,13 @@ public enum StartConsent {
     }
 
     /// The normalised command of `argv` run in `workdir`, fenced or not (pure — `ConsentTests`).
+    /// `mode`: its EFFECTIVE permission mode when its command names none (F6: its settings, its screen).
+    public static func normalise(argv: [String], workdir: String, fenced: Bool, mode effective: String?) -> Command {
+        var c = normalise(argv: argv, workdir: workdir, fenced: fenced)
+        if c.permissionMode == nil { c.permissionMode = effective }
+        return c
+    }
+
     public static func normalise(argv: [String], workdir: String, fenced: Bool) -> Command {
         let i = MacPlace.programIndex(argv) ?? 0
         let prog = argv.indices.contains(i) ? argv[i] : (argv.first ?? "")
@@ -168,9 +175,13 @@ public enum StartConsent {
 
     /// 790a-fix: why the KEEPER may not restart this agent by itself (nil: it may) — No fence, its command bypasses its
     /// permissions, and no valid consent (pure — `ConsentTests`). It comes back only once you consent.
-    public static func keeperRefusal(_ file: File, subject: String, argv: [String], workdir: String, fenced: Bool, command: String) -> String? {
-        guard needed(argv: argv, fenced: fenced) else { return nil }
-        switch check(file, subject: subject, command: normalise(argv: argv, workdir: workdir, fenced: fenced), needed: true) {
+    /// `effective`: its effective mode (F6 — its command, its settings, its screen); nil: its command alone.
+    public static func keeperRefusal(_ file: File, subject: String, argv: [String], workdir: String, fenced: Bool, command: String,
+                                     effective: ClaudePermissionMode.Effective? = nil) -> String? {
+        let bypass = effective?.bypass ?? MacPlace.bypassesPermissions(argv)
+        guard !fenced, bypass else { return nil }
+        let cmd = normalise(argv: argv, workdir: workdir, fenced: fenced, mode: effective?.mode)
+        switch check(file, subject: subject, command: cmd, needed: true) {
         case .valid, .notNeeded: return nil
         case .missing: return "stopped: restarting it needs your consent (\(agreeCommand(subject, command: command)))"
         case .voided(let w): return "stopped: restarting it needs your consent again — \(w) (\(agreeCommand(subject, command: command)))"
@@ -195,6 +206,8 @@ public struct ConsentAnswer: Codable, Equatable, Sendable {
     public var command: StartConsent.Command?
     public var commandSHA256: String?
     public var needed: Bool?
+    /// What says its permissions are bypassed ("bypass: from its settings").
+    public var bypassFrom: String?
     public init(subject: String? = nil, given: Bool? = nil, revoked: Bool? = nil, consent: StartConsent.Record? = nil,
                 consents: [StartConsent.Record]? = nil, notice: String? = nil) {
         self.subject = subject; self.given = given; self.revoked = revoked; self.consent = consent; self.consents = consents; self.notice = notice

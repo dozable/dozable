@@ -125,6 +125,8 @@ public actor HostCore {
     var handingOver = false
     var keeperChildren: [String: [ChildProgram]] = [:]
     var keeperWorking: Set<String> = []
+    /// 790c: what each Claude Code agent's screen last said, its marks and its Remote Control nudges (`HostCore+ClaudeWatch`).
+    var claudeWatch: [String: ClaudeWatchState] = [:]
     /// The sessions already said to be left in an older login (once each per daemon).
     var oldLoginNoted: Set<String> = []
     /// The fence's refusals from the system log (`MacFenceDenials`) — one `log stream` while a fenced session lives.
