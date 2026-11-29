@@ -20,6 +20,9 @@ struct KeptAgentFacts: Equatable {
     var claudeLoginGood: Bool?
     /// A kept agent asked for Remote Control.
     var remoteControl: Bool
+    /// F9: kept FENCED Claude agents that bypass by their settings or screen — Claude asks them to accept bypass at every
+    /// start (a fenced home is fresh), and waits.
+    var bypassQuestion: [String] = []
 }
 
 extension Doctor {
@@ -52,6 +55,11 @@ extension Doctor {
                                        + " — a kept agent waits on that question after a restart (Dozable never answers it): open claude there once and answer"))
         } else {
             out.append(DoctorCheck(check: "folder trust", status: .ok, detail: "every kept Claude agent's folder is trusted"))
+        }
+        if !f.bypassQuestion.isEmpty {
+            out.append(DoctorCheck(check: "bypass question", status: .warn,
+                                   detail: f.bypassQuestion.joined(separator: ", ") + (f.bypassQuestion.count == 1 ? " is" : " are")
+                                       + " kept Fenced and bypasses its permissions by its Claude settings: its fenced home is fresh at each start, so Claude asks you to accept bypass permissions every time and the agent waits until you answer in it (Dozable never does)"))
         }
         if f.remoteControl {
             switch f.claudeLoginGood {
@@ -90,6 +98,10 @@ extension Doctor {
         for r in kept where MacPlace.isClaude(r.argv) {
             let p = (projects[r.workdir] as? [String: Any]) ?? (projects[URL(fileURLWithPath: r.workdir).resolvingSymlinksInPath().path] as? [String: Any])
             if p?["hasTrustDialogAccepted"] as? Bool != true { f.untrustedFolders.append(r.workdir) }
+        }
+        for (s, r) in records.sessions.sorted(by: { $0.key < $1.key }) where r.keep != nil && r.keep?.endedByYou == nil && r.fence != nil && MacPlace.isClaude(r.argv) {
+            let eff = ClaudePermissionMode.effective(argv: r.argv, workdir: r.workdir, environment: env, screenBypass: r.bypassFrom == "screen")
+            if eff.bypass, eff.from != "command" { f.bypassQuestion.append(s) }
         }
         if let mac = accounts.first(where: { $0.kind == AccountKind.mac.rawValue }) {
             f.claudeLoginGood = mac.state == "ok"

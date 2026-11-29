@@ -31,7 +31,7 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities-6e33
 import { openMacWizard } from './mac-wizard-a1552b606763ea36.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame-0ff34850eeb22ffb.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
-import { consentLine, keepChip, keepLine, keepSwitch, looseNeedsYouNotice, macNoticesList, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-76df44f52f03624d.js';
+import { consentLine, keepChip, keepLine, keepSwitch, looseNeedsYouNotice, macNoticesList, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-9b77d784087d3351.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace-9c75b45dd6b33990.js';
 import { networkPanel } from './sandbox-network-c03ece1783d69445.js';
 import { canDoHash, placeHash } from '../core/routes-0babfc190b1519e4.js';

@@ -33,7 +33,7 @@ public struct DozStatus: Decodable, Equatable, Sendable {
         public init(kind: String? = nil, title: String? = nil, text: String? = nil) { self.kind = kind; self.title = title; self.text = text }
         /// Whether it needs the person (an information-only notice — a restart, a nudge — does not).
         public var needsPerson: Bool {
-            ["health.stopped-restarting", "health.waiting-consent", "account.trouble"].contains(kind ?? "")
+            ["health.stopped-restarting", "health.waiting-consent", "account.trouble", "claude.question"].contains(kind ?? "")
         }
     }
 

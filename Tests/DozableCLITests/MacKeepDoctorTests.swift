@@ -32,6 +32,16 @@ final class MacKeepDoctorTests: XCTestCase {
         XCTAssertNil(row(Doctor.keptAgentChecks(facts(rc: false)), "Remote Control login"), "no Remote Control asked: no row")
     }
 
+    /// F9: a kept Fenced agent that bypasses by its settings is named: Claude asks it to accept bypass at every start.
+    func testAFencedAgentBypassedBySettingsIsNamed() {
+        var f = facts()
+        XCTAssertNil(row(Doctor.keptAgentChecks(f), "bypass question"))
+        f.bypassQuestion = ["admin"]
+        let r = row(Doctor.keptAgentChecks(f), "bypass question")
+        XCTAssertEqual(r?.status, .warn)
+        XCTAssertTrue(r?.detail.contains("Dozable never does") == true && r?.detail.contains("admin") == true)
+    }
+
     func testNoTokenInAnyLineAndNothingLookedAtInATest() {
         for f in [facts(), facts(sleep: 3, auto: nil, fv: true, untrusted: ["/tmp/y"], login: "expired", good: false)] {
             for r in Doctor.keptAgentChecks(f) {

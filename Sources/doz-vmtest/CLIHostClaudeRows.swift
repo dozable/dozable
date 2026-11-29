@@ -15,6 +15,8 @@ import DozableHost
 //  CW5. the trust question: a mark, nothing typed
 //  CW6. account trouble on screen (kept): waiting for you, in this Mac's Needs you; the error gone: it clears; again, then
 //       killed: not restarted
+//  CW7. F9: Claude's bypass question at its start (kept): waiting for you with why, in this Mac's Needs you, a mark,
+//       nothing typed; answered (its screen moves on): it clears
 let fakeClaudeScreen = #"""
 #!/bin/sh
 exec 3<&0
@@ -122,7 +124,22 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     Thread.sleep(forTimeInterval: 4)
     check(row("cwd")?.ended == true, "CW6 …killed while waiting: not restarted (never retried)")
 
-    for s in ["cwa", "cwb", "cwc", "cwd"] {
+    // CW7
+    r = run("cwe", fixture: "bypass-question", keep: true)
+    check(r.code == 0 && t.waitFor(12) { row("cwe")?.keep?.waiting == "question" },
+          "CW7 Claude's bypass question: a kept agent waits for you (\(row("cwe")?.keep?.waitingWhy ?? "nil"))")
+    check(row("cwe")?.keep?.waitingWhy?.contains("Claude asks you to accept bypass permissions") == true, "CW7 …with why")
+    check((t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "claude.question" && $0.source == "this Mac · cwe" },
+          "CW7 …in this Mac's Needs you")
+    check(row("cwe")?.claudeMarks?.contains { $0.contains("accept bypass permissions") } == true, "CW7 …a mark (\(row("cwe")?.claudeMarks ?? []))")
+    Thread.sleep(forTimeInterval: 2)
+    check(typed("cwe").isEmpty, "CW7 …never answered (\(typed("cwe")))")
+    show("cwe", "idle-bypass")
+    check(t.waitFor(10) { row("cwe")?.keep?.waiting == nil }, "CW7 answered in the agent: it clears")
+    check(t.waitFor(5) { !(t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "claude.question" && $0.source == "this Mac · cwe" } },
+          "CW7 …and leaves Needs you")
+
+    for s in ["cwa", "cwb", "cwc", "cwd", "cwe"] {
         t.run(["sessions", "unkeep", "@mac", s], timeout: 30)
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }

@@ -213,7 +213,9 @@ extension HostCore {
     }
 
     /// A notice that only informs (a restart and what it lost, a Remote Control nudge): dismissible, and it ages out.
-    static func needsYouInformational(_ kind: String) -> Bool { !["health.stopped-restarting", "health.waiting-consent", "account.trouble"].contains(kind) }
+    static func needsYouInformational(_ kind: String) -> Bool {
+        !["health.stopped-restarting", "health.waiting-consent", "account.trouble", "claude.question"].contains(kind)
+    }
 
     /// F7: whether a notice about an agent still holds — it clears when its cause does: unkept, ended by you, a person's
     /// restart, consent given, the agent gone. Information holds while the agent is still kept and not ended.
@@ -226,6 +228,7 @@ extension HostCore {
         case "health.stopped-restarting": return k?.stoppedAt != nil && k?.endedByYou == nil
         case "health.waiting-consent": return k?.waiting == "consent" && k?.endedByYou == nil
         case "account.trouble": return k?.waiting == "account" || (k == nil && claudeWatch[s]?.account != nil)
+        case "claude.question": return k?.waiting == "question" || claudeWatch[s]?.question != nil
         default: return k != nil && k?.endedByYou == nil
         }
     }
@@ -259,6 +262,9 @@ extension HostCore {
                 out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(s) stopped restarting",
                                         text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src,
                                         id: "derived:stopped:" + s))
+            } else if k.waiting == "question", !out.contains(where: { $0.source == src && $0.kind == "claude.question" }) {
+                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "claude.question", title: "\(s) needs you: Claude asks a question",
+                                        text: k.waitingWhy ?? "answer it in the agent", source: src, id: "derived:question:" + s))
             } else if k.waiting == "account", !out.contains(where: { $0.source == src && $0.kind == "account.trouble" }) {
                 out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "accounts", kind: "account.trouble", title: "\(s) needs you: its account",
                                         text: k.waitingWhy ?? "its account needs you", source: src, id: "derived:account:" + s))

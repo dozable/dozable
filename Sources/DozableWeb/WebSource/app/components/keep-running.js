@@ -18,6 +18,7 @@ const WORDS = {
   waiting: 'Waiting for you',
   'waiting-consent': 'Start at login needs your consent',
   'waiting-login': 'Waiting for your login',
+  'waiting-question': 'Waiting for you: a question',
   'ended-by-you': 'Ended by you',
 };
 
@@ -142,6 +143,7 @@ export function oldLoginNotice(rows, o = {}) {
 /// or waiting for your consent. null: nothing.
 export function looseNeedsYouNotice(sessions) {
   const rows = (sessions || []).filter((s) => !s.workspace && s.keep && (s.keep.state === 'stopped-restarting' || s.keep.state === 'waiting'));
+  // (A question Claude asks — the bypass question — says so in waitingWhy: answer it in the agent.)
   if (!rows.length) return null;
   return callout('warn', { compact: true, attrs: { 'data-needs-you': rows.map((s) => s.name).join(' ') },
     title: rows.length === 1 ? rows[0].name + ' needs you' : rows.length + ' agents need you',

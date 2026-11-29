@@ -131,6 +131,11 @@ for the agent.
   is refused. Switching accounts is not trouble. A kept agent then **waits for you** and is not restarted for it: you
   see it on This Mac's page, in the menu bar ("1 agent needs you"), in the room and in `doz daemon status`. It clears by
   itself when the error leaves its screen or this Mac's Claude login is good again, or when you restart it.
+- **Claude's bypass question.** When Claude starts in Bypass Permissions mode it can ask you to accept that ("No, exit /
+  Yes, I accept"). A Fenced agent's home is fresh at each start, so Claude asks it every time. Dozable never answers:
+  a kept agent **waits for you** ("Claude asks you to accept bypass permissions"), shown on This Mac, in the menu bar and
+  in `doz daemon status`, until you answer it in the agent (`doz attach @mac NAME`). `doz doctor` names a kept Fenced
+  agent that will ask.
 - **Marks.** Claude's own question whether to trust a folder, a login that expires in a few days, and Remote Control's
   state are shown beside the agent in `doz sessions @mac` and on its card.
 - **Bypass.** When its footer says "bypass permissions on", or Claude's settings set it, the agent counts as bypassing

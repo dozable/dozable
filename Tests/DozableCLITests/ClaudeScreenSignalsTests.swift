@@ -26,6 +26,18 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertTrue(ClaudeScreenSignals.read(wrapped).idle)
     }
 
+    /// F9: Claude's bypass question at its start — a question (never idle), never account trouble, never answered.
+    func testTheBypassQuestion() throws {
+        let r = try screen("bypass-question")
+        XCTAssertTrue(r.bypassQuestion)
+        XCTAssertEqual(r.question, "Claude asks you to accept bypass permissions")
+        XCTAssertFalse(r.idle)
+        XCTAssertNil(r.accountTrouble)
+        XCTAssertNil(try screen("idle-bypass").question, "the footer alone asks nothing")
+        var rc = r; rc.rcDropped = true
+        XCTAssertEqual(RemoteControlNudge.decide(rc, mode: "reconnect", asked: true, settled: true, history: .init(), now: Date()), .wait("its prompt is not on screen"))
+    }
+
     func testBypassFromTheFooter() throws {
         XCTAssertTrue(try screen("idle-bypass").bypassOn)
         XCTAssertFalse(try screen("working").bypassOn, "accept edits is not bypass")

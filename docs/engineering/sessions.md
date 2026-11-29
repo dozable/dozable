@@ -214,6 +214,11 @@ after the run started (a resumed conversation is slow).
   nothing once its record is gone), one per agent and kind; information is `dismissible` (`needs-you-dismiss`, one
   HostOp; `doz daemon dismiss ID`; `needs-you-dismiss` on the page, this Mac's own browser only) and goes after a day.
   `make test-cli-host` KR13.
+- F9: Claude's bypass question at its start (`Read.bypassQuestion`; fixture `bypass-question`) is never answered: a kept
+  agent's `MacKeep.waiting` `question` with why, a `claude.question` Needs you entry (it needs the person), a mark;
+  cleared when its screen moves on. Doctor's "bypass question" row names a kept Fenced Claude that bypasses by its
+  settings (its fenced home is fresh each start). Carrying the acceptance into the fence is NOT done (the owner's
+  decision). `make test-cli-host` CW7.
 - Marks (`SessionRow.claudeMarks`): waiting for you, login expires in N days, the trust question (never answered),
   Remote Control's state, the last nudge.
 - `make test-cli-host` CW1–CW6 (a fake claude drawing a fixture, recording what is typed).

@@ -11,6 +11,8 @@ struct ClaudeWatchState: Sendable {
     /// The account error its screen shows (nil: none), and the Mac login's state then.
     var account: String?
     var loginLabelAtTrouble: String?
+    /// The question Claude asks on screen (F9: the bypass question) — nil: none.
+    var question: String?
     var lastNudge: Date?
 }
 
@@ -78,6 +80,17 @@ extension HostCore {
                 st.account = nil
                 await claudeAccountCleared(s, why: r.accountTrouble == nil ? "the error left its screen" : "this Mac's Claude login is good again")
             }
+            // F9: a question Claude asks at its start (never answered): a kept agent waits for you.
+            if let q = r.question, st.question == nil {
+                st.question = q
+                await claudeQuestion(s, rec, words: q)
+            } else if st.question != nil, r.question == nil {
+                st.question = nil
+                if mac.records().sessions[s]?.keep?.waiting == "question" {
+                    await mac.updateRecord(s) { $0.keep?.waiting = nil; $0.keep?.waitingWhy = nil }
+                    note(MacPlace.name, "session \(s) on this Mac: its question was answered — kept running again")
+                }
+            }
             // Remote Control.
             let asked = rec.argv.contains { $0 == "--remote-control" || $0.hasPrefix("--remote-control=") }
             switch RemoteControlNudge.decide(r, mode: mode, asked: asked, settled: settled, history: st.nudges, now: now) {
@@ -101,6 +114,7 @@ extension HostCore {
         if let t = st.account { m.append("waiting for you: " + t) }
         if let d = r.loginExpiresInDays { m.append("Claude's login expires in \(d) day\(d == 1 ? "" : "s") — sign in again on the Mac before then") }
         if r.trustPrompt { m.append("asks whether to trust its folder — answer it in the agent (Dozable never does)") }
+        if r.bypassQuestion { m.append("waiting for you: Claude asks you to accept bypass permissions — answer it in the agent (Dozable never does)") }
         if r.rcPolicyOff { m.append("Remote Control turned off by its organisation") }
         else if r.rcDropped { m.append("Remote Control disconnected") }
         else if r.rcUnavailable { m.append("Remote Control did not come back") }
@@ -110,6 +124,18 @@ extension HostCore {
             m.append("Remote Control turned back on \(f.string(from: at))")
         }
         return m
+    }
+
+    /// F9: Claude asks a question at its start: a kept agent waits for you (Dozable never answers); you are told.
+    func claudeQuestion(_ s: String, _ rec: MacSessionRecord, words: String) async {
+        let why = "waiting for you: " + words + " — answer it in the agent"
+        if rec.keep?.active == true {
+            await mac.updateRecord(s) { $0.keep?.waiting = "question"; $0.keep?.waitingWhy = why }
+        }
+        note(MacPlace.name, "session \(s) on this Mac: \(words) — Dozable never answers it")
+        await keeperNeedsYou(s, kind: "claude.question", title: "\(s) needs you: \(words)",
+                             text: "Answer it in the agent (\(CommandName.current) attach @mac \(s)); Dozable never answers it."
+                                 + (rec.fence != nil ? " A Fenced agent's home is fresh at each start, so Claude asks again each time." : ""))
     }
 
     /// An account error on its screen: a kept agent waits for you (never retried); you are told.
