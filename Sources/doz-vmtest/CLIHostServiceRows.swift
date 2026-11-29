@@ -107,6 +107,23 @@ func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, s
     defer { t.env["DOZ_TEST_FENCE_HOME"] = priorFenceHome }
     defer { t.env["DOZ_TEST_SERVICE_TICK"] = nil }
 
+    // M5 (791m): a restart whose folder moved is refused BEFORE anything ends — the agent left running, said in Needs you.
+    let mv = URL(fileURLWithPath: root.path + "-m5").resolvingSymlinksInPath()
+    try? FileManager.default.createDirectory(at: mv, withIntermediateDirectories: true)
+    var m = t.run(["run", "@mac", "-d", "--unfenced", "--keep", "--session", "m5", "--folder", mv.path, "--", "/bin/sleep", "600"], timeout: 60)
+    started("m5")
+    let m5pid = t.json(["sessions", "@mac"], [SessionRow].self)?.first { $0.name == "m5" }?.pid
+    try? FileManager.default.moveItem(at: mv, to: URL(fileURLWithPath: mv.path + "-moved"))
+    m = t.run(["sessions", "restart", "@mac", "m5", "--yes", "-d"], timeout: 30)
+    let after = t.json(["sessions", "@mac"], [SessionRow].self)?.first { $0.name == "m5" }
+    check(m.code != 0 && m.err.contains("is gone (moved or removed): not restarted") && m.err.contains("find-conversation"),
+          "M5 restart with its folder moved: refused, naming find-conversation (\(m.code) \(m.err.prefix(200)))")
+    check(after?.ended == false && after?.pid == m5pid, "M5 …the agent is left running, the same pid (\(m5pid ?? -1) → \(after?.pid ?? -1))")
+    check(t.run(["daemon", "status", "--json"]).out.contains("its folder or conversation is gone"), "M5 …in this Mac's Needs you")
+    t.run(["sessions", "unkeep", "@mac", "m5"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "m5", "--yes"], timeout: 30)
+    try? FileManager.default.removeItem(atPath: mv.path + "-moved")
+
     // S1
     let p1 = freePort()
     var r = t.run(["service", "add", "web", "--mac", "--folder", svc.path, "--port", String(p1), "--health", "http:/",

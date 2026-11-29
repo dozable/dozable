@@ -163,6 +163,11 @@ extension HostCore {
         guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "its record is gone") }
         if let why = rec.fence?.stoppedForGit { throw HostError(.invalid, "it is stopped for a git config change (\(why))") }
         if await mac.isRunning(s) { return }
+        // 791m (M5): its folder and its conversation first — a restart that cannot work is not tried.
+        if let why = macRestartRefusal(s, rec, held: nil, fresh: false) {
+            await keeperNeedsYou(s, kind: "health.conversation-gone", title: "\(keptName(s)): its folder or conversation is gone", text: why)
+            throw HostError(.invalid, why)
+        }
         let ended: String
         if case .ended(let code) = await mac.state(s) { ended = code.map { "exit \($0)" } ?? "ended" } else { ended = "gone" }
         _ = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? TermSize(cols: 80, rows: 24),

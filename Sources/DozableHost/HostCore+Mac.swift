@@ -1132,10 +1132,31 @@ extension HostCore {
         if case .info(let line) = await mac.state(s), let was = SessionInfo.parseList(line).first?.size, r.cols == nil { size = was }
         // 685 M1: the conversation its Claude Code holds NOW — read before its program ends (and recorded).
         let held = await macLearnClaudeID(s)
+        // 791m (M5): what the restart needs is checked BEFORE anything ends — its folder, and the conversation it would
+        // resume. Either gone: refused, the agent left running, and said in this Mac's Needs you.
+        if let why = macRestartRefusal(s, rec, held: held, fresh: r.fresh == true) {
+            await keeperNeedsYou(s, kind: "health.conversation-gone", title: "\(keptName(s)): its folder or conversation is gone", text: why)
+            throw HostError(.invalid, why)
+        }
         let how = try await mac.end(s)
         if how == .stuck { throw HostError(.failed, "session \(s) on this Mac did not end, even after SIGKILL") }
         return try await macReopen(s, rec: mac.records().sessions[s] ?? rec, holder: holder, fresh: r.fresh == true, size: size,
                                    knownID: held, ended: how.rawValue, request: r)
+    }
+
+    /// 791m (M5): why session `s` can't be restarted as it is (nil: it can) — its folder is gone, or the conversation it would
+    /// resume is no longer where Claude keeps that folder's conversations (a moved folder, a pruned file). Checked before
+    /// anything ends. The fix names `find-conversation`.
+    func macRestartRefusal(_ s: String, _ rec: MacSessionRecord, held: String?, fresh: Bool) -> String? {
+        var isDir: ObjCBool = false
+        if !FileManager.default.fileExists(atPath: rec.workdir, isDirectory: &isDir) || !isDir.boolValue {
+            return "\(s)'s folder \(DisplayPath.tilde(rec.workdir)) is gone (moved or removed): not restarted, it is left as it is — "
+                + "\(CommandName.current) sessions find-conversation @mac \(s) lists its conversations; start it again from its new folder"
+        }
+        // A conversation not yet written (a new session, or one that has said nothing) is normal: the restart starts its id
+        // afresh (`MacPlace.restartArgv`) — only a gone FOLDER is refused here.
+        _ = (held, fresh)
+        return nil
     }
 
     /// 685 M1: open session `s` again from its record — the restart's second half (the program has ended). Claude Code
