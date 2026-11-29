@@ -83,8 +83,9 @@ public enum ClaudeScreenSignals {
         r.trustPrompt = l.contains("yes, i trust this folder") || l.contains("do you trust the files in this folder")
         r.bypassOn = l.contains("bypass permissions on")
         // The prompt box: the last `❯` row with a rule above it.
+        // (A rule wider than the terminal wraps: the row above may be a lone "─".)
         if let i = rs.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("❯") }), i > 0,
-           rs[i - 1].contains("──") {
+           rs[i - 1].contains("─") {
             r.promptFound = true
             let after = rs[i].trimmingCharacters(in: .whitespaces).dropFirst().trimmingCharacters(in: .whitespaces)
             // Empty, or Claude's own suggestion (`Try "…"`), shown dimmed in an empty box.

@@ -108,8 +108,33 @@ more, the login item goes again (unless always on keeps it).
 Each Dozable keeps only its own agents: a second Dozable on the same Mac (another store) never restarts, counts or
 touches this one's.
 
+## Watching Claude Code
+
+Dozable reads the bottom of each Claude Code agent's screen on this Mac, and only reads it. It never answers a question
+for the agent.
+
+- **Remote Control.** An agent started with `--remote-control` sometimes loses Remote Control: it does not come back
+  after a restart, or it disconnects (signing in with `/login` in another Claude does that). Dozable then types
+  `/remote-control` into it, but only when its screen is idle: an empty prompt and nothing running. It never types
+  while the agent works, however long the turn, or while you have text in its prompt. It waits a few minutes after a
+  restart first, because a long conversation takes time to resume. It types at most once after each restart, and for a
+  disconnection at most once in 10 minutes and 3 times an hour. Each time is said: "Remote Control turned back on" in
+  the room or on This Mac, and as a mark beside the agent. `doz config set mac.remote_control off` stops the typing;
+  the marks still show.
+- **Account trouble.** Only an error on its screen counts: a login that expired, an account that is spent, a key that
+  is refused. Switching accounts is not trouble. A kept agent then **waits for you** and is not restarted for it: you
+  see it on This Mac's page, in the menu bar ("1 agent needs you"), in the room and in `doz daemon status`. It clears by
+  itself when the error leaves its screen or this Mac's Claude login is good again, or when you restart it.
+- **Marks.** Claude's own question whether to trust a folder, a login that expires in a few days, and Remote Control's
+  state are shown beside the agent in `doz sessions @mac` and on its card.
+- **Bypass.** When its footer says "bypass permissions on", or Claude's settings set it, the agent counts as bypassing
+  its permissions even though its command does not say so: `doz sessions @mac` shows "bypass: from its settings" or
+  "bypass: from its screen", and the consent rule above applies.
+
+`doz doctor` with a kept agent also checks what would stop it coming back by itself: sleep, automatic login, FileVault,
+whether Claude trusts its folder, and this Mac's Claude login for Remote Control.
+
 ## Not in this version
 
 - An agent in a Sandbox is not kept (its `restart:` in a space file is noted, not applied).
-- Reconnecting Remote Control after a restart, and stopping on account trouble, come in a later version. Starting a kept
-  agent at login and replacing one left in a login that has ended: [After a restart or a lost login](46-after-a-restart-or-a-lost-login.md).
+- Starting a kept agent at login and replacing one left in a login that has ended: [After a restart or a lost login](46-after-a-restart-or-a-lost-login.md).

@@ -448,6 +448,7 @@ func cliHostSuite(binary: String) async {
 
     // KR1–KR9 (790a): kept sessions — restarted when they die, never when you ended them; two stores never cross.
     cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+    cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
 
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that
     // would run any other) and a scratch credentials file (DOZ_TEST_CLAUDE_CREDENTIALS_FILE). Never the real `claude -p`.

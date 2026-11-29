@@ -297,6 +297,13 @@ struct Doctor: AsyncParsableCommand {
         out += Self.liveLoginChecks(daemon: daemonStatus, mine: LoginGeneration.state().0,
                                     stranded: StrandedProcesses.look().map { StrandedProcesses.stranded($0.procs, uid: getuid(), windowServerStart: $0.windowServer,
                                                                                                          store: store.root.path, command: CommandName.current) })
+        // 790c: with a kept agent, what would stop it coming back by itself (read only, never a token).
+        let macRecords = MacSessions(store: store, readOnly: true).records()
+        if macRecords.sessions.values.contains(where: { $0.keep != nil }) {
+            let accountRows = daemonStatus == nil ? [] : ((try? HostClient.request(HostRequest(.accountList), store: store, autostart: false))?
+                .result.flatMap { try? $0.decode([AccountRow].self) } ?? [])
+            if let f = Self.keptAgentFacts(records: macRecords, accounts: accountRows) { out += Self.keptAgentChecks(f) }
+        }
         // The chat server the daemon runs (read only: the setting, the supervisor's record, the server's own status).
         out.append(chatDoctorCheck(store))
         out += chatRemoteDoctorChecks(store)

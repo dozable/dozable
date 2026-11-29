@@ -190,6 +190,29 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   `SessionRow.consentNeeded`/`consent`/`consentQuestion`/`consentCommand` feed the dashboard's switch
   (`components/keep-running.js`: `startAtLoginSwitch`, `consentLine`, `oldLoginNotice`).
 
+### Watching Claude Code (790c)
+
+`HostCore+ClaudeWatch` reads each running Claude Code agent's live screen (this store's records only) every 5 s;
+`ClaudeScreenSignals` (pure) reads its bottom 15 rows, joined so a wrapped phrase still matches (fixtures:
+`Tests/Fixtures/claude-screens/`, Claude Code 2.1.332, with its README). Idle is the screen alone: an empty prompt box (or
+Claude's dimmed suggestion) with no spinner — never time since output. Nothing is judged until `claudeWatchGrace` (180 s)
+after the run started (a resumed conversation is slow).
+
+- `/remote-control` is typed through `feedType` only by `RemoteControlNudge.decide` (pure; the table in
+  `ClaudeScreenSignalsTests`): `mac.remote_control` reconnect, the agent's command has `--remote-control`, its screen says
+  dropped (`Remote Control disconnected`, the device switched account at `/login`) or unavailable after a restart, no
+  account trouble, idle. Unavailable: once per run; dropped: once in 10 min, 3 an hour. Each send is a note and a notice
+  (the health feed, or this Mac's Needs you for an agent in no workspace) and a mark.
+- Account trouble is an error on screen only: a kept agent's `MacKeep.waiting` `account` (never retried — not active),
+  `account.trouble` in this Mac's Needs you and the accounts feed; cleared when the error leaves the screen, the Mac's
+  login (`LoginWatcher` `mac`) turns `ok`, or a person restarts it.
+- F6: the footer's "bypass permissions on" → `MacSessionRecord.bypassFrom` (`settings` when Claude's settings set it, else
+  `screen`); `ClaudePermissionMode.effective` (command → settings local/project/user, read only, no link → screen) decides
+  bypass for consent, and the consent's command carries the effective mode.
+- Marks (`SessionRow.claudeMarks`): waiting for you, login expires in N days, the trust question (never answered),
+  Remote Control's state, the last nudge.
+- `make test-cli-host` CW1–CW6 (a fake claude drawing a fixture, recording what is typed).
+
 ### Fenced sessions on this Mac (`doz run @mac --fenced`)
 
 `MacFence.swift` (the request, the record, the grants), `MacFencePaths.swift` (refusals, the home's read allowlist),

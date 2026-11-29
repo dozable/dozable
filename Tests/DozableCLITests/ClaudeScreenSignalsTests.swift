@@ -21,6 +21,9 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertTrue(w.working)
         XCTAssertFalse(w.idle, "a spinner is a turn under way, however long")
         XCTAssertFalse(try screen("trust").idle, "a question is not idle")
+        // A rule wider than the terminal wraps (seen live): the row above the prompt is a lone "─".
+        let wrapped = "⏺ done\n\n" + String(repeating: "─", count: 80) + "\n─\n❯ \n" + String(repeating: "─", count: 80) + "\n  footer\n"
+        XCTAssertTrue(ClaudeScreenSignals.read(wrapped).idle)
     }
 
     func testBypassFromTheFooter() throws {
