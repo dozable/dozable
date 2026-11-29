@@ -261,6 +261,13 @@
 # (write | off; flag doz run @mac --clipboard; applies to sessions opened from now on)
 # clipboard = "write"
 
+# When a Claude Code agent on this Mac started with Remote Control shows it is off or
+# disconnected, Dozable types /remote-control into it once it is idle (an empty prompt and nothing
+# running), each time said: once after a restart, and at most once in 10 minutes and 3 times an
+# hour for a dropped one (reconnect, off). Never while it works or holds unsent input.
+# (reconnect | off; applies at once (the UI re-reads it))
+# remote_control = "reconnect"
+
 # Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a
 # free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server
 # to this Mac's loopback: one that listens on every address is reachable from your network too
