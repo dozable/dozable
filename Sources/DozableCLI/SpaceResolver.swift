@@ -259,15 +259,40 @@ struct SpaceResolver {
             m[i].value = .array(a.map { v in SpaceDoc.string(v).map { .string(absolute($0)) } ?? v })
             return .object(m)
         }
+        // 791f: a schedule's `prompt_file:` is read here, as the file is now (the daemon opens no file a space file names):
+        // its text goes as `prompt:`. One that can't be read stays, as an absolute path, for the plan to refuse.
+        func schedules(_ x: JValue) -> JValue {
+            guard case .object(var all) = x else { return x }
+            for j in all.indices {
+                guard case .object(var m) = all[j].value, let k = m.firstIndex(where: { $0.key == "prompt_file" }),
+                      let rel = SpaceDoc.string(m[k].value) else { continue }
+                let path = absolute(rel)
+                if let text = promptFileText(path) { m[k] = JMember("prompt", .string(text)) } else { m[k].value = .string(path) }
+                all[j].value = .object(m)
+            }
+            return .object(all)
+        }
         guard case .object(var top) = doc else { return doc }
         for i in top.indices {
             if top[i].key == "brief" { top[i].value = brief(top[i].value) }
+            if top[i].key == "schedules" { top[i].value = schedules(top[i].value) }
             if top[i].key == SpaceDozable.key, case .object(var x) = top[i].value {
                 for j in x.indices where x[j].key == "brief" { x[j].value = brief(x[j].value) }
                 top[i].value = .object(x)
             }
         }
         return .object(top)
+    }
+
+    /// A schedule's prompt file's text: a regular file of yours (never a link), UTF-8, at most 64 KiB, its last newline
+    /// dropped (nil: not that, or empty).
+    static func promptFileText(_ path: String) -> String? {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_uid == getuid(),
+              st.st_size <= SchedulePolicy.maximumPromptFileBytes,
+              let d = FileManager.default.contents(atPath: path), let s = String(data: d, encoding: .utf8) else { return nil }
+        let t = ServicePolicy.envValue(Data(s.utf8))
+        return t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : t
     }
 
     // MARK: YAML → the ordered document and its lines

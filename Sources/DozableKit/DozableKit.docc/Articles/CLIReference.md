@@ -1063,6 +1063,22 @@ doz service pause NAME --for 10m                 # a deploy window: nothing rest
 doz service rm NAME                              # stopped, its tailnet mapping cleared, forgotten
 ```
 
+### Schedules
+
+```
+doz schedule add NAME --in W|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
+                 (--prompt TEXT | --prompt-file FILE) [--quiet-hours 20:00-06:00] [--zone Area/City]
+                                                 # a prompt the daemon types into the agent (a workspace's, or a session on this Mac) when due
+                                                 # and it is idle; sends due while it works collapse to one; quiet hours and --at in its zone
+doz schedule ls [--in W] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
+doz schedule show NAME [--json]                  # one in full, with its last outcomes (delivered, collapsed, skipped-busy, skipped-quiet, agent-down, prompt-missing)
+doz schedule edit NAME [--to A] [--every … | --at …] [--prompt … | --prompt-file …] [--quiet-hours … | --no-quiet-hours] [--zone …]
+                                                 # changed; used at its next send, nothing restarted
+doz schedule pause|resume NAME                   # nothing sent until resumed; a resume starts from now
+doz schedule run-now NAME                        # sent now: quiet hours and a pause do not hold it, the agent being idle does
+doz schedule rm NAME                             # forgotten
+```
+
 `doc W` (`workspace-doc`) answers for every workspace and starts no daemon: a workspace made with `new` or the dashboard's
 wizard has its document generated from its record (`from: record`, `x-dozable.lifetime: standing`) — its brief, folders (the main
 one marked), agents (a manager or a worker from a bot as `external: {bot}`, an adopted session as `external: {session}`,

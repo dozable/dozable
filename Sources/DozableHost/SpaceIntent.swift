@@ -143,6 +143,8 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     public var services: [String] = []
     /// 791e: the owned services `up` adds and starts (the workspace's: `doz service`). Optional (an older plan decodes).
     public var ownedServices: [OwnedService]? = nil
+    /// 791f: the schedules `up` adds or changes (the workspace's: `doz schedule`). Optional (an older plan decodes).
+    public var ownedSchedules: [ScheduleSpec]? = nil
 
     /// 791e: an owned service of the file: its command (a shell line), the folder of `folders:` it runs from, its port (the
     /// first of `ports:`), its health in `doz service` words, Fenced unless `isolation: unfenced` (confirmed at up).
@@ -375,14 +377,29 @@ extension SpaceIntent {
         i.runLifetime = run.isEmpty ? nil : run
         // 791d: space/3.2 keys this version reads and records but does not yet apply — each named, never silently.
         if SpaceDozable.isV32(doc) {
+            // 791f: each schedule, added (or changed) by up — typed into its agent when due and the agent is idle. A
+            // `prompt_file:` is read by the CLI as the file is (its text arrives as `prompt:`); one it could not read stays
+            // a path, refused here (the daemon opens no file a space file names).
             for s in SpaceDoc.members(SpaceDoc.member(doc, "schedules")) where !s.key.hasPrefix("x-") {
-                // G3: its times and quiet hours in their zone (as written, else this Mac's).
-                let zone = SpaceDoc.string(SpaceDoc.member(s.value, "zone")) ?? TimeZone.current.identifier
-                var when = SpaceDoc.string(SpaceDoc.member(s.value, "every")).map { "every \($0)" } ?? SpaceDoc.string(SpaceDoc.member(s.value, "at")).map { "at \($0)" } ?? ""
-                if let q = SpaceDoc.string(SpaceDoc.member(s.value, "quiet")) { when += ", quiet \(q.replacingOccurrences(of: "-", with: "–"))" }
-                when += " \(zone)"
-                let to = SpaceDoc.string(SpaceDoc.member(s.value, "to")) ?? "?"
-                i.notes.append("schedule \(s.key): to \(to), \(when) — schedules are recorded; sending them comes in a later version")
+                let v = s.value
+                var q = ScheduleSpec(name: s.key)
+                q.workspace = i.space
+                q.to = SpaceDoc.string(SpaceDoc.member(v, "to"))
+                q.every = SpaceDoc.string(SpaceDoc.member(v, "every")).flatMap(SpaceDozable.everySeconds)
+                q.at = SpaceDoc.string(SpaceDoc.member(v, "at"))
+                q.prompt = SpaceDoc.string(SpaceDoc.member(v, "prompt"))
+                q.quiet = SpaceDoc.string(SpaceDoc.member(v, "quiet"))
+                q.zone = SpaceDoc.string(SpaceDoc.member(v, "zone"))
+                q.lives = SpaceDozable.lives(v)
+                q.addedBy = "space"
+                if let f = SpaceDoc.string(SpaceDoc.member(v, "prompt_file")) {
+                    i.refusals.append(Refusal(pointer: "/schedules/\(s.key)/prompt_file",
+                                              message: "schedule \(s.key): its prompt_file \(DisplayPath.tilde(f)) could not be read (a UTF-8 file of yours, at most 64 KiB)",
+                                              code: "invalid"))
+                    continue
+                }
+                if (i.ownedSchedules ?? []).isEmpty { i.ownedSchedules = [] }
+                i.ownedSchedules?.append(q)
             }
             for a in model.agents where a.external == nil {
                 guard let d = SpaceDoc.member(a.def, "directs") else { continue }

@@ -190,6 +190,9 @@ public actor HostCore {
     /// TESTS ONLY: a session's look and typing for a critical notice (nil: the daemon's own, through deckhold).
     var feedSessionPortOverride: (any FeedSessionPort)?
     public func setFeedSessionPort(_ p: (any FeedSessionPort)?) { feedSessionPortOverride = p }
+    /// TESTS ONLY (791f): a schedule's look at its agent and its typing (nil: the daemon's own, through deckhold).
+    var schedulePortOverride: (any SchedulePort)?
+    public func setSchedulePort(_ p: (any SchedulePort)?) { schedulePortOverride = p }
     /// The bots' changes, one at a time (the key `bots`) — `HostCore+Bots`.
     let botGate = KeyedGate()
     /// The chat server's participants as the bots change them (the daemon sets it; nil: a bot cannot be changed).
@@ -913,6 +916,10 @@ public actor HostCore {
             return try JSONValue(encoding: await serviceList(r))
         case .serviceAdd, .serviceStart, .serviceStop, .servicePause, .serviceRemove:
             return try JSONValue(encoding: try await serviceAct(r))
+        case .scheduleList:
+            return try JSONValue(encoding: scheduleList(r))
+        case .scheduleAdd, .scheduleEdit, .schedulePause, .scheduleResume, .scheduleRemove, .scheduleRunNow:
+            return try JSONValue(encoding: try await scheduleAct(r))
         case .daemonHandover:
             throw HostError(.invalid, "daemon-handover is answered by a running daemon only (the login item asks it)")
         case .bootLog:

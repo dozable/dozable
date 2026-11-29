@@ -35,7 +35,7 @@ final class Space32Tests: XCTestCase {
         let (problems, model) = r.check()
         XCTAssertEqual(problems.filter(\.isError).map(\.text), [])
         let m = try XCTUnwrap(model)
-        let i = SpaceIntent.compile(m, r.merged, loc0)
+        let i = SpaceIntent.compile(m, r.filled, loc0)
         XCTAssertEqual(i.format, "space/3.2")
         XCTAssertTrue(i.isStanding, "space/3.2 with nothing said lives with the workspace")
         XCTAssertEqual(Set(i.runLifetime ?? []), ["agent:reviewer", "room:team-review", "sandbox:team-scratch"])
@@ -45,8 +45,24 @@ final class Space32Tests: XCTestCase {
         XCTAssertEqual(keeper.keepAtLogin, true, "keep: is first-class")
         XCTAssertTrue(i.risks.contains { $0.setting == "brief.criteria.ci-green.check (runs-commands)" }, "\(i.risks)")
         XCTAssertFalse(i.risks.contains { $0.setting.contains("criteria.notes") }, "a criterion with no check runs nothing")
-        XCTAssertTrue(i.notes.contains("schedule review-loop: to keeper, at :04,:19,:34,:49, quiet 20:00–06:00 Australia/Sydney — schedules are recorded; sending them comes in a later version"), "\(i.notes)")
-        XCTAssertTrue(i.notes.contains { $0.hasPrefix("schedule morning: to keeper, every 1d, quiet 20:00–06:00 \(TimeZone.current.identifier)") }, "the Mac's zone named")
+        // 791f: schedules are added by up — their prompt_file read by the CLI (its text arrives as the prompt).
+        let loop = try XCTUnwrap(i.ownedSchedules?.first { $0.name == "review-loop" })
+        XCTAssertEqual(loop.to, "keeper")
+        XCTAssertEqual(loop.at, ":04,:19,:34,:49")
+        XCTAssertEqual(loop.quiet, "20:00-06:00")
+        XCTAssertEqual(loop.zone, "Australia/Sydney")
+        XCTAssertEqual(loop.prompt, "Review the loop: read the board, then post what moved.")
+        XCTAssertNil(loop.promptFile)
+        let morning = try XCTUnwrap(i.ownedSchedules?.first { $0.name == "morning" })
+        XCTAssertEqual(morning.every, 86400)
+        XCTAssertNil(morning.zone, "this Mac's zone")
+        XCTAssertFalse(i.notes.contains { $0.hasPrefix("schedule ") }, "no longer a later version: \(i.notes)")
+        XCTAssertTrue(i.refusals.isEmpty, "\(i.refusals)")
+        let steps = SpaceUp.plan(i, facts: SpaceFacts(known: true, home: "/Users/ada", projectsDir: "/Users/ada/doz-workspaces", owner: "ada"),
+                                 specSHA: "x", sources: []).steps.filter { $0.kind == "schedule" }
+        XCTAssertEqual(steps.map(\.subject), ["schedule morning", "schedule review-loop"])
+        XCTAssertEqual(steps.last?.text, "send the schedule review-loop to keeper at :04,:19,:34,:49, quiet 20:00–06:00 Australia/Sydney; typed only when it is idle")
+        XCTAssertTrue(steps.first?.text.contains("\(TimeZone.current.identifier) (this Mac's)") == true, "the Mac's zone named")
         XCTAssertTrue(i.notes.contains { $0.hasPrefix("agent keeper: directs builder, reviewer — recorded") })
         XCTAssertFalse(i.notes.contains { $0.contains("comes in a later version") && $0.contains("at_login") }, "start at login is applied (790b)")
         for said in ["agent_defaults.instructions is recorded", "brief.criteria is recorded"] {
@@ -58,6 +74,27 @@ final class Space32Tests: XCTestCase {
         XCTAssertFalse(i.notes.contains { $0.contains("home: is recorded") || $0.contains("folders: is recorded") }, "\(i.notes)")
         XCTAssertEqual(i.places?.map(\.name).prefix(2), ["lab", "scratch"], "the first-class places: are the places")
         XCTAssertTrue(SpaceDozable.deprecatedUses(r.merged).isEmpty, "\(SpaceDozable.deprecatedUses(r.merged))")
+    }
+
+    /// 791f: a prompt_file the CLI could not read stays a path — the plan refuses it (the daemon opens no file a space names).
+    func testAScheduleWhosePromptFileCannotBeReadIsRefused() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("doz-s32-\(getpid())-\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try "brief\n".write(to: dir.appendingPathComponent("B.md"), atomically: true, encoding: .utf8)
+        let yaml = Self.head + """
+        agents:
+          lead: { kind: claude-code, prompt: x }
+        schedules:
+          loop: { to: lead, every: 15m, prompt_file: nowhere.md }
+        """
+        try yaml.write(to: dir.appendingPathComponent("app.workspace.yaml"), atomically: true, encoding: .utf8)
+        let r = SpaceResolver().resolve(dir.appendingPathComponent("app.workspace.yaml").path)
+        let (problems, model) = r.check()
+        XCTAssertEqual(problems.filter(\.isError).map(\.text), [])
+        let i = SpaceIntent.compile(try XCTUnwrap(model), r.filled, loc0)
+        XCTAssertTrue(i.refusals.contains { $0.message.hasPrefix("schedule loop: its prompt_file ") && $0.message.contains("nowhere.md could not be read") }, "\(i.refusals)")
+        XCTAssertNil(i.ownedSchedules)
     }
 
     func plan(_ yaml: String, owner: String = "ada") -> SpacePlan {
