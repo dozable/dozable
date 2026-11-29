@@ -47,7 +47,9 @@ public enum HostSessionKind {
         // A guarded run never looks at the real Mac's login, so its session is no reason to warn.
         if TestSafety.guarded(env) { return nil }
         let a = current(environment: env)
-        guard lockedReason(a) != nil else { return nil }
+        guard let first = lockedReason(a) else { return nil }
+        // A test run (DOZ_TEST_REAL_MAC included) never asks launchd or the Keychain: the first look stands.
+        if TestSafety.testRun(env) { return first }
         return decide(a, login: LoginGeneration.state(environment: env).0, keychainUnlocked: loginKeychainUnlocked())
     }
 
