@@ -169,6 +169,8 @@ public final class HostServer: @unchecked Sendable {
         // 653: the recipes that are not Dozable's (yours, the community catalogues) — chosen at this start too.
         if let x = RecipeExtras.describe() { HostLog.line("recipes not Dozable's: \(x)") }
         await server.core.load()
+        // 790b: this daemon's login, looked at before the keeper's first tick (a daemon in a dead login starts nothing).
+        _ = await server.core.lookAtLogin()
         // The workspaces make their rooms in the chat server this daemon runs, as you.
         await server.core.setWorkspaceChat(OwnerWorkspaceChat(ready: { [weak server] in
             guard let server, ChatSettingsView.read().enabled else { return .off }

@@ -16,6 +16,8 @@ It records every call (one line of argv in $FAKE_LAUNCHCTL_LOG) and keeps launch
                              says its agent is registered ($DOZ_TEST_LOGIN_ITEM_STATE: {"agent": "enabled"}) — what a real
                              registration would have loaded
   print-disabled gui/UID     the "disabled services" block from "disabled"
+  managername                $FAKE_LAUNCHCTL_MANAGERNAME (default Aqua: a live GUI login); `fail` answers as a process left
+                             in a login that has ended does — "Could not get manager name." and exit 6
 
 The suite edits the state file itself to stand in for the menu bar app's job or a switched-off item.
 """
@@ -139,6 +141,13 @@ elif verb == "print" and len(args) == 2:
         for a in argv:
             print("\t\t%s" % a)
         print("\t}\n}")
+elif verb == "managername" and len(args) == 1:
+    v = os.environ.get("FAKE_LAUNCHCTL_MANAGERNAME", "Aqua")
+    if v == "fail":
+        sys.stderr.write("Could not get manager name.\n")
+        code = 6
+    else:
+        print(v)
 elif verb == "print-disabled" and len(args) == 2:
     print("disabled services = {")
     for label in state["disabled"]:

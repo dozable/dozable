@@ -36,7 +36,7 @@ sleep 600
 /// conversation it holds as Claude does (`<sessions>/<its pid>.json`, unless its folder has `no-pidfile`), writes a
 /// transcript for `--session-id X` (it talked), says how it was started and waits. `@PROJECTS@`/`@SESSIONS@`: the suite's
 /// scratch folders (never `$HOME`).
-private let fakeClaude = #"""
+let fakeClaude = #"""
 #!/bin/sh
 P='@PROJECTS@'; S='@SESSIONS@'
 sid=""; res=""; cont=""; fork=""; prev=""

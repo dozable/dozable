@@ -19,6 +19,10 @@
 //   10. `daemon.always_on off` → removed; on again → added. 10b (790a): always_on off with one kept agent (`--keep`) → added;
 //       unkeep → removed.
 //   11. `nuke --yes` and `uninstall --yes` remove only this store's label; another store's and an unrelated agent stay.
+//   13. 790b — a simulated dead login (CLIDaemonLoginRows.swift): status and doctor say it; a consent only on a terminal;
+//       the old login's hold ignored; the job replaces the daemon (new pid, parent 1, the new login); the kept agent with
+//       consent resumed with the same conversation; the one without waits for consent; the one not kept is left in the
+//       old login and listed; another store's daemon is never touched.
 //   12. The menu bar app's job loaded → doz removes its own and never writes one; the app's program gone → doz adds its own.
 //       The same with the job in the shape SMAppService gives it (a program relative to the bundle): owner app while an
 //       installed copy of the app is in its place (a scratch Applications folder), absent once it is deleted.
@@ -299,6 +303,10 @@ func cliDaemonSuite(binary: String) async {
 
     // 9. A Homebrew-shaped layout: the plist runs the opt path; a new keg linked in → the daemon restarts from it.
     await loginItemStablePathChecks(h, binary: binary, base: base, store: store, plist: plist, killDaemon: killDaemon, pidFile: pidFile)
+
+    // 13 (790b). A simulated dead login: the job replaces the survivor; kept agents resume as themselves; the rest are listed.
+    loginItemDeadLoginChecks(h, binary: binary, base: base, store: store, killDaemon: killDaemon, pidFile: pidFile,
+                             runJob: { runJob(extraEnv: $0) }, jobLog: jobLog, started: { fenced.append($0) })
 
     // 11. nuke and uninstall remove only this label.
     killDaemon()
