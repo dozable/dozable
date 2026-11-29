@@ -23,6 +23,13 @@ struct SessionsKeep: AsyncParsableCommand {
         guard MacPlace.isPlace(name) else {
             throw fail(HostError(.usage, "only a session on this Mac is kept running in this version — \(CommandName.current) sessions \(keep ? "keep" : "unkeep") @mac SESSION"), g)
         }
+        if let v = try AgentHealthRelay.act(keep ? "keep" : "unkeep", session: session, g) {
+            let got = try decode(v, SessionKept.self, g)
+            if g.json { Out.json(got); return }
+            Out.stdout("session \(session) on this Mac is \(got.kept ? "kept running" : "no longer kept running")\n")
+            if let n = got.notice { Out.stdout("\(n)\n") }
+            return
+        }
         var r = HostRequest(.sessionKeep, name: name)
         r.session = session
         r.keep = keep

@@ -46,28 +46,11 @@ After a restart, the login item starts Dozable when you log in, and Dozable star
 same folder, same command, same conversation. Agents that were not kept stay ended: `doz sessions restart @mac NAME`
 starts one.
 
-## Start at login: your consent, once
+## Start at login: keeping is consenting
 
-A kept agent with **No fence** whose own command bypasses its permissions (`--permission-mode bypassPermissions`,
-`--dangerously-skip-permissions`) acts as you, unwatched. Dozable starts one by itself only with your standing consent:
-
-```bash
-doz sessions consent @mac admin --start-at-login      # a kept agent on this Mac; you type its name to agree
-doz bot consent team/manager --start-at-login         # a workspace's agent
-doz sessions consent ls                               # every consent
-doz sessions consent revoke @mac admin                # take it away
-```
-
-- You give it only **at a terminal on this Mac** (typing the agent's name), or with the agent's **Start at login**
-  switch in this Mac's own browser. Never from an environment value, a space file or another computer.
-- It covers every start Dozable makes by itself: the restart after a crash, at login, and after a lost login. Without
-  it such an agent is not restarted ("stopped: restarting it needs your consent"). When you start the agent yourself,
-  you are asked as always.
-- It is for the agent's program, permission mode, model, folder and fence. A change to any of these voids it. Its
-  conversation, a resume and its display name are not part of it, so a resumed Claude keeps its consent.
-
-Without a consent the agent is not started; its page and `doz sessions @mac` say **start at login needs your consent**.
-Giving it then starts the agent at once. A Fenced agent, or one that does not bypass its permissions, needs none.
+A kept agent starts again when you log in, with no second step, including one with **No fence** whose command bypasses
+its permissions. Keeping it was the consent. Who may keep such an agent, what clears "kept", and how to see what agents
+did for you: [Keep an agent running](45-keep-an-agent-running.md), "Keeping is consenting".
 
 ## What a restart loses
 

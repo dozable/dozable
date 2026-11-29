@@ -115,6 +115,7 @@ extension HostCore {
         if let d = r.loginExpiresInDays { m.append("Claude's login expires in \(d) day\(d == 1 ? "" : "s") — sign in again on the Mac before then") }
         if r.trustPrompt { m.append("asks whether to trust its folder — answer it in the agent (Dozable never does)") }
         if r.bypassQuestion { m.append("waiting for you: Claude asks you to accept bypass permissions — answer it in the agent (Dozable never does)") }
+        if r.securityNotes { m.append("waiting for you: Claude shows its first-run security notes — press Enter in the agent (Dozable never does)") }
         if r.rcPolicyOff { m.append("Remote Control turned off by its organisation") }
         else if r.rcDropped { m.append("Remote Control disconnected") }
         else if r.rcUnavailable { m.append("Remote Control did not come back") }

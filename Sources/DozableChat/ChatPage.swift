@@ -233,6 +233,9 @@ public struct ChatPageHandler: Sendable {
         r("POST", "/agent/proposals", "proposal-make"),
         r("POST", "/agent/proposals/{id}/decide", "proposal-decide"),
         r("POST", "/agent/addenda", "addendum-add"),
+        // 791m: an agent's health — read (GET) and acted on (POST) by its manager's token, `agent.health` decided by the daemon.
+        r("GET", "/agent/health", "health-read"),
+        r("POST", "/agent/health", "health-act"),
         r("GET", "/api/asks", "asks"),
         r("POST", "/api/files", "upload"),
         r("GET", "/files/{id}/{name}", "file"),
@@ -297,7 +300,7 @@ public struct ChatPageHandler: Sendable {
             if let refusal = pageCaller(r, "changing a room's app") { return refusal }
             return .jsonError(501, "this call is not available on this server yet")
         case "register", "unregister", "send", "ack", "receive", "notices": return agent(name, r)
-        case "journal-read", "journal-add", "journal-wait", "proposal-make", "proposal-decide", "addendum-add": return agentRelay(name, vars, r)
+        case "journal-read", "journal-add", "journal-wait", "proposal-make", "proposal-decide", "addendum-add", "health-read", "health-act": return agentRelay(name, vars, r)
         default: return .jsonError(501, "this call is not available on this server yet")
         }
     }

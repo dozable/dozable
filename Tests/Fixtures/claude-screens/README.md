@@ -10,7 +10,7 @@ Two kinds of fixture. None was made by changing a real login, an account or `~/.
   `unsent-input`, `done-idle` and the footer of every file.
 - **From its strings.** The message text appears as written in that version's own string table, laid out as Claude Code
   lays out a line above its prompt box. These are `rc-disconnected`, `rc-device-switched`, `rc-unavailable`,
-  `rc-policy`, `login-expires`, `auth-expired` (and `-wrapped`), `oauth-failed`, `spent`, `credit`, `trust` and
+  `rc-policy`, `login-expires`, `auth-expired` (and `-wrapped`), `oauth-failed`, `spent`, `credit`, `trust`, `security-notes` (the first-run screen; its numbering and layout are ours) and
   `bypass-question`. The bypass question's two options ("No, exit", "Yes, I accept") are put together at runtime, so
   they come from the peer's screen of a fenced Claude, not the string table.
   `working` uses the spinner's shape (a spinner glyph, a gerund with `…`, `esc to interrupt`). No working spinner was

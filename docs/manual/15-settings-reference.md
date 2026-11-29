@@ -171,6 +171,12 @@ This table is generated from `doz config show` and checked against it on every b
 | `mac.remote_control` | `reconnect` | reconnect \| off | at once | — | When a Claude Code agent on this Mac started with Remote Control shows it is off or disconnected, Dozable types /remote-control into it once it is idle (an empty prompt and nothing running), each time said: once after a restart, and at most once in 10 minutes and 3 times an hour for a dropped one (reconnect, off). Never while it works or holds unsent input. |
 | `mac.fence_loopback_listen` | `off` | off \| on | next session | — | Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server to this Mac's loopback: one that listens on every address is reachable from your network too (your firewall decides). The program still cannot connect to its own server from inside (its only way out is Dozable's proxy) — use --local-port N for that. From the next session (or restart). |
 
+### `[trust]`
+
+| key | default | values | applies | overridden by | what it does |
+|---|---|---|---|---|---|
+| `trust.agents_act_as_you` | `true` | boolean | at once | — | Whether an agent that runs as you (No fence, on your own login) counts as you: it may keep agents running — No fence and bypassed ones included — and confirm on your behalf, each recorded as done for you (true). False: it counts as any other agent and keeps only Fenced agents. Only a person changes this. |
+
 ### `[network]`
 
 | key | default | values | applies | overridden by | what it does |

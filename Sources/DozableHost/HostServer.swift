@@ -220,6 +220,7 @@ public final class HostServer: @unchecked Sendable {
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
         Task.detached {
             await server.core.adoptMacSessions()
+            await server.core.foldConsents()
             // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
             await server.core.noteLeftInOldLogin()
         }

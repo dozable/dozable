@@ -190,6 +190,36 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   `SessionRow.consentNeeded`/`consent`/`consentQuestion`/`consentCommand` feed the dashboard's switch
   (`components/keep-running.js`: `startAtLoginSwitch`, `consentLine`, `oldLoginNotice`).
 
+### Keeping is consenting, who acts, and the health verbs (791m)
+
+- **The consent model** (`ActingFor.swift`, `HostCore+Trust.swift`): `acting(r)` is who acts — an agent by its token
+  (`actAs`, the relay) and whether it holds `superadmin` everywhere; a Claude Code tool shell by the CLI's marker
+  (`RequestActor`: `CLAUDECODE=1`, `CLAUDE_CODE_SESSION_ID`, matched to a record's learned conversation for "NAME for
+  you"); else you. The marker is recorded only, never trusted to widen anything. Rule 2 (`ActingFor.keepRefusal`) at
+  `session-keep`, `open-session --keep` and `consent-give`; rule 3 (`ActingFor.raised`, `keepVoidedIfRaised`) before every
+  automatic restart and login start; rule 4 `MacKeep.keptBy`/`keptByAgent`/`keptCommand` (additive); rule 5
+  `trustedRoleRevoked` (`suspendedAt`) and person-only `superadmin`. `<store>/done-for-you.jsonl` (append-only, 0600; an
+  undo is a later line of the same id) is read by `done-for-you`, whose undo is exactly one HostOp (`session-keep` false,
+  `permissions-revoke`). `consents.json` is folded once at a daemon's start (`foldConsents`) and never written.
+  `AgentHealthDriftTests`, `ConsentTests`, `make test-cli-host` KR12, `make test-cli-daemon` 13b/13f/13i.
+- **Re-discovery** (`ClaudeConversations`): a folder's `<projects>/<name>/<id>.jsonl`, read with no link in the path, a
+  regular file of yours, its first and last 64 KiB only, each line parsed alone; `<sessions>/<pid>.json` for who holds
+  what (never the `<pid>.<hash>.key` beside it — a secret). A gone folder's conversations are under its resolved name
+  (`MacPlace.folderForms`). `restart --conversation ID --folder NEW` copies (never moves) the transcript for the new folder,
+  exclusively, 0600.
+- **M6:** `run`, `restart` and the keeper refuse a conversation another live process holds (`macHeldElsewhere`); the
+  keeper waits as `held-elsewhere` and the backstop restarts it once the other lets go. **M2:** the `name` Claude records
+  for its process (`MacPlace.claudeHeldName`) is carried into the recorded `--name` (`withDisplayName`; not a name Claude
+  made up, `nameSource` auto).
+- **The health relay**: `GET`/`POST /agent/health` on the chat server, relayed (`AgentRelay` routes `health`,
+  `health-act`) as the manager's own request, decided by `agent.health` on the place's workspace (`ActionClasses`: a
+  session on this Mac's restart, end, keep and find-conversation). The CLI goes this way when its environment carries an
+  agent's `CHAT_TOKEN_FILE`/`CHAT_TOKEN` and a loopback `CHAT_URL` (`AgentHealthRelay`; `DOZ_AS_OWNER=1` opts out).
+- **The network, live**: `healthLook` every 5 minutes and soon after a keeper restart; trouble in a live login is
+  `HealthReport.since`/`troubleLine` (daemon status, doctor's `network` row), This Mac's Needs you and a card in each room of
+  a workspace that keeps agents; a "network answers again" card when it clears. Nothing restarts for it. `make
+  test-cli-host` N1–N4 (`DOZ_TEST_HEALTH_DNS`/`_API` as `file:` switches).
+
 ### Watching Claude Code (790c)
 
 `HostCore+ClaudeWatch` reads each running Claude Code agent's live screen (this store's records only) every 5 s;

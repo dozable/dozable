@@ -45,18 +45,35 @@ works only in this Mac's own browser; another computer sees it, and is told to u
 - **The variables you gave with `-e` are never stored**, so a kept agent could not have them after a restart:
   `--keep` with `-e` is refused. Put them in the program's own configuration.
 
-## An agent with No fence that bypasses its permissions
+## Keeping is consenting
 
-A kept agent with **No fence** whose command bypasses its permissions (`--permission-mode bypassPermissions`,
-`--dangerously-skip-permissions`) acts as you with nobody watching. Dozable restarts one by itself only with your
-standing consent ([After a restart or a lost login](46-after-a-restart-or-a-lost-login.md)). Without it, a crash leaves
-it stopped until you consent:
+Keeping an agent is your consent for Dozable to restart it when it dies and to start it when you log in. There is no
+second step, also for an agent with **No fence** whose command bypasses its permissions (`--permission-mode
+bypassPermissions`, `--dangerously-skip-permissions`), which acts as you with nobody watching.
 
-```
-admin    —      ended (exit 137) · kept · stopped: restarting it needs your consent (doz sessions consent @mac admin --start-at-login)
-```
+- **Who may keep one.** Anyone who could start it the way it runs. That is you, an agent that runs as you (No fence, on
+  your login), or a **trusted agent** (one you gave the `superadmin` role). A Fenced helper may keep a Fenced helper, but
+  never a No-fence or bypassed one; its refusal says who may. `doz config set trust.agents_act_as_you false` makes an
+  agent that runs as you count as any other agent for this. Only you change that setting.
+- **More power clears it.** A change that makes the agent more powerful clears "kept" until someone allowed keeps it
+  again: a looser fence, a bypass it didn't have, another program or another folder. Dozable says so on This Mac's page.
+  A new model, a name, a resumed conversation or a flag that narrows it never clears it.
+- **Every keep says who made it**: "kept by you", "kept by gm for you", or "kept by a Claude Code agent (session …) for
+  you" when a Claude Code terminal session ran the command. It shows in `doz sessions @mac`, the agent's status,
+  `--json` and the log.
+- **Done for you.** `doz daemon done-for-you` lists what agents did as you, newest first: agents kept, roles granted,
+  unfenced starts confirmed. Each one that can be undone has an undo (`--undo ID`, which unkeeps or takes the role back).
+  Once a day the acts that matter most are summed up in This Mac's Needs you.
+- **Trust is yours alone.** Only you make an agent trusted (`doz permissions grant NAME superadmin --everywhere`) or take
+  it away. An agent can't, and nor can a command run from an agent's shell. Taking it away **suspends** what that agent
+  kept: each one waits in Needs you until it is kept again (`doz sessions keep @mac NAME`).
 
-Giving the consent starts it again at once. A Fenced agent, or one that does not bypass its permissions, needs none.
+`doz sessions consent @mac NAME --start-at-login` and `doz bot consent W/NAME --start-at-login`, the old way, still work
+for one more release. They keep the agent, and say so.
+
+**The safety net is the restart cap.** With no consent step, a broken bypassed agent is stopped by the cap below: 5
+restarts with no ten-minute run, then it **stops restarting**, and its manager is told in the workspace's room (you, on
+This Mac's page, for an agent in no workspace). Look at why it keeps dying before you start it again.
 
 ## When it can't start
 
@@ -80,7 +97,7 @@ admin    —      ended (exit 1) · kept · stopped restarting after 5 restarts 
 
 An agent on this Mac that is in no workspace has no room: Dozable tells you on This Mac's page, and in
 `doz daemon status` (`needsYou` in `--json`, which the menu bar reads). Each restart is there too, with what it lost.
-What needs you clears by itself when its cause does: you restart, unkeep or end the agent, or give its consent. A notice
+What needs you clears by itself when its cause does: you restart, unkeep or end the agent. A notice
 that only informs (a restart, a Remote Control nudge) goes after a day, or when you dismiss it: Dismiss on This Mac,
 or `doz daemon dismiss ID`.
 
@@ -155,9 +172,10 @@ whether Claude trusts its folder, and this Mac's Claude login for Remote Control
 ## Who looks after it
 
 A workspace's agent is looked after by its manager. Each problem with it (it died and was restarted, what the restart
-lost, it stopped restarting, it can't start, it waits for your consent) is a notice of the **Agents** feed in the
-workspace's room, where the manager reads it; only what needs a person (your consent, an account, Claude's own
-question) is also in This Mac's Needs you. An agent in no workspace has no room: its notices are in This Mac's Needs you.
+lost, it stopped restarting, it can't start, its conversation is gone or open in another Claude, Claude waits at a
+question or its first-run security notes, the network is in trouble) is a notice of the **Agents** feed in the
+workspace's room, where the manager reads it; only what needs a person (an account, Claude's own question) is also in
+This Mac's Needs you. An agent in no workspace has no room: its notices are in This Mac's Needs you.
 
 To see an agent's health at once (read-only):
 
@@ -166,4 +184,35 @@ To see an agent's health at once (read-only):
 - `doz worker ls W --health`: every agent of the workspace, problems first;
 - `doz sessions status @mac SESSION`: the same for a session on this Mac.
 
-Each says who acts: the manager (restart it) or you (consent, a login, an account). `--json` gives the same facts.
+Each says who acts: the manager (restart it) or you (a login, an account, Claude's question). `--json` gives the same
+facts.
+
+A manager acts on its helpers with the **agent.health** grant on its workspace (`doz permissions grant W/gm
+agent.health=allow --in W`). Without it, it can read their health but not act, and it tells you instead. Run from the
+manager's own shell, these use its own token (its `CHAT_TOKEN_FILE` and `CHAT_URL`), so it is held to its grant:
+
+- `doz sessions restart @mac SESSION` (with `--conversation ID` to resume a chosen conversation), `doz sessions end`,
+  `doz sessions keep` and `unkeep`;
+- `doz sessions find-conversation @mac SESSION [--folder DIR]`: when an agent's conversation is lost (its folder moved,
+  or a reboot lost its record), this lists the Claude conversations of its folder, newest first. Each comes with its name
+  and its first and last lines. `doz sessions restart @mac SESSION --conversation ID --folder NEW` then resumes the chosen
+  one from the folder's new place. Claude's own files are only read.
+
+What stays yours: logins and account trouble, Claude's own questions (trust, bypass, its first-run security notes) and
+who is trusted. A manager escalates those with one line and the exact command.
+
+### When Claude's conversation is in two places
+
+Dozable never starts or restarts an agent into a conversation that another Claude has open, because two Claudes would
+write one conversation. `doz run` and `doz sessions restart` refuse and name the other one. A kept agent waits as
+**held-elsewhere**, and restarts once the other one lets go.
+
+A `/rename` inside Claude survives a restart: Dozable reads the name Claude shows and restarts with it.
+
+### Network trouble
+
+Every 5 minutes, and after any restart Dozable makes, the daemon checks DNS and the model's API. If either fails while
+your login is live, `doz daemon status` says **network trouble since HH:MM** and `doz doctor` warns in its network row.
+This Mac's Needs you has it too, and each workspace that keeps agents gets a card in its room. So a manager can tell
+"my helper is idle" from "my helper can't reach its model". All of it clears when the checks pass again. Nothing is
+restarted because of it.

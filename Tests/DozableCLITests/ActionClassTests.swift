@@ -33,6 +33,8 @@ final class ActionClassTests: XCTestCase {
         .workspaceDelete: ["workspace.delete"],
         .botNew: ["bot.manage"], .botSet: ["bot.manage"], .botRetire: ["bot.manage"], .botAdopt: ["bot.manage"],
         .permissionsGrant: ["grant.give"], .permissionsRevoke: ["grant.give"],
+        // 791m: re-discovery is the health grant's (a session on this Mac's restart, end and keep are too — AgentHealthDriftTests).
+        .sessionFindConversation: ["agent.health"],
     ]
 
     /// Every HostOp has its class, and it is the table's: what the table does not name is Dozable's own. A new HostOp

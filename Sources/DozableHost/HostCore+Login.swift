@@ -82,28 +82,59 @@ extension HostCore {
         let dns: AgentHealth.Probe = login == .dead ? .failed : await AgentHealth.dns(environment: env)
         let api: AgentHealth.Probe = login == .dead || dns == .failed ? .unknown : await AgentHealth.api(environment: env)
         let v = AgentHealth.decideDaemon(login: login, dns: dns, api: api)
-        let r = HealthReport(login: login, dns: dns, api: api, verdict: v, at: now)
-        let before = healthReport?.verdict
+        var r = HealthReport(login: login, dns: dns, api: api, verdict: v, at: now)
+        let before = healthReport
+        // 791m: since when — kept across looks while the trouble lasts.
+        if r.verdict == "network-trouble" { r.since = before?.verdict == "network-trouble" ? (before?.since ?? before?.at) : now }
         healthReport = r
-        guard r.verdict != before else { return }
+        guard r.verdict != before?.verdict else { return }
         switch v {
         case .networkTrouble(let what):
             note(nil, "network trouble: \(what) — nothing is restarted (Dozable says when it answers again)")
-            for rec in feedLiveWorkspaces() {
-                let notice = ChatNotice(kind: "health.network-trouble", severity: "warning", subject: ChatNoticeSubject(type: "workspace", name: rec.name),
+            // 791m: This Mac's Needs you (it clears when the probes pass) and an Agents card in each room whose workspace
+            // keeps agents — its manager can tell "my helper is idle" from "my helper can't reach its model".
+            var item = FeedNeedsYou(at: now, feed: "health", kind: "health.network-trouble", title: "Network trouble on this Mac",
+                                    text: (r.troubleLine ?? what) + ". Agents may not reach their model; nothing is restarted for it.",
+                                    source: "this Mac", id: "network-" + String(Int(now.timeIntervalSince1970)))
+            item.dismissible = nil
+            feedNeedsYou[MacPlace.name] = Array(((feedNeedsYou[MacPlace.name] ?? []).filter { $0.kind != "health.network-trouble" } + [item]).suffix(20))
+            for w in workspacesWithKeptAgents() {
+                let notice = ChatNotice(kind: "health.network-trouble", severity: "warning", subject: ChatNoticeSubject(type: "workspace", name: w),
                                         source: ChatNoticeSource(name: "this Mac", log: "health"),
-                                        text: "This Mac's network trouble: \(what). Agents may fail to reach their model; nothing is restarted for it.",
+                                        text: "This Mac's network trouble: \(what) (since \(Self.hhmm(r.since ?? now))). Your agents may not reach their model — an agent that is quiet now may be waiting on the network, not idle. Nothing is restarted for it.",
                                         action: ChatNoticeAction(label: "Check", command: "doz", args: ["doctor"]),
-                                        dedupe: "health.network-trouble", title: "Network trouble on this Mac")
-                _ = try? await postFeedNotice(rec.name, feed: "health", notice: notice)
+                                        dedupe: "health.network-trouble:" + chatNewID(), title: "Network trouble on this Mac")
+                _ = try? await postFeedNotice(w, feed: "health", notice: notice)
             }
         case .survivor, .noDesktopLogin:
             note(nil, v.words)
-        case .working where before == "network-trouble":
+        case .working where before?.verdict == "network-trouble":
             note(nil, "the network answers again")
+            feedNeedsYou[MacPlace.name] = (feedNeedsYou[MacPlace.name] ?? []).filter { $0.kind != "health.network-trouble" }
+            for w in workspacesWithKeptAgents() {
+                let notice = ChatNotice(kind: "health.network-ok", severity: "info", subject: ChatNoticeSubject(type: "workspace", name: w),
+                                        source: ChatNoticeSource(name: "this Mac", log: "health"),
+                                        text: "This Mac's network answers again (it was in trouble since \(Self.hhmm(before?.since ?? before?.at ?? now))).",
+                                        action: nil, dedupe: "health.network-ok:" + chatNewID(), title: "The network answers again")
+                _ = try? await postFeedNotice(w, feed: "health", notice: notice)
+            }
         default:
             break
         }
+    }
+
+    static func hhmm(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) }
+
+    /// 791m: the workspaces that keep an agent on this Mac (their rooms get the network's cards).
+    func workspacesWithKeptAgents() -> [String] {
+        Set(mac.records().sessions.values.compactMap { $0.keep?.workspace }).sorted()
+    }
+
+    /// 791m: a look soon after a keeper action (a restart, a death): at most one at a time, never more than once in 20 s.
+    func healthLookSoon() {
+        guard !readOnly, Date().timeIntervalSince(healthLookAskedAt) > 20 else { return }
+        healthLookAskedAt = Date()
+        Task { [weak self] in await self?.healthLook() }
     }
 
     // MARK: the hand-over (the OLD daemon)
@@ -161,25 +192,9 @@ extension HostCore {
         guard !readOnly, !handingOver, let rec = mac.records().sessions[s], let k = rec.keep else { return }
         guard keeperBusy.insert(s).inserted else { return }
         defer { keeperBusy.remove(s) }
-        let (needed, cmd, _) = consentFacts(rec)
-        let subject = consentSubject(session: s)
-        switch StartConsent.check(StartConsent.read(store), subject: subject, command: cmd, needed: needed) {
-        case .missing, .voided:
-            let why: String
-            if case .voided(let w) = StartConsent.check(StartConsent.read(store), subject: subject, command: cmd, needed: needed) { why = w } else { why = "none was given" }
-            let words = "start at login needs your consent (\(why)) — \(consentCommand(subject))"
-            let waitingWhy = "start at login needs your consent (\(consentCommand(subject)))"
-            await mac.updateRecord(s) { $0.keep?.waiting = "consent"; $0.keep?.waitingWhy = waitingWhy; $0.keep?.loginResume = nil }
-            note(MacPlace.name, "kept agent \(s) on this Mac was not started at login: " + words)
-            if let w = k.workspace, let name = workspaceAgentName(w, session: s) {
-                try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "agent-waiting-consent", agent: name, place: "mac:" + s, reason: why))
-            }
-            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) was not started at login", text: words)
-            syncLoginItemForKeepers()
-            return
-        case .notNeeded, .valid:
-            break
-        }
+        // 791m: keeping is consenting — a kept agent starts at login (unless its command became more powerful: rule 3).
+        _ = k
+        if await keepVoidedIfRaised(s) { return }
         let lost = lostWords(s)
         var failure: String?
         do {
@@ -306,26 +321,22 @@ extension HostCore {
             a.bypassFrom = eff.words
             return a
         }
-        guard c.from == "terminal" || c.from == "browser" else {
-            throw HostError(.invalid, "a consent is given at a terminal on this Mac or in this Mac's own browser")
-        }
+        _ = (isNeeded, eff)
         if let want = c.ifCommand, want != cmd.sha256 {
             throw HostError(.conflict, "its command changed since it was shown — nothing given; look again")
         }
+        // 791m: keeping is consenting — `consent` stays one release as an alias that keeps the agent, said so.
         let subject = consentSubject(session: s)
-        guard isNeeded else {
-            return ConsentAnswer(subject: subject, given: false, notice: "\(s) needs no consent: it is Fenced, or its command does not bypass its permissions — it starts at login when kept")
-        }
-        let record = try StartConsent.give(store, subject: subject, command: cmd, by: c.from ?? "terminal")
-        note(MacPlace.name, "standing consent given for \(subject) to start at login (\(record.by)): \(cmd.words)")
-        var notice: String? = rec.keep == nil ? "it is not kept running: \(CommandName.current) sessions keep @mac \(s) keeps it (consent alone starts nothing)" : nil
-        // Waiting for this: started now (your consent is your say, here at the Mac).
-        if rec.keep?.waiting == "consent" {
-            // You consented, here at the Mac: started now, as yours.
-            notice = "it was waiting for your consent — starting it now"
-            Task { await self.keeperRestartByYou(s) }
-        }
-        return ConsentAnswer(subject: subject, given: true, consent: record, notice: notice)
+        var k = HostRequest(.sessionKeep, name: MacPlace.name)
+        k.session = s
+        k.keep = true
+        k.actor = r.actor
+        k.v = HostProtocol.keepVersion
+        if c.from == "browser" { k.actor = RequestActor(from: "browser") }
+        _ = try await macKeep(k)
+        let words = mac.records().sessions[s]?.keep?.keptBy ?? "you"
+        return ConsentAnswer(subject: subject, given: true, consent: nil,
+                             notice: "keeping is consenting now: \(s) is kept running (kept by \(words)) — there is no separate consent; \(CommandName.current) sessions keep @mac \(s) does the same, unkeep undoes it")
     }
 
     func consentRevoke(_ r: HostRequest) async throws -> ConsentAnswer {
@@ -336,8 +347,15 @@ extension HostCore {
         else if let s = c.session { try MacPlace.validateSessionName(s); subject = consentSubject(session: s) }
         else { throw HostError(.invalid, "whose consent? @mac SESSION, or WORKSPACE/AGENT") }
         let gone = try StartConsent.revoke(store, subject: subject)
-        if gone { note(MacPlace.name, "standing consent revoked for \(subject)") }
-        return ConsentAnswer(subject: subject, revoked: gone, notice: gone ? nil : "there was no consent for \(subject)")
+        // 791m: keeping is consenting — revoking is no longer keeping.
+        if let s = try? consentSession(c), mac.records().sessions[s]?.keep != nil {
+            var k = HostRequest(.sessionKeep, name: MacPlace.name)
+            k.session = s
+            k.keep = false
+            _ = try await macKeep(k)
+            return ConsentAnswer(subject: subject, revoked: true, notice: "\(s) is no longer kept running (keeping is consenting; unkeep does the same)")
+        }
+        return ConsentAnswer(subject: subject, revoked: gone, notice: gone ? nil : "\(subject) was not kept")
     }
 
     nonisolated func consentList() -> ConsentAnswer { ConsentAnswer(consents: StartConsent.read(store).consents) }

@@ -90,6 +90,13 @@ public enum AgentHealth {
 
     /// The model API's host (Claude's, the only one Dozable keeps running today).
     public static let apiHost = "api.anthropic.com"
+    /// 791m: a test seam's value — as given, or (`file:/abs`) the first word of that file, read at each look (guarded runs).
+    static func seam(_ v: String?) -> String? {
+        guard let v else { return nil }
+        guard v.hasPrefix("file:/") else { return v }
+        return (try? String(contentsOfFile: String(v.dropFirst(5)), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The probes' interval.
     public static let interval: TimeInterval = 300
 
@@ -98,7 +105,7 @@ public enum AgentHealth {
     public static func dns(_ host: String = apiHost, timeout: Double = 3,
                            environment env: [String: String] = ProcessInfo.processInfo.environment) async -> Probe {
         if TestSafety.guarded(env) {
-            switch env["DOZ_TEST_HEALTH_DNS"] { case "ok": return .ok; case "fail": return .failed; default: return .unknown }
+            switch seam(env["DOZ_TEST_HEALTH_DNS"]) { case "ok": return .ok; case "fail": return .failed; default: return .unknown }
         }
         return await withCheckedContinuation { (c: CheckedContinuation<Probe, Never>) in
             let once = ProbeOnce(c)
@@ -121,6 +128,8 @@ public enum AgentHealth {
                            environment env: [String: String] = ProcessInfo.processInfo.environment) async -> Probe {
         let url: URL
         if TestSafety.guarded(env) {
+            // 791m: `file:PATH` holding ok | fail flips it while the daemon runs (a row turns the network off and on).
+            switch seam(env["DOZ_TEST_HEALTH_API"]) { case "ok": return .ok; case "fail": return .failed; default: break }
             guard let s = env["DOZ_TEST_HEALTH_API"], let u = URL(string: s), u.host == "127.0.0.1" || u.host == "localhost" else { return .unknown }
             url = u
         } else {
@@ -166,6 +175,14 @@ public struct HealthReport: Codable, Equatable, Sendable {
     public var verdict: String
     public var words: String
     public var at: Date
+    /// 791m: since when the network has been in trouble (nil: it is not). Additive.
+    public var since: Date?
+    /// 791m: "network trouble since HH:MM: DNS does not answer — nothing is restarted" (nil: none).
+    public var troubleLine: String? {
+        guard verdict == "network-trouble" else { return nil }
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        return "network trouble since \(f.string(from: since ?? at)): " + words.replacingOccurrences(of: "network trouble: ", with: "")
+    }
     public init(login: LoginGeneration.State, dns: AgentHealth.Probe, api: AgentHealth.Probe, verdict: AgentHealth.Verdict, at: Date) {
         self.login = login.rawValue; self.dns = dns.rawValue; self.api = api.rawValue
         switch verdict {

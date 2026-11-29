@@ -76,8 +76,48 @@ struct Sessions: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "The sandbox's terminal sessions: list them (the default), end one, restart one, type into one, or read its screen.",
         subcommands: [SessionsList.self, SessionsEnd.self, SessionsRestart.self, SessionsSend.self, SessionsScreen.self, SessionsWait.self,
-                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self],
+                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self, SessionsFindConversation.self],
         defaultSubcommand: SessionsList.self)
+}
+
+/// 791m: `doz sessions find-conversation @mac S` (or `--folder DIR`) — re-discovery: the Claude conversations of an agent's
+/// folder, newest first, to resume one with `doz sessions restart @mac S --conversation ID`.
+struct SessionsFindConversation: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "find-conversation",
+        abstract: "The Claude conversations of an agent's folder on this Mac, newest first, each with its name and its first and last lines — to resume one with doz sessions restart @mac SESSION --conversation ID.",
+        discussion: """
+            For an agent whose conversation is lost (its folder moved, a reboot that lost its record). Claude Code's own files \
+            are only read, never changed. --folder DIR looks in another folder too (where the agent's folder moved to), or \
+            alone, with no session. A conversation another Claude holds now is marked: resuming it would make two Claudes \
+            write one conversation.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "@mac") var name: String
+    @Argument(help: "The agent's session (none: --folder alone).") var session: String?
+    @Option(name: .long, help: "A folder whose conversations to list (as well as the session's).") var folder: String?
+    @Option(name: .long, help: "At most this many (default 20).") var limit = 20
+
+    func run() async throws {
+        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "an agent on this Mac: \(CommandName.current) sessions find-conversation @mac SESSION"), g) }
+        var r = HostRequest(.sessionFindConversation, name: name)
+        r.session = session
+        r.folder = folder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
+        var l = try AgentHealthRelay.findConversation(r, g) ?? decode(try call(r, g, autostart: false), ClaudeConversations.Listing.self, g)
+        l.candidates = Array(l.candidates.prefix(max(1, limit)))
+        if g.json { Out.json(l); return }
+        if let n = l.notice { Out.stdout(n + "\n"); return }
+        let f = DateFormatter(); f.dateFormat = "d MMM HH:mm"
+        for c in l.candidates {
+            var head = "\(c.id)  \(f.string(from: c.modifiedAt))"
+            if let n = c.name { head += "  “\(n)”" }
+            if c.current == true { head += "  (its recorded conversation)" }
+            if let p = c.heldBy { head += "  open in another Claude (pid \(p))" }
+            Out.stdout(head + "\n    in \(DisplayPath.tilde(c.folder))\n")
+            if let a = c.firstLine { Out.stdout("    first: \(a)\n") }
+            if let z = c.lastLine { Out.stdout("    last:  \(z)\n") }
+        }
+        if let how = l.resume { Out.stdout("\nresume one: \(how)\n") }
+    }
 }
 
 /// A fenced session on this Mac: its bridges, read or changed live.
@@ -320,7 +360,8 @@ struct SessionsEnd: AsyncParsableCommand {
         try confirm("End session \(session) \(MacCLI.inPlace(name))? Its program stops; what it is doing now is lost.", yes: yes || g.json, g)
         var r = HostRequest(.sessionEnd, name: name)
         r.session = session
-        let e = try decode(try call(r, g), SessionEnded.self, g)
+        let relayed = MacPlace.isPlace(name) ? try AgentHealthRelay.act("end", session: session, g) : nil
+        let e = try decode(try relayed ?? call(r, g), SessionEnded.self, g)
         if g.json { Out.json(e); return }
         Out.stdout(e.how == "not-running" ? "session \(session) \(MacCLI.inPlace(name)) was not running\n"
                    : "ended session \(session) \(MacCLI.inPlace(name)) (\(SessionsEnd.howText(e.how)))\n")
@@ -385,6 +426,8 @@ struct SessionsRestart: AsyncParsableCommand {
     @Argument var name: String
     @Argument var session: String
     @Flag(name: .long, help: "A new conversation instead of continuing the last one (agent sessions).") var fresh = false
+    @Option(name: .long, help: "Resume this Claude conversation (an id doz sessions find-conversation lists) — an agent on this Mac.") var conversation: String?
+    @Option(name: .long, help: "With --conversation: the agent's folder moved here — it starts from this folder (No fence only).") var folder: String?
     @Flag(name: [.short, .customLong("detach")], help: "Restart it and return; attach later.") var detach = false
     @Flag(name: .long, help: "Attach afterwards even when stdin or stdout is not a terminal.") var attach = false
     @Flag(name: [.short, .long], help: "Do not ask.") var yes = false
@@ -408,6 +451,12 @@ struct SessionsRestart: AsyncParsableCommand {
         var r = HostRequest(.sessionRestart, name: name)
         r.session = session
         r.fresh = fresh ? true : nil
+        if conversation != nil || folder != nil {
+            guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "--conversation and --folder are for an agent on this Mac (@mac)"), g) }
+            r.conversation = conversation
+            r.folder = folder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
+        }
+        if let relayed = try AgentHealthRelay.restart(name, session, r, g) { if g.json { Out.json(relayed) } else { Out.stdout("restarted session \(session) \(MacCLI.inPlace(name)) (as your agent's token allows)\n") }; return }
         let size = terminalSize()
         r.cols = size.cols
         r.rows = size.rows

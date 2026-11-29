@@ -62,6 +62,11 @@ public enum ActionClasses {
             return needs(["agent.start"], ws)
         case .workspaceStop:
             return needs(["agent.stop"], ws)
+        // 791m: an agent's health on this Mac — restart (resume a chosen conversation), end, keep or unkeep, and find its
+        // conversations — is `agent.health` in its workspace (a manager over its helpers; on a workspace or a group).
+        case .sessionRestart where MacPlace.isPlace(r.name), .sessionEnd where MacPlace.isPlace(r.name),
+             .sessionKeep where MacPlace.isPlace(r.name), .sessionFindConversation:
+            return needs(["agent.health"], place(r))
         case .start, .wake, .resume, .sessionResume, .sessionRestart:
             return needs(["agent.start"], place(r))
         case .pause, .sleep, .hibernate, .shutdown, .sessionEnd:
@@ -174,7 +179,7 @@ public enum ActionClasses {
              .agentPrompt, .terminalLayout, .terminalLayoutSet, .bootLog, .buildLog, .resources, .resourcesRemove, .resourcesClean,
              .resourcesKernel, .bases, .builderStatus, .builderStart, .builderInstall, .sandboxSettings, .access, .tools, .toolsApply,
              .workspaceRules, .sessionForget, .sessionSend, .sessionLive, .sessionWait, .sessionQuarantine, .sessionBridges,
-             .sessionTranscripts, .sessionKeep, .consentGive, .consentRevoke, .consentList, .daemonHandover, .needsYouDismiss,
+             .sessionTranscripts, .sessionKeep, .consentGive, .consentRevoke, .consentList, .doneForYou, .daemonHandover, .needsYouDismiss,
              .serviceAdd, .serviceList, .serviceStart, .serviceStop, .servicePause, .serviceRemove, .plan, .copy, .plans, .models, .filesList, .filesOpen, .editors, .filesTree, .filesTreeSet, .rename,
              .sessionGrids, .dotfiles, .dotfilesResolve, .dotfilesUpdate,
              .chatSync, .chatToken, .chatMembers, .chatWebhookSet, .chatWebhookRemove, .chatWebhookStatus, .chatImport,

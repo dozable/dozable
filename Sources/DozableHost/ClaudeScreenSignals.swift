@@ -29,6 +29,8 @@ public enum ClaudeScreenSignals {
         /// Claude's "running in Bypass Permissions mode … Yes, I accept" question at its start — shown, never answered
         /// (a fenced agent's home is fresh each start, so Claude asks every time).
         public var bypassQuestion = false
+        /// 791m: Claude Code's first-run "Security notes … Press Enter to continue" screen — shown, never answered by Dozable.
+        public var securityNotes = false
         /// The footer says "bypass permissions on" (whatever its argv said: its settings may set it — F6).
         public var bypassOn = false
         /// A prompt box was found; it is empty (or holds Claude's suggestion only).
@@ -38,11 +40,12 @@ public enum ClaudeScreenSignals {
         public var working = false
 
         /// Idle, from the screen alone: an empty prompt box, no spinner, no question.
-        public var idle: Bool { promptFound && promptEmpty && !working && !trustPrompt && !bypassQuestion }
+        public var idle: Bool { promptFound && promptEmpty && !working && !trustPrompt && !bypassQuestion && !securityNotes }
 
         /// The question Claude asks, in words (nil: none on screen) — the person answers it in the agent, never Dozable.
         public var question: String? {
             if bypassQuestion { return "Claude asks you to accept bypass permissions" }
+            if securityNotes { return "Claude shows its first-run security notes and waits for Enter" }
             return nil
         }
         public init() {}
@@ -91,6 +94,7 @@ public enum ClaudeScreenSignals {
         r.accountTrouble = troubles.first { l.contains($0.0) }?.1
         r.trustPrompt = l.contains("yes, i trust this folder") || l.contains("do you trust the files in this folder")
         r.bypassOn = l.contains("bypass permissions on")
+        r.securityNotes = l.contains("security notes:") && l.contains("press enter to continue")
         r.bypassQuestion = l.contains("warning: claude code running in bypass permissions mode")
             || l.contains("you accept all responsibility for actions taken while running in bypass permissions mode")
         // The prompt box: the last `❯` row with a rule above it.

@@ -84,9 +84,11 @@ final class ConsentTests: XCTestCase {
                 if t.contains("StartConsent.give(") { writers.append(f) }
             }
         }
-        XCTAssertEqual(writers, ["HostCore+Login.swift"], "only consent-give writes a consent")
+        // 791m: keeping is consenting — nothing writes a 790b consent any more (consents.json is only read, once, and
+        // folded into "kept, by you"); `consent-give` is an alias that keeps the agent.
+        XCTAssertEqual(writers, [], "nothing writes a consent now")
         let login = try String(contentsOf: host.appendingPathComponent("DozableHost/HostCore+Login.swift"), encoding: .utf8)
-        XCTAssertTrue(login.contains("guard c.from == \"terminal\" || c.from == \"browser\""), "consent-give takes only a terminal's or this Mac's browser's")
+        XCTAssertTrue(login.contains("keeping is consenting"), "consent-give is the keep's alias")
         for f in ["SpaceUp.swift", "SpaceIntent.swift", "SpaceDozable.swift", "HostCore+Keep.swift"] {
             let t = (try? String(contentsOf: host.appendingPathComponent("DozableHost/" + f), encoding: .utf8)) ?? ""
             XCTAssertFalse(t.contains("consentGive") || t.contains("StartConsent.give"), "\(f) never gives a consent")

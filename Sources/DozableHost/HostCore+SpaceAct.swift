@@ -77,7 +77,7 @@ extension HostCore {
         return p == storeRoot || p.hasPrefix(storeRoot + "/") ? "\(DisplayPath.tilde(path)) is in Dozable's store — a space's folder never is" : nil
     }
 
-    func spaceUp(_ q: SpaceRequest?) async throws -> SpaceActed {
+    func spaceUp(_ q: SpaceRequest?, by who: Acting = .you) async throws -> SpaceActed {
         guard !readOnly else { throw HostError(.unavailable, "workspace-up needs the daemon") }
         guard let q else { throw HostError(.invalid, "workspace-up needs the merged space") }
         let doc = try q.check()
@@ -96,6 +96,19 @@ extension HostCore {
         guard Set(confirmed) == Set(plan.confirm), confirmed.count == Set(confirmed).count else {
             throw HostError(.invalidPhase, plan.confirm.isEmpty ? "nothing here is unfenced: there is nothing to confirm"
                             : "\(plan.confirm.joined(separator: ", ")) would run unfenced, with full access to your user — confirm \(plan.confirm.count == 1 ? "it" : "them") at this up")
+        }
+        // 791m: an unfenced agent is confirmed by anyone rule 2 allows — you, an agent that runs as you, a trusted agent —
+        // by the flag or its token; an agent's confirmation is recorded as done for you.
+        if !confirmed.isEmpty {
+            guard who.actsAsYou(agentsActAsYou: agentsActAsYou) else {
+                throw HostError(.notPermitted, "\(who.words) may not confirm \(confirmed.joined(separator: ", ")) unfenced: only you, an agent that runs as you, or a trusted agent (superadmin) may")
+            }
+            if who.isAgent {
+                var e = DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
+                                        act: "confirmed \(confirmed.joined(separator: ", ")) to run unfenced at an up of \(name)", subject: name)
+                e.highImpact = true
+                DoneForYou.append(store, e)
+            }
         }
         guard let intent = plan.intent else { throw HostError(.invalid, "workspace-up needs the space's brief") }
         let brief: SpaceBriefFile.Read

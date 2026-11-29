@@ -219,6 +219,13 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// 791m: an agent's health (`statusQuery`): a workspace's agents, one of them, or a loose session on this Mac —
     /// `AgentStatusList`. Read-only, in-process with no daemon.
     case agentStatus = "agent-status"
+    /// 791m, `@mac` only: the conversations Claude Code keeps for a session's folder (or `folder`), newest first, each with
+    /// its first and last lines and its name — `ClaudeConversations.Listing`. Read-only (Claude's files are only read),
+    /// in-process with no daemon.
+    case sessionFindConversation = "session-find-conversation"
+    /// 791m: what agents did as you, newest first (`DoneForYouList`); with `needsYouID`, undo that one — exactly the one
+    /// HostOp it names, as you. This Mac only (the dashboard's This Mac; 403 `mac-only` for another computer).
+    case doneForYou = "done-for-you"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -455,7 +462,7 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
         case .ping, .ls, .inspect, .pointList, .imageList, .keyList, .accountList, .imageTree, .prepareStatus, .sessionScreen, .sessionLive, .terminalLayout, .bootLog, .buildLog, .resources,
              .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
-             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention: true
+             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou: true
         case .netPolicy: false        // decided per request (a change needs the host)
         default: false
         }
@@ -726,6 +733,11 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var warnings: Bool?
     /// 608 `session-restart`: a new conversation instead of continuing the last one.
     public var fresh: Bool?
+    /// 791m `session-restart`: resume THIS Claude conversation (an id `session-find-conversation` listed). Additive.
+    public var conversation: String?
+    /// 791m: who is acting, as the CLI knows it (a Claude Code tool shell's marker) — recorded, never trusted to widen
+    /// anything: a request with no `actAs` is the owner's whatever this says. Additive.
+    public var actor: RequestActor?
     /// `session-forget`: these sessions (with `session`, or alone), or `forgetEnded` every ended or gone one.
     public var sessions: [String]?
     public var forgetEnded: Bool?

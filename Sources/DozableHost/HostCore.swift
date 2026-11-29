@@ -122,6 +122,10 @@ public actor HostCore {
     var loginState: LoginGeneration.State = .live
     var loginSince: Date?
     var healthReport: HealthReport?
+    /// 791m: when a keeper action last asked for a health look.
+    var healthLookAskedAt = Date.distantPast
+    /// 791m: when the daily digest of what was done for you was last made.
+    var lastDigestAt = Date.distantPast
     var handingOver = false
     var keeperChildren: [String: [ChildProgram]] = [:]
     var keeperWorking: Set<String> = []
@@ -897,6 +901,10 @@ public actor HostCore {
             throw HostError(.invalid, "only a fenced session on this Mac has these (doz sessions bridges @mac SESSION, doz sessions @mac --transcripts SESSION) — a sandbox's bridges are doz config set --sandbox NAME")
         case .sessionForget:
             throw HostError(.invalid, "only a session on this Mac is forgotten this way (doz sessions @mac --forget-ended) — a sandbox's sessions end with it")
+        case .doneForYou:
+            return try JSONValue(encoding: try await doneForYouList(r))
+        case .sessionFindConversation:
+            throw HostError(.invalid, "only a session on this Mac has Claude conversations to find (doz sessions find-conversation @mac SESSION)")
         case .sessionKeep:
             throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
         case .consentGive:
@@ -983,7 +991,7 @@ public actor HostCore {
         case .workspaceUpPlan:
             return try JSONValue(encoding: try await spaceUpPlan(r.space))
         case .workspaceUp:
-            return try JSONValue(encoding: try await spaceUp(r.space))
+            return try JSONValue(encoding: try await spaceUp(r.space, by: acting(r)))
         case .workspaceDownPlan:
             return try JSONValue(encoding: try spaceDownPlan(r.spaceDown))
         case .workspaceDown:

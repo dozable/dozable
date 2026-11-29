@@ -38,6 +38,17 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertEqual(RemoteControlNudge.decide(rc, mode: "reconnect", asked: true, settled: true, history: .init(), now: Date()), .wait("its prompt is not on screen"))
     }
 
+    /// 791m: the first-run "Security notes … Press enter to continue" screen is a question: never answered, not idle.
+    func testTheFirstRunSecurityNotes() throws {
+        let r = try screen("security-notes")
+        XCTAssertTrue(r.securityNotes)
+        XCTAssertEqual(r.question, "Claude shows its first-run security notes and waits for Enter")
+        XCTAssertFalse(r.idle)
+        XCTAssertFalse(r.bypassQuestion)
+        XCTAssertFalse(try screen("idle-bypass").securityNotes)
+        XCTAssertFalse(try screen("trust").securityNotes)
+    }
+
     func testBypassFromTheFooter() throws {
         XCTAssertTrue(try screen("idle-bypass").bypassOn)
         XCTAssertFalse(try screen("working").bypassOn, "accept edits is not bypass")

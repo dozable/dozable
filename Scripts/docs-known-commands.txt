@@ -42,6 +42,7 @@ sessions
 sessions/bridges
 sessions/consent
 sessions/end
+sessions/find-conversation
 sessions/keep
 sessions/ls
 sessions/restart
@@ -142,6 +143,7 @@ daemon/status
 daemon/login-item
 daemon/upgrade-check
 daemon/dismiss
+daemon/done-for-you
 app
 app/install
 app/status

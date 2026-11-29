@@ -494,6 +494,9 @@ public struct AgentKeep: Codable, Equatable, Sendable {
     public var atLogin: Bool?
     /// 791d-fix (G1): `on-failure` or `always` (nil: always — a `--keep`, `doz workspace edit --keep-agent`).
     public var restart: String?
+    /// 791m (rule 4): who kept it, in words, and the agent by its token (`W/NAME`) when one did. Additive.
+    public var keptBy: String?
+    public var keptByAgent: String?
     public init(atLogin: Bool? = nil, restart: String? = nil) { self.atLogin = atLogin; self.restart = restart }
 }
 

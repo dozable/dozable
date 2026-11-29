@@ -124,6 +124,15 @@ func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, s
     t.run(["sessions", "end", "@mac", "m5", "--yes"], timeout: 30)
     try? FileManager.default.removeItem(atPath: mv.path + "-moved")
 
+    // The restart backoff short for these rows in the whole suite too (the daemons below start with it), as the services
+    // loop has it: S3's second quick death otherwise waits the real 10 s.
+    let priorBackoff = t.env["DOZ_TEST_KEEP_BACKOFF"]
+    if priorBackoff == nil { t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8" }
+    defer { t.env["DOZ_TEST_KEEP_BACKOFF"] = priorBackoff }
+    // 791m — M6, M2, H3 with the FAKE claude on the sessions' PATH and the suite's scratch Claude folders.
+    cliHostDriftRows(t, root: root, started: started)
+    cliHostNetworkRows(t, root: root)
+
     // S1
     let p1 = freePort()
     var r = t.run(["service", "add", "web", "--mac", "--folder", svc.path, "--port", String(p1), "--health", "http:/",
@@ -267,4 +276,103 @@ func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, s
     t.env["DOZ_TEST_BREW_PREFIX"] = nil
     t.run(["daemon", "stop"], timeout: 60)
     _ = t.waitFor(20) { !t.hostRunning }
+}
+
+
+/// 791m: a second holder refused at run, restart and the keeper (M6); a `/rename` carried into the restart (M2); a moved
+/// folder's conversation re-discovered and resumed from its new folder (H3, the manager's runbook by hand).
+func cliHostDriftRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
+    let fm = FileManager.default
+    let sessions = root.appendingPathComponent("claude-home").resolvingSymlinksInPath().path + "/sessions"
+    let f6 = URL(fileURLWithPath: root.path + "-m6").resolvingSymlinksInPath()
+    try? fm.createDirectory(at: f6, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: f6); try? fm.removeItem(atPath: f6.path + "-moved") }
+    func row(_ s: String) -> SessionRow? { t.json(["sessions", "@mac"], [SessionRow].self)?.first { $0.name == s } }
+    func holders() -> [String: [Int]] { ClaudeConversations.holders(sessions: sessions) }
+    let id = UUID().uuidString.lowercased()
+    var r = t.run(["run", "@mac", "-d", "--unfenced", "--keep", "--session", "m6a", "--folder", f6.path, "--", "claude", "--session-id", id, "--name", "town"], timeout: 60)
+    started("m6a")
+    check(r.code == 0 && t.waitFor(10) { holders()[id] != nil }, "M6 a kept fake claude holds its conversation (\(r.code) \(r.err.prefix(160)))")
+    // M6 at run
+    r = t.run(["run", "@mac", "-d", "--unfenced", "--session", "m6b", "--folder", f6.path, "--", "claude", "--resume", id], timeout: 60)
+    check(r.code != 0 && r.err.contains("is open in another Claude (session m6a on this Mac)"), "M6 run into a held conversation: refused, naming the holder (\(r.code) \(r.err.prefix(200)))")
+    // M6 at restart: a second holder by hand (a stand-in process recorded as holding it)
+    let other = Process()
+    other.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    other.arguments = ["300"]
+    try? other.run()
+    let op = Int(other.processIdentifier)
+    try? "{\"pid\":\(op),\"sessionId\":\"\(id)\"}".write(toFile: sessions + "/\(op).json", atomically: true, encoding: .utf8)
+    let pid0 = row("m6a")?.pid
+    r = t.run(["sessions", "restart", "@mac", "m6a", "--yes", "-d"], timeout: 30)
+    check(r.code != 0 && r.err.contains("open in another Claude (process \(op))") && row("m6a")?.pid == pid0,
+          "M6 restart into a held conversation: refused, it is left running (\(r.code) \(r.err.prefix(200)))")
+    // M6 the keeper: killed while the other holds it → waits held-elsewhere; the other lets go → restarted
+    if let p = pid0 { kill(pid_t(p), SIGKILL) }
+    check(t.waitFor(20) { row("m6a")?.keep?.waiting == "held-elsewhere" }, "M6 the keeper waits as held-elsewhere (\(row("m6a")?.keep?.waitingWhy ?? "nil"))")
+    other.terminate(); other.waitUntilExit()
+    try? fm.removeItem(atPath: sessions + "/\(op).json")
+    check(t.waitFor(40) { row("m6a")?.ended == false && row("m6a")?.pid != pid0 }, "M6 …the other let go: restarted into its conversation")
+    check(t.waitFor(10) { holders()[id] != nil }, "M6 …and it holds it again")
+    // M2: Claude shows another name (a /rename): the restart carries it
+    if let p = row("m6a")?.pid {
+        try? "{\"pid\":\(p),\"sessionId\":\"\(id)\",\"name\":\"planner\",\"nameSource\":\"user\",\"status\":\"idle\"}"
+            .write(toFile: sessions + "/\(p).json", atomically: true, encoding: .utf8)
+    }
+    r = t.run(["sessions", "restart", "@mac", "m6a", "--yes", "-d", "--json"], timeout: 30)
+    check(r.code == 0 && r.out.contains("--name planner") && !r.out.contains("--name town"), "M2 a /rename is kept across the restart (\(r.out.prefix(300)) \(r.err.prefix(160)))")
+    // H3: the folder moved — find its conversation, resume it from the new folder
+    let moved = f6.path + "-moved"
+    try? fm.moveItem(atPath: f6.path, toPath: moved)
+    r = t.run(["sessions", "find-conversation", "@mac", "m6a", "--folder", moved, "--json"], timeout: 30)
+    let found = (try? HostWire.decoder.decode(ClaudeConversations.Listing.self, from: Data(r.out.utf8)))?.candidates ?? []
+    check(r.code == 0 && found.first?.id == id, "H3 find-conversation lists its conversation, newest first (\(found.map(\.id)) \(r.out.prefix(400)) \(r.err.prefix(160)))")
+    check(t.run(["sessions", "find-conversation", "@mac", "m6a"]).out.contains("resume one: doz sessions restart @mac m6a --conversation ID")
+          || t.run(["sessions", "find-conversation", "@mac", "m6a"]).out.contains("--conversation ID"), "H3 …and says how to resume one")
+    r = t.run(["sessions", "restart", "@mac", "m6a", "--conversation", id, "--folder", moved, "--yes", "-d", "--json"], timeout: 30)
+    check(r.code == 0 && r.out.contains("--resume \(id)") && r.out.contains("copied for its new folder"),
+          "H3 restart --conversation ID --folder NEW resumes it there (\(r.code) \(r.out.prefix(240)) \(r.err.prefix(200)))")
+    check(row("m6a")?.folder == moved && row("m6a")?.ended == false, "H3 …its folder is the new one and it runs (\(row("m6a")?.folder ?? "nil"))")
+    r = t.run(["sessions", "restart", "@mac", "m6a", "--conversation", "not-an-id", "--yes", "-d"], timeout: 30)
+    check(r.code != 0 && r.err.contains("is not a conversation id"), "H3 a bad id is refused before anything ends")
+    t.run(["sessions", "unkeep", "@mac", "m6a"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "m6a", "--yes"], timeout: 30)
+}
+
+
+/// 791m (N1–N4): the daemon's network probes live — DNS or the model's API failing in a live login is "network trouble since
+/// HH:MM" in daemon status (text and --json), a doctor row and this Mac's Needs you; passing again clears it; nothing is
+/// restarted for it. The seams `DOZ_TEST_HEALTH_DNS`/`_API` as `file:` switches flip it while the daemon runs.
+func cliHostNetworkRows(_ t: CLIHarness, root: URL) {
+    let dnsFile = root.appendingPathComponent("health-dns").path
+    let apiFile = root.appendingPathComponent("health-api").path
+    try? "ok".write(toFile: dnsFile, atomically: true, encoding: .utf8)
+    try? "ok".write(toFile: apiFile, atomically: true, encoding: .utf8)
+    t.run(["daemon", "stop"], timeout: 60)
+    _ = t.waitFor(20) { !t.hostRunning }
+    t.env["DOZ_TEST_HEALTH_DNS"] = "file:" + dnsFile
+    t.env["DOZ_TEST_HEALTH_API"] = "file:" + apiFile
+    t.env["DOZ_TEST_HEALTH_INTERVAL"] = "1"
+    defer { for k in ["DOZ_TEST_HEALTH_DNS", "DOZ_TEST_HEALTH_API", "DOZ_TEST_HEALTH_INTERVAL"] { t.env[k] = nil } }
+    var r = t.run(["run", "@mac", "-d", "--unfenced", "--keep", "--session", "net1", "--folder", root.path, "--", "/bin/sleep", "600"], timeout: 60)
+    let pid = t.json(["sessions", "@mac"], [SessionRow].self)?.first { $0.name == "net1" }?.pid
+    func st() -> HostStatus? { t.json(["daemon", "status"], HostStatus.self) }
+    check(r.code == 0 && t.waitFor(15) { st()?.health?.verdict == "working" }, "N1 the probes run in the daemon: working (\(st()?.health?.words ?? "nil"))")
+    try? "fail".write(toFile: dnsFile, atomically: true, encoding: .utf8)
+    check(t.waitFor(15) { st()?.health?.troubleLine != nil }, "N2 DNS fails: network trouble (\(st()?.health?.words ?? "nil"))")
+    r = t.run(["daemon", "status"])
+    check(r.out.contains("network: network trouble since ") && r.out.contains("DNS does not answer"), "N2 …daemon status says since when (\(r.out.prefix(300)))")
+    check(st()?.health?.since != nil, "N2 …and --json carries since")
+    check((st()?.needsYou ?? []).contains { $0.kind == "health.network-trouble" }, "N2 …in this Mac's Needs you")
+    r = t.run(["doctor"], timeout: 60)
+    check(r.out.contains("network") && r.out.contains("network trouble since"), "N2 …a doctor row (\(r.out.split(separator: "\n").filter { $0.contains("network") }.prefix(2)))")
+    try? "ok".write(toFile: dnsFile, atomically: true, encoding: .utf8)
+    try? "fail".write(toFile: apiFile, atomically: true, encoding: .utf8)
+    check(t.waitFor(15) { st()?.health?.words.contains("the model's API does not answer") == true }, "N3 the API fails: network trouble (\(st()?.health?.words ?? "nil"))")
+    try? "ok".write(toFile: apiFile, atomically: true, encoding: .utf8)
+    check(t.waitFor(15) { st()?.health?.verdict == "working" && !(st()?.needsYou ?? []).contains { $0.kind == "health.network-trouble" } },
+          "N3 …passing again clears it, and its Needs you")
+    check(t.json(["sessions", "@mac"], [SessionRow].self)?.first { $0.name == "net1" }?.pid == pid, "N4 nothing was restarted for it (the same pid)")
+    t.run(["sessions", "unkeep", "@mac", "net1"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "net1", "--yes"], timeout: 30)
 }

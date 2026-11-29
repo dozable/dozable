@@ -169,7 +169,7 @@ public actor MacSessions {
         // F3: a running program is never "restarting".
         if !row.ended, row.keep?.state == "restarting" { row.keep?.state = "kept"; row.keep?.nextAt = nil }
         // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
-        if rec.keep != nil, StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil) { row.consentNeeded = true }
+        // 791m: keeping is consenting — never "needed" now.
     }
 
     /// Change one session's record (nothing when it has none).

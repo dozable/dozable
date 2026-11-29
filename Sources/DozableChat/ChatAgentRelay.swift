@@ -37,11 +37,12 @@ public final class ChatRelayPending: @unchecked Sendable {
 
 extension ChatPageHandler {
     /// The query parameters a relayed call passes on (anything else is not sent).
-    static let relayQuery = ["run", "kind", "after", "timeout", "workspace"]
+    static let relayQuery = ["run", "kind", "after", "timeout", "workspace", "agent", "session"]
 
     /// The routes' names → the relay's call.
     static let relayRoutes = ["journal-read": "journal", "journal-add": "journal-add", "journal-wait": "journal-wait",
-                              "proposal-make": "propose", "proposal-decide": "decide", "addendum-add": "addendum"]
+                              "proposal-make": "propose", "proposal-decide": "decide", "addendum-add": "addendum",
+                              "health-read": "health", "health-act": "health-act"]
 
     func agentRelay(_ name: String, _ vars: [String: String], _ r: ChatHTTPRequest) -> ChatHTTPResponse {
         let token = Self.bearerToken(r)

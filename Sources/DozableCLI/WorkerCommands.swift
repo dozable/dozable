@@ -175,6 +175,8 @@ struct WorkerList: AsyncParsableCommand {
 
 /// `agent-status`, read-only (no daemon started).
 func agentStatusQuery(_ q: AgentStatusQuery, _ g: GlobalOptions) throws -> AgentStatusList {
+    // 791m (H8): from a manager's own shell, by its own token.
+    if let l = try AgentHealthRelay.status(q, g) { return l }
     var r = HostRequest(.agentStatus)
     r.statusQuery = q
     r.v = HostProtocol.keepVersion

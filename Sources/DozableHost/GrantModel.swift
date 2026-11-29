@@ -29,6 +29,7 @@ public enum GrantPermissions {
         .init(id: "workspace.read", words: "read its workspace"),
         .init(id: "agent.start", words: "start agents"),
         .init(id: "agent.stop", words: "stop agents"),
+        .init(id: "agent.health", words: "look after its helpers' health: restart, resume a chosen conversation, end, keep or unkeep"),
         .init(id: "worker.start", words: "add workers"),
         .init(id: "worker.stop", words: "end workers"),
         .init(id: "isolation.unfenced", words: "run unfenced (acts as you)"),
@@ -388,6 +389,8 @@ public enum RoleTable {
         "net.allow": q, "secret.use": q, "keychain.use": q, "folder.read": q, "folder.write": q, "delete": q, "room.manage": q,
         "chat.read": a, "chat.post": a, "chat.decide": n, "workspace.sleep": q, "workspace.finish": q, "workspace.archive": q,
         "workspace.delete": n, "bot.manage": n, "grant.give": a, "spend": q, "sudo": n,
+        // 791m: looking after its helpers' health is granted (`agent.health` on its workspace), not assumed.
+        "agent.health": q,
     ]
 
     public static let roles: [Role] = [
@@ -397,13 +400,13 @@ public enum RoleTable {
             "workspace.read": a, "agent.start": n, "agent.stop": n, "worker.start": q, "worker.stop": q, "isolation.unfenced": n,
             "net.allow": q, "secret.use": q, "keychain.use": q, "folder.read": q, "folder.write": q, "delete": q, "room.manage": n,
             "chat.read": a, "chat.post": a, "chat.decide": n, "workspace.sleep": n, "workspace.finish": q, "workspace.archive": n,
-            "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": q, "sudo": n,
+            "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": q, "sudo": n, "agent.health": n,
         ]),
         Role(name: "member", words: "a room member, often elsewhere", answers: [
             "workspace.read": n, "agent.start": n, "agent.stop": n, "worker.start": n, "worker.stop": n, "isolation.unfenced": n,
             "net.allow": n, "secret.use": n, "keychain.use": n, "folder.read": n, "folder.write": n, "delete": n, "room.manage": n,
             "chat.read": a, "chat.post": a, "chat.decide": n, "workspace.sleep": n, "workspace.finish": n, "workspace.archive": n,
-            "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": n, "sudo": n,
+            "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": n, "sudo": n, "agent.health": n,
         ]),
         Role(name: "decider", words: "added to another role: answers Asks", answers: ["chat.decide": a]),
         Role(name: "admin", words: "this Mac's helper, everywhere only", answers: [
@@ -411,15 +414,20 @@ public enum RoleTable {
             "chat.read": a, "chat.post": a,
             "net.allow": q, "folder.read": q, "folder.write": q, "secret.use": q, "room.manage": q, "workspace.finish": q,
             "workspace.archive": q, "workspace.delete": q, "bot.manage": q, "grant.give": q, "spend": q, "delete": q,
-            "sudo": n, "isolation.unfenced": n, "keychain.use": n, "chat.decide": n,
+            "sudo": n, "isolation.unfenced": n, "keychain.use": n, "chat.decide": n, "agent.health": a,
         ]),
+        // 791m (principle 11, "a trusted agent acts as you"): the trusted role — given everywhere, by you only, never by an
+        // agent and never by itself. It keeps any agent (No fence and bypassed included), gives and takes standing
+        // keeps, and confirms on your behalf; recorded "by NAME for you".
+        Role(name: "superadmin", words: "trusted: acts as you — given everywhere, by you only",
+             answers: Dictionary(uniqueKeysWithValues: GrantPermissions.ids.map { ($0, a) })),
         Role(name: "reviewer", words: "a preset: writes the run's journal, attaches evidence and proposes changes to the work description",
              answers: ["journal.write": a, "evidence.attach": a, "description.propose": a]),
         Role(name: "cautious-manager", words: "a preset: a manager that asks before it starts or ends workers", answers:
             managerAnswers.merging(["worker.start": q, "worker.stop": q, "grant.give": q]) { _, b in b }),
         Role(name: "trusted-manager", words: "a preset: a manager that also sleeps, wakes and finishes without asking", answers:
             managerAnswers.merging(["agent.start": a, "agent.stop": a, "workspace.sleep": a, "workspace.finish": a, "run.finish": a,
-                                    "room.manage": a]) { _, b in b }),
+                                    "room.manage": a, "agent.health": a]) { _, b in b }),
     ]
 
     public static let names: [String] = roles.map(\.name)
@@ -436,6 +444,7 @@ public enum RoleTable {
         if r == "owner" { return HostError(.invalid, "the owner role is yours: it is never granted to an agent") }
         if r == "decider" { return HostError(.invalid, "deciders are made in chat, by you only: doz chat set NAME --role decider") }
         if r == "admin", scope != .everywhere { return HostError(.invalid, "the admin role is given everywhere only: doz permissions grant NAME admin --everywhere") }
+        if r == "superadmin", scope != .everywhere { return HostError(.invalid, "the superadmin role is given everywhere only, by you: doz permissions grant NAME superadmin --everywhere") }
         if case .role = subject { return HostError(.invalid, "a role is given to an Agent / Bot or an agent, not to a role") }
         return nil
     }

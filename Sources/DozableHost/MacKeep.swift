@@ -56,6 +56,16 @@ public struct MacKeep: Codable, Equatable, Sendable {
     public var restart: String?
     /// 791d-fix (G1): it ended with exit 0 under `restart: on-failure` — left ended, not restarted, until a person starts it.
     public var exitedCleanly: Date?
+    /// 791m (rule 4): who kept it, in words — "you", "gm for you", "a Claude Code agent (session …) for you", "diag (trusted)
+    /// for you"; "you (given … through …)" for a 790b consent folded in. nil: kept before this version (by you).
+    public var keptBy: String?
+    /// 791m: the agent that kept it by its token (`W/NAME`) — revoking its trusted role suspends this keep (rule 5).
+    public var keptByAgent: String?
+    /// 791m (rule 3): the command it was kept for, normalised; a more powerful one clears "kept". nil: recorded at the next look.
+    public var keptCommand: StartConsent.Command?
+    /// 791m (rule 5): suspended — the trusted agent that kept it lost its role; one keep (by you, or one allowed) brings it back.
+    public var suspendedAt: Date?
+    public var suspendedWhy: String?
 
     public init(since: Date = Date(), workspace: String? = nil, atLogin: Bool? = nil) {
         self.since = since
@@ -71,12 +81,13 @@ public struct MacKeep: Codable, Equatable, Sendable {
     }
 
     /// It counts as kept now: it keeps the daemon up and is restarted when it dies.
-    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil && exitedCleanly == nil }
+    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil && exitedCleanly == nil && suspendedAt == nil }
 
     /// Its state in a word: `running`, `restarting`, `stopped-restarting`, `waiting` or `ended-by-you` (`running` is
     /// "kept"; the caller knows whether its program runs).
     public var state: String {
         if endedByYou != nil { return "ended-by-you" }
+        if suspendedAt != nil { return "suspended" }
         if exitedCleanly != nil { return "exited" }
         if stoppedAt != nil { return "stopped-restarting" }
         if waiting != nil { return "waiting" }
@@ -102,8 +113,13 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
     public var waitingWhy: String?
     public var lastLine: String?
     public var lost: String?
+    /// 791m: who kept it, and why it is suspended.
+    public var keptBy: String?
+    public var suspendedWhy: String?
 
     public init(_ k: MacKeep) {
+        keptBy = k.keptBy ?? "you"
+        suspendedWhy = k.suspendedWhy
         waitingWhy = k.waitingWhy
         lastLine = k.lastLine
         lost = k.lost

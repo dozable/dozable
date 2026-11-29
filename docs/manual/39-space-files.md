@@ -165,7 +165,7 @@ schedules:
   fix. The reverse is fine (a run's reviewer in the workspace's place).
 - **`restart: always`** restarts an agent on any exit, `/exit` included; **`restart: on-failure`** only when it fails
   (never after exit 0). **`keep:`** (`{ at_login: true }`) is first-class. A kept agent with No fence that bypasses
-  its permissions is restarted only with your consent: the plan says so per agent, with the command.
+  its permissions is kept by whoever ups the file, when they may keep it (keeping is consenting: [Keep an agent running](45-keep-an-agent-running.md)).
 - **`directs: [NAME…]`** on an agent names the helpers it directs (agents of the file; not itself; never in a circle).
   Recorded; directing comes in a later version.
 - **`brief.criteria`**: `[{ id, text, check? }]`. A `check:` is a command, so the plan lists it as a risk (runs-commands).
