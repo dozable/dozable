@@ -18,8 +18,8 @@ import { banner, dropBanner, failureFor, opFailed, pageFailure, toast } from './
 import { paintNotes } from './app/components/notes-b982b305c6f4f5bc.js';
 import { $, h } from './app/dom/h-f853cc7eb6672c45.js';
 import { withIcon } from './app/dom/icons-aaec6b77d82a3494.js';
-import { chatRefresh, chatWindow } from './app/views/chat-1bb72caecfb0f256.js';
-import { onLiveEnd } from './app/views/chat-live-a8e9e2525c52c590.js';
+import { chatRefresh, chatWindow } from './app/views/chat-343dfd36dc79af37.js';
+import { onLiveEnd } from './app/views/chat-live-30d555078b5ff67e.js';
 
 state.view = 'chat';                 // the chat view is this window's only view (Turn chat on reads it again here)
 let firstVersion = null, firstStyle = null;

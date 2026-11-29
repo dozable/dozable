@@ -49,6 +49,7 @@ sessions/resume
 sessions/screen
 sessions/send
 sessions/unkeep
+sessions/status
 sessions/wait
 attach
 run
@@ -270,6 +271,7 @@ bot/consent
 worker
 worker/add
 worker/ls
+worker/status
 worker/end
 worker/reset
 skill

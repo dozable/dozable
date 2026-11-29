@@ -8,7 +8,7 @@ import { endEdit } from '../components/chat-edit-376055d576da70bf.js';
 import { showDown } from '../components/chat-log-5d0204d91a54a41b.js';
 import { showPreviews, showUnread } from '../components/chat-unread-5be740904e84a1e8.js';
 import { $, h } from '../dom/h-f853cc7eb6672c45.js';
-import { fill } from './chat-messages-6cc15a4315b4d60a.js';
+import { fill } from './chat-messages-7b18965cc1971103.js';
 import { chatWindowName, chatWindowPath } from '../core/routes-0babfc190b1519e4.js';
 import { people } from './chat-people-6e75ccbe72b59751.js';
 

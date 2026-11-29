@@ -245,11 +245,12 @@ extension HostCore {
     func lostWords(_ s: String) -> String {
         var parts: [String] = []
         // The turn in progress: it was working at its death (its last known status).
-        if keeperWorking.contains(s) || statuses[MacPlace.name]?[s]?.state == .working { parts.append("the turn in progress") }
+        if ServiceStore.forSession(store, s) == nil, keeperWorking.contains(s) || statuses[MacPlace.name]?[s]?.state == .working { parts.append("the turn in progress") }
         let kids = keeperChildren[s] ?? []
         if !kids.isEmpty { parts.append("its child programs " + ChildProgram.words(kids)) }
         else { parts.append("no child programs") }
-        parts.append("anything it scheduled inside its session (a /loop, a reminder)")
+        // A service is a program, not an agent: its child programs and their ports only (791e, the peer's nit).
+        if ServiceStore.forSession(store, s) == nil { parts.append("anything it scheduled inside its session (a /loop, a reminder)") }
         return "lost: " + parts.joined(separator: ", ")
     }
 

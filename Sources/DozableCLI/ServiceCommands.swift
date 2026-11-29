@@ -156,5 +156,6 @@ struct ServiceRemove: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "rm", abstract: "Stop a service, clear its tailnet mapping and forget it.")
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
+    @Flag(help: "Accepted for scripts: rm asks nothing.") var yes = false
     func run() async throws { printServiceDone(try decode(try call(serviceRequest(.serviceRemove, name), g), ServiceDone.self, g), "removed", g) }
 }

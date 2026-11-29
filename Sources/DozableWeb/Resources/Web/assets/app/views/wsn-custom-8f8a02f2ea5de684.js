@@ -17,7 +17,7 @@ import { choiceCard } from '../components/choice-fdde57632eb1dcb5.js';
 import { pageFailure, toast } from '../components/notices-0c2ff2db323bba12.js';
 import { BRIEF_MAX_BYTES } from '../components/ws-brief-e63e4f1d8c18340d.js';
 import { botOf, bots, changed, chatOn, managerWhere, projectPreset, render, save } from './wsn-state-4c875b2d70b97870.js';
-import { chatNavCheck } from './chat-1bb72caecfb0f256.js';
+import { chatNavCheck } from './chat-343dfd36dc79af37.js';
 
 const DELIVER_WORDS = { poll: 'reached by poll', inbox: 'reached by inbox', webhook: 'reached by webhook' };
 export const projectsDir = () => setting('defaults.projects_dir', '~/doz-workspaces');

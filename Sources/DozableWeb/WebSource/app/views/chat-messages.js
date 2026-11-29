@@ -185,7 +185,9 @@ export function add(m, again, older) {
 const SEVERITY_ICON = { info: 'info', notice: 'info', warning: 'triangle-alert', critical: 'triangle-alert' };
 function noticeCard(m, at) {
   const n = m.notice, sev = ['info', 'notice', 'warning', 'critical'].includes(n.severity) ? n.severity : 'info';
-  const feed = String(n.feed || (m.sender && m.sender.name) || m.from || '');
+  // The health feed is shown as Agents (its key stays health in files and the protocol).
+  const raw = String(n.feed || (m.sender && m.sender.name) || m.from || '');
+  const feed = raw === 'health' ? 'Agents' : raw;
   const to = (m.to || []).length ? ' · to ' + m.to.map(cap).join(', ') : '';
   const subj = n.subject && n.subject.name ? String(n.subject.type || '') + ' ' + String(n.subject.name) : '';
   const src = n.source && n.source.name ? 'from ' + String(n.source.name) + "'s " + String(n.source.log || '') : '';

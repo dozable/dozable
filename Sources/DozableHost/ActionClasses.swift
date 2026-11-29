@@ -158,6 +158,9 @@ public enum ActionClasses {
         // Agents / Bots
         case .botNew, .botSet, .botRetire, .botAdopt:
             return needs(["bot.manage"], .nowhere)
+        // 791m: an agent's health — reading it is `workspace.read` (or `agent.health`) in its workspace.
+        case .agentStatus:
+            return needs(["workspace.read"], .workspace(r.statusQuery?.workspace))
         // passing grants on
         case .permissionsGrant, .permissionsRevoke:
             let p = r.permissionsRequest

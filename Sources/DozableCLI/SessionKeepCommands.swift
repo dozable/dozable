@@ -43,3 +43,18 @@ struct SessionsUnkeep: AsyncParsableCommand {
     @Argument var session: String
     func run() async throws { try SessionsKeep.send(name, session, keep: false, g) }
 }
+
+/// `doz sessions status @mac NAME`: a loose agent's health (a workspace's agent: its workspace's too).
+struct SessionsStatus: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "status",
+        abstract: "A session on this Mac, as a manager looks after it: state, kept, restarts and last exit, its last line, what was lost, its conversation and the fix (\(CommandName.current) sessions status @mac SESSION).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Argument var session: String
+    func run() async throws {
+        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "a session on this Mac: \(CommandName.current) sessions status @mac SESSION"), g) }
+        let l = try agentStatusQuery(AgentStatusQuery(session: session), g)
+        if g.json { Out.json(l.agents.first); return }
+        for s in l.agents { Out.stdout(AgentStatusRules.detail(s) + "\n") }
+    }
+}

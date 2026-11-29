@@ -132,7 +132,8 @@ public struct FeedRoutes: Equatable, Sendable {
     /// The feeds the space file set.
     public var fromFile: Set<String>
 
-    public static let defaults: [String: String] = ["journal": "room", "accounts": "manager", "network": "manager", "health": "manager",
+    /// 791m (the owner's ruling): the Agents feed (`health`) goes to the room, where the manager reads it.
+    public static let defaults: [String: String] = ["journal": "room", "accounts": "manager", "network": "manager", "health": "room",
                                                     "resources": "manager"]
 
     public init(file: JValue? = nil) {
@@ -258,7 +259,7 @@ public final class FeedSessionDelivery: @unchecked Sendable {
     public static let sentences: [String: String] = [
         "accounts": "An account this workspace uses needs attention",
         "network": "The network refused a host you tried, more than once",
-        "health": "An agent of this workspace crashed or is restarting",
+        "health": "An agent of this workspace needs looking after (the Agents feed)",
         "resources": "This Mac is running low on a resource",
         "test": "A test notice was sent to you",
     ]

@@ -22,7 +22,7 @@ import { addNote } from '../components/notes-b982b305c6f4f5bc.js';
 import { pageFailure, toast } from '../components/notices-0c2ff2db323bba12.js';
 import { stepperNode } from '../components/stepper-9f1fb5c64eac92d6.js';
 import { drawing, expandButton, fullView, viewSection } from '../components/wsn-picture-73f57616720e047b.js';
-import { actsAsYouNeeded, customStep, nameAndFolder, nameIssue } from './wsn-custom-2db6c26ddf77082d.js';
+import { actsAsYouNeeded, customStep, nameAndFolder, nameIssue } from './wsn-custom-8f8a02f2ea5de684.js';
 import { WSN_REMOTE, askPlan, botOf, bots, forgetNewWorkspace, fresh, loadTemplates, managerWhere, newWorkspaceRefusal, onPlan, onRender,
   projectPreset, restore, save } from './wsn-state-4c875b2d70b97870.js';
 

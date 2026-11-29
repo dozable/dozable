@@ -25,7 +25,7 @@ struct WorkerCommand: AsyncParsableCommand {
         (--isolation sandbox, or when the workspace's or the bot's default is a Sandbox), in a running sandbox of the workspace \
         (--sandbox X), or unfenced — acting as you — only with --isolation unfenced. doz worker end ends it.
         """,
-        subcommands: [WorkerAdd.self, WorkerList.self, WorkerEndCommand.self, WorkerResetCommand.self])
+        subcommands: [WorkerAdd.self, WorkerList.self, WorkerStatusCommand.self, WorkerEndCommand.self, WorkerResetCommand.self])
 }
 
 func workerRequest(_ op: HostOp, _ q: WorkerRequest) -> HostRequest {
@@ -153,12 +153,44 @@ struct WorkerList: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The workspace.") var workspace: String
     @Flag(name: .long, help: "The ended workers too.") var all = false
+    @Flag(name: .long, help: "Each agent's health: state, kept, restarts and last exit, its conversation, the fix — problems first.") var health = false
     func run() async throws {
+        if health {
+            let l = try agentStatusQuery(AgentStatusQuery(workspace: workspace), g)
+            if g.json { Out.json(l); return }
+            if l.agents.isEmpty { Out.stdout("\(workspace) has no agents\n"); return }
+            for s in l.agents {
+                Out.stdout(AgentStatusRules.line(s) + "\n")
+                if let f = s.fix { Out.stdout("    fix (\(s.who ?? "manager")): \(f)\n") }
+            }
+            return
+        }
         var q = WorkerRequest(workspace: workspace)
         q.all = all ? true : nil
         let l = try decode(try await query(workerRequest(.workerList, q), g), WorkerListing.self, g)
         if g.json { Out.json(l); return }
         Out.stdout(workerTable(l))
+    }
+}
+
+/// `agent-status`, read-only (no daemon started).
+func agentStatusQuery(_ q: AgentStatusQuery, _ g: GlobalOptions) throws -> AgentStatusList {
+    var r = HostRequest(.agentStatus)
+    r.statusQuery = q
+    r.v = HostProtocol.keepVersion
+    return try decode(try call(r, g, autostart: false), AgentStatusList.self, g)
+}
+
+struct WorkerStatusCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "status",
+        abstract: "One agent's health: its state, kept, restarts and last exit, its last line, what was lost, its conversation, what it waits for and the fix.")
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The workspace.") var workspace: String
+    @Argument(help: "The agent.") var name: String
+    func run() async throws {
+        let l = try agentStatusQuery(AgentStatusQuery(workspace: workspace, agent: name), g)
+        if g.json { Out.json(l.agents.first); return }
+        for s in l.agents { Out.stdout(AgentStatusRules.detail(s) + "\n") }
     }
 }
 

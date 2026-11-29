@@ -16,8 +16,8 @@
 //   · 605: the page outlives its server. doz ui restarting is a calm pause (terminals reattach, operations
 //     resolve, a newer build offers a reload); a sign-in again happens INSIDE the page, over what it shows.
 
-import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/chat-1bb72caecfb0f256.js';
-import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-2a3753574d2c4ae3.js';
+import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/chat-343dfd36dc79af37.js';
+import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-d4267e4a4f8fa34d.js';
 import { viewWsAgent } from './app/views/ws-agents-7eaab5d3e60f417e.js';
 import { viewIsolationGuide } from './app/views/isolation-guide-f6288229a4a860e0.js';
 import { viewAddWorker } from './app/views/add-worker-246011510935ace5.js';
@@ -78,12 +78,12 @@ import { viewDoctor } from './app/views/doctor-17e5444219104dc5.js';
 import { viewImages } from './app/views/images-0fd33e28e49576f4.js';
 import { viewMetrics } from './app/views/metrics-6a16b80e681a9e27.js';
 import { newSandboxWizard, viewNew } from './app/views/new-sandbox-fb127398097b46dd.js';
-import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-72d44652736304b1.js';
+import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-e331f4c9339ff87a.js';
 import { renderWizard, viewOnboarding, wizardStopPolling, wizGo } from './app/views/onboarding-44f425cee01a7913.js';
 import { acknowledgeOps, renderOperations, renderOps, viewOperations } from './app/views/operations-52d05087384bb38f.js';
-import { viewBots } from './app/views/bots-fba830465064798d.js';
-import { viewBot } from './app/views/bot-325376bb191e49f1.js';
-import { viewHome } from './app/views/home-28b5a0ed73738123.js';
+import { viewBots } from './app/views/bots-f8cebbe2441de051.js';
+import { viewBot } from './app/views/bot-5170d2e1546827f0.js';
+import { viewHome } from './app/views/home-5002e10c521d63bb.js';
 import { viewWorkspaces } from './app/views/workspaces-f3425160571a7e0f.js';
 import { viewLoose } from './app/views/loose-97e824cfec71ac0a.js';
 import { viewMacs } from './app/views/macs-e3f368aba59f8470.js';

@@ -151,3 +151,19 @@ whether Claude trusts its folder, and this Mac's Claude login for Remote Control
 
 - An agent in a Sandbox is not kept (its `restart:` in a space file is noted, not applied).
 - Starting a kept agent at login and replacing one left in a login that has ended: [After a restart or a lost login](46-after-a-restart-or-a-lost-login.md).
+
+## Who looks after it
+
+A workspace's agent is looked after by its manager. Each problem with it (it died and was restarted, what the restart
+lost, it stopped restarting, it can't start, it waits for your consent) is a notice of the **Agents** feed in the
+workspace's room, where the manager reads it; only what needs a person (your consent, an account, Claude's own
+question) is also in This Mac's Needs you. An agent in no workspace has no room: its notices are in This Mac's Needs you.
+
+To see an agent's health at once (read-only):
+
+- `doz worker status W NAME`: its state, whether it is kept, its restarts and last exit, the last line it left, what
+  its last restart lost, its conversation id and display name, what it waits for, and the fix with the exact command;
+- `doz worker ls W --health`: every agent of the workspace, problems first;
+- `doz sessions status @mac SESSION`: the same for a session on this Mac.
+
+Each says who acts: the manager (restart it) or you (consent, a login, an account). `--json` gives the same facts.

@@ -13,7 +13,9 @@ final class FeedRoutesTests: XCTestCase {
         let one = r.rows(managers: ["otto"])
         XCTAssertEqual(one.map(\.name), FeedNames.builtIn)
         XCTAssertEqual(one.first { $0.name == "journal" }?.to, "room")
-        for n in ["accounts", "network", "health", "resources"] {
+        // 791m: the Agents feed (health) goes to the room, where the manager reads it.
+        XCTAssertEqual(one.first { $0.name == "health" }?.to, "room")
+        for n in ["accounts", "network", "resources"] {
             let row = one.first { $0.name == n }
             XCTAssertEqual(row?.to, "manager", n)
             XCTAssertEqual(row?.manager, "otto", n)
@@ -28,7 +30,7 @@ final class FeedRoutesTests: XCTestCase {
             XCTAssertEqual(a?.to, "owner")
             XCTAssertNotNil(a?.fallback)
         }
-        XCTAssertEqual(r.rows(managers: ["otto", "otto"]).first { $0.name == "health" }?.to, "manager", "one identity named twice is one manager")
+        XCTAssertEqual(r.rows(managers: ["otto", "otto"]).first { $0.name == "network" }?.to, "manager", "one identity named twice is one manager")
     }
 
     func testASpaceFileChangesARoute() throws {
@@ -60,7 +62,7 @@ final class FeedRoutesTests: XCTestCase {
         XCTAssertEqual(p.to, ["owner", "needs-you"])
         XCTAssertNotNil(p.fallback)
         // A warning: no Needs you, no session.
-        p = r.plan(workspace: "app", feed: "health", kind: "health.silent", severity: "warning", managers: ["otto"], owner: "ada", room: "app")
+        p = r.plan(workspace: "app", feed: "network", kind: "network.refused", severity: "warning", managers: ["otto"], owner: "ada", room: "app")
         XCTAssertEqual(p.to, ["manager"])
         // The journal goes to the room and is never critical, whatever it says.
         p = r.plan(workspace: "app", feed: "journal", kind: "journal.outcome", severity: "critical", managers: ["otto"], owner: "ada", room: "app")
@@ -360,7 +362,7 @@ final class FeedsHostTests: XCTestCase {
 
     func testTheTestDoorPostsOnceKeepsTheRateAndRefusesAShellLine() async throws {
         let c = try await host(manager: true)
-        for _ in 0..<3 { _ = await send(c, .workspaceFeedsEmit, emit("health.silent", key: "silent:helper")) }
+        for _ in 0..<3 { _ = await send(c, .workspaceFeedsEmit, emit("resources.disk", key: "silent:helper")) }
         XCTAssertEqual(notices.filter { $0.notice?.dedupe == "silent:helper" }.count, 1, "the same key inside its window posts once")
         let first = try XCTUnwrap(notices.first)
         XCTAssertEqual(first.notice?.feed, "test")

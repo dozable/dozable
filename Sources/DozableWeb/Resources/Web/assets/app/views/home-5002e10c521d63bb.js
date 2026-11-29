@@ -26,7 +26,7 @@ import { renderNavWorkspaces } from '../components/ws-nav-c0ee02af5e20fc8c.js';
 import { forgetThumbs, spaceThumb } from '../components/space-picture-b98d7bf10e08eb62.js';
 import { transitional } from '../components/ws-lifecycle-a3e29b260841ad63.js';
 import { wsNext } from '../components/ws-next-3fb0fef15d62c329.js';
-import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-72d44652736304b1.js';
+import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-e331f4c9339ff87a.js';
 import { WORKSPACE_DEFINITION } from '../core/ws-new-078b8d9bbef0201f.js';
 
 const LAST_ROWS = 12;

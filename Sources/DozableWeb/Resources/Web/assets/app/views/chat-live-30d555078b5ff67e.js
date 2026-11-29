@@ -11,9 +11,9 @@ import { reacts } from '../components/chat-reactions-2c9c6e5a2611ed7b.js';
 import { chips } from '../components/chat-receipts-63c7f59c33da97d1.js';
 import { loadUnread, setPreview, showUnread } from '../components/chat-unread-5be740904e84a1e8.js';
 import { $, h } from '../dom/h-f853cc7eb6672c45.js';
-import { add, edited, fill } from './chat-messages-6cc15a4315b4d60a.js';
+import { add, edited, fill } from './chat-messages-7b18965cc1971103.js';
 import { changes, loadPresence, people } from './chat-people-6e75ccbe72b59751.js';
-import { refreshState } from './chat-rooms-eefac70e2456f7ec.js';
+import { refreshState } from './chat-rooms-8d57498e052ac5e1.js';
 
 const MEMBERCHANGE = / (invited|removed|left|created|added|rejoined|taken|archived|reopened) /;
 let stream = null, retry = 0, retryT = 0, leaveT = 0, opened = false;

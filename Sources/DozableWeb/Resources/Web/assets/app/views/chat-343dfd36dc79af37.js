@@ -22,10 +22,10 @@ import { icon } from '../dom/icons-aaec6b77d82a3494.js';
 import { openOwnWindow } from '../core/windows-392fe33565b4f8f7.js';
 import { chatWindowName, chatWindowPath } from '../core/routes-0babfc190b1519e4.js';
 import { initComposer } from './chat-composer-a6fbc40970f7e243.js';
-import { loadOlder, watchTaps } from './chat-messages-6cc15a4315b4d60a.js';
+import { loadOlder, watchTaps } from './chat-messages-7b18965cc1971103.js';
 import { loadPresence, roomMenu, standing } from './chat-people-6e75ccbe72b59751.js';
-import { drawRooms, mine, openRoom, paintPop, refreshState } from './chat-rooms-eefac70e2456f7ec.js';
-import { startLive, stopLive } from './chat-live-a8e9e2525c52c590.js';
+import { drawRooms, mine, openRoom, paintPop, refreshState } from './chat-rooms-8d57498e052ac5e1.js';
+import { startLive, stopLive } from './chat-live-30d555078b5ff67e.js';
 
 let built = false, loaded = false, statusT = 0, wanted = null, loading = false, scopeKey = '';
 

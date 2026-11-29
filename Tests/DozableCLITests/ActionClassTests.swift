@@ -8,6 +8,7 @@ import XCTest
 final class ActionClassTests: XCTestCase {
     /// The permissions each operation needs; every operation not here is Dozable's own (never for an agent).
     static let table: [HostOp: [String]] = [
+        .agentStatus: ["workspace.read"],
         .workspaceShow: ["workspace.read"], .workspaceLog: ["workspace.read"], .workspaceReach: ["workspace.read"],
         .workspaceFolders: ["workspace.read"], .workspaceRuns: ["workspace.read"], .workspaceRunChat: ["workspace.read"],
         .workspaceDoc: ["workspace.read"], .workspaceProposals: ["workspace.read"],
