@@ -28,6 +28,9 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     public var size: TermSize?
     /// 790a: it is KEPT — the daemon restarts its program when it dies, never when it is quiet (`MacKeep`; nil: not kept).
     public var keep: MacKeep? = nil
+    /// 790b: the login its holder was started in — the daemon's audit session id at the open (`LoginGeneration`; a holder
+    /// inherits it). nil: not known (a guarded run without its seam; every record before 790b).
+    public var loginSession: Int32? = nil
 }
 
 extension MacSessionRecord {
@@ -160,6 +163,8 @@ public actor MacSessions {
             row.fence = MacFenceRow(f)
         }
         row.keep = rec.keep.map(MacKeepRow.init)
+        // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
+        if rec.keep != nil, StartConsent.needed(argv: rec.argv, fenced: rec.fence != nil) { row.consentNeeded = true }
     }
 
     /// Change one session's record (nothing when it has none).
@@ -438,7 +443,9 @@ public actor MacSessions {
                                       claudeSessionIDs: MacSessionRecord.adding(claudeSessionID, to: recordedArgv != nil ? records().sessions[name]?.claudeSessionIDs : nil),
                                       size: TermSize(cols: cols, rows: rows),
                                       // 790a: a restart keeps its kept state (the keeper's, a person's); a new open has what it asked.
-                                      keep: { if case .set(let k) = keep { return k }; return records().sessions[name]?.keep }()))
+                                      keep: { if case .set(let k) = keep { return k }; return records().sessions[name]?.keep }(),
+                                      // 790b: the login it runs in (its holder's, inherited from this daemon).
+                                      loginSession: LoginGeneration.asid(environment: hostEnvironment)))
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
     }
 

@@ -91,6 +91,9 @@ enum MacCLI {
         } else if !s.ended { t += " · no isolation" }
         if s.bypassed == true { t += " · " + (s.fence != nil ? "permissions bypassed — fenced" : MacPlace.bypassedMark) }
         if let k = s.keep { t += " · " + k.words() }          // 790a
+        // 790b: left in an older login; a kept No-fence bypass agent's standing consent.
+        if s.oldLogin == true { t += " · left in the old login (restart it)" }
+        if s.consentNeeded == true { t += s.consent != nil ? " · starts at login (your consent)" : " · start at login needs your consent" }
         return t
     }
 

@@ -690,6 +690,19 @@ extension HostCore {
 
     func macRows() async -> [SessionRow] {
         var rows = await mac.rows()
+        // 790b: a holder still in an older login than this daemon's; a kept agent's standing consent (when it needs one).
+        let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
+        let loginRecs = mac.records().sessions
+        let consents = rows.contains { $0.consentNeeded == true } ? StartConsent.read(store) : StartConsent.File()
+        for i in rows.indices {
+            let s = rows[i].name
+            if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
+               loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
+            if rows[i].consentNeeded == true {
+                let subject = consentSubject(session: s)
+                rows[i].consent = consents.consents.last { $0.subject == subject }
+            }
+        }
         for i in rows.indices where rows[i].ended {
             rows[i].status = statuses[MacPlace.name]?[rows[i].name]          // done/error outlive the program
         }

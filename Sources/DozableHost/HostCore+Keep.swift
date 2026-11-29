@@ -28,13 +28,21 @@ extension HostCore {
     /// A kept session's program ended (`code`; nil: unknown). Answers what the keeper decided (nil: it is not kept).
     @discardableResult
     func keeperSawExit(_ s: String, code: Int32?) async -> KeepPolicy.Decision? {
-        guard !readOnly else { return nil }
+        guard !readOnly, !handingOver else { return nil }
         await syncWorkspaceKeeps(only: s)
         guard !keeperBusy.contains(s), !keeperPending.contains(s) else { return nil }
         keeperBusy.insert(s)
         defer { keeperBusy.remove(s) }
         guard let rec = mac.records().sessions[s], let k = rec.keep else { return nil }
+        // 790b: ended by a hand-over — the next daemon's to resume, never this one's.
+        guard k.loginResume == nil else { return nil }
         let now = Date()
+        // 790b: a daemon whose login is not live starts nothing (it would start broken): it waits for one from your login.
+        if loginState != .live, k.active {
+            await mac.updateRecord(s) { r in r.keep?.waiting = "login"; r.keep?.handledPid = r.pid; r.keep?.lastExit = code; r.keep?.lastExitAt = now }
+            note(MacPlace.name, "kept agent \(s) on this Mac ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
+            return KeepPolicy.Decision.none
+        }
         let (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment))
         if after != k { await mac.updateRecord(s) { $0.keep = after } }
         let exit = code.map { "exit \($0)" } ?? "its holder is gone"
@@ -42,7 +50,7 @@ extension HostCore {
         case .none:
             return nil
         case .restart(let delay):
-            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay))")
+            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay)) · \(lostWords(s))")
             metrics?.record(run: metricsRun, action: "mac session kept restart scheduled", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
                             detail: ["session": s, "exit": code.map(String.init) ?? "?", "after": Self.seconds(delay)])
             keeperSchedule(s, after: delay)
@@ -208,10 +216,18 @@ extension HostCore {
     }
 
     func keeperTick(now: Date = Date()) async {
-        guard !readOnly else { return }
+        guard !readOnly, !handingOver else { return }
         await syncWorkspaceKeeps()
         for (s, rec) in mac.records().sessions {
-            guard let k = rec.keep, k.active, !keeperPending.contains(s), !keeperBusy.contains(s) else { continue }
+            guard rec.keep != nil, !keeperPending.contains(s), !keeperBusy.contains(s) else { continue }
+            // 790b: a login start due (a hand-over's resumable end, a wait for your login, a record of an older login).
+            let running = await mac.isRunning(s)
+            if keeperLoginDue(s, rec, running: running) {
+                await keeperLoginStart(s)
+                continue
+            }
+            if running { keeperRemember(s, pid: rec.pid) }
+            guard let k = rec.keep, k.active else { continue }
             if let due = k.nextAt {
                 // A restart was due when no daemon ran (or its task was lost): now, or at its time.
                 keeperSchedule(s, after: max(0, due.timeIntervalSince(now)))

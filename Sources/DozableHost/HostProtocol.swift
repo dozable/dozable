@@ -192,6 +192,17 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// 790a, `@mac` only: keep a session running (`keep` true: its program is restarted when it dies, never when it is
     /// quiet) or stop keeping it (`keep` false) — `SessionKept`. Carries `HostProtocol.keepVersion`.
     case sessionKeep = "session-keep"
+    /// 790b: standing consent for a kept agent with No fence whose command bypasses its permissions to start by itself (the
+    /// login start, the keeper after a lost login) — give (`consent`: `ConsentRequest`, the command read from the record),
+    /// revoke, list (`ConsentAnswer`). Given only at a terminal on this Mac or in this Mac's own browser.
+    case consentGive = "consent-give"
+    case consentRevoke = "consent-revoke"
+    case consentList = "consent-list"
+    /// 790b: the login item's job asks a daemon whose login has ended (`reason` `dead-login`) to hand over: it hibernates its
+    /// sandboxes, ends each kept agent's holder as resumable (its conversation kept, never "ended by you"), answers
+    /// `HostStopResult` and exits; the job then starts a daemon in the live login, which resumes the kept agents. A daemon
+    /// whose login is live refuses it.
+    case daemonHandover = "daemon-handover"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -734,6 +745,10 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 790a: open-session on `@mac`: keep it running (`doz run @mac --keep`); `session-keep`: keep (true) or unkeep (false).
     /// Such a request carries `HostProtocol.keepVersion`.
     public var keep: Bool?
+    /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
+    public var consent: ConsentRequest?
+    /// 790b: `daemon-handover`'s reason (`dead-login`).
+    public var handoverReason: String?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,
@@ -1353,6 +1368,12 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var workspace: String? = nil
     /// 790a: a session on this Mac that is kept running (restarted when it dies) — its state and counts; nil: not kept.
     public var keep: MacKeepRow? = nil
+    /// 790b: it runs in an OLDER login than the daemon's (a lost login left it there): restart it. nil: no.
+    public var oldLogin: Bool? = nil
+    /// 790b: its standing consent to start at login (nil: none, or not needed); `consentNeeded`: it is kept with No fence and
+    /// bypasses its permissions, so it starts by itself only with one.
+    public var consent: StartConsent.Record? = nil
+    public var consentNeeded: Bool? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -1773,6 +1794,18 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var keepalive: KeepaliveStatus? = nil
     /// The chat server this daemon runs (`ChatSupervisor`). nil: an older daemon.
     public var chat: ChatServerState? = nil
+    /// 790b: the login this daemon was started in — its audit session id (`LoginGeneration`); nil: not known (a guarded run
+    /// without its seam, an older daemon).
+    public var loginSession: Int32? = nil
+    /// 790b: that login now — `live` | `dead` | `background` (looked at for each status); `loginDead` is `login == dead`, and
+    /// `loginSince` when it was first seen so. nil: an older daemon.
+    public var login: String? = nil
+    public var loginDead: Bool? = nil
+    public var loginSince: Date? = nil
+    /// 790b: the last health look ("up means working": its login, DNS, the model's API). nil: none yet, or an older daemon.
+    public var health: HealthReport? = nil
+    /// 790b: the sessions on this Mac still running in an older login than this daemon's (left there by a lost login).
+    public var oldLoginSessions: [String]? = nil
 }
 
 /// What a `chat-*` request carries.

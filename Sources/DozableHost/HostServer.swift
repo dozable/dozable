@@ -118,6 +118,10 @@ public final class HostServer: @unchecked Sendable {
                               : "in the foreground (parent \(getppid())): it lives in that terminal's process tree")
         if priorityRestored { HostLog.line("started at background priority (inherited from the client that started it) — moved to normal priority") }
         if qosRestored { HostLog.line("started at utility QoS (inherited from what started it) — asked for user-initiated") }
+        // 790b: the login this daemon lives in (its audit session id), and whether it is live.
+        let (loginNow, loginFacts) = LoginGeneration.state()
+        HostLog.line("login: \(loginNow.rawValue)" + (loginFacts.asid.map { " (login \($0))" } ?? "")
+                     + (LoginGeneration.advice(loginNow).map { " — " + $0 } ?? ""))
         keychainLocked = HostSessionKind.lockedReason()
         if let why = keychainLocked {
             HostLog.line("started from a session where the login keychain is locked (\(why)): this Mac's Claude login (and anything else in the keychain) cannot be read — doz daemon restart from a logged-in session")
@@ -210,7 +214,13 @@ public final class HostServer: @unchecked Sendable {
         // 790a: the keeper's backstop tick (kept agents whose exit the status watcher missed, a restart due).
         Task.detached { await server.core.runKeeper() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
-        Task.detached { await server.core.adoptMacSessions() }
+        Task.detached {
+            await server.core.adoptMacSessions()
+            // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
+            await server.core.noteLeftInOldLogin()
+        }
+        // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
+        Task.detached { await server.core.runHealth() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
         // are then known to its look at the holders).
         Task.detached { await server.core.ensureStandingWatchers() }
@@ -480,7 +490,7 @@ public final class HostServer: @unchecked Sendable {
     var connectionCount: Int { lock.withLock { connections } }
 
     /// Stop serving, (optionally) Hibernate everything, answer the `host stop` that asked, exit.
-    func shutdown(prepare: Bool, reply: HostConnection?) async {
+    func shutdown(prepare: Bool, reply: HostConnection?, endHeldInTest: Bool = true) async {
         let first: Bool = lock.withLock {
             if stopping { return false }
             stopping = true
@@ -506,7 +516,7 @@ public final class HostServer: @unchecked Sendable {
         }
         // 751: a guarded test run's stop of a scratch store ends that store's sessions on this Mac first (their holders
         // exit), so a test that forgets `workspace finish` leaks none. Never outside a test.
-        if prepare, TestSafety.endsHeldSessionsAtStop(store: store.root) {
+        if prepare, endHeldInTest, TestSafety.endsHeldSessionsAtStop(store: store.root) {
             let ended = await core.macEndHeldAtTestStop()
             if ended > 0 { HostLog.line("a guarded test run: ended \(ended) session(s) on this Mac this store held") }
         }
@@ -625,6 +635,19 @@ public final class HostServer: @unchecked Sendable {
             // 594 W18: the web UI reads why the last host exited from this log (`HostExitReason`).
             HostLog.line("daemon stop requested: hibernating every sandbox, then exiting")
             Task.detached { [self] in await self.shutdown(prepare: true, reply: conn) }
+        case .daemonHandover:
+            // 790b: the login item's job, from a live login, to this daemon in a login that has ended: kept agents ended as
+            // resumable, every sandbox hibernated, then exit — the job starts a daemon in the live login.
+            Task.detached { [self] in
+                do {
+                    let ended = try await core.handOverForLostLogin(reason: req.handoverReason)
+                    HostLog.line("daemon-handover (a lost login): \(ended.count) kept agent(s) to resume in the new login — hibernating every sandbox, then exiting")
+                    await self.shutdown(prepare: true, reply: conn, endHeldInTest: false)
+                } catch {
+                    conn.send(.failure(HostError.from(error)))
+                    finished(conn)
+                }
+            }
         case .ping:
             Task.detached { [self] in
                 var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
@@ -635,6 +658,7 @@ public final class HostServer: @unchecked Sendable {
                 st.heldSessionPri = await core.macSessionPriorities()          // 788
                 st.preparations = await core.runningPreparations()
                 st.chat = await chat.status()
+                st = await core.withLogin(st)                                   // 790b
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)
             }

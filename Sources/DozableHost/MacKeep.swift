@@ -39,6 +39,9 @@ public struct MacKeep: Codable, Equatable, Sendable {
     public var askRoom: String?
     /// 790b, held (`x-dozable.keep.at_login`): it also starts at login. Recorded only in this version.
     public var atLogin: Bool?
+    /// 790b: its holder was ended by a daemon handing over in a lost login (`daemon-handover`): resumable — the next daemon,
+    /// in the live login, resumes it with the same conversation and flags (`lastRestartBy` `login`). Never "ended by you".
+    public var loginResume: Date?
 
     public init(since: Date = Date(), workspace: String? = nil, atLogin: Bool? = nil) {
         self.since = since
@@ -102,7 +105,13 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
             let s = nextAt.map { max(0, Int($0.timeIntervalSince(now).rounded(.up))) } ?? 0
             t = "kept · restarting in \(s) s"
         case "stopped-restarting": t = "kept · " + (stoppedWhy ?? "stopped restarting")
-        case "waiting": t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
+        case "waiting":
+            // 790b: the two waits of a login start, in words.
+            switch waiting {
+            case "consent": t = "kept · start at login needs your consent"
+            case "login": t = "kept · waiting for a daemon from your login"
+            default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
+            }
         case "ended-by-you": t = "kept · ended by you (not restarted until you start it)"
         default: t = "kept"
         }
@@ -194,6 +203,20 @@ public enum KeepPolicy {
         k.askRoom = nil
         k.upSince = now
         if k.total ?? 0 > 0 || k.lastRestartAt != nil { k.lastRestartBy = "person"; k.lastRestartAt = now }
+        return k
+    }
+
+    /// 790b: the login start resumed it at `now` (after a lost login or a restart of the Mac): counted in the total, never in
+    /// the streak (it is no death).
+    public static func resumedAtLogin(_ k: MacKeep, now: Date) -> MacKeep {
+        var k = k
+        k.total = (k.total ?? 0) + 1
+        k.lastRestartAt = now
+        k.lastRestartBy = "login"
+        k.upSince = now
+        k.nextAt = nil
+        k.loginResume = nil
+        k.waiting = nil
         return k
     }
 

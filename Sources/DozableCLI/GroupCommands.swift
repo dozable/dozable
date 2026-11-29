@@ -703,10 +703,25 @@ func describe(_ st: HostStatus) -> String {
     // 700: always-on off with the timeout 0 — nothing switches it off by idling.
     if let w = DozableSettings.daemonIdleWarning(alwaysOn: alwaysOn, idleTimeoutMinutes: st.idleTimeoutMinutes) { s += w + "\n" }
     if let k = st.keepers, k > 0 { s += "kept sessions: \(k) (they keep the daemon running)\n" }
+    s += loginLine(st)
     if let c = chatDaemonLine(st.chat) { s += c + "\n" }
     if let li = st.loginItem { s += li.line + "\n" }                // 694
     if let k = st.keepalive { s += "Claude login " + k.line() + "\n" }   // 695
     if let note = st.executableNote { s += (st.executableChange == "overwritten" ? "PROBLEM: " : "note: ") + note + "\n" }
+    return s
+}
+
+/// 790b: `login: live|dead (since …)`, what to do in a dead one, network trouble, and what was left in an older login.
+func loginLine(_ st: HostStatus) -> String {
+    guard let l = st.login else { return "" }
+    let f = DateFormatter()
+    f.dateFormat = "d MMM HH:mm"
+    var s = "login: \(l)" + (st.loginSince.map { " (since \(f.string(from: $0)))" } ?? "") + "\n"
+    if let state = LoginGeneration.State(rawValue: l), let a = LoginGeneration.advice(state) { s += "  " + a + "\n" }
+    if let h = st.health, h.verdict == "network-trouble" { s += "health: " + h.words + "\n" }
+    if let old = st.oldLoginSessions, !old.isEmpty {
+        s += "left in the old login (not kept): \(old.joined(separator: ", ")) — restart them: " + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", ") + "\n"
+    }
     return s
 }
 
