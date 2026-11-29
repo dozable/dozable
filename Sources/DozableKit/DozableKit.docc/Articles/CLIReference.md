@@ -1042,9 +1042,24 @@ doz workspace up [-f FILE] [--profile P]… [--yes] [--no-run] [--dry-run] [--js
 doz workspace down [W] [-f FILE] [--purge] [--no-archive] [--yes] [--dry-run] [--if-plan SHA] [--json]  # the same as finish, for every workspace; a runs space removes what the run made (archived and hash-checked first); --purge: what persists too (a workspace made without a space file: its lasting identities retired, their kept memory removed after its copy); --json: kind WorkspaceFinish, removed, kept, purged, archive
 doz workspace config [FILE] [--profile P]… [--json]    # a space file merged (its defaults files, the file, its override, ${VAR}), each value with its source
 doz workspace state W [--json]                  # any workspace now: each thing's state and each agent's condition (a space workspace: beside its file), what waits for you, the sha; --json: kind WorkspaceState, schema 1, agents.NAME.condition, identities[] {name, lifetime, memory, token.issuedAt}, sessions[] {identity, place, state, since}
-doz workspace doc W [--json]                    # any workspace's document: what should exist, as a space file (YAML); --json: kind Document, schema 1, document.x-dozable.lifetime always present
+doz workspace doc W [--json]                    # any workspace's document: what should exist, as a space/3.2 file (YAML); --json: kind Document, schema 1, document.lives always present
 doz workspace doc W --write FILE [--force]      # the document written as a space file you keep (under your home; never the store, ~/.claude or ~/Library) — nothing applied
 doz space plan|up|down|config …                 # the same: doz space is the space-file commands under a shorter name
+```
+
+### Services
+
+```
+doz service add NAME --in W|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
+                [--secret-file FILE]… [--env-file VAR=FILE]… [--no-fence [--yes]] [--no-start] -- COMMAND …
+                                                 # a program the daemon keeps running from a folder of its owner, Fenced unless named;
+                                                 # a port another program or service holds is refused, naming it
+doz service add NAME --in W|--mac --launchd LABEL [--port N]   # a program launchd already runs: shown as managed elsewhere, never started or stopped
+doz service ls [--in W] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
+doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value)
+doz service start|stop NAME                      # a person's start (the restart count starts again) or stop (never a crash: not restarted until started)
+doz service pause NAME --for 10m                 # a deploy window: nothing restarts it meanwhile; after it, started if it is not running
+doz service rm NAME                              # stopped, its tailnet mapping cleared, forgotten
 ```
 
 `doc W` (`workspace-doc`) answers for every workspace and starts no daemon: a workspace made with `new` or the dashboard's

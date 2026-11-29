@@ -1,0 +1,160 @@
+import ArgumentParser
+import Foundation
+import DozableKit
+import DozableHost
+
+/// `doz service`: programs on this Mac the daemon holds for a workspace or for the Mac — started from a folder of their
+/// owner, Fenced unless named otherwise, kept running, their health probed, their port recorded.
+struct ServiceCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "service",
+        abstract: "Services: programs on this Mac the daemon keeps running for a workspace or for this Mac (a web server, a bridge, a logger).",
+        discussion: """
+            A service runs from a folder of its owner (a workspace's folder or its own folder, or any of yours for this Mac), \
+            Fenced unless you name No fence, and is kept running: it is restarted when it dies (the backoff and the cap of a \
+            kept agent), never because it is quiet, and outlives the session that added it and a restart of the daemon. Its \
+            health (--health) is checked every 15 s; three failures in a row restart it. A person's stop is never a crash; a \
+            deploy window (pause --for) lets you stop, rebuild and start it. A program launchd already runs is added with \
+            --launchd LABEL: shown as managed elsewhere, never started or stopped. A secret is a file: --secret-file F (the \
+            program reads it; its fence is opened to it) or --env-file VAR=F (its value goes to the program's environment); \
+            Dozable never stores, logs or shows a secret's value.
+            """,
+        subcommands: [ServiceAdd.self, ServiceList.self, ServiceShow.self, ServiceStart.self, ServiceStop.self, ServicePause.self, ServiceRemove.self])
+}
+
+/// The request for service `name`.
+func serviceRequest(_ op: HostOp, _ name: String) -> HostRequest {
+    var r = HostRequest(op)
+    r.service = ServiceSpec(name: name)
+    r.v = HostProtocol.keepVersion
+    return r
+}
+
+func printServiceDone(_ d: ServiceDone, _ verb: String, _ g: GlobalOptions) {
+    if g.json { Out.json(d); return }
+    if let s = d.service { Out.stdout(ServicePolicy.line(s) + "\n") } else { Out.stdout("\(verb)\n") }
+    if let n = d.notice, d.service != nil { Out.stdout(n + "\n") }
+}
+
+struct ServiceAdd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "add",
+        abstract: "Add a service and start it (\(CommandName.current) service add NAME --in W --folder DIR --port N -- COMMAND …).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Option(name: .customLong("in"), help: "The workspace it belongs to.") var workspace: String?
+    @Flag(name: .customLong("mac"), help: "This Mac's own service, not a workspace's.") var mac = false
+    @Option(help: "The folder it runs from: a folder of its owner.") var folder: String?
+    @Option(help: "The port it listens on (refused when another program or service holds it).") var port: Int?
+    @Option(help: "Its health: http:/PATH, tcp or command:CMD (none: the process alone).") var health: String?
+    @Option(help: "Map it on Dozable's tailnet node at this HTTPS port.") var tailnet: Int?
+    @Flag(name: .customLong("no-fence"), help: "Run it with No fence: it acts as you (confirmed).") var noFence = false
+    @Flag(help: "Confirm without asking.") var yes = false
+    @Option(name: .customLong("secret-file"), help: "A file its program reads (0600, outside its folder) — its fence may read it; Dozable never reads it.") var secretFiles: [String] = []
+    @Option(name: .customLong("env-file"), help: "VAR=FILE: the file's content in its environment as VAR (0600, outside its folder).") var envFiles: [String] = []
+    @Option(help: "A program launchd already runs (its job's label): shown as managed elsewhere, never started or stopped.") var launchd: String?
+    @Flag(name: .customLong("no-start"), help: "Record it; do not start it now.") var noStart = false
+    @Argument(parsing: .postTerminator, help: "What it runs.") var command: [String] = []
+
+    func run() async throws {
+        if mac && workspace != nil { throw fail(HostError(.usage, "--in W or --mac, not both"), g) }
+        if !mac && workspace == nil { throw fail(HostError(.usage, "whose service? --in W (a workspace's) or --mac (this Mac's)"), g) }
+        var q = ServiceSpec(name: name)
+        q.workspace = workspace
+        q.command = command.isEmpty ? nil : command
+        q.folder = folder.map { ($0 as NSString).expandingTildeInPath }.map { $0.hasPrefix("/") ? $0 : FileManager.default.currentDirectoryPath + "/" + $0 }
+            .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        q.port = port
+        q.health = health
+        q.tailnet = tailnet
+        q.launchd = launchd
+        q.start = noStart ? false : nil
+        // A secret's path as the file system has it (no link: /tmp is /private/tmp) — the fence and the read refuse a link.
+        func real(_ p: String) -> String { URL(fileURLWithPath: (p as NSString).expandingTildeInPath).resolvingSymlinksInPath().path }
+        q.secretFiles = secretFiles.isEmpty ? nil : secretFiles.map(real)
+        var envs: [ServiceRecord.EnvFile] = []
+        for e in envFiles {
+            guard let eq = e.firstIndex(of: "="), eq != e.startIndex else { throw fail(HostError(.usage, "--env-file \(e): VAR=FILE"), g) }
+            envs.append(.init(variable: String(e[..<eq]), path: real(String(e[e.index(after: eq)...]))))
+        }
+        q.envFiles = envs.isEmpty ? nil : envs
+        if noFence {
+            q.isolation = "unfenced"
+            if !yes {
+                guard isatty(0) == 1 else { throw fail(HostError(.usage, "\(name) with No fence acts as you — confirm it at a terminal, or --yes"), g) }
+                FileHandle.standardError.write(Data("\(name) with No fence acts as you, with your files and your logins. Run it? [y/N] ".utf8))
+                guard let a = readLine(), ["y", "yes"].contains(a.lowercased()) else { throw fail(HostError(.usage, "not added"), g) }
+            }
+            q.confirmed = true
+        }
+        var r = HostRequest(.serviceAdd)
+        r.service = q
+        r.v = HostProtocol.keepVersion
+        printServiceDone(try decode(try call(r, g), ServiceDone.self, g), "added", g)
+    }
+}
+
+struct ServiceList: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "ls",
+        abstract: "List the services: owner, state, port, health, the folder each runs from.")
+    @OptionGroup var g: GlobalOptions
+    @Option(name: .customLong("in"), help: "Only this workspace's.") var workspace: String?
+    func run() async throws {
+        var r = serviceRequest(.serviceList, "")
+        r.service?.workspace = workspace
+        let l = try decode(try call(r, g, autostart: false), DozableHost.ServiceList.self, g)
+        if g.json { Out.json(l); return }
+        if l.services.isEmpty { Out.stdout("no services\n"); return }
+        for s in l.services { Out.stdout(ServicePolicy.line(s) + "\n") }
+    }
+}
+
+struct ServiceShow: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "show", abstract: "One service in full.")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws {
+        let l = try decode(try call(serviceRequest(.serviceList, name), g, autostart: false), DozableHost.ServiceList.self, g)
+        guard let s = l.services.first else { throw fail(HostError(.notFound, "no service \(name) (\(CommandName.current) service ls)"), g) }
+        if g.json { Out.json(s); return }
+        var t = ServicePolicy.line(s) + "\n"
+        t += "  runs: \(s.command.isEmpty ? "(launchd's)" : s.command.joined(separator: " "))\n"
+        if let e = s.environment { t += "  environment from files: \(e.joined(separator: ", "))\n" }
+        t += "  folder: \(DisplayPath.tilde(s.folder))\n  session: @mac \(s.session)\n"
+        if let k = s.keep { t += "  \(k)\n" }
+        Out.stdout(t)
+    }
+}
+
+struct ServiceStart: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "start", abstract: "Start a service (a person's start: the restart count starts again).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws { printServiceDone(try decode(try call(serviceRequest(.serviceStart, name), g), ServiceDone.self, g), "started", g) }
+}
+
+struct ServiceStop: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "stop", abstract: "Stop a service: never a crash — not restarted until you start it.")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws { printServiceDone(try decode(try call(serviceRequest(.serviceStop, name), g), ServiceDone.self, g), "stopped", g) }
+}
+
+struct ServicePause: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "pause",
+        abstract: "A deploy window: nothing restarts the service for this long; after it, Dozable starts it if it is not running (--for 10m).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Option(name: .customLong("for"), help: "How long: 90s, 10m, 2h (at most a day).") var duration: String
+    func run() async throws {
+        guard let secs = ServicePolicy.pauseSeconds(duration) else { throw fail(HostError(.usage, "--for \(duration): 90s, 10m, 2h — at most a day"), g) }
+        var r = serviceRequest(.servicePause, name)
+        r.service?.forSeconds = secs
+        printServiceDone(try decode(try call(r, g), ServiceDone.self, g), "paused", g)
+    }
+}
+
+struct ServiceRemove: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "rm", abstract: "Stop a service, clear its tailnet mapping and forget it.")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws { printServiceDone(try decode(try call(serviceRequest(.serviceRemove, name), g), ServiceDone.self, g), "removed", g) }
+}

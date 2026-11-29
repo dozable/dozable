@@ -249,6 +249,14 @@ space/plan
 space/up
 space/down
 space/config
+service
+service/add
+service/ls
+service/show
+service/start
+service/stop
+service/pause
+service/rm
 bot
 bot/new
 bot/ls

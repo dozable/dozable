@@ -147,6 +147,12 @@ extension HostCore {
 
     /// A loose session opened again from its record, as `doz sessions restart` does (its program has ended).
     func keeperRestartLoose(_ s: String) async throws {
+        // 791e: a service's session starts from its service record (its --env-files read again; the record holds no value).
+        if let svc = ServiceStore.forSession(store, s) {
+            if await mac.isRunning(s) { return }
+            try await serviceLaunch(svc, byKeeper: true)
+            return
+        }
         guard let holder = MacDeckhold.locate().url else { throw HostError(.unavailable, "sessions on this Mac need deckhold-mac beside doz") }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }

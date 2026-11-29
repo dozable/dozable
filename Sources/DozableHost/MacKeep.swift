@@ -134,6 +134,7 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
             case "login": t = "kept · waiting for a daemon from your login"
             case "account": t = "kept · " + (waitingWhy ?? "waiting for you: its account")
             case "question": t = "kept · " + (waitingWhy ?? "waiting for you: Claude asks a question")
+            case "paused": t = "kept · " + (waitingWhy ?? "paused for a deploy")
             default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
             }
         case "ended-by-you": t = "kept · ended by you (not restarted until you start it)"

@@ -1,0 +1,253 @@
+import Darwin
+import Foundation
+import DozableKit
+import DozableHost
+
+// `make test-cli-host`, 791e — services on this Mac (`doz service`), harmless programs only: a tiny HTTP service (perl, in
+// a scratch folder, on a free loopback port), a shell logger, a FAKE launchctl (managed elsewhere) and a FAKE tailscale
+// under DOZ_TEST_BREW_PREFIX (the tailnet mapping). Never a real launchd job, never a port in use on this Mac.
+//
+//  S1. add --mac with a token file (--env-file) on a free port, health http:/: it starts, the port answers, service ls shows
+//      owner, port and state; the token's value is nowhere — ls --json, sessions --json, show, the store's files
+//  S2. the session that added it ends: the service runs on; the daemon killed and started again: the same program runs on,
+//      still kept (killed afterwards, the new daemon restarts it)
+//  S3. kill -9 of its program: restarted (backoff, count, "what was lost"), in this Mac's Needs you; three failed health
+//      checks restart it too
+//  S4. service stop: never a crash — not restarted; start runs it again; a deploy window (pause --for): a death in it is not
+//      restarted, and after it the service is started again
+//  S5. a service with no port (a logger): allowed; its health is its process
+//  S6. a workspace's service: listed under that workspace (ls --in W), its owner recorded for the group page
+//  S7. --tailnet: tailscale serve set when it starts and cleared when it is removed
+//  S8. --launchd LABEL: managed elsewhere — shown with launchd's pid, never started or stopped
+//  S9. Fenced by default: it binds its port and reads its folder; No fence is refused unless confirmed, then shown
+//  S10. two services on one port: refused at add, naming the first; a port another program holds: refused, naming it
+func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, started: (String) -> Void) {
+    print("cli: services on this Mac (doz service)")
+    // Its folder is outside the store (a service never runs from the store); removed at the end.
+    let svc = URL(fileURLWithPath: root.path + "-svc").resolvingSymlinksInPath()
+    let elsewhere = URL(fileURLWithPath: root.path + "-other").resolvingSymlinksInPath()
+    // A Fenced service's home: scratch (a test's fence never gets the real one).
+    let fenceHome = URL(fileURLWithPath: root.path + "-fhome").resolvingSymlinksInPath()
+    for d in [svc, elsewhere, fenceHome] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    defer { for d in [svc, elsewhere, fenceHome] { try? FileManager.default.removeItem(at: d) } }
+    let server = svc.appendingPathComponent("serve.pl")
+    try? """
+    use IO::Socket::INET;
+    my $p = shift; my $dir = shift;
+    my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $p, Listen => 5, ReuseAddr => 1) or die "bind: $!";
+    $| = 1; print "up $p\\n";
+    while (my $c = $s->accept) {
+        my $l = <$c>; while (<$c>) { last if /^\\r?\\n$/ }
+        my $code = (-e "$dir/sick") ? "500 Sick" : "200 OK";
+        open(my $f, "<", "$dir/page.txt"); my $b = <$f> // "none\\n"; close $f;
+        $b .= ($ENV{SVC_TOKEN} ? "token-set\\n" : "no-token\\n");
+        print $c "HTTP/1.0 $code\\r\\nContent-Length: " . length($b) . "\\r\\n\\r\\n$b"; close $c;
+    }
+    """.write(to: server, atomically: true, encoding: .utf8)
+    try? "page-from-the-folder\n".write(to: svc.appendingPathComponent("page.txt"), atomically: true, encoding: .utf8)
+    // The token: a 0600 file OUTSIDE the service's folder.
+    let token = "tok-\(UUID().uuidString.prefix(12))-secret"
+    let tokenFile = root.appendingPathComponent("svc-token")
+    FileManager.default.createFile(atPath: tokenFile.path, contents: Data((token + "\n").utf8), attributes: [.posixPermissions: 0o600])
+    // A FAKE launchctl (only `print gui/UID/com.example.chat` answers: pid 4242) and a FAKE tailscale that records its argv.
+    let fakes = root.appendingPathComponent("svc-fakes")
+    let brew = fakes.appendingPathComponent("brew")
+    let tsBin = brew.appendingPathComponent("opt/tailscale/bin")
+    try? FileManager.default.createDirectory(at: tsBin, withIntermediateDirectories: true)
+    let tsLog = fakes.appendingPathComponent("tailscale.log")
+    for (n, body) in [("tailscale", "#!/bin/sh\necho \"$@\" >> \(tsLog.path)\nexit 0\n"), ("tailscaled", "#!/bin/sh\nexit 0\n")] {
+        let p = tsBin.appendingPathComponent(n)
+        try? body.write(to: p, atomically: true, encoding: .utf8)
+        chmod(p.path, 0o755)
+    }
+    let launchctl = fakes.appendingPathComponent("launchctl")
+    try? """
+    #!/bin/sh
+    case "$1 $2" in
+      "print gui/\(getuid())/com.example.chat") printf 'gui/\(getuid())/com.example.chat = {\\n\\tstate = running\\n\\tpid = 4242\\n}\\n'; exit 0;;
+    esac
+    echo "fake launchctl: no such job" >&2; exit 113
+    """.write(to: launchctl, atomically: true, encoding: .utf8)
+    chmod(launchctl.path, 0o755)
+
+    func list(_ extra: [String] = []) -> [ServiceRow] { t.json(["service", "ls"] + extra, ServiceList.self)?.services ?? [] }
+    func row(_ n: String) -> ServiceRow? { list().first { $0.name == n } }
+    func freePort() -> Int { TailscalePublish.freeLoopbackPort() ?? 47_000 + Int.random(in: 0..<1000) }
+    func get(_ port: Int) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        p.arguments = ["-s", "--max-time", "3", "--noproxy", "*", "http://127.0.0.1:\(port)/"]
+        let o = Pipe()
+        p.standardOutput = o
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let d = o.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
+    func newPid(_ n: String, from old: Int?, within s: Double = 10) -> Int? {
+        var got: Int?
+        _ = t.waitFor(s) {
+            guard let x = row(n), x.state == "running", let p = x.pid, p != old else { return false }
+            got = p
+            return true
+        }
+        return got
+    }
+
+    // The daemon again with the fakes and a quick service tick.
+    t.run(["daemon", "stop"], timeout: 60)
+    _ = t.waitFor(20) { !t.hostRunning }
+    let priorLaunchctl = t.env["DOZ_TEST_LAUNCHCTL"]
+    t.env["DOZ_TEST_LAUNCHCTL"] = launchctl.path
+    t.env["DOZ_TEST_BREW_PREFIX"] = brew.path
+    t.env["DOZ_TEST_SERVICE_TICK"] = "0.5"
+    let priorFenceHome = t.env["DOZ_TEST_FENCE_HOME"]
+    t.env["DOZ_TEST_FENCE_HOME"] = fenceHome.path
+    defer { t.env["DOZ_TEST_FENCE_HOME"] = priorFenceHome }
+    defer { t.env["DOZ_TEST_SERVICE_TICK"] = nil }
+
+    // S1
+    let p1 = freePort()
+    var r = t.run(["service", "add", "web", "--mac", "--folder", svc.path, "--port", String(p1), "--health", "http:/",
+                   "--env-file", "SVC_TOKEN=\(tokenFile.path)", "--", "/usr/bin/perl", server.path, String(p1), svc.path], timeout: 60)
+    started(ServicePolicy.sessionName("web"))
+    check(r.code == 0 && r.out.contains("web  running"), "S1 service add web --mac … --env-file: it starts (\(r.code) \(r.out.prefix(160)) \(r.err.prefix(200)))")
+    check(t.waitFor(8) { get(p1).contains("page-from-the-folder") }, "S1 …the port answers (\(get(p1).prefix(60)))")
+    check(get(p1).contains("token-set"), "S1 …the program has its token in its environment")
+    let w = row("web")
+    check(w?.owner == "mac" && w?.port == p1 && w?.state == "running" && w?.isolation == "fenced",
+          "S1 service ls: owner, port, state, Fenced (\(w?.owner ?? "-") \(w?.port ?? -1) \(w?.state ?? "-") \(w?.isolation ?? "-"))")
+    check(t.waitFor(6) { row("web")?.healthState == "ok" }, "S1 …its health ok (\(row("web")?.healthState ?? "none"))")
+    var leaks: [String] = []
+    for (what, out) in [("service ls --json", t.run(["service", "ls", "--json"]).out), ("service show", t.run(["service", "show", "web"]).out),
+                        ("sessions @mac --json", t.run(["sessions", "@mac", "--json"]).out), ("daemon status --json", t.run(["daemon", "status", "--json"]).out)]
+        where out.contains(token) { leaks.append(what) }
+    if let e = FileManager.default.enumerator(atPath: root.path) {
+        while let f = e.nextObject() as? String {
+            let p = root.appendingPathComponent(f).path
+            guard p != tokenFile.path, !p.contains("/mac-sockets"), let d = FileManager.default.contents(atPath: p), d.count < 8 << 20 else { continue }
+            if String(decoding: d, as: UTF8.self).contains(token) { leaks.append(f) }
+        }
+    }
+    check(leaks.isEmpty, "S1 …the token's value is nowhere: answers, argv shown, the store's files and logs (\(leaks))")
+
+    // S2: the session that added a service ends; the service runs on.
+    let p2 = freePort()
+    r = t.run(["run", "@mac", "-d", "--unfenced", "--session", "starter", "--folder", work.path,
+               "-e", "DOZ_STORE=\(t.env["DOZ_STORE"] ?? root.path)", "-e", "XDG_CONFIG_HOME=\(t.env["XDG_CONFIG_HOME"] ?? "")", "-e", "DOZ_TEST_GUARD=1",
+               "--", "/bin/sh", "-c", "\(binary) service add fromstarter --mac --folder \(svc.path) --port \(p2) -- /usr/bin/perl \(server.path) \(p2) \(svc.path); sleep 600"], timeout: 60)
+    started("starter")
+    check(t.waitFor(15) { row("fromstarter")?.state == "running" }, "S2 a service added from a session (\(r.code) \(row("fromstarter")?.state ?? "none"))")
+    t.run(["sessions", "end", "@mac", "starter", "--yes"], timeout: 30)
+    Thread.sleep(forTimeInterval: 2)
+    check(row("fromstarter")?.state == "running" && get(p2).contains("page-from"), "S2 …its session ended: the service runs on")
+    started(ServicePolicy.sessionName("fromstarter"))
+    // The daemon replaced (killed, then started again): the same program runs on, still kept.
+    let webPid = row("web")?.pid
+    if let d = t.hostPID() { kill(d, SIGKILL) }
+    _ = t.waitFor(15) { !t.hostRunning }
+    t.run(["daemon", "start"], timeout: 60)
+    check(t.waitFor(15) { row("web")?.pid == webPid && row("web")?.state == "running" }, "S2 the daemon replaced: the same program runs on (\(webPid ?? -1) → \(row("web")?.pid ?? -1))")
+    if let p = row("web")?.pid { kill(pid_t(p), SIGKILL) }
+    check(newPid("web", from: webPid) != nil, "S2 …still kept: killed, the new daemon restarts it")
+
+    // S3
+    let pa = row("web")?.pid
+    if let p = pa { kill(pid_t(p), SIGKILL) }
+    let pb = newPid("web", from: pa)
+    check(pb != nil && t.waitFor(5) { get(p1).contains("page-from") }, "S3 kill -9: restarted, the port answers again (\(pa ?? -1) → \(pb ?? -1))")
+    check(t.waitFor(4) { (row("web")?.keep ?? "").contains("restarted") }, "S3 …its count said (\(row("web")?.keep ?? "none"))")
+    let needs = t.run(["daemon", "status", "--json"]).out
+    check(needs.contains("svc-web") && needs.contains("restarted"), "S3 …in this Mac's Needs you")
+    FileManager.default.createFile(atPath: svc.appendingPathComponent("sick").path, contents: nil)
+    let pc = newPid("web", from: pb, within: 15)
+    try? FileManager.default.removeItem(at: svc.appendingPathComponent("sick"))
+    check(pc != nil, "S3 three failed health checks: restarted (\(pb ?? -1) → \(pc ?? -1))")
+    _ = t.waitFor(8) { row("web")?.healthState == "ok" }
+
+    // S4
+    r = t.run(["service", "stop", "web"], timeout: 30)
+    check(r.code == 0 && r.out.contains("not restarted until"), "S4 service stop: said (\(r.out.prefix(160)))")
+    Thread.sleep(forTimeInterval: 3)
+    check(row("web")?.state == "stopped" && row("web")?.pid == nil, "S4 …a person's stop is no crash: stopped, not restarted (\(row("web")?.state ?? "none"))")
+    r = t.run(["service", "start", "web"], timeout: 30)
+    check(r.code == 0 && t.waitFor(8) { get(p1).contains("page-from") }, "S4 service start: running again (\(r.code))")
+    r = t.run(["service", "pause", "web", "--for", "4s"], timeout: 30)
+    check(r.code == 0 && row("web")?.state == "paused", "S4 pause --for 4s: paused (\(row("web")?.state ?? "none") \(r.err.prefix(120)))")
+    let pd = row("web")?.pid
+    if let p = pd { kill(pid_t(p), SIGKILL) }
+    Thread.sleep(forTimeInterval: 2)
+    check(row("web")?.pid == nil, "S4 …a death in the window is not restarted")
+    check(newPid("web", from: pd, within: 12) != nil, "S4 …after the window it is started again (\(row("web")?.state ?? "none"))")
+
+    // S5
+    let logFile = svc.appendingPathComponent("memory.log")
+    r = t.run(["service", "add", "logger", "--mac", "--folder", svc.path, "--", "/bin/sh", "-c", "while true; do date >> \(logFile.path); sleep 1; done"], timeout: 60)
+    started(ServicePolicy.sessionName("logger"))
+    check(r.code == 0 && row("logger")?.port == nil && row("logger")?.state == "running", "S5 a service with no port: allowed, running (\(r.code) \(r.err.prefix(160)))")
+    check(t.waitFor(5) { ((try? String(contentsOf: logFile, encoding: .utf8)) ?? "").split(separator: "\n").count >= 2 }, "S5 …it does its work")
+
+    // S6: a workspace's service.
+    let brief = work.appendingPathComponent("svc-brief.md")
+    try? "Two editors.\n".write(to: brief, atomically: true, encoding: .utf8)
+    r = t.run(["workspace", "new", "diagrams", "--prompt-file", brief.path, "--folder", svc.path, "--no-room"], timeout: 60)
+    check(r.code == 0, "S6 a workspace (\(r.code) \(r.err.prefix(200)))")
+    let p6 = freePort()
+    r = t.run(["service", "add", "editor-a", "--in", "diagrams", "--folder", svc.path, "--port", String(p6), "--", "/usr/bin/perl", server.path, String(p6), svc.path], timeout: 60)
+    started(ServicePolicy.sessionName("editor-a"))
+    let mine = list(["--in", "diagrams"])
+    check(r.code == 0 && mine.map(\.name) == ["editor-a"] && mine.first?.owner == "diagrams", "S6 a workspace's service: listed under it, its owner recorded (\(mine.map(\.name)) \(r.err.prefix(160)))")
+    r = t.run(["service", "add", "stray", "--in", "diagrams", "--folder", elsewhere.path, "--", "/bin/sleep", "60"], timeout: 30)
+    check(r.code != 0 && r.err.contains("is not a folder of the workspace diagrams"), "S6 …a service runs from a folder of its owner (\(r.err.prefix(160)))")
+
+    // S7
+    let p7 = freePort()
+    r = t.run(["service", "add", "town", "--mac", "--folder", svc.path, "--port", String(p7), "--tailnet", "8443", "--", "/usr/bin/perl", server.path, String(p7), svc.path], timeout: 60)
+    started(ServicePolicy.sessionName("town"))
+    let set = (try? String(contentsOf: tsLog, encoding: .utf8)) ?? ""
+    check(r.code == 0 && set.contains("serve --bg --yes --https=8443 http://127.0.0.1:\(p7)"), "S7 --tailnet: tailscale serve set at its start (\(set.suffix(120)))")
+    check((row("town")?.tailnet ?? "").contains("8443"), "S7 …shown (\(row("town")?.tailnet ?? "none"))")
+    r = t.run(["service", "rm", "town"], timeout: 30)
+    let cleared = (try? String(contentsOf: tsLog, encoding: .utf8)) ?? ""
+    check(r.code == 0 && cleared.contains("serve --https=8443 off") && row("town") == nil, "S7 …and cleared when it is removed (\(cleared.suffix(80)))")
+
+    // S8
+    r = t.run(["service", "add", "chat-server", "--mac", "--launchd", "com.example.chat"], timeout: 30)
+    let ce = row("chat-server")
+    check(r.code == 0 && ce?.state == "managed-elsewhere" && ce?.pid == 4242, "S8 --launchd: managed elsewhere, launchd's pid shown (\(ce?.state ?? "none") \(ce?.pid ?? -1))")
+    r = t.run(["service", "stop", "chat-server"], timeout: 30)
+    check(r.code != 0 && r.err.contains("never starts or stops it"), "S8 …never stopped by Dozable (\(r.err.prefix(140)))")
+    r = t.run(["service", "start", "chat-server"], timeout: 30)
+    check(r.code != 0 && r.err.contains("never starts or stops it"), "S8 …never started by Dozable")
+
+    // S9: S1's service is Fenced and served its own folder's page on its port; No fence needs a confirmation.
+    check(row("web")?.isolation == "fenced" && get(p1).contains("page-from-the-folder"), "S9 Fenced by default: it binds its port and reads its folder")
+    r = t.run(["service", "add", "loose", "--mac", "--folder", svc.path, "--no-fence", "--", "/bin/sleep", "600"], timeout: 30)
+    check(r.code != 0 && r.err.contains("No fence acts as you") && row("loose") == nil, "S9 No fence is refused unconfirmed (\(r.err.prefix(140)))")
+    r = t.run(["service", "add", "loose", "--mac", "--folder", svc.path, "--no-fence", "--yes", "--", "/bin/sleep", "600"], timeout: 30)
+    started(ServicePolicy.sessionName("loose"))
+    check(r.code == 0 && row("loose")?.isolation == "unfenced" && r.out.contains("No fence"), "S9 …confirmed: No fence, named (\(r.out.prefix(120)))")
+
+    // S10
+    r = t.run(["service", "add", "clash", "--mac", "--folder", svc.path, "--port", String(p1), "--", "/bin/sleep", "60"], timeout: 30)
+    check(r.code != 0 && r.err.contains("port \(p1) is the service web's") && row("clash") == nil, "S10 two services on one port: refused, naming the first (\(r.err.prefix(160)))")
+    let held = Process()
+    let ph = freePort()
+    held.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+    held.arguments = [server.path, String(ph), svc.path]
+    held.standardOutput = FileHandle.nullDevice
+    try? held.run()
+    _ = t.waitFor(5) { !PortHolder.free(ph) }
+    r = t.run(["service", "add", "clash2", "--mac", "--folder", svc.path, "--port", String(ph), "--", "/bin/sleep", "60"], timeout: 30)
+    check(r.code != 0 && r.err.contains("port \(ph) is taken on this Mac by perl"), "S10 a port another program holds: refused, naming it (\(r.err.prefix(160)))")
+    held.terminate()
+
+    // Every service removed (their programs ended, their records gone).
+    for n in list().map(\.name) { t.run(["service", "rm", n], timeout: 30) }
+    check(list().isEmpty, "every service removed")
+    t.env["DOZ_TEST_LAUNCHCTL"] = priorLaunchctl
+    t.env["DOZ_TEST_BREW_PREFIX"] = nil
+    t.run(["daemon", "stop"], timeout: 60)
+    _ = t.waitFor(20) { !t.hostRunning }
+}

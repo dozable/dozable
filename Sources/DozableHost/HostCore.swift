@@ -907,6 +907,10 @@ public actor HostCore {
             return try JSONValue(encoding: consentList())
         case .needsYouDismiss:
             return try JSONValue(encoding: try needsYouDismiss(r))
+        case .serviceList:
+            return try JSONValue(encoding: await serviceList(r))
+        case .serviceAdd, .serviceStart, .serviceStop, .servicePause, .serviceRemove:
+            return try JSONValue(encoding: try await serviceAct(r))
         case .daemonHandover:
             throw HostError(.invalid, "daemon-handover is answered by a running daemon only (the login item asks it)")
         case .bootLog:

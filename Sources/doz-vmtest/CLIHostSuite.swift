@@ -126,6 +126,12 @@ func cliHostSuite(binary: String) async {
         check(false, "deckhold-mac beside \(binary) (make cli builds it when the pinned toolchain is in .tools)")
         return
     }
+    // 791e: `CLI_HOST_ONLY=services` runs the service rows alone (a quicker loop while working on them).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
+        t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
+        cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+        return
+    }
 
     // Every other command refuses @mac, with one plain message.
     var r = t.run(["exec", "@mac", "--", "true"])
@@ -448,6 +454,8 @@ func cliHostSuite(binary: String) async {
 
     // KR1–KR9 (790a): kept sessions — restarted when they die, never when you ended them; two stores never cross.
     cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+    // S1–S10 (791e): services — held by the daemon, kept, a person's stop and a deploy window, managed elsewhere, the tailnet.
+    cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
     cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
 
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that

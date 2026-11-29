@@ -216,6 +216,7 @@ public final class HostServer: @unchecked Sendable {
         Task.detached { await server.core.runFeedWatch() }
         // 790a: the keeper's backstop tick (kept agents whose exit the status watcher missed, a restart due).
         Task.detached { await server.core.runKeeper() }
+        Task.detached { await server.core.runServices() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
         Task.detached {
             await server.core.adoptMacSessions()

@@ -206,6 +206,16 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// 790c (F7): an informational notice of this Mac's Needs you dismissed (`needsYouID`) — `NeedsYouDismissed`. One
     /// that needs you clears only with its cause.
     case needsYouDismiss = "needs-you-dismiss"
+    /// 791e: services — a program on this Mac the daemon holds for a workspace or the Mac (`service`: a `ServiceSpec`).
+    /// `service-add` records it (and starts it unless `start` false) — `ServiceDone`; `service-ls` lists them (`ServiceList`;
+    /// read-only, in-process with no daemon); `service-start`, `-stop` (a person's stop: never a crash), `-pause` (a deploy
+    /// window, `forSeconds`), `-rm` (stopped, its tailnet mapping cleared, its record removed) — each `ServiceDone`.
+    case serviceAdd = "service-add"
+    case serviceList = "service-ls"
+    case serviceStart = "service-start"
+    case serviceStop = "service-stop"
+    case servicePause = "service-pause"
+    case serviceRemove = "service-rm"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -754,6 +764,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var handoverReason: String?
     /// 790c (F7): `needs-you-dismiss`'s notice id.
     public var needsYouID: String?
+    /// 791e: the service of a `service-*` request.
+    public var service: ServiceSpec?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,

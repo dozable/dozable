@@ -145,6 +145,9 @@ public enum TailscalePublish {
     public static func serveHTTPSArguments(port: Int) -> [String] { ["serve", "--bg", "--yes", "--https=443", "http://127.0.0.1:\(port)"] }
     public static func serveHTTPArguments(redirectPort: Int) -> [String] { ["serve", "--bg", "--yes", "--http=80", httpTarget(redirectPort: redirectPort)] }
     public static func serveStatusArguments() -> [String] { ["serve", "status", "--json"] }
+    /// 791e: a service's mapping — `https://<node>:<httpsPort>` → `http://127.0.0.1:<port>` — and its removal.
+    public static func serveServiceArguments(httpsPort: Int, port: Int) -> [String] { ["serve", "--bg", "--yes", "--https=\(httpsPort)", "http://127.0.0.1:\(port)"] }
+    public static func serveOffArguments(httpsPort: Int) -> [String] { ["serve", "--https=\(httpsPort)", "off"] }
     public static func logoutArguments() -> [String] { ["logout"] }
 
     // MARK: the LaunchAgent (pure)
