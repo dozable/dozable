@@ -610,8 +610,9 @@ public enum SpaceUp {
                 if i.downLifetime("folder", x.name, declared: "run") == "run" { goes.append("scratch folder \(x.name)") } else { standing.append("scratch folder \(x.name)") }
             }
             let all = standing + kept
-            var line = "Standing (x-dozable.lifetime): down stops the run and keeps " + (all.isEmpty ? "the workspace and its record" : all.joined(separator: ", "))
-            line += goes.isEmpty ? "." : "; it removes only what says lifetime: run (" + goes.joined(separator: ", ") + ")" + (i.archive.value == "off" ? ", with no copy (archive: off)." : ", archived first.")
+            let v32 = i.format == SpaceFormat.doz32
+            var line = (v32 ? "Owned by the workspace (lives: workspace): down stops the run and keeps " : "Standing (x-dozable.lifetime): down stops the run and keeps ") + (all.isEmpty ? "the workspace and its record" : all.joined(separator: ", "))
+            line += goes.isEmpty ? "." : "; it removes only what says \(v32 ? "lives" : "lifetime"): run (" + goes.joined(separator: ", ") + ")" + (i.archive.value == "off" ? ", with no copy (archive: off)." : ", archived first.")
             out.append(line)
         } else {
             out.append(kept.isEmpty ? "Nothing persisted: down removes everything the space made." : "Persisted: " + kept.joined(separator: ", ") + ".")

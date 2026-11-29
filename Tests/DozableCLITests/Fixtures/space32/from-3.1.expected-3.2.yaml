@@ -1,0 +1,22 @@
+# 791d: from-3.1.workspace.yaml in its space/3.2 form. No lifetime written there: space/3.1's default, the run's — so
+# lives: run, and what persist: named lives with the workspace; a path persist: entry stays as written.
+doz: space/3.2
+space: app
+owner: ada
+brief: { text: Fix the build }
+network: standard
+lives: run
+layout: { box: { places: [lab] } }
+places: { lab: { isolation: vm } }
+folders:
+  repo: { external: ~/work/app, main: true }
+  notes: { lives: workspace }
+agents:
+  manager: { external: { bot: mira }, role: manager }
+  helper: { kind: claude-code, prompt: Fix it., restart: on-failure, keep: { at_login: true }, lives: workspace }
+  builder: { kind: claude-code, prompt: Build it., where: lab }
+persist:
+  cache: { folder: ~/cache/app }
+chat:
+  rooms:
+    app: { main: true, members: [owner, manager, helper] }

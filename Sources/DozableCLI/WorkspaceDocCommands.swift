@@ -12,13 +12,12 @@ struct WorkspaceDocCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "doc", abstract: "A workspace's document: what it is, as a space file.",
         discussion: """
         Every workspace has one document: the spec of what should exist — its brief, folders, agents, rooms and sandboxes, \
-        and its lifetime (standing or runs). A workspace made with doz workspace new has it generated from its record; one \
+        and who owns them (lives: workspace or run). A workspace made with doz workspace new has it generated from its record; one \
         made from a space file has the file as its last up read it, with what was added or adopted since. The document \
         never holds a secret's value (references only), a grant (only requests) or the workspace's phase. It is written as \
-        doz: space/3.1, its lifetime always said, under x-dozable (the lifetime is not a key of the format yet), as is \
-        any other key the format does not carry. Prints the document as YAML; \
-        --json is {kind: Document, schema: 1, workspace, from, document, notes} with document.x-dozable.lifetime always \
-        present. \
+        doz: space/3.2, who owns it always said as lives:, and any key the format does not carry under x-dozable. \
+        Prints the document as YAML; \
+        --json is {kind: Document, schema: 1, workspace, from, document, notes} with document.lives always present. \
         --write FILE writes it as a space file (under your home, never in Dozable's store, ~/.claude or ~/Library; an \
         existing file only with --force) — nothing is applied. Exit codes: 0 · 2 no such workspace · 4 FILE exists \
         (--force) · 65 FILE may not be written there.
@@ -69,7 +68,7 @@ enum WorkspaceDocYAML {
     /// the same document (`WorkspaceDocumentTests`).
     static func text(_ a: WorkspaceDocumentAnswer, _ view: JValue) -> String {
         var s = "# The document of the workspace \(a.workspace) (doz workspace doc), from its \(a.from == "record" ? "record" : "space file and record").\n"
-        s += "# A space/3.1 file. Nothing here is applied until you up it.\n"
+        s += "# A space/3.2 file. Nothing here is applied until you up it.\n"
         for n in a.notes { s += "# note: \(n)\n" }
         return s + SpaceYAML.emit(RecordDocument.fileForm(view), origins: [:], sources: [])
     }

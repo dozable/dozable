@@ -90,10 +90,11 @@ final class SpaceRecordFileTests: XCTestCase {
         XCTAssertNil(SpaceRecordFile.formatRefusal("doz: space/3\n"))
         XCTAssertNil(SpaceRecordFile.formatRefusal("\n# x\n---\ndoz: space-defaults/3\n"))
         XCTAssertNotNil(SpaceRecordFile.formatRefusal("doz: space/2\n"))
-        // 783: the vendored editor reads space/3.2 (a draft, execution realms); Dozable does not accept it yet, so no save
-        // writes one.
-        XCTAssertNotNil(SpaceRecordFile.formatRefusal("doz: space/3.2\n"))
-        XCTAssertNotNil(SpaceRecordFile.formatRefusal("doz: space-defaults/3.2\n"))
+        // 791d: Dozable reads space/3.2 (`lives:`, places, schedules, …): a 3.2 file is a space file (what it says is checked
+        // at up, as every file's is).
+        XCTAssertNil(SpaceRecordFile.formatRefusal("doz: space/3.2\n"))
+        XCTAssertNil(SpaceRecordFile.formatRefusal("doz: space-defaults/3.2\n"))
+        XCTAssertNotNil(SpaceRecordFile.formatRefusal("doz: space/3.3\n"))
         XCTAssertNotNil(SpaceRecordFile.formatRefusal("space: x\ndoz: space/3\n"))
         XCTAssertNotNil(SpaceRecordFile.formatRefusal(""))
     }

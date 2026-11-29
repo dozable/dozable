@@ -14,9 +14,13 @@ public enum SpaceFormat {
     /// 758: space/3.1 — space/3 with Dozable's keys first-class (`SpaceDozable`); a defaults file's line likewise.
     public static let doz31 = "space/3.1"
     public static let defaultsDoz31 = "space-defaults/3.1"
+    /// 791d: space/3.2 — 3.1 plus persistence by owner (`lives:`), places, `where: PLACE`, kept agents, schedules, an
+    /// agent's folders and home, shared instructions, the brief's criteria (`SpaceDozable.Place.firstClass32`).
+    public static let doz32 = "space/3.2"
+    public static let defaultsDoz32 = "space-defaults/3.2"
     /// The version lines this reader knows.
-    public static let dozVersions = [doz, doz31]
-    public static let defaultsDozVersions = [defaultsDoz, defaultsDoz31]
+    public static let dozVersions = [doz, doz31, doz32]
+    public static let defaultsDozVersions = [defaultsDoz, defaultsDoz31, defaultsDoz32]
     /// space/3.1's `agent_defaults.where: sandbox`: every agent that does not say where runs in the workspace's own VM.
     public static let workspaceVM = "sandbox"
 

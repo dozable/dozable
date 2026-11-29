@@ -102,6 +102,8 @@ public struct SpaceModel: Sendable {
     public var provenance: [String: String] = [:]
     /// Resources left out: their profile is not active.
     public var skipped: [(name: String, profiles: [String])] = []
+    /// 791d: the brief's criteria that carry a `check:` command (by id).
+    public var criteriaChecks: [String] = []
     public func resource(_ n: String) -> Resource? { resources.first { $0.name == n } }
 }
 
@@ -142,7 +144,7 @@ public enum SpaceValidator {
                                : "a defaults file holds only persist, archive, approvals, agent_defaults and x-* keys; \"\(x.key)\" belongs in the space file",
                            key: true))
         }
-        var s = Schema(defaults: true, v31: SpaceDozable.isV31(doc))
+        var s = Schema(defaults: true, v31: SpaceDozable.isV31(doc), v32: SpaceDozable.isV32(doc))
         s.top(doc)
         let ruled = Set(out.map(\.pointer))
         out += s.out.filter { !ruled.contains($0.pointer) }
@@ -151,7 +153,7 @@ public enum SpaceValidator {
 
     /// The merged document: the schema and every rule, then the backstop. `profiles` are the active ones.
     public static func checkMerged(_ doc: JValue, _ loc: SpaceLocator, profiles: [String] = []) -> (problems: [SpaceProblem], model: SpaceModel) {
-        var s = Schema(defaults: false, v31: SpaceDozable.isV31(doc))
+        var s = Schema(defaults: false, v31: SpaceDozable.isV31(doc), v32: SpaceDozable.isV32(doc))
         s.top(doc)
         var r = Rules(raw: doc, loc: loc, active: Set(profiles))
         r.run()
@@ -174,7 +176,7 @@ public enum SpaceValidator {
 
     /// 774: the names `x-dozable.places` declares, in the file's order.
     public static func declaredPlaceNames(_ doc: JValue?) -> [String] {
-        SpaceDoc.members(SpaceDoc.member(SpaceDozable.of(doc), "places")).map(\.key)
+        SpaceDoc.members(SpaceDozable.declaredPlaces(doc).map).map(\.key)
     }
 
     /// The daemon's backstop: nothing that starts or owns something — agents, the owner, rooms, sandboxes, services, folders,
@@ -185,7 +187,7 @@ public enum SpaceValidator {
             let parts = SpaceDoc.parts(p)
             let owned = ["agents", "owner", "sandboxes", "services", "folders", "secrets"].contains(parts[0])
                 || (parts[0] == "chat" && parts.count >= 2 && parts[1] == "rooms")
-                || (parts[0] == SpaceDozable.key && parts.count >= 2 && parts[1] == "places")
+                || (parts[0] == SpaceDozable.key && parts.count >= 2 && parts[1] == "places") || parts[0] == "places" || parts[0] == "schedules"
             guard owned, let o = loc.origins[p], o.s < loc.sources.count, loc.sources[o.s].kind == "defaults" else { continue }
             // One problem per top-level thing: the shallowest pointer that came from a defaults file.
             if out.contains(where: { p.hasPrefix($0.pointer + "/") }) { continue }
@@ -249,10 +251,12 @@ public enum SpaceValidator {
         let defaults: Bool
         /// 758: the file says `doz: space/3.1` (or `space-defaults/3.1`): its first-class 3.1 keys are the format's.
         let v31: Bool
+        /// 791d: the file says `doz: space/3.2` (or `space-defaults/3.2`): its first-class 3.2 keys are the format's too.
+        let v32: Bool
         var out: [Raw] = []
         /// 774: the places the file declares (`x-dozable.places`): a `where:` may name one.
         var placeNames: Set<String> = []
-        init(defaults: Bool, v31: Bool = false) { self.defaults = defaults; self.v31 = v31 }
+        init(defaults: Bool, v31: Bool = false, v32: Bool = false) { self.defaults = defaults; self.v31 = v31 || v32; self.v32 = v32 }
 
         mutating func err(_ p: String, _ m: String, _ hint: String? = nil, key: Bool = false) {
             out.append(Raw(pointer: p, message: m, hint: hint, key: key, schema: true))
@@ -289,9 +293,17 @@ public enum SpaceValidator {
         mutating func keys(_ v: JValue, _ p: String, _ known: [String], xOK: Bool = true, place: SpaceDozable.Place? = nil) {
             // 758: the first-class 3.1 keys of this place are the format's in a 3.1 file; in a space/3 one, refused with the fix.
             // (A first-class key that is a space/3 key too — the brief — is named once.)
-            let known = known + (v31 ? (place?.firstClass ?? []).filter { !known.contains($0) } : [])
+            let known = known + (v31 ? (place?.firstClass(v32: v32) ?? []).filter { !known.contains($0) } : [])
             for m in SpaceDoc.members(v) where !known.contains(m.key) && !(xOK && m.key.hasPrefix("x-")) {
                 // Option A: persistence is not a space/3.1 key — the lifetime stays under x-dozable.
+                // 791d: space/3.2 has persistence first-class — under its own key, `lives:`.
+                if v32, place != nil, place != .agentDefaults, m.key == "lifetime" {
+                    let v = SpaceDoc.string(m.value)
+                    let say = place == .top ? (v == "runs" || v == "run" ? "run" : "workspace") : "run"
+                    err(SpaceDoc.join(p, m.key), "\"lifetime\" is not a space/3.2 key: who owns a resource is lives:",
+                        "write lives: \(say) (workspace or run)", key: true)
+                    continue
+                }
                 if v31, place == .top, m.key == "lifetime" {
                     let say = SpaceDoc.string(m.value).flatMap { SpaceDozable.lifetimes.contains($0) ? $0 : nil } ?? "standing"
                     err(SpaceDoc.join(p, m.key), "\"lifetime\" is not a space/3.1 key: it stays under x-dozable",
@@ -737,10 +749,13 @@ public enum SpaceValidator {
         let declared: [JMember]
         /// The agents whose isolation their place set.
         var placeIsolated: Set<String> = []
+        /// 791d: where the declared places are (`/places` in space/3.2, else `/x-dozable/places`).
+        var placesBase = "/x-dozable/places"
 
         init(raw: JValue, loc: SpaceLocator, active: Set<String>) {
             self.raw = raw; self.loc = loc; self.active = active
-            declared = SpaceDoc.members(SpaceDoc.member(SpaceDozable.of(raw), "places")).filter { SpaceDoc.isMap($0.value) }
+            declared = SpaceDoc.members(SpaceDozable.declaredPlaces(raw).map).filter { SpaceDoc.isMap($0.value) }
+            placesBase = SpaceDozable.declaredPlaces(raw).base
         }
 
         func placeDef(_ n: String) -> JValue? { declared.first { $0.key == n }?.value }
@@ -777,7 +792,8 @@ public enum SpaceValidator {
             model.brief = SpaceDoc.string(SpaceDoc.member(raw, "brief")) ?? SpaceDoc.string(SpaceDoc.member(xBrief, "file")) ?? ""
             model.briefText = SpaceDoc.string(SpaceDoc.member(xBrief, "text"))
             model.briefRefs = SpaceDoc.strings(SpaceDoc.member(xBrief, "refs"))
-            model.lifetime = SpaceDozable.lifetime(raw)
+            // 791d: space/3.2 with nothing said is owned by the workspace (the per-version default).
+            model.lifetime = SpaceDozable.lifetime(raw) ?? (SpaceDozable.isV32(raw) ? "standing" : nil)
             resources()
             if SpaceDoc.string(SpaceDoc.member(SpaceDoc.member(raw, "agent_defaults"), "where")) == SpaceFormat.workspaceVM {
                 let base = SpaceIntent.prefixed("vm", spaceName)
@@ -796,6 +812,62 @@ public enum SpaceValidator {
             services()
             archive(spaceName)
             provenance()
+            if SpaceDozable.isV32(raw) { v32() }
+        }
+
+        /// 791d: space/3.2's rules across the document — what lives with the workspace in a run-owned document, the names
+        /// an agent's `folders:` and a schedule's `to:` give, the brief's commands, and the DEPENDENCY RULE: nothing that
+        /// lives with the workspace may need something that lives with the run — a workspace agent `where:` a run-owned
+        /// place, a workspace room whose members include a run-owned agent (the reverse — a run reviewer in a workspace VM
+        /// — is fine).
+        mutating func v32() {
+            let standing = model.lifetime == "standing"
+            func owner(_ def: JValue?) -> String { SpaceDozable.lives(def) ?? (standing ? "workspace" : "run") }
+            // lives: workspace on a resource of a run-owned document keeps it (as persist: did).
+            if !standing {
+                for i in model.resources.indices where model.resources[i].lifetime == "run" && SpaceDozable.lives(model.resources[i].def) == "workspace" {
+                    let r = model.resources[i]
+                    model.resources[i].lifetime = "persisted"
+                    let kind = r.section == .rooms ? "room" : r.section.singular
+                    if !model.persist.contains(where: { $0.kind == kind && $0.names.contains(r.name) }) {
+                        model.persist.append(.init(entry: "lives:" + r.pointer, kind: kind, target: r.name, pointer: r.pointer + "/lives", names: [r.name]))
+                    }
+                }
+            }
+            let agents = SpaceDoc.members(SpaceDoc.member(raw, "agents")).filter { !$0.key.hasPrefix("x-") }
+            let folderNames = Set(SpaceDoc.members(SpaceDoc.member(raw, "folders")).map(\.key))
+            let places = SpaceDoc.members(SpaceDozable.declaredPlaces(raw).map)
+            for a in agents where SpaceDoc.member(a.value, "external") == nil {
+                let p = SpaceDoc.join("/agents", a.key)
+                for (k, f) in SpaceDoc.strings(SpaceDoc.member(a.value, "folders")).enumerated() where !folderNames.contains(f) {
+                    err(p + "/folders/\(k)", "agent \"\(a.key)\"'s folders: no folder \"\(f)\"" + dym(f, Array(folderNames)), "name a folder of folders:")
+                }
+                // The dependency rule: a workspace agent where: a run-owned place.
+                if owner(a.value) == "workspace", let w = SpaceDoc.string(SpaceDoc.member(a.value, "where")),
+                   let pl = places.first(where: { $0.key == w }), SpaceDozable.lives(pl.value) == "run" {
+                    err(p + "/where", "agent \"\(a.key)\" lives with the workspace, but its place \"\(w)\" lives with the run: it would lose its place at the run's end",
+                        "write lives: run on agent \"\(a.key)\", or remove lives: run from place \"\(w)\"")
+                }
+            }
+            // …and a workspace room whose members include a run-owned agent.
+            let agentOwner = Dictionary(uniqueKeysWithValues: agents.map { ($0.key, SpaceDoc.member($0.value, "external") == nil ? owner($0.value) : "external") })
+            for r in SpaceDoc.members(SpaceDoc.member(SpaceDoc.member(raw, "chat"), "rooms")) where !r.key.hasPrefix("x-") && SpaceDoc.member(r.value, "external") == nil {
+                guard owner(r.value) == "workspace" else { continue }
+                for (k, m) in SpaceDoc.strings(SpaceDoc.member(r.value, "members")).enumerated() where agentOwner[m] == "run" {
+                    err("/chat/rooms/\(r.key)/members/\(k)", "room \"\(r.key)\" lives with the workspace, but its member \"\(m)\" lives with the run",
+                        "write lives: run on room \"\(r.key)\" (a fresh room each run), or remove lives: run from agent \"\(m)\"")
+                }
+            }
+            // A schedule prompts an agent of this space.
+            for s in SpaceDoc.members(SpaceDoc.member(raw, "schedules")) where !s.key.hasPrefix("x-") {
+                if let to = SpaceDoc.string(SpaceDoc.member(s.value, "to")), agentOwner[to] == nil {
+                    err("/schedules/\(s.key)/to", "schedule \"\(s.key)\": no agent \"\(to)\"" + dym(to, Array(agentOwner.keys)), "a schedule prompts an agent of agents:")
+                }
+            }
+            // A criterion's check is a command in a document: a risk, shown before anything runs.
+            if case .array(let items)? = SpaceDoc.member(SpaceDozable.briefMap(raw), "criteria") {
+                for item in items { if let id = SpaceDoc.string(SpaceDoc.member(item, "id")), SpaceDoc.member(item, "check") != nil { model.criteriaChecks.append(id) } }
+            }
         }
 
         // ---- the resources, with profiles applied; names share one namespace ----
@@ -830,7 +902,7 @@ public enum SpaceValidator {
             // 774: a declared place shares the one namespace; a vm place (and an external one, an adopted sandbox) is a
             // sandbox of the space — `where: NAME` and `where: sandbox:NAME` both reach it.
             for m in declared {
-                let p = SpaceDoc.join(SpaceDoc.join("/" + SpaceDozable.key, "places"), m.key)
+                let p = SpaceDoc.join(placesBase, m.key)
                 if let prev = model.resource(m.key) {
                     err(p, "\"\(m.key)\" is used twice: as \(prev.section.singular) and as a place",
                         "names share one namespace across sections and places: rename one of them", key: true)
@@ -849,7 +921,7 @@ public enum SpaceValidator {
         /// GitHub as you and key accounts.
         mutating func placeRules() {
             for m in declared where SpaceDoc.member(m.value, "external") == nil {
-                let p = SpaceDoc.join(SpaceDoc.join("/" + SpaceDozable.key, "places"), m.key)
+                let p = SpaceDoc.join(placesBase, m.key)
                 let iso = placeIsolation(m.key)
                 let view = SpaceDoc.members(SpaceDoc.member(m.value, "view"))
                 for f in view {
@@ -1400,8 +1472,16 @@ extension SpaceModel {
                 out.append(.init(setting: "agents.\(a.name).remote_control", source: src("remote_control")))
             }
         }
-        for p in persist { out.append(.init(setting: "persist.\(p.entry)", source: provenance["persist.\(p.entry)"] ?? "the file")) }
+        for p in persist {
+            // 791d: a resource kept by its own `lives: workspace` (a run-owned space/3.2 file) names that key.
+            if p.entry.hasPrefix("lives:") {
+                let at = SpaceDoc.parts(String(p.entry.dropFirst(6))).joined(separator: ".")
+                out.append(.init(setting: at + ".lives", source: "the file"))
+            } else { out.append(.init(setting: "persist.\(p.entry)", source: provenance["persist.\(p.entry)"] ?? "the file")) }
+        }
         if !archiveOn { out.append(.init(setting: "archive", source: provenance["archive"] ?? "the default")) }
+        // 791d: runs-commands — a criterion's check is a command the document carries.
+        for id in criteriaChecks { out.append(.init(setting: "brief.criteria.\(id).check (runs-commands)", source: "the file")) }
         let discarding = ownedAgents.filter { $0.transcripts == "discard" }
         if !discarding.isEmpty && discarding.count == ownedAgents.count {
             out.append(.init(setting: "transcripts", source: "every agent discards"))

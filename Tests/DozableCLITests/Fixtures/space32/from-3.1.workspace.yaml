@@ -1,0 +1,23 @@
+# 791d: a space/3.1 file for the migration; `from-3.1.expected-3.2.yaml` is what lift32 (doz workspace doc) makes of it.
+doz: space/3.1
+space: app
+owner: ada
+brief: { text: Fix the build }
+network: standard
+layout: { box: { sandboxes: [lab] } }
+x-dozable:
+  places: { lab: { isolation: vm } }
+folders:
+  repo: { external: ~/work/app, main: true }
+  notes: {}
+agents:
+  manager: { external: { bot: mira }, role: manager }
+  helper: { kind: claude-code, prompt: Fix it., restart: on-failure, x-dozable: { keep: { at_login: true } } }
+  builder: { kind: claude-code, prompt: Build it., where: lab }
+persist:
+  helper-memory: { agent: helper }
+  notes-kept: { folder: notes }
+  cache: { folder: ~/cache/app }
+chat:
+  rooms:
+    app: { main: true, members: [owner, manager, helper] }

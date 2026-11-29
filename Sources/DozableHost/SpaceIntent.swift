@@ -122,6 +122,8 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     /// 756: the owned resources whose own `x-dozable.lifetime` is `run` — inside a standing workspace, the ones its finish
     /// removes (archived first): `agent:NAME`, `room:CHATROOM`, `sandbox:PLACE`, `folder:NAME`. Optional (an older plan decodes).
     public var runLifetime: [String]? = nil
+    /// 791d: the file's version line (`space/3.2` says who owns what as `lives:`). Optional (an older plan decodes).
+    public var format: String? = nil
     public var agents: [Agent] = []
     public var rooms: [Room] = []
     public var folders: [Folder] = []
@@ -171,6 +173,7 @@ extension SpaceIntent {
         var i = SpaceIntent(space: model.space, title: model.title, owner: model.owner, brief: model.brief,
                             archive: Sourced(model.archiveOn ? "on" : "off", model.provenance["archive"] ?? "the default"))
         i.lifetime = model.lifetime
+        i.format = SpaceDozable.isV32(doc) ? SpaceFormat.doz32 : nil
         var run: [String] = []
         i.briefText = model.briefText
         i.briefRefs = model.briefRefs.isEmpty ? nil : model.briefRefs
@@ -246,13 +249,14 @@ extension SpaceIntent {
             // 790a: `restart: on-failure` (or the held `x-dozable.keep`) keeps it running on this Mac; a Sandbox agent's is not
             // applied in this version.
             let keepMap = SpaceDozable.member(d, "keep", at: .agent)
-            if x.restart == "on-failure" || (keepMap != nil && x.restart != "no") {
+            // 791d: space/3.2's `restart: always` keeps it the same way (the keeper restarts any exit it did not ask for).
+            if x.restart == "on-failure" || x.restart == "always" || (keepMap != nil && x.restart != "no") {
                 if a.sandbox != nil {
-                    i.notes.append("agent \(a.name): \(x.restart == "on-failure" ? "restart: on-failure" : "x-dozable.keep") is not applied to an agent in a Sandbox in this version")
+                    i.notes.append("agent \(a.name): \(x.restart == "on-failure" || x.restart == "always" ? "restart: \(x.restart!)" : SpaceDozable.isV32(doc) ? "keep" : "x-dozable.keep") is not applied to an agent in a Sandbox in this version")
                 } else {
                     x.keep = true
                     x.keepAtLogin = SpaceDoc.bool(SpaceDoc.member(keepMap, "at_login"))
-                    if x.keepAtLogin == true { i.notes.append("agent \(a.name): x-dozable.keep.at_login is recorded; starting at login comes in a later version") }
+                    if x.keepAtLogin == true { i.notes.append("agent \(a.name): \(SpaceDozable.isV32(doc) ? "keep.at_login" : "x-dozable.keep.at_login") is recorded; starting at login comes in a later version") }
                 }
             }
             if let sb = a.sandbox {
@@ -318,19 +322,35 @@ extension SpaceIntent {
             i.rooms.append(Room(name: r.name, chatRoom: chatRoom, main: isMain, external: r.external != nil,
                                 members: SpaceDoc.strings(SpaceDoc.member(r.def, "members")).map { SpaceFormat.parseFullName($0)?.name ?? $0 },
                                 persisted: persisted("room", r.name)))
-            if r.external == nil, SpaceDoc.string(SpaceDozable.member(r.def, "lifetime", at: .room)) == "run" { run.append("room:" + chatRoom) }
+            if r.external == nil, SpaceDozable.lives(r.def) == "run" { run.append("room:" + chatRoom) }
         }
         // 756: what says `x-dozable.lifetime: run` of itself (the agents' maps carry `agent_defaults` beneath them).
         for r in model.resources where r.external == nil
-            && SpaceDoc.string(SpaceDozable.member(r.def, "lifetime", at: r.section == .folders ? .folder : .sandbox)) == "run" {
+            && SpaceDozable.lives(r.def) == "run" {
             switch r.section {
             case .folders: run.append("folder:" + r.name)
             case .sandboxes: if let x = i.sandboxes.first(where: { $0.name == r.name }) { run.append("sandbox:" + x.placeName) }
             default: break
             }
         }
-        for a in model.agents where a.external == nil && SpaceDoc.string(SpaceDozable.member(a.def, "lifetime", at: .agent)) == "run" { run.append("agent:" + a.name) }
+        for a in model.agents where a.external == nil && SpaceDozable.lives(a.def) == "run" { run.append("agent:" + a.name) }
         i.runLifetime = run.isEmpty ? nil : run
+        // 791d: space/3.2 keys this version reads and records but does not yet apply — each named, never silently.
+        if SpaceDozable.isV32(doc) {
+            for s in SpaceDoc.members(SpaceDoc.member(doc, "schedules")) where !s.key.hasPrefix("x-") {
+                i.notes.append("schedule \(s.key): schedules are recorded; sending them comes in a later version")
+            }
+            for a in model.agents where a.external == nil {
+                if SpaceDoc.member(a.def, "folders") != nil { i.notes.append("agent \(a.name): folders: is recorded; its own clones come in a later version") }
+                if SpaceDoc.bool(SpaceDoc.member(a.def, "home")) == true { i.notes.append("agent \(a.name): home: is recorded; its lasting home comes in a later version") }
+            }
+            if SpaceDoc.member(SpaceDoc.member(doc, "agent_defaults"), "instructions") != nil {
+                i.notes.append("agent_defaults.instructions is recorded; adding it to each agent's prompt comes in a later version")
+            }
+            if SpaceDoc.member(SpaceDozable.briefMap(doc), "criteria") != nil {
+                i.notes.append("brief.criteria is recorded; each run's criteria and their checks come in a later version")
+            }
+        }
 
         // Services and secrets: external only in this version.
         for r in model.resources where r.section == .services {

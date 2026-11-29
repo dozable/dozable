@@ -18,12 +18,15 @@ import Foundation
 
 public enum SpacePicture {
     /// The top-level `x-dozable` keys the renderer at its pin does not read (Dozable's own, newer than it).
-    public static let unreadTopKeys = ["places", "feeds"]
+    public static let unreadTopKeys = ["places", "feeds", "schedules"]
 
-    /// `doc` in the renderer's words, or nil when it already is (no place, no feed).
-    public static func document(_ doc: JValue) -> JValue? {
+    /// `doc` in the renderer's words, or nil when it already is (no place, no feed). 791d: a space/3.2 document is lowered
+    /// to the 3.1 form the renderer reads first (`SpaceDozable.lower32`).
+    public static func document(_ doc0: JValue) -> JValue? {
+        let doc = SpaceDozable.lower32(doc0)
+        let lowered = SpaceDozable.isV32(doc0)
         guard case .object(var top) = doc, let xi = top.lastIndex(where: { $0.key == SpaceDozable.key }),
-              case .object(var x) = top[xi].value, x.contains(where: { unreadTopKeys.contains($0.key) }) else { return nil }
+              case .object(var x) = top[xi].value, x.contains(where: { unreadTopKeys.contains($0.key) }) else { return lowered ? doc : nil }
         // The places by name: (isolation, the place's map). An external place is a vm one (an existing sandbox).
         var places: [String: (isolation: String, map: JValue)] = [:]
         for m in SpaceDoc.members(SpaceDoc.member(top[xi].value, "places")) {
@@ -53,7 +56,7 @@ public enum SpacePicture {
             }
         }
         // Each vm place as a sandbox of its name (unless the file names one so already), in the places' order.
-        let vms = SpaceDoc.members(SpaceDoc.member(doc, SpaceDozable.key).flatMap { SpaceDoc.member($0, "places") })
+        let vms = SpaceDoc.members(SpaceDozable.declaredPlaces(doc).map)
             .filter { places[$0.key]?.isolation == "vm" }
         if !vms.isEmpty {
             let si = top.lastIndex { $0.key == "sandboxes" }

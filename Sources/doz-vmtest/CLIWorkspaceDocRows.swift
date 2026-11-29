@@ -8,8 +8,8 @@ import DozableHost
 // agent started.
 //
 //  D1. (X9, record-made) workspace new app --preset blank --brief x --folder ~/work/app --json, then doc app --json → exit 0,
-//      kind Document, schema 1, document.doz space/3.1, document.x-dozable.lifetime present (standing) and no top-level
-//      document.lifetime (not a 3.1 key), the brief held first-class, the folder main
+//      kind Document, schema 1, document.doz space/3.2 (791d), document.lives present (workspace) and no
+//      document.lifetime, the brief held first-class, the folder main
 //  D2. (X9, file-made, x-dozable) up -f ~/work/appf/appf.space.yaml --json with x-dozable: {lifetime: standing, brief: {text}}
 //      and the folder's x-dozable main → exit 0 (its ~/work/appf found under the scratch home), each x-dozable use a note in
 //      --json's notes; show --brief reads the brief held in the file; doc appf --json → kind Document, from space-file,
@@ -62,17 +62,17 @@ func cliWorkspaceDocRows(_ h: CLIHarness, root: URL, store: DozableStore, starte
     check(r.code == 0 && o["kind"] as? String == "Document" && o["schema"] as? Int == 1 && o["from"] as? String == "record",
           "D1 doc docapp --json: exit 0, kind Document, schema 1, from record (\(r.code) \(r.out.prefix(300)))")
     let x = (d["x-dozable"] as? [String: Any]) ?? [:]
-    check(x["lifetime"] as? String == "standing" && d["lifetime"] == nil,
-          "D1 …document.x-dozable.lifetime standing, no top-level document.lifetime (\(x["lifetime"] ?? "nil") \(d["lifetime"] ?? "nil"))")
-    check(d["doz"] as? String == "space/3.1" && (d["brief"] as? [String: Any])?["text"] as? String == "x" && x["brief"] == nil,
-          "D1 …space/3.1: the brief held first-class, not under x-dozable (\(d["doz"] ?? "nil") \(d["brief"] ?? "nil"))")
+    check(d["lives"] as? String == "workspace" && d["lifetime"] == nil && x["lifetime"] == nil,
+          "D1 …document.lives workspace (791d: space/3.2), no lifetime (\(d["lives"] ?? "nil") \(d["lifetime"] ?? "nil"))")
+    check(d["doz"] as? String == "space/3.2" && (d["brief"] as? [String: Any])?["text"] as? String == "x" && x["brief"] == nil,
+          "D1 …space/3.2: the brief held first-class, not under x-dozable (\(d["doz"] ?? "nil") \(d["brief"] ?? "nil"))")
     let folders = (d["folders"] as? [String: [String: Any]]) ?? [:]
     let main = folders.values.first { $0["main"] as? Bool == true }
     check(main?["external"] as? String == WorkspaceStore.resolved(home.appendingPathComponent("work/app").path),
           "D1 …the folder, external and main: ~/work/app under the scratch home (\(folders))")
     r = h.run(["workspace", "doc", "docapp"], timeout: 60)
-    check(r.code == 0 && r.out.contains("\ndoz: space/3.1\n") && r.out.contains("\nx-dozable:\n  lifetime: standing\n") && !r.out.contains("\nlifetime:"),
-          "D1 …doc docapp as YAML: doz: space/3.1, the lifetime under x-dozable (\(r.code))")
+    check(r.code == 0 && r.out.contains("\ndoz: space/3.2\n") && r.out.contains("\nlives: workspace\n") && !r.out.contains("\nlifetime:"),
+          "D1 …doc docapp as YAML: doz: space/3.2, lives: workspace (\(r.code))")
 
     // D2. a file-made workspace in the x-dozable form, `~` under the scratch home.
     let filePath = home.appendingPathComponent("work/appf/appf.space.yaml")
@@ -104,11 +104,11 @@ func cliWorkspaceDocRows(_ h: CLIHarness, root: URL, store: DozableStore, starte
     r = h.run(["workspace", "doc", "appf", "--json"], timeout: 60)
     o = object(r); d = document(r)
     check(r.code == 0 && o["kind"] as? String == "Document" && o["from"] as? String == "space-file"
-          && (d["x-dozable"] as? [String: Any])?["lifetime"] as? String == "standing" && d["lifetime"] == nil,
-          "D2 doc appf --json: kind Document, from space-file, x-dozable.lifetime standing (\(r.code) \(r.out.prefix(300)))")
-    check(((d["folders"] as? [String: Any])?["app"] as? [String: Any])?["main"] as? Bool == true && d["doz"] as? String == "space/3.1"
-          && ((d["x-dozable"] as? [String: Any]) ?? [:]).keys.sorted() == ["lifetime"],
-          "D2 …the document is the 3.1 form: the folder's main first-class, doz space/3.1 (\(d["folders"] ?? "nil"))")
+          && d["lives"] as? String == "workspace" && d["lifetime"] == nil,
+          "D2 doc appf --json: kind Document, from space-file, lives workspace (\(r.code) \(r.out.prefix(300)))")
+    check(((d["folders"] as? [String: Any])?["app"] as? [String: Any])?["main"] as? Bool == true && d["doz"] as? String == "space/3.2"
+          && d["x-dozable"] == nil,
+          "D2 …the document is the 3.2 form: the folder's main first-class, doz space/3.2, nothing held (\(d["folders"] ?? "nil"))")
 
     // D3. a space with a secret (a reference): doc keeps the reference and holds nothing token-shaped.
     try? """
@@ -184,10 +184,10 @@ func cliWorkspaceDocRows(_ h: CLIHarness, root: URL, store: DozableStore, starte
     _ = h.waitFor(20) { !h.hostRunning }
     r = h.run(["workspace", "doc", "plainf", "--json"], timeout: 60)
     d = document(r)
-    check(r.code == 0 && (d["x-dozable"] as? [String: Any])?["lifetime"] as? String == "runs" && d["lifetime"] == nil && d["doz"] as? String == "space/3.1",
-          "D6 with the daemon stopped: doc plainf --json answers, lifetime runs written (\(r.code) \(r.out.prefix(300)))")
+    check(r.code == 0 && d["lives"] as? String == "run" && d["lifetime"] == nil && d["doz"] as? String == "space/3.2",
+          "D6 with the daemon stopped: doc plainf --json answers, lives: run written (\(r.code) \(r.out.prefix(300)))")
     r = h.run(["workspace", "doc", "docapp", "--json"], timeout: 60)
-    check(r.code == 0 && (document(r)["x-dozable"] as? [String: Any])?["lifetime"] as? String == "standing", "D6 …and a record workspace's (\(r.code))")
+    check(r.code == 0 && document(r)["lives"] as? String == "workspace", "D6 …and a record workspace's (\(r.code))")
     check(!h.hostRunning, "D6 …and no daemon started")
 
     // D7. (X9 first-class) a space/3.1 file: its keys first-class.
@@ -211,9 +211,9 @@ func cliWorkspaceDocRows(_ h: CLIHarness, root: URL, store: DozableStore, starte
     check(!r.out.contains("read for this release only"), "D7 …no x-dozable note")
     r = h.run(["workspace", "doc", "app31", "--json"], timeout: 60)
     o = object(r); d = document(r)
-    check(r.code == 0 && o["kind"] as? String == "Document" && (d["x-dozable"] as? [String: Any])?["lifetime"] as? String == "standing"
-          && d["lifetime"] == nil && d["doz"] as? String == "space/3.1" && (d["about"] as? [String: Any])?["title"] as? String == "App",
-          "D7 doc app31 --json: exit 0, kind Document, x-dozable.lifetime standing, document.doz space/3.1, about.title (\(r.code) \(r.out.prefix(300)))")
+    check(r.code == 0 && o["kind"] as? String == "Document" && d["lives"] as? String == "workspace"
+          && d["lifetime"] == nil && d["doz"] as? String == "space/3.2" && (d["about"] as? [String: Any])?["title"] as? String == "App",
+          "D7 doc app31 --json: exit 0, kind Document, lives workspace, document.doz space/3.2, about.title (\(r.code) \(r.out.prefix(300)))")
     check(((d["folders"] as? [String: Any])?["app"] as? [String: Any])?["main"] as? Bool == true && (d["brief"] as? [String: Any])?["text"] as? String == "Fix the build",
           "D7 …the folder main, the brief held")
     r = h.run(["workspace", "show", "app31", "--brief", "--json"], timeout: 60)
@@ -244,12 +244,12 @@ func cliWorkspaceDocRows(_ h: CLIHarness, root: URL, store: DozableStore, starte
     let titleNotes = (object(r)["notes"] as? [String]) ?? []
     check(r.code == 0 && titleNotes.contains { $0.contains("about.title") }, "D8 a top-level title: in a space/3.1 file: plan exit 0, a note naming about.title (\(r.code) \(titleNotes))")
 
-    // D9. doc --write writes 3.1, which plan -f accepts against that workspace.
+    // D9. doc --write writes 3.2 (791d), which plan -f accepts against that workspace.
     let out31 = home.appendingPathComponent("work/app31/written.space.yaml")
     r = h.run(["workspace", "doc", "app31", "--write", out31.path], timeout: 60)
     let w31 = (try? String(contentsOf: out31, encoding: .utf8)) ?? ""
-    check(r.code == 0 && w31.contains("\ndoz: space/3.1\n") && w31.contains("\nx-dozable:\n  lifetime: standing\n") && !w31.contains("\nlifetime:"),
-          "D9 doc app31 --write: a space/3.1 file, its lifetime under x-dozable (\(r.code) \(w31.prefix(300)))")
+    check(r.code == 0 && w31.contains("\ndoz: space/3.2\n") && w31.contains("\nlives: workspace\n") && !w31.contains("\nlifetime:"),
+          "D9 doc app31 --write: a space/3.2 file, lives: workspace (\(r.code) \(w31.prefix(300)))")
     r = h.run(["workspace", "config", out31.path, "--json"], timeout: 60)
     check(r.code == 0, "D9 …it validates as 3.1 (config: \(r.code) \(r.err.prefix(300)))")
     r = h.run(["workspace", "plan", "-f", out31.path, "--json"], timeout: 120)
