@@ -16,6 +16,7 @@ import DozableHost
 //       and each daemon counts its own (daemon status --json keepers)
 //  KR8. DOZ_DAEMON_IDLE=0.05 (3 s) with a kept session: the daemon is still up after 10 s; unkeep → it exits by itself
 //  KR9. unkeep, then kill: not restarted
+//  KR10. 790b: what a restart loses — a kept agent's child program and the port it listens on, named in the restart's notice
 func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, started: (String) -> Void) {
     print("cli: kept sessions on this Mac (--keep)")
     func rows(_ h: CLIHarness = t) -> [SessionRow] { h.json(["sessions", "@mac"], [SessionRow].self) ?? [] }
@@ -119,6 +120,29 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     check(row("kp")?.keep == kpBefore, "KR7 …this store's kp record is untouched")
     let st1 = t.json(["daemon", "status"], HostStatus.self), st2 = t2.json(["daemon", "status"], HostStatus.self)
     check(st1?.keepers == 2 && st2?.keepers == 1, "KR7 each daemon counts its own kept sessions (\(st1?.keepers ?? -1), \(st2?.keepers ?? -1))")
+
+    // KR10 (790b): the restart's notice names what it lost — its child program with its listening port (from the keeper's
+    // 15 s look), and anything scheduled inside its session.
+    let port = 47000 + Int(getpid() % 900)
+    func pkillChild() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        p.arguments = ["-f", "nc -l 127.0.0.1 \(port)"]
+        try? p.run(); p.waitUntilExit()
+    }
+    r = run("kl", ["/bin/sh", "-c", "/usr/bin/nc -l 127.0.0.1 \(port) & exec /bin/sleep 600"])
+    check(r.code == 0 && t.waitFor(5) { row("kl")?.pid != nil }, "KR10 a kept agent with a child listening on :\(port)")
+    Thread.sleep(forTimeInterval: 19)                                    // the keeper's look (2 s, then every 15 s)
+    let kl0 = row("kl")?.pid
+    if let p = kl0 { kill(pid_t(p), SIGKILL) }
+    let klBack = restartPid("kl", from: kl0)
+    let daemonLog = (try? String(contentsOf: DozableStore(root: root).logFile, encoding: .utf8)) ?? ""
+    let lostLine = daemonLog.split(separator: "\n").last { $0.contains("kept agent kl on this Mac ended") }.map(String.init) ?? ""
+    check(klBack != nil && lostLine.contains("lost:") && lostLine.contains("nc :\(port)") && lostLine.contains("scheduled inside its session"),
+          "KR10 the restart's notice names its child program and port (\(lostLine.suffix(200)))")
+    t.run(["sessions", "unkeep", "@mac", "kl"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "kl", "--yes"], timeout: 30)
+    pkillChild()
 
     // KR8: a kept session keeps the daemon up past its idle timeout.
     t.run(["daemon", "stop"], timeout: 60)
