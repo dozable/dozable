@@ -152,6 +152,8 @@ public struct SpacePlan: Codable, Equatable, Sendable {
         public var op: String?
         /// worker-add's request (never a token: a worker's token is made by the daemon).
         public var worker: WorkerRequest?
+        /// 791e: a `service` step's service (the workspace's, added and started by up).
+        public var service: ServiceSpec?
         /// worker-add's permission mode (`bypass`: in the worker's own argv, marked).
         public var permissionMode: String?
     }
@@ -505,6 +507,9 @@ public enum SpaceUp {
                 }
             }
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
+            // 791e: its lasting folders, read-write in its fence.
+            if a.home == true { text += "; its own folder \(DisplayPath.tilde(f.projectsDir + "/" + i.space))/agents/\(a.name) (kept)" }
+            if let fs = a.folders { text += "; its own folders \(fs.joined(separator: ", "))" }
             if let m = a.memory { text += "; its memory persisted (\(m.source)): it continues its conversation" }
             let entry = rec?.agents.last { $0.name == a.name && $0.isWorker && $0.endedAt == nil }
             var action = "run", why: String?, lifetime = a.memory == nil ? i.downLifetime("agent", a.name, declared: "run") : "persisted"
@@ -530,6 +535,27 @@ public enum SpaceUp {
                                    lifetime: lifetime, text: text, why: why, down: down, op: HostOp.workerAdd.rawValue)
             s.worker = w
             s.permissionMode = bypass ? "bypass" : (a.permissions?.value ?? nil)
+            steps.append(s)
+        }
+        // 791e: each owned service, added to the workspace and started (Fenced; a folder of the workspace).
+        for x in i.ownedServices ?? [] {
+            var q = ServiceSpec(name: x.name)
+            q.workspace = i.space
+            q.command = ServicePolicy.shellArgv(x.command)
+            q.folder = x.folder
+            q.port = x.port
+            q.health = x.health
+            q.lives = x.lives
+            var text = "start the service \(x.name), Fenced, kept running"
+            if let fo = x.folder { text += ", from the folder \(fo)" }
+            text += x.port.map { ", on port \($0)" } ?? ", no port"
+            if let h = x.health { text += " (health \(h))" }
+            let run = x.lives == "run" || (x.lives == nil && !i.isStanding)
+            var s = SpacePlan.Step(n: steps.count + 1, kind: "service", subject: "service \(x.name)", action: "run",
+                                   lifetime: run ? "run" : "persisted", text: text, why: nil,
+                                   down: run ? "stopped and removed at the run's finish" : "kept running with the workspace (doz service stop stops it)",
+                                   op: HostOp.serviceAdd.rawValue)
+            s.service = q
             steps.append(s)
         }
         if !i.requests.isEmpty {

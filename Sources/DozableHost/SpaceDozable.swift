@@ -48,7 +48,8 @@ public enum SpaceDozable {
         public var firstClass32: [String] {
             switch self {
             case .top: ["lives", "places", "schedules"]
-            case .folder, .room, .sandbox: ["lives"]
+            case .folder: ["lives", "worktrees"]
+            case .room, .sandbox: ["lives"]
             case .agent: ["lives", "keep", "folders", "home", "directs"]
             case .agentDefaults: ["instructions"]
             }
@@ -730,6 +731,9 @@ extension SpaceValidator.Schema {
                 if let n = SpaceDoc.string(f), !n.isEmpty, !SpaceFormat.isName(n) { err(q + "/\(k)", "\"\(n)\" is not a folder's name", "name a folder of folders:") }
             }
             if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent's folders are its own: folders can't apply", "remove folders:") }
+        case (.folder, "worktrees"):
+            // 791e: `worktrees: allow` — its agents' fences may write `<it>-worktrees/` beside it and its `.git/worktrees`.
+            oneOf(x, ["allow"], q)
         case (.agent, "home"):
             // 791d: `home: true` — a folder of its own that lasts across its runs and restarts (made by the next version).
             _ = type(x, "boolean", q)

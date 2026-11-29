@@ -57,6 +57,9 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         public var place: String? = nil
         /// 774: its own network as written (an agent of a fenced place: it narrows its own fence's). Optional.
         public var network: WorkspacePlace.Policy? = nil
+        /// 791e: space/3.2's `home: true` (its own lasting folder) and `folders:` (its own folders of `folders:`). Optional.
+        public var home: Bool? = nil
+        public var folders: [String]? = nil
     }
 
     public struct Room: Codable, Equatable, Sendable {
@@ -77,6 +80,8 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         public var trust: Bool
         public var optional: Bool
         public var persisted: Sourced?
+        /// 791e: `worktrees: allow` (space/3.2) — its agents' fences may write its worktrees. Optional.
+        public var worktrees: Bool? = nil
     }
 
     public struct Sandbox: Codable, Equatable, Sendable {
@@ -136,6 +141,20 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     public var places: [WorkspacePlace]? = nil
     /// External services, by name and what they are (`session: S`, `url: U`, a full name).
     public var services: [String] = []
+    /// 791e: the owned services `up` adds and starts (the workspace's: `doz service`). Optional (an older plan decodes).
+    public var ownedServices: [OwnedService]? = nil
+
+    /// 791e: an owned service of the file: its command (a shell line), the folder of `folders:` it runs from, its port (the
+    /// first of `ports:`), its health in `doz service` words, Fenced unless `isolation: unfenced` (confirmed at up).
+    public struct OwnedService: Codable, Equatable, Sendable {
+        public var name: String
+        public var command: String
+        public var folder: String?
+        public var port: Int?
+        public var health: String?
+        public var isolation: String
+        public var lives: String?
+    }
     public var secrets: [String] = []
     /// `persist:` folders named by path (made on the first up if missing, recorded, never deleted).
     public var persistedPaths: [Sourced] = []
@@ -203,6 +222,7 @@ extension SpaceIntent {
             i.folders.append(Folder(name: r.name, path: SpaceDoc.string(r.external), access: SpaceDoc.string(SpaceDoc.member(r.def, "access")) ?? "rw",
                                     trust: SpaceDoc.string(SpaceDoc.member(r.def, "trust")) == "before",
                                     optional: SpaceDoc.bool(SpaceDoc.member(r.def, "optional")) == true, persisted: persisted("folder", r.name)))
+            if SpaceDozable.isV32(doc), SpaceDoc.string(SpaceDoc.member(r.def, "worktrees")) == "allow" { i.folders[i.folders.count - 1].worktrees = true }
             if SpaceDoc.string(SpaceDoc.member(r.def, "trust")) == "before" {
                 i.notes.append("folder \(r.name): trust: before is not applied in this version (an agent answers its folder-trust question itself)")
             }
@@ -292,6 +312,11 @@ extension SpaceIntent {
             x.resume = SpaceDoc.string(SpaceDoc.member(d, "resume"))
             x.memory = persisted("agent", a.name)
             x.secrets = SpaceDoc.strings(SpaceDoc.member(d, "secrets"))
+            if SpaceDozable.isV32(doc) {
+                x.home = SpaceDoc.bool(SpaceDoc.member(d, "home")) == true ? true : nil
+                let fs = SpaceDoc.strings(SpaceDoc.member(d, "folders"))
+                x.folders = fs.isEmpty ? nil : fs
+            }
             if a.role == "manager" {
                 i.refusals.append(Refusal(pointer: p, message: "a manager is an Agent / Bot: write external: { bot: NAME } for \(a.name)", code: "invalid"))
             }
@@ -363,10 +388,6 @@ extension SpaceIntent {
                 guard let d = SpaceDoc.member(a.def, "directs") else { continue }
                 i.notes.append("agent \(a.name): directs \(SpaceDoc.strings(d).joined(separator: ", ")) — recorded; directing comes in a later version")
             }
-            for a in model.agents where a.external == nil {
-                if SpaceDoc.member(a.def, "folders") != nil { i.notes.append("agent \(a.name): folders: is recorded; its own clones come in a later version") }
-                if SpaceDoc.bool(SpaceDoc.member(a.def, "home")) == true { i.notes.append("agent \(a.name): home: is recorded; its lasting home comes in a later version") }
-            }
             if SpaceDoc.member(SpaceDoc.member(doc, "agent_defaults"), "instructions") != nil {
                 i.notes.append("agent_defaults.instructions is recorded; adding it to each agent's prompt comes in a later version")
             }
@@ -378,7 +399,25 @@ extension SpaceIntent {
         // Services and secrets: external only in this version.
         for r in model.resources where r.section == .services {
             if r.external == nil {
-                i.refusals.append(Refusal(pointer: r.pointer, message: "Dozable has no services yet: plan refuses an owned service (\"\(r.name)\")", code: "not-implemented"))
+                // 791e: an owned service is planned and upped (`doz service` under the workspace).
+                let d = r.def
+                guard let cmd = SpaceDoc.string(SpaceDoc.member(d, "command")) else {
+                    i.refusals.append(Refusal(pointer: r.pointer, message: "service \(r.name): an owned service needs its command", code: "invalid"))
+                    continue
+                }
+                let ports: [Int] = (SpaceDoc.array(SpaceDoc.member(d, "ports")) ?? []).compactMap { v in SpaceDoc.int(v).map { Int($0) } }
+                if ports.count > 1 { i.notes.append("service \(r.name): only its first port (\(ports[0])) is recorded in this version") }
+                var health: String?
+                let h = SpaceDoc.member(d, "health")
+                if let u = SpaceDoc.string(SpaceDoc.member(h, "http")), let url = URL(string: u) {
+                    health = "http:" + (url.path.isEmpty ? "/" : url.path)
+                } else if SpaceDoc.member(h, "tcp") != nil { health = "tcp" }
+                else if let c = SpaceDoc.string(SpaceDoc.member(h, "command")) { health = "command:" + c }
+                if SpaceDoc.member(d, "env") != nil { i.notes.append("service \(r.name): env: is not applied in this version (a secret is --env-file VAR=FILE)") }
+                let iso = SpaceDoc.string(SpaceDoc.member(d, "isolation")) == "unfenced" ? "unfenced" : "fenced"
+                if (i.ownedServices ?? []).isEmpty { i.ownedServices = [] }
+                i.ownedServices?.append(OwnedService(name: r.name, command: cmd, folder: SpaceDoc.string(SpaceDoc.member(d, "folder")),
+                                                     port: ports.first, health: health, isolation: iso, lives: SpaceDozable.lives(d)))
             } else if let s = SpaceDoc.string(SpaceDoc.member(r.external, "session")) {
                 i.services.append("\(r.name) (session: \(s))")
             } else if let u = SpaceDoc.string(SpaceDoc.member(r.external, "url")) {

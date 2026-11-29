@@ -17,7 +17,7 @@
 //     resolve, a newer build offers a reload); a sign-in again happens INSIDE the page, over what it shows.
 
 import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/chat-1bb72caecfb0f256.js';
-import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-19173d2724791f36.js';
+import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-2a3753574d2c4ae3.js';
 import { viewWsAgent } from './app/views/ws-agents-7eaab5d3e60f417e.js';
 import { viewIsolationGuide } from './app/views/isolation-guide-f6288229a4a860e0.js';
 import { viewAddWorker } from './app/views/add-worker-246011510935ace5.js';

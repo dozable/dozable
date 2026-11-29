@@ -2315,6 +2315,8 @@ public struct WorkspaceDetail: Codable, Equatable, Sendable {
     public var state: String
     public var driver: String
     public var createdAt: Date
+    /// 791e: its services (`doz service ls --in W`): name, state, port, health, the folder each runs from. nil: none.
+    public var services: [ServiceRow]? = nil
     public var brief: WorkspaceBrief
     /// The brief's text (`show --brief`, and the answer to new).
     public var briefText: String?

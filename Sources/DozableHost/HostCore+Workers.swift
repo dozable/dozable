@@ -886,7 +886,7 @@ extension HostCore {
             let program = agentMacProgram(argv: o.plan.argv, environment: o.plan.environment, account: o.account, workspace: o.workspace,
                                           name: o.name, task: task)
             var launch = AgentMacLaunch(place: o.place, argv: program.argv, workdir: o.workdir, environment: program.environment,
-                                        fenced: o.isolation == .fenced, permissions: o.permissions, sites: o.sites, hostPorts: o.plan.hostPorts,
+                                        fenced: o.isolation == .fenced, permissions: o.permissions, sites: o.sites, hostPorts: o.plan.hostPorts + workspaceServicePorts(o.workspace),
                                         account: program.account, secrets: o.plan.secret.map { [$0] },
                                         start: o.isolation == .fenced ? o.start : nil, startFolder: "worker", bridgesOff: true)
             launch.placeFence = o.isolation == .fenced ? o.placeFence : nil
@@ -899,7 +899,7 @@ extension HostCore {
             let session = o.session ?? o.name
             var vmLaunch = AgentVMLaunch(
                 sandbox: o.place, session: session, create: !o.shared, workdir: o.workdir, permissions: o.permissions, sites: o.sites, account: o.account,
-                model: o.model, agent: o.agent, hostPorts: o.plan.hostPorts, secret: secret, start: o.start,
+                model: o.model, agent: o.agent, hostPorts: o.plan.hostPorts + workspaceServicePorts(o.workspace), secret: secret, start: o.start,
                 startDir: WorkerLaunch.vmStartFolder + "/" + o.name,
                 argv: seams.argv.map { $0 + [ManagerLaunch.firstPrompt(start: o.plan.startFile)] }
                     ?? (o.restart ? ManagerLaunch.vmResumeArgv(agent: o.agent) : nil) ?? o.plan.argv,

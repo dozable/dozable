@@ -49,10 +49,13 @@ final class Space32Tests: XCTestCase {
         XCTAssertTrue(i.notes.contains { $0.hasPrefix("schedule morning: to keeper, every 1d, quiet 20:00–06:00 \(TimeZone.current.identifier)") }, "the Mac's zone named")
         XCTAssertTrue(i.notes.contains { $0.hasPrefix("agent keeper: directs builder, reviewer — recorded") })
         XCTAssertFalse(i.notes.contains { $0.contains("comes in a later version") && $0.contains("at_login") }, "start at login is applied (790b)")
-        for said in [ "agent keeper: folders: is recorded", "agent keeper: home: is recorded",
-                     "agent_defaults.instructions is recorded", "brief.criteria is recorded"] {
+        for said in ["agent_defaults.instructions is recorded", "brief.criteria is recorded"] {
             XCTAssertTrue(i.notes.contains { $0.hasPrefix(said) }, "\(said) — \(i.notes)")
         }
+        // 791e: home and folders are applied now — on the agent, never a "later" note.
+        XCTAssertEqual(keeper.home, true)
+        XCTAssertEqual(keeper.folders, ["app", "notes"])
+        XCTAssertFalse(i.notes.contains { $0.contains("home: is recorded") || $0.contains("folders: is recorded") }, "\(i.notes)")
         XCTAssertEqual(i.places?.map(\.name).prefix(2), ["lab", "scratch"], "the first-class places: are the places")
         XCTAssertTrue(SpaceDozable.deprecatedUses(r.merged).isEmpty, "\(SpaceDozable.deprecatedUses(r.merged))")
     }

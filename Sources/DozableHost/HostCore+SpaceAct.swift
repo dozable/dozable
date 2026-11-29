@@ -312,6 +312,33 @@ extension HostCore {
             _ = try await workspaceAdopt(w)
             return []
 
+        case "service":
+            // 791e: the workspace's service — added (its folder a folder of the file), or started when it is there already.
+            guard var q = st.service else { return [] }
+            q.workspace = n
+            if let fo = q.folder {
+                var paths: [String: String] = [:]
+                for x in i.folders { if let p = x.path { paths[x.name] = WorkspaceStore.resolved(f.expand(p)) } }
+                for k in SpaceUp.keptFolderPaths(i, f) { paths[k.name] = k.path }
+                let run = (try? workspaceRecord(n))?.openRun?.id
+                for x in ref.scratch ?? [] where x.run == run { paths[x.name] = x.path }
+                guard let p = paths[fo] else { throw HostError(.invalid, "service \(q.name): no folder \(fo) to run from") }
+                q.folder = p
+            } else if let main = (try? workspaceRecord(n))?.folders.first?.path {
+                q.folder = main
+            }
+            if let have = ServiceStore.read(store).services[q.name] {
+                guard have.owner == n else { throw HostError(.exists, "service \(q.name) is \(have.owner == "mac" ? "this Mac's" : "workspace \(have.owner)'s") already") }
+                if !(await mac.isRunning(have.session)) {
+                    var r = HostRequest(.serviceStart)
+                    r.service = ServiceSpec(name: q.name)
+                    _ = try await serviceAct(r)
+                }
+                return []
+            }
+            _ = try await serviceAdd(q)
+            return []
+
         case "worker-add":
             guard var q = st.worker else { return [] }
             q.workspace = n
@@ -339,10 +366,57 @@ extension HostCore {
                 for x in ref.scratch ?? [] where x.run == run { paths[x.name] = x.path }
                 fence = try WorkspacePlaces.fence(pl, agentNetwork: pl.isolation == "fenced" ? a.network : nil, paths: paths)
             }
+            // 791e: its lasting folders — `home: true` (its own, under the workspace's folder, made once and kept), its own
+            // `folders:` (a clone of yours; Dozable never runs git in it) and a `worktrees: allow` repo's worktree folders —
+            // read-write in its fence. A sandbox shares one folder: there they are noted, not applied; No fence needs none.
+            var lasting: [String] = []
+            var notes: [String] = []
+            if let a = i.agents.first(where: { "agent \($0.name)" == st.subject }) {
+                var paths: [String: String] = [:]
+                for x in i.folders { if let p = x.path { paths[x.name] = WorkspaceStore.resolved(f.expand(p)) } }
+                for k in SpaceUp.keptFolderPaths(i, f) { paths[k.name] = k.path }
+                if a.home == true {
+                    // As the file system has it (the projects folder may sit under a link: /var is /private/var).
+                    let home = Self.realFolderPath(Workspace.defaultPath(name: n)) + "/agents/" + a.name
+                    if !FileManager.default.fileExists(atPath: home) {
+                        TestSafety.checkMadeFolder(home)
+                        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                    }
+                    _ = try await workspaceUpdate(n) { r in
+                        if !r.madeFolders.contains(home) { r.madeFolders.append(home) }
+                        return []
+                    }
+                    lasting.append(home)
+                }
+                for name in a.folders ?? [] {
+                    guard let p = paths[name] else { throw HostError(.invalid, "agent \(a.name): no folder \(name) of folders:") }
+                    lasting.append(p)
+                }
+                for x in i.folders where x.worktrees == true {
+                    guard let p = paths[x.name] else { continue }
+                    let sibling = p + "-worktrees"
+                    if !FileManager.default.fileExists(atPath: sibling) {
+                        TestSafety.checkMadeFolder(sibling)
+                        try FileManager.default.createDirectory(atPath: sibling, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                    }
+                    lasting += [sibling]
+                    if FileManager.default.fileExists(atPath: p + "/.git/worktrees") { lasting.append(p + "/.git/worktrees") }
+                }
+                if !lasting.isEmpty {
+                    if q.isolation == "vm" || q.sandbox != nil || q.newSandbox != nil {
+                        notes.append("\(a.name): its own folders (\(lasting.map { DisplayPath.tilde($0) }.joined(separator: ", "))) are not in a Sandbox in this version: a Sandbox shares one folder")
+                        lasting = []
+                    } else if q.isolation == "fenced" || q.isolation == nil {
+                        var pf = fence ?? PlaceFence(place: "\(a.name)'s own folders")
+                        pf.write = Array(Set(pf.write + lasting)).sorted()
+                        fence = pf
+                    }
+                }
+            }
             // 776: the space decides who owns the identity: a run-lifetime agent is the run's, every other the workspace's.
             let life = q.name.flatMap { ref.effective("agent", $0, recorded: ref.owned?.agents[$0]) }.map { $0 == "run" ? "run" : "workspace" }
             let added = try await workerAdd(q, place: fence, lifetime: life)
-            return switched + (added.notes ?? [])
+            return switched + notes + (added.notes ?? [])
 
         case "requests":
             let now = Date()

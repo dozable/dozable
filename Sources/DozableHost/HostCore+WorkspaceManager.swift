@@ -543,7 +543,7 @@ extension HostCore {
         // 749: the stub agent in its place under DOZ_TEST_STUB_AGENT (guarded runs only).
         let program = agentMacProgram(argv: o.plan.argv, environment: o.plan.environment, account: o.account, workspace: o.workspace, name: o.bot, task: nil)
         return try await launchAgentOnMac(AgentMacLaunch(place: o.place, argv: program.argv, workdir: o.workdir, environment: program.environment,
-                                                         fenced: fenced, permissions: o.permissions, sites: o.sites, hostPorts: o.plan.hostPorts,
+                                                         fenced: fenced, permissions: o.permissions, sites: o.sites, hostPorts: o.plan.hostPorts + workspaceServicePorts(o.workspace),
                                                          account: program.account, secrets: secrets, start: fenced ? o.start : nil,
                                                          startFolder: "manager", bridgesOff: false))
     }

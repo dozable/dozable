@@ -1404,14 +1404,10 @@ public enum SpaceValidator {
             for r in mains.dropFirst() { err(r.pointer + "/main", "two main rooms: \"\(mains[0].name)\" and \"\(r.name)\"", "a space has one main room") }
         }
 
-        // ---- services: Dozable has none yet; ports unique ----
+        // ---- services: ports unique (791e: an owned service is planned and upped — `doz service`) ----
         mutating func services() {
             var ports: [Int: String] = [:]
             for r in inSection(.services) {
-                if r.lifetime != "external" {
-                    err(r.pointer, "Dozable has no services yet: plan refuses an owned service (\"\(r.name)\")",
-                        "services arrive after Asks (SPEC-v3 §13); reference a running one with external: { url: … } meanwhile", "warning", key: true)
-                }
                 for (i, x) in (SpaceDoc.array(SpaceDoc.member(r.def, "ports")) ?? []).enumerated() {
                     guard SpaceDoc.isNumber(x), let p = SpaceDoc.int(x) else { continue }
                     if let prev = ports[p] {

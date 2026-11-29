@@ -684,3 +684,34 @@ fenced), `doz workspace down` captures it into `<store>/workspaces/W/memory/A/` 
 `MacAgentConfig.prepare` seeds it back after the clearing — only when `SpaceMemory.seedFolder` finds a live worker of that
 workspace whose session this is and whose space keeps its memory as fenced. Never into `~/.claude` or a shared folder; a
 non-persisted agent starts with none (`SpaceMemoryTests`). The conversation itself continues as a wake's does.
+
+## Services (791e)
+
+`doz service` (`ServiceCommands.swift`) → `service-add|ls|start|stop|pause|rm` (`HostCore+Services.swift`) on
+`<store>/services/services.json` (`Services.swift`: `ServiceRecord`, `ServiceStore`, `ServicePolicy`, `PortHolder`,
+`HealthProbe`; 0600 in a 0700 folder, fields only added). A service is a session on this Mac named `svc-NAME`, opened
+through `macOpen` (Fenced: `MacFenceRequest` with its port as a `localPorts` entry and its `--secret-file`s readable;
+No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules:
+
+- **Its restarts come back to its record.** `keeperRestartLoose` asks `serviceLaunch` for a service's session, which
+  reads its `--env-file`s again: the session record never holds a value (`environmentKeys` names only). The same holds
+  for the login start and the resume after a hand-over, which go through the same function.
+- **A person's stop is never a crash** (`stoppedByYou`, then `macEnd`, which marks `endedByYou` before the program
+  ends). A deploy window (`pausedUntil`) sets the keeper `waiting = paused`: a death in it is not handled; at its end the
+  service tick clears it and starts the service when it is not running.
+- **Health** on the services' own tick (`runServices`, 15 s; `DOZ_TEST_SERVICE_TICK` in a guarded run): three failures
+  in a row SIGTERM the program, and the keeper's exit, backoff and cap follow.
+- **Ports.** Refused at add when another service holds one (named) or another program listens there (`lsof`, read
+  only, names it). A workspace's fenced and VM agents get its services' ports in their host-port list
+  (`workspaceServicePorts`) at their next start. `HostRoute` still refuses Dozable's own ports.
+- **Managed elsewhere** (`launchd`): only looked at (`Launchctl.forLooking().printJob`); start, stop and pause refuse it.
+- **The tailnet** (`tailnet`): `tailscale serve --bg --yes --https=N http://127.0.0.1:PORT` on Dozable's own node at
+  start, `serve --https=N off` at rm (`TailscalePublish.serveServiceArguments` / `serveOffArguments`, the guarded seam
+  `DOZ_TEST_BREW_PREFIX`).
+- **Lifecycle.** A workspace's finish removes its services that `lives: run` (a space file's); its delete removes all
+  of them; a stop or a sleep leaves them running (`servicesAfterLifecycle`).
+- **The dashboard**: `WorkspaceDetail.services`; Home's Services table (`components/ws-services.js`); `service-start`,
+  `-stop`, `-pause` are each exactly that HostOp, this Mac's own browser only (`WebAction.isService`).
+
+Tests: `ServicePolicyTests`, `make test-cli-host` S1–S10 (`CLI_HOST_ONLY=services` runs them alone),
+`WorkspaceLifecycleHostTests.testHomeAndAnAgentsOwnFoldersAreInItsFence`, `.testAnOwnedServiceIsPlanned`.

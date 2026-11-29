@@ -53,6 +53,9 @@ public struct ServiceRecord: Codable, Equatable, Sendable {
     /// 791h: who added it (a helper's workspace adding its own service records itself as its owner already; this is the
     /// person or the agent that asked). nil: you.
     public var addedBy: String?
+    /// Who owns it, as a space file says (`lives: run`: removed at the run's finish); nil: the workspace (or the Mac) —
+    /// removed only by `doz service rm` or the workspace's delete.
+    public var lives: String?
 
     public struct EnvFile: Codable, Equatable, Sendable {
         public var variable: String
@@ -117,6 +120,8 @@ public struct ServiceSpec: Codable, Equatable, Sendable {
     public var start: Bool?
     /// `service-pause`: for how many seconds.
     public var forSeconds: Int?
+    /// A space file's `lives:` for it.
+    public var lives: String?
     public init(name: String) { self.name = name }
 }
 

@@ -141,6 +141,7 @@ extension HostCore {
                     throw HostError(.invalid, "\(q.name) with No fence acts as you, with your files and your logins — confirm it (the terminal asks; --yes)")
                 }
                 s = ServiceRecord(name: q.name, owner: owner, command: cmd, folder: folder, isolation: iso)
+                s.lives = q.lives
                 if let p = q.port {
                     let holder = PortHolder.holder(p)
                     if let why = ServicePolicy.portRefusal(p, name: q.name, services: Array(file.services.values), holder: holder) { throw HostError(.exists, why) }
@@ -321,6 +322,36 @@ extension HostCore {
         if s.owner != "mac" { try? workspaces.append(s.owner, WorkspaceLogEntry(by: "doz", action: "service-removed", reason: s.name)) }
         note(MacPlace.name, "service \(s.name) removed")
         return ServiceDone(service: nil, notice: notes.isEmpty ? "removed" : "removed; " + notes.joined(separator: "; "))
+    }
+
+    /// A workspace's services at its lifecycle: a finish removes those that live with the run; a delete removes all.
+    func servicesAfterLifecycle(_ n: String, _ verb: WorkspaceVerb) async {
+        guard verb == .finish || verb == .delete else { return }
+        for s in ServiceStore.read(store).services.values where s.owner == n && (verb == .delete || s.lives == "run") {
+            do {
+                _ = try await serviceRemove(s)
+                note(nil, "workspace \(n): its service \(s.name) removed (\(verb == .delete ? "the workspace is deleted" : "it lives with the run"))")
+            } catch {
+                note(nil, "workspace \(n): its service \(s.name) could not be removed: \(HostError.from(error).message)")
+            }
+        }
+    }
+
+    /// 791e: the ports of `w`'s services, which its agents reach as `host.dozable.internal:PORT` (the host-port list —
+    /// never Dozable's own ports: `HostRoute` still refuses those at each connection).
+    nonisolated func workspaceServicePorts(_ w: String) -> [UInt16] {
+        ServiceStore.read(store).services.values.filter { $0.owner == w && !$0.managedElsewhere }
+            .compactMap { $0.port.map { UInt16(clamping: $0) } }.sorted()
+    }
+
+    /// `p` with every link in its existing part resolved (the rest as written).
+    nonisolated static func realFolderPath(_ p: String) -> String {
+        var head = p, tail: [String] = []
+        while !FileManager.default.fileExists(atPath: head), head != "/" {
+            tail.insert((head as NSString).lastPathComponent, at: 0)
+            head = (head as NSString).deletingLastPathComponent
+        }
+        return ([URL(fileURLWithPath: head).resolvingSymlinksInPath().path] + tail).joined(separator: "/")
     }
 
     // MARK: the tick
