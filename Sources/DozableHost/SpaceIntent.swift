@@ -42,8 +42,14 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         /// `persist: { agent: … }` names it (with where that is written).
         public var memory: Sourced?
         public var secrets: [String]
-        /// 755: `restart` (758: first-class; `x-dozable.restart` for one release) (`no`, `on-failure`; nil: not written). Recorded, not applied in this version.
+        /// 755: `restart` (758: first-class; `x-dozable.restart` for one release) (`no`, `on-failure`; nil: not written). 790a:
+        /// applied — `on-failure` keeps an agent on this Mac running (`keep`).
         public var restart: String? = nil
+        /// 790a: kept running — `restart: on-failure` or the held `x-dozable.keep` (an agent on this Mac). Optional (an older
+        /// plan decodes).
+        public var keep: Bool? = nil
+        /// 790a: `x-dozable.keep.at_login` (790b's; recorded only).
+        public var keepAtLogin: Bool? = nil
         /// 774: where it runs — a place's name (x-dozable.places, a sandbox's), or `mac`. Optional (an older plan decodes).
         public var place: String? = nil
         /// 774: its own network as written (an agent of a fenced place: it narrows its own fence's). Optional.
@@ -237,7 +243,18 @@ extension SpaceIntent {
             }
             let d = a.def
             x.restart = SpaceDoc.string(SpaceDozable.member(d, "restart", at: .agent))
-            if let r = x.restart { i.notes.append("agent \(a.name): restart: \(r) is not applied in this version") }
+            // 790a: `restart: on-failure` (or the held `x-dozable.keep`) keeps it running on this Mac; a Sandbox agent's is not
+            // applied in this version.
+            let keepMap = SpaceDozable.member(d, "keep", at: .agent)
+            if x.restart == "on-failure" || (keepMap != nil && x.restart != "no") {
+                if a.sandbox != nil {
+                    i.notes.append("agent \(a.name): \(x.restart == "on-failure" ? "restart: on-failure" : "x-dozable.keep") is not applied to an agent in a Sandbox in this version")
+                } else {
+                    x.keep = true
+                    x.keepAtLogin = SpaceDoc.bool(SpaceDoc.member(keepMap, "at_login"))
+                    if x.keepAtLogin == true { i.notes.append("agent \(a.name): x-dozable.keep.at_login is recorded; starting at login comes in a later version") }
+                }
+            }
             if let sb = a.sandbox {
                 x.sandbox = sb
                 x.isolation = Sourced("vm", loc.sourceOf(p + "/where") ?? src("/agent_defaults/where"))

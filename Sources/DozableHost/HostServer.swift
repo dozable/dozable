@@ -207,6 +207,8 @@ public final class HostServer: @unchecked Sendable {
         Task.detached { await server.core.startTimeline() }
         // FEEDS: the Mac's own notices (an account's login, a host refused again and again, the disk), every 30 seconds.
         Task.detached { await server.core.runFeedWatch() }
+        // 790a: the keeper's backstop tick (kept agents whose exit the status watcher missed, a restart due).
+        Task.detached { await server.core.runKeeper() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
         Task.detached { await server.core.adoptMacSessions() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
@@ -347,8 +349,9 @@ public final class HostServer: @unchecked Sendable {
     var effectiveIdleTimeoutMinutes: Double {
         IdleDecision.effectiveTimeout(alwaysOnSetting: alwaysOnSetting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
     }
-    /// 693: the kept sessions on this Mac (none yet: kept sessions come later). They keep the daemon up like fenced ones.
-    var keepers: Int { 0 }
+    /// 790a: the kept sessions on this Mac (kept, not stopped, not ended by you) — THIS store's records only. They keep the
+    /// daemon up like fenced ones, and turn on the login item's rule.
+    var keepers: Int { MacSessions.keptCount(store: store) }
 
     /// No chat server while this daemon stops, nor once its program was replaced.
     func chatBlocked() async -> Bool {
@@ -372,10 +375,11 @@ public final class HostServer: @unchecked Sendable {
             // snapshots — a failed wake's too, e1af862.)
             let change = await core.executableChange()
             let chatOn = chat.enabledSetting
+            let kept = keepers
             let now = Date()
             let d: IdleDecision = lock.withLock {
                 var d = IdleDecision(alwaysOnSetting: setting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes,
-                                     live: live, fenced: fenced, keepers: keepers, chatOn: chatOn, connections: connections, stopping: stopping,
+                                     live: live, fenced: fenced, keepers: kept, chatOn: chatOn, connections: connections, stopping: stopping,
                                      executableChange: change, recipeCatalogueWaiting: _recipeCatalogueWaiting, launched: Self.launchedDetached)
                 if d.isIdle && !stopping {
                     if idleSince == nil { idleSince = now }

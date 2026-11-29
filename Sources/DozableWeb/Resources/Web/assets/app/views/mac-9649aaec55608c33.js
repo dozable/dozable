@@ -31,6 +31,7 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities-6e33
 import { openMacWizard } from './mac-wizard-a1552b606763ea36.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame-0ff34850eeb22ffb.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
+import { keepChip, keepLine, keepSwitch } from '../components/keep-running-bc625d73e9ae301c.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace-9c75b45dd6b33990.js';
 import { networkPanel } from './sandbox-network-c03ece1783d69445.js';
 import { canDoHash, placeHash } from '../core/routes-0babfc190b1519e4.js';
@@ -190,7 +191,7 @@ function paintTile(t, s) {
   t.title.title = s.command || '';
   paintStatusChip(t.agent, s.status);
   t.marks.replaceChildren(capChips(s, () => openPane(s.name, 'watch', 'can')), ...fenceMarks(s, (tab) => openPane(s.name, 'watch', tab)),
-    ...(s.bypassed ? [bypassedChip()] : []));
+    ...(s.bypassed ? [bypassedChip()] : []), ...(s.keep ? [keepChip(s.keep)] : []));
   t.el.dataset.fenced = s.fenced ? 'true' : 'false';
   t.folder.textContent = s.folder ? tildePath(s.folder) : '';
   t.folder.title = s.folder || '';
@@ -283,7 +284,9 @@ function paintPaneHead() {
   mac.head.replaceChildren(
     h('span', { class: 'mac-pane-title' }, icon('monitor'), session),
     capChips(s, () => canTab(s)), ...fenceMarks(s, (tab) => showTab(tab)), ...(s.bypassed ? [bypassedChip()] : []),
-    h('span', { class: 'mac-pane-acts' }, paneMore(s), btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
+    ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []),
+    h('span', { class: 'mac-pane-acts' }, keepSwitch(s.name, s.keep, { onDone: () => macRefresh(true) }), paneMore(s),
+      btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
   mac.modeBox.replaceChildren(
     ...(mode === 'watch' ? [h('span', { class: 'mac-pane-mode' }, 'what you type does not reach it')] : []),
     modeToggle(s, mode));

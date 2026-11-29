@@ -507,6 +507,8 @@ for as long as it is listed. Fenced, the fence still holds; unfenced, such an ag
   again; one opened unfenced — every session opened before fenced became the default included — restarts unfenced.
 - `doz sessions end @mac NAME` ends a program (hang-up, then terminate, then kill; fenced, every process of its fence,
   even ones that detached). Ending one that has already ended or is gone forgets it.
+- **A kept agent comes back by itself.** `doz run @mac --keep` (or `doz sessions keep @mac NAME`) has Dozable restart
+  the program whenever it exits or dies, never when it is quiet: [Keep an agent running](45-keep-an-agent-running.md).
 
 ## Upgrading from a version without the fence
 

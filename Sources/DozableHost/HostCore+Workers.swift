@@ -229,6 +229,10 @@ extension HostCore {
                                           bytes: task.utf8.count, isolation: prepared.isolation.rawValue, fingerprint: made.fingerprint)]
             }
             note(nil, "workspace \(n): worker \(name) added (\(prepared.isolation.rawValue), \(prepared.place)), token fp \(made.fingerprint ?? "?")")
+            if prepared.entry.keep != nil {                      // 790a: its session's record kept from now
+                await syncWorkspaceKeeps(only: prepared.place)
+                notes.append("\(name) is kept running: restarted when it dies, never when it is quiet")
+            }
             let listing = try await workerListing(WorkerRequest(workspace: n))
             let row = listing.agents.first { $0.name == name && $0.role == "worker" }
                 ?? WorkerRow(name: name, role: "worker", bot: prepared.entry.bot, place: prepared.entry.place.display, isolation: prepared.isolation.rawValue,
@@ -460,6 +464,9 @@ extension HostCore {
                                startedBy: "you", startedAt: now, bot: bot?.name, isolation: iso.rawValue)
         e.task = task
         e.placeName = q.placeName.flatMap { WorkspaceName.isValidAgent($0) ? $0 : nil }
+        // 790a: kept running (an agent on this Mac only); a lasting identity added again keeps its own policy unless asked.
+        if q.keep == true, iso == .vm { throw HostError(.notImplemented, "--keep is for an agent on this Mac: keeping a Sandbox agent running comes in a later version") }
+        e.keep = q.keep == true ? AgentKeep() : lasting?.keep
         e.anonymous = bot == nil ? true : nil
         e.pendingAt = now
         // 776: the identity — a name given (or a bot) lasts; none is the run's. A lasting one added again keeps its id. Its

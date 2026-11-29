@@ -1009,6 +1009,8 @@ public final class DozableWebServer: @unchecked Sendable {
             // An ended session on this Mac removed: this Mac's own browser only, whatever serve.mac_sessions says (a
             // forgotten session can no longer be restarted).
             if request.action.isMacForget, let r = WebExposure.decideMacForgetAction(ctx.principal) { throw r }
+            // 790a: an agent kept running, or no longer: this Mac's own browser only (it is started again with nobody there).
+            if request.action.isMacKeep, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
             // An Agent / Bot changed: this Mac's own browser only, whatever the serve settings (a token made, replaced or revoked).
             if request.action.isBot, let r = WebExposure.decideBotAction(ctx.principal) { throw r }
             return json(try operations.start(request.action, priority: !request.batch), status: 202)
@@ -1206,7 +1208,8 @@ public final class DozableWebServer: @unchecked Sendable {
             // 694: the daemon's login item follows daemon.always_on (daemon.login_item itself is set on the Mac only; with
             // always_on back on, an item is added only where daemon.login_item is already on).
             if change.key == SettingKey.alwaysOn {
-                DaemonLoginItem.sync(store: DozableStore(root: URL(fileURLWithPath: data.storePath)), mode: .command, settings: settings.current)
+                let ws = DozableStore(root: URL(fileURLWithPath: data.storePath))
+                DaemonLoginItem.sync(store: ws, mode: .command, settings: settings.current, keepers: MacSessions.keptCount(store: ws))
             }
             return json(report)
         case .sessionScreen(let name, let session):

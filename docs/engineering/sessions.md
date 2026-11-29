@@ -9,6 +9,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableKit/SavedScreens.swift`; `Sources/DozableHost/TerminalLayout.swift`; `Sources/DozableWeb/WebSessionMemory.swift` | 593 §9: the sessions' saved screens (`<sandbox>/screens/NAME.{vt,txt,json}`; the capture is `Sandbox.captureScreensLocked`, the `.captureScreens` step); the web UI's terminal layout kept by the daemon (`terminal-layout.json`); their web projections and the layout's strict decoder |
 | `Sources/DozableHost/BootLogs.swift`, `BuildLogs.swift`; `Sources/DozableWeb/WebBootLogs.swift` | each sandbox's kept boots (`<sandbox>/boots/`), the recorder, the one renderer; 617: each image's last build log (`<store>/build-logs/`); the web's Boot log and build log projections |
 | `Guest/deckhold/deckhold.c` (`ps_*`), `Sources/DozableKit/ProgramStatus.swift`; `Sources/DozableHost/SessionStatus.swift`, `HostCore+Status.swift`; `Sources/DozableWeb/WebSource/app/components/agent-status.js`; `Sources/doz-vmtest/StatusSuite.swift` | 612: what the agent is doing (OSC 7501) — deckhold's consumer (answers the query, keeps the records, WATCH/STATUS), the parsed record, the daemon's model + watchers + events, the page's chips and notices; `make test-vm-status`, `make deckhold-status-check` |
+| `Sources/DozableHost/MacKeep.swift`, `HostCore+Keep.swift`; `Sources/DozableCLI/SessionKeepCommands.swift`; `Sources/DozableWeb/WebSource/app/components/keep-running.js`; `Tests/DozableCLITests/KeepPolicyTests.swift`; `Sources/doz-vmtest/CLIHostKeepRows.swift` | 790a: kept agents — the record (`MacKeep`), the pure policy (`KeepPolicy`), the keeper (the exit hook, the backstop tick, the restart, "stopped restarting" and its Ask, the workspaces' policies, the login item), `doz sessions keep|unkeep`, the dashboard's chip, line and Keep running switch; `make test-cli-host` KR1–KR9 |
 | `Guest/deckhold/deckhold.c` (`send_grid`), `Sources/DozableKit/ScreenGrid.swift`; `Sources/DozableHost/HostCore+Grids.swift`; `Sources/DozableWeb/WebGrids.swift`; `Sources/doz-vmtest/GridsSuite.swift` | 648: painted thumbnails — deckhold's GRID (the screen as cells, from libghostty-vt's render state), its decoder and the contract (`ScreenGrid`, inert text), the daemon op `session-grids`, `POST /api/v1/grids`; `make deckhold-grid-check`, `make test-cli-grids` |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
@@ -122,6 +123,53 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
   "This Mac". A session's page may show framed by its workspace (`#/w/NAME/agent/AGENT` — web.md, "An agent's screen").
 - **Daemon stop / uninstall / nuke**: stop says how many keep running (`HostStopResult.macSessions`); uninstall asks
   whether to end them; nuke ends them and removes the socket folder.
+
+### Kept agents (`--keep`, 790a)
+
+A kept session is one the daemon restarts when its program dies — any exit, `/exit`'s 0 included — and never when it is
+quiet (manual: "Keep an agent running").
+
+- **The record**: `MacSessionRecord.keep: MacKeep?` (additive; nil = not kept): `since`, the streak's `restarts`,
+  `total`, `lastExit`/`lastExitAt`, `lastRestartAt`/`lastRestartBy` (`keeper`, `person`; 790b adds `login`), `upSince`
+  (the current run's start), `nextAt` (a restart due), `stoppedAt`/`stoppedWhy`, `waiting` (790b/c), `endedByYou`,
+  `handledPid` (the program whose exit was handled: one exit, one decision), `workspace` (a workspace's agent: the
+  daemon writes and clears this one from the identity's policy), `askID`/`askRoom` (the "stopped restarting" Ask),
+  `atLogin` (held, recorded only). `MacSessions.open` takes `KeepOnOpen`: a restart PRESERVES the record's keep (the
+  keeper's and a person's), a new open (`doz run`) SETS what it asked. `SessionRow.keep` (`MacKeepRow`) is how it shows;
+  `MacCLI.state` adds `kept · restarted 2× (last 09:02, after exit 137)`.
+- **The policy** (`KeepPolicy`, pure, `KeepPolicyTests`): backoff 2/10/60/300 s per restart of a streak; a run of 10
+  minutes (`resetAfter`) ends the streak; the streak's sixth death (5 automatic restarts, `cap`) stops it with "stopped
+  restarting after N restarts in M min" (each restart of a long Claude conversation costs quota, so the words say how
+  many). Your end (`endedByYou`) and a stopped or waiting one are never restarted; your restart (`startedByPerson`)
+  clears the streak, the stop and the Ask, and is not counted. `DOZ_TEST_KEEP_BACKOFF=0.2,0.4,…` in a guarded run only.
+- **The keeper** (`HostCore+Keep`): `macProgramEnded` (the status watcher saw the program end, no end asked) hands EVERY
+  exit of a kept session to `keeperSawExit`; a 15 s backstop (`runKeeper` → `keeperTick`) catches an exit nobody handled
+  (`.ended`/`.noSession`, or a socket nothing answers whose pid is gone — a busy holder or a slow resume is never a
+  death) and a restart due that no task holds (a new daemon). One decision per exit: `keeperBusy`, `keeperPending`,
+  `handledPid`. The restart re-checks first (kept, active, still due, not running): a loose session is `macReopen` under
+  the session gate (the conversation resumed, the fence and grants kept — what `doz sessions restart` does), a
+  workspace's agent the workspace's own wake of that one agent (`wakeChange`) under its gate, only while it is a running
+  agent of a workspace not changing, finished or archived. `macReopen` knows the keeper's restart by the task-local
+  `HostCore.keeperRestarting`; every other reopen is a person's. A restart that did not come up is the next exit.
+- **You ending it**: `macEnd` marks `endedByYou` BEFORE the program ends (so no watcher or tick can take that exit for a
+  death) and says "it stays kept"; every workspace stop, sleep and finish goes through `macEnd`.
+- **Stopped restarting**: the daemon's log; for a workspace's agent the health feed's `health.stopped-restarting` notice
+  and Dozable's own Ask in the main room (`systemAsk`: Restart again / Leave it stopped), whose outcome is read after a
+  `chat-decide` and at each tick (`keeperAsksAnswered`): Restart again is a person's restart. A loose agent has no room:
+  `doz sessions restart @mac S`. `feedAgentCrashed` says "restarting in N s" for a kept one.
+- **Who keeps the daemon up**: `HostServer.keepers` = `MacSessions.keptCount(store:)` — THIS store's record file only
+  (kept, not stopped, not ended by you, not waiting). It feeds `IdleDecision` (no idle exit) and the login item's rule;
+  `syncLoginItemForKeepers` runs `DaemonLoginItem.sync(mode: .command)` when the count changes (a keep, an unkeep, an end,
+  a stop), so with `daemon.login_item on` a kept agent installs the item and the last one gone removes it. Two stores on
+  one Mac never see each other's kept agents (`KeepPolicyTests.testTheKeptCountIsOneStoresOwnRecords`, KR7).
+- **The ways in**: `doz run @mac --keep` (`open-session` `keep`), `doz sessions keep|unkeep @mac S` (`session-keep`; a
+  workspace's agent too — its identity's policy), `doz worker add --keep`, `doz workspace edit --keep-agent|--no-keep-agent`,
+  a space file's `restart: on-failure` or held `x-dozable.keep` (workspaces.md, "The keeper"), the dashboard's Keep
+  running switch (`agent-keep`, this Mac's own browser only). Each carries `HostProtocol.keepVersion` (4): an older daemon
+  answers "version" rather than silently not keeping. `--keep` with `-e` is refused (a restart never has an `-e` value).
+- **Not in 790a**: a Sandbox agent is never kept; starting at login and replacing a survivor of a dead login (790b);
+  Remote Control and account trouble (790c); the child programs a restart loses, with their ports (790b's "what a restart
+  loses").
 
 ### Fenced sessions on this Mac (`doz run @mac --fenced`)
 

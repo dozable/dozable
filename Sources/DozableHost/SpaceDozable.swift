@@ -37,7 +37,7 @@ public enum SpaceDozable {
             switch self {
             case .top: ["lifetime", "brief", "network", "about", "layout", "permissions", "places", "feeds"]
             case .folder: ["main", "lifetime"]
-            case .agent: ["restart", "network", "external", "lifetime"]
+            case .agent: ["restart", "network", "external", "lifetime", "keep"]
             case .room, .sandbox: ["lifetime"]
             case .agentDefaults: ["isolation"]
             }
@@ -97,6 +97,8 @@ public enum SpaceDozable {
     /// A read document with no lifetime is read as `runs` (today's meaning of a space file).
     public static let defaultLifetime = "runs"
     public static let restarts = ["no", "on-failure"]
+    /// 790a: `x-dozable.keep` (held — a space/3.2 key later): `{ at_login?: bool }` keeps the agent running.
+    public static let keepKeys = ["at_login"]
     public static let networks = ["locked", "standard", "open"]
     public static let defaultsIsolations = ["fenced", "vm"]
 
@@ -392,6 +394,14 @@ extension SpaceValidator.Schema {
         case (.folder, "main"): _ = type(x, "boolean", q)
         case (.folder, "lifetime"), (.agent, "lifetime"), (.room, "lifetime"), (.sandbox, "lifetime"): oneOf(x, ["run"], q)
         case (.agent, "restart"): oneOf(x, SpaceDozable.restarts, q)
+        case (.agent, "keep"):
+            // 790a: held. `{}` or `{ at_login: true|false }`; beside `restart: no` it says two opposite things.
+            guard strictMap(x, q, SpaceDozable.keepKeys, label) else { break }
+            if let a = SpaceDoc.member(x, "at_login") { _ = type(a, "boolean", q + "/at_login") }
+            let restart = SpaceDoc.string(SpaceDozable.member(owner, "restart", at: .agent))
+            if restart == "no" {
+                err(q, "keep says to restart this agent and restart: no says never to", "remove restart: no, or remove x-dozable.keep")
+            }
         case (.agent, "external"):
             guard strictMap(x, q, SpaceDozable.externalKeys, label) else { return }
             guard let s = SpaceDoc.member(x, "sandbox") else { err(q, "an external agent in x-dozable is { sandbox: NAME }"); return }

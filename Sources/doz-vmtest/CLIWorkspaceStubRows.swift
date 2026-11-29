@@ -19,6 +19,9 @@ import DozableHost
 //      not found → 2
 //  T8. /stub exit 3 (after a wake) → "tess crashed: exit 3"
 //  T9. (751) a guarded `doz daemon stop` with stb never finished: no holder of this store's sessions is left
+//  K1–K6 (790a): tess kept running (workspace edit --keep-agent): doz debug crash → restarted ("tess is up" again, the log
+//      "tess restarted", workspace state's keep); six quick crashes → stopped restarting (workspace state --json, the log) and
+//      Dozable's own Ask in the room; Restart again (doz chat decide) → running and kept again; --no-keep-agent → a crash stays
 //  W1–W5 (751, WS.03): `workspace state --json` for a workspace `new` made (no space file): exit 0, kind WorkspaceState,
 //      schema 1, sera not-started before the start (P4.6); nosuch → 2 not-found (P2.3, P9.1); both running (ready) after
 //      the worker's add, both asleep after sleep (P2.3); tess crashed with its exit after doz debug crash
@@ -35,6 +38,7 @@ func cliWorkspaceStubRows(_ h: CLIHarness, root: URL, store: DozableStore, start
     defer {
         for s in ["stb", "stb-tess"] { h.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30) }
         h.env[StubAgent.variable] = nil
+        h.env["DOZ_TEST_KEEP_BACKOFF"] = nil
         try? fm.removeItem(at: home)
         try? fm.removeItem(at: work)
     }
@@ -67,6 +71,7 @@ func cliWorkspaceStubRows(_ h: CLIHarness, root: URL, store: DozableStore, start
     h.env["DOZ_TEST_FENCE_HOME"] = home.path
     h.env["DOZ_TEST_MAC_PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     h.env[StubAgent.variable] = "1"
+    h.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"            // 790a: the keeper's test schedule (K rows)
     h.run(["config", "set", "mac.account", "none"])
     var r = h.run(["chat", "on", "--name", "ada"], timeout: 60)
     check(r.code == 0, "T1 chat on with the stub agent (\(r.code) \(r.err.prefix(160)))")
@@ -180,6 +185,56 @@ func cliWorkspaceStubRows(_ h: CLIHarness, root: URL, store: DozableStore, start
     check(r.code == 0 && h.waitFor(30) { count("stb", "tess", "tess is up") == 3 }, "T8 wake again: tess is up (\(r.code) \(r.err.prefix(200)))")
     _ = send("stb", "@tess /stub exit 3")
     check(h.waitFor(20) { logText("stb").contains("tess crashed: exit 3") }, "T8 /stub exit 3 → \"tess crashed: exit 3\"")
+
+    // K1–K6 (790a): tess kept running.
+    h.run(["workspace", "sleep", "stb"], timeout: 180)
+    r = h.run(["workspace", "wake", "stb"], timeout: 180)
+    check(r.code == 0 && h.waitFor(30) { running("stb-tess") }, "K1 tess running again (\(r.code) \(r.err.prefix(200)))")
+    r = h.run(["workspace", "edit", "stb", "--keep-agent", "tess"], timeout: 60)
+    check(r.code == 0 && logText("stb").contains("tess is kept running"), "K1 workspace edit stb --keep-agent tess: kept, logged (\(r.code) \(r.err.prefix(200)))")
+    func keepOf(_ w: String, _ agent: String) -> [String: Any]? { (state(w).json["agents"] as? [String: [String: Any]])?[agent]?["keep"] as? [String: Any] }
+    check(keepOf("stb", "tess")?["state"] as? String == "kept", "K1 workspace state --json: tess's keep is kept (\(keepOf("stb", "tess") ?? [:]))")
+    let ups = count("stb", "tess", "tess is up")
+    r = h.run(["debug", "crash", "stb/tess"], timeout: 30)
+    check(r.code == 0 && h.waitFor(30) { count("stb", "tess", "tess is up") == ups + 1 && running("stb-tess") },
+          "K2 doz debug crash stb/tess → restarted: \"tess is up\" again (\(count("stb", "tess", "tess is up")) of \(ups + 1))")
+    check(h.waitFor(10) { logText("stb").contains("tess restarted") }, "K2 …the log says \"tess restarted\"")
+    check(h.waitFor(5) { (keepOf("stb", "tess")?["total"] as? Int) == 1 }, "K2 …workspace state: restarted once (\(keepOf("stb", "tess") ?? [:]))")
+    check(h.run(["workspace", "state", "stb"]).out.contains("restarted 1×"), "K2 …and its text says restarted 1×")
+    // K3: five more quick crashes (K2's was the first): the sixth death in a row stops it.
+    for i in 1...5 {
+        guard h.waitFor(40, { running("stb-tess") }) else { check(false, "K3 tess running before crash \(i)"); break }
+        h.run(["debug", "crash", "stb/tess"], timeout: 30)
+        _ = h.waitFor(10) { !running("stb-tess") }
+    }
+    check(h.waitFor(30) { keepOf("stb", "tess")?["state"] as? String == "stopped-restarting" },
+          "K3 six quick crashes → stopped restarting (\(keepOf("stb", "tess") ?? [:]))")
+    check((keepOf("stb", "tess")?["stoppedWhy"] as? String)?.contains("after 5 restarts") == true, "K3 …it says how many restarts were made")
+    check(h.waitFor(10) { logText("stb").contains("tess stopped restarting after 5 restarts") }, "K3 …the log says it")
+    var askRef: String?
+    check(h.waitFor(20) {
+        let m = messages("stb").last { ($0["content"] as? String)?.contains("Restart it again?") == true }
+        if let n = (m?["ask"] as? [String: Any])?["number"] as? Int { askRef = "#\(n)" }
+        else if let id = (m?["msg_id"] ?? m?["id"]) as? String { askRef = String(id.prefix(8)) }
+        return m != nil
+    }, "K4 Dozable's own Ask in the room: Restart again / Leave it stopped (\(askRef ?? "?"))")
+    Thread.sleep(forTimeInterval: 2)
+    check(!running("stb-tess"), "K4 …and it stays stopped")
+    // K5: Restart again.
+    if let n = askRef {
+        r = h.run(["chat", "decide", "stb", n, "restart"], timeout: 60)
+        check(r.code == 0, "K5 doz chat decide stb \(n) restart (\(r.code) \(r.err.prefix(200)))")
+        check(h.waitFor(40) { running("stb-tess") && keepOf("stb", "tess")?["state"] as? String == "kept" },
+              "K5 Restart again → tess running and kept again (\(keepOf("stb", "tess") ?? [:]))")
+    }
+    // K6: no longer kept — a crash stays a crash.
+    r = h.run(["workspace", "edit", "stb", "--no-keep-agent", "tess"], timeout: 60)
+    check(r.code == 0 && keepOf("stb", "tess") == nil, "K6 --no-keep-agent tess: not kept (\(r.code))")
+    if running("stb-tess") {
+        h.run(["debug", "crash", "stb/tess"], timeout: 30)
+        Thread.sleep(forTimeInterval: 4)
+        check(!running("stb-tess"), "K6 …a crash is not restarted")
+    }
 
     // T9 (751). A guarded `doz daemon stop` with the workspace never finished ends the sessions this scratch store holds:
     // no holder of it is left (each session ended or gone, read with no daemon; each program's pid gone). This suite's

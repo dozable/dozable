@@ -3257,6 +3257,12 @@ a.ws-tab { text-decoration: none; }
 .wsa-name { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .wsa-role { font-size: var(--fs-xs); color: var(--ink-2); }
 .wsa-sub, .wsa-uses { font-size: var(--fs-xs); color: var(--ink-2); }
+/* 790a: an agent kept running — its chip, its line, the Keep running switch (components/keep-running.js). */
+.keep-chip { margin-left: var(--sp-1); }
+.keep-chip[data-keep="stopped-restarting"], .keep-chip[data-keep="waiting"] { background: var(--warn-tint); color: var(--warn); font-weight: var(--fw-medium); }
+.keep-line { font-size: var(--fs-xs); color: var(--ink-2); }
+.keep-switch { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-2); cursor: pointer; }
+.keep-switch input { margin: 0; }
 .wsa-uses { font-family: var(--mono); }
 .wsa-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .wsa-task { max-width: 18rem; overflow-wrap: anywhere; }

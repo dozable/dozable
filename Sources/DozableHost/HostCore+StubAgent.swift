@@ -32,10 +32,13 @@ extension HostCore {
     }
 
     /// A program on this Mac ended (its status watcher saw it): a workspace agent's that exited non-zero when no end was asked
-    /// is its crash — `<name> crashed: exit <code>` in its workspace's log, and a line in the daemon's.
+    /// is its crash — `<name> crashed: exit <code>` in its workspace's log, and a line in the daemon's. 790a: EVERY exit of a
+    /// kept session with no end asked (exit 0 too — `/exit`) goes to the keeper first.
     func macProgramEnded(_ session: String, exitCode: Int32?) async {
         let asked = await mac.takeRequestedEnd(session)
-        guard !asked, let code = exitCode, code != 0 else { return }
+        guard !asked else { return }
+        let kept = await keeperSawExit(session, code: exitCode)
+        guard let code = exitCode, code != 0 else { return }
         let key = "mac:" + session
         for rec in workspaces.records() {
             guard let a = rec.agents.last(where: { $0.place.key == key && $0.endedAt == nil && $0.pendingAt == nil }) else { continue }
@@ -44,7 +47,7 @@ extension HostCore {
             try? workspaces.append(rec.name, e)
             note(nil, "workspace \(rec.name): \(a.name) crashed: exit \(code)")
             // FEEDS: the health feed tells whoever can act (the manager, else the owner).
-            feedAgentCrashed(rec.name, agent: a.name, exitCode: code)
+            feedAgentCrashed(rec.name, agent: a.name, exitCode: code, keep: kept)
             return
         }
     }

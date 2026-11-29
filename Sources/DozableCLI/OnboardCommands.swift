@@ -477,7 +477,7 @@ struct OnboardingFlow {
         let value = on ? "on" : "off"
         do {
             let now = try DozableSettings.load().writing(SettingKey.loginItem, .string(value))
-            let r = DaemonLoginItem.sync(store: g.dozableStore, mode: .command, settings: now)
+            let r = DaemonLoginItem.sync(store: g.dozableStore, mode: .command, settings: now, keepers: MacSessions.keptCount(store: g.dozableStore))
             status(on ? .ok : .info, "Start at login: \(value) — " + r.line)
         } catch {
             status(.warn, "Start at login: could not save the choice (\(error)) — doz daemon login-item \(value) sets it")

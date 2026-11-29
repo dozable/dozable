@@ -24,8 +24,12 @@ public enum HostProtocol {
     public static let version = 3
     /// What an open-session asking for a FENCED session on this Mac carries (2 when fences came; any request now).
     public static let fencedVersion = 3
+    /// 790a: what a request that KEEPS a session on this Mac carries (`doz run @mac --keep`, `session-keep`): an older daemon
+    /// refuses it ("version") rather than silently not keeping — the pattern `fencedVersion` began. Every other request is
+    /// still `version`, so this doz and an older daemon go on talking.
+    public static let keepVersion = 4
     /// The newest request this host answers.
-    public static let accepted = 3
+    public static let accepted = 4
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -185,6 +189,9 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     case sessionBridges = "session-bridges"
     /// 683, `@mac` only: a fenced session's archived conversations (`MacTranscripts.Listing`). Read-only.
     case sessionTranscripts = "session-transcripts"
+    /// 790a, `@mac` only: keep a session running (`keep` true: its program is restarted when it dies, never when it is
+    /// quiet) or stop keeping it (`keep` false) — `SessionKept`. Carries `HostProtocol.keepVersion`.
+    case sessionKeep = "session-keep"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -724,6 +731,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// open-session on `@mac`: run it FENCED (a Seatbelt profile around the program) with these grants; nil: unfenced.
     /// Such a request carries `HostProtocol.fencedVersion`.
     public var macFence: MacFenceRequest?
+    /// 790a: open-session on `@mac`: keep it running (`doz run @mac --keep`); `session-keep`: keep (true) or unkeep (false).
+    /// Such a request carries `HostProtocol.keepVersion`.
+    public var keep: Bool?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,
@@ -1341,6 +1351,8 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var capabilities: [MacCapability]? = nil
     /// The workspace this session (on this Mac) or its sandbox was adopted into; nil: loose.
     public var workspace: String? = nil
+    /// 790a: a session on this Mac that is kept running (restarted when it dies) — its state and counts; nil: not kept.
+    public var keep: MacKeepRow? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -1558,6 +1570,8 @@ public struct SessionOpened: Codable, Equatable, Sendable {
     public var name: String
     public var session: String
     public var created: Bool
+    /// 790a: `@mac` — it is kept running (`--keep`).
+    public var kept: Bool? = nil
     /// 594 (W17): the sandbox's default session (what `doz attach NAME` attaches to).
     public var defaultSession: String? = nil
     /// 594 W27: as `ExecOutput` — a cold start or a wake before the session opened.
@@ -1881,6 +1895,9 @@ public struct WorkspaceRequest: Codable, Equatable, Sendable {
     /// new: the folders, the first the main one; edit: added, and removed by path.
     public var folders: [WorkspaceFolder]?
     public var addFolders: [WorkspaceFolder]?
+    /// 790a edit: keep these agents running (`--keep-agent NAME`) / stop keeping them (`--no-keep-agent NAME`). Additive.
+    public var keepAgents: [String]?
+    public var unkeepAgents: [String]?
     public var removeFolders: [String]?
     /// new: link this existing room as the main one instead of making one (nothing is posted there).
     public var room: String?
@@ -2127,6 +2144,8 @@ public struct WorkspaceAgentRow: Codable, Equatable, Sendable {
     public var session: String?
     /// 776: who owns its identity — `workspace` (lasting) or `run`. Additive.
     public var lifetime: String?
+    /// 790a: kept running (an agent on this Mac): its state and counts. Additive.
+    public var keep: MacKeepRow? = nil
     public init(name: String, role: String, place: String, state: String, startedAt: Date, bot: String? = nil, isolation: String? = nil,
                 actsAsYou: Bool? = nil, task: String? = nil, control: String? = nil, activity: String? = nil, startedBy: String? = nil,
                 session: String? = nil) {
@@ -2424,6 +2443,8 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var newSandbox: String?
     /// add: 774: the declared place it runs in (a space file's place, by name) — recorded on the agent. Additive.
     public var placeName: String?
+    /// 790a add: keep it running — its program on this Mac is restarted when it dies (not for a Sandbox). Additive.
+    public var keep: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

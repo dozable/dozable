@@ -1,0 +1,150 @@
+import XCTest
+@testable import DozableHost
+import DozableKit
+
+/// 790a: the keep policy — on death only, the backoff and its reset, the cap, your end and your restart.
+final class KeepPolicyTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// One exit and the keeper's restart after its delay; answers the decision.
+    func die(_ k: inout MacKeep, pid: Int, at t: Date, code: Int32? = 137) -> KeepPolicy.Decision {
+        let (after, d) = KeepPolicy.onExit(k, pid: pid, code: code, now: t)
+        k = after
+        if case .restart(let delay) = d { k = KeepPolicy.restarted(k, now: t.addingTimeInterval(delay)) }
+        return d
+    }
+
+    func testTheScheduleIsTwoTenSixtyThenThreeHundred() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        var t = t0
+        var delays: [TimeInterval] = []
+        for pid in 1...5 {
+            t = t.addingTimeInterval(1)
+            guard case .restart(let d) = die(&k, pid: pid, at: t) else { return XCTFail("restart \(pid)") }
+            delays.append(d)
+            t = t.addingTimeInterval(d)
+        }
+        XCTAssertEqual(delays, [2, 10, 60, 300, 300])
+        XCTAssertEqual(k.total, 5)
+        XCTAssertEqual(k.lastExit, 137)
+        XCTAssertEqual(k.lastRestartBy, "keeper")
+    }
+
+    func testTheSixthQuickDeathStopsItAndSaysHowManyRestarts() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        var t = t0
+        for pid in 1...5 {
+            t = t.addingTimeInterval(1)
+            if case .restart(let d) = die(&k, pid: pid, at: t) { t = t.addingTimeInterval(d) } else { XCTFail("restart \(pid)") }
+        }
+        let d = die(&k, pid: 6, at: t.addingTimeInterval(1))
+        guard case .stop(let why) = d else { return XCTFail("the sixth death stops it: \(d)") }
+        XCTAssertTrue(why.hasPrefix("stopped restarting after 5 restarts in "), why)
+        XCTAssertEqual(k.state, "stopped-restarting")
+        XCTAssertFalse(k.active, "a stopped one keeps the daemon up no more")
+        // A seventh exit report changes nothing.
+        XCTAssertEqual(die(&k, pid: 7, at: t.addingTimeInterval(2)), KeepPolicy.Decision.none)
+    }
+
+    func testALongRunResetsTheBackoffAndTheCount() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        var t = t0
+        for pid in 1...4 {
+            t = t.addingTimeInterval(1)
+            if case .restart(let d) = die(&k, pid: pid, at: t) { t = t.addingTimeInterval(d) }
+        }
+        // It ran 11 minutes this time: the next delay is the first again, and the streak starts over.
+        t = t.addingTimeInterval(660)
+        XCTAssertEqual(die(&k, pid: 10, at: t), .restart(after: 2))
+        XCTAssertEqual(k.restarts?.count, 1)
+        XCTAssertEqual(k.total, 5, "the total counts every restart")
+    }
+
+    func testExitZeroRestartsToo() {
+        let k = MacKeep(since: t0)
+        XCTAssertEqual(KeepPolicy.onExit(k, pid: 1, code: 0, now: t0).1, .restart(after: 2), "/exit restarts it")
+    }
+
+    func testOneExitIsHandledOnce() {
+        let k = MacKeep(since: t0)
+        let (after, d) = KeepPolicy.onExit(k, pid: 42, code: 1, now: t0)
+        XCTAssertEqual(d, .restart(after: 2))
+        XCTAssertEqual(KeepPolicy.onExit(after, pid: 42, code: 1, now: t0).1, .none, "the watcher and the backstop never count one exit twice")
+    }
+
+    func testEndedByYouIsNeverRestarted() {
+        var k = KeepPolicy.endedByYou(MacKeep(since: t0), now: t0)
+        XCTAssertEqual(k.state, "ended-by-you")
+        XCTAssertEqual(KeepPolicy.onExit(k, pid: 1, code: 0, now: t0).1, .none)
+        XCTAssertFalse(k.active)
+        // Your start clears it.
+        k = KeepPolicy.startedByPerson(k, now: t0)
+        XCTAssertTrue(k.active)
+        XCTAssertEqual(KeepPolicy.onExit(k, pid: 2, code: 0, now: t0).1, .restart(after: 2))
+    }
+
+    func testAPersonsRestartIsNotCountedAndClearsStopped() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        var t = t0
+        for pid in 1...6 {
+            t = t.addingTimeInterval(1)
+            if case .restart(let d) = die(&k, pid: pid, at: t) { t = t.addingTimeInterval(d) }
+        }
+        XCTAssertEqual(k.state, "stopped-restarting")
+        let total = k.total
+        k = KeepPolicy.startedByPerson(k, now: t)
+        XCTAssertEqual(k.state, "kept")
+        XCTAssertEqual(k.total, total, "your restart is not one of the keeper's")
+        XCTAssertEqual(k.restarts, [])
+        XCTAssertEqual(KeepPolicy.onExit(k, pid: 99, code: 137, now: t.addingTimeInterval(5)).1, .restart(after: 2))
+    }
+
+    func testASilentAgentIsNeverTouched() {
+        // Silence is not an input of the policy: there is no decision without an exit. The record of a quiet agent has no
+        // restart due and is active — only an exit makes one.
+        let k = MacKeep(since: t0).startedNow(t0)
+        XCTAssertNil(k.nextAt)
+        XCTAssertEqual(k.state, "kept")
+    }
+
+    func testTheTestScheduleIsOnlyForAGuardedRun() {
+        XCTAssertEqual(KeepPolicy.schedule(["DOZ_TEST_REAL_MAC": "1", "DOZ_TEST_KEEP_BACKOFF": "0.2,0.4"]), KeepPolicy.backoff, "unguarded: the real schedule")
+        XCTAssertEqual(KeepPolicy.schedule(["DOZ_TEST_GUARD": "1", "DOZ_TEST_KEEP_BACKOFF": "0.2,0.4,0.6,0.8"]), [0.2, 0.4, 0.6, 0.8])
+    }
+
+    func testTheWords() {
+        var k = MacKeep(since: t0)
+        k.total = 2
+        k.lastExit = 137
+        k.lastRestartAt = t0
+        let w = MacKeepRow(k).words(now: t0)
+        XCTAssertTrue(w.hasPrefix("kept · restarted 2× (last ") && w.hasSuffix(", after exit 137)"), w)
+        k.nextAt = t0.addingTimeInterval(10)
+        XCTAssertTrue(MacKeepRow(k).words(now: t0).hasPrefix("kept · restarting in 10 s"))
+    }
+
+    func testTheKeptCountIsOneStoresOwnRecords() {
+        var a = MacSessionRecords()
+        var r = MacSessionRecord(argv: ["claude"], workdir: "/tmp", environmentKeys: nil, openedAt: t0)
+        r.keep = MacKeep(since: t0)
+        a.sessions["admin"] = r
+        var stopped = r
+        stopped.keep?.stoppedAt = t0
+        a.sessions["gone"] = stopped
+        var b = MacSessionRecords()
+        b.sessions["other"] = r
+        XCTAssertEqual(MacSessions.keptCount(a), 1, "a stopped one does not count")
+        XCTAssertEqual(MacSessions.keptCount(b), 1)
+        // Read from two stores' own files: each counts its own only.
+        let fm = FileManager.default
+        let s1 = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("keep-a-\(getpid())")
+        let s2 = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("keep-b-\(getpid())")
+        defer { try? fm.removeItem(at: s1); try? fm.removeItem(at: s2) }
+        for (root, recs) in [(s1, a), (s2, MacSessionRecords())] {
+            try? fm.createDirectory(at: root.appendingPathComponent("mac-sessions"), withIntermediateDirectories: true)
+            try? HostWire.encoder.encode(recs).write(to: root.appendingPathComponent("mac-sessions/sessions.json"))
+        }
+        XCTAssertEqual(MacSessions.keptCount(store: DozableStore(root: s1)), 1)
+        XCTAssertEqual(MacSessions.keptCount(store: DozableStore(root: s2)), 0, "another store's kept agents never count here")
+    }
+}

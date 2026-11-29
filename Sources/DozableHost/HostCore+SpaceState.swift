@@ -354,9 +354,12 @@ extension HostCore {
     /// A session on this Mac as a fact: none (a manager's: not started), gone, ended or running.
     nonisolated static func macAgentFact(_ row: SessionRow?, manager: Bool) -> SpaceStateFacts.Agent {
         guard let row else { return SpaceStateFacts.Agent(state: manager ? "ended" : "missing", detail: manager ? "not started" : nil) }
-        if row.gone == true { return SpaceStateFacts.Agent(state: "missing") }
-        if row.ended { return SpaceStateFacts.Agent(state: "ended") }
-        return SpaceStateFacts.Agent(state: "running", status: row.status)
+        var f: SpaceStateFacts.Agent
+        if row.gone == true { f = SpaceStateFacts.Agent(state: "missing") }
+        else if row.ended { f = SpaceStateFacts.Agent(state: "ended") }
+        else { f = SpaceStateFacts.Agent(state: "running", status: row.status) }
+        f.keep = row.keep                                   // 790a
+        return f
     }
 
     /// What the daemon holds of each agent of `rec` not ended (`SpaceStateFacts.agents`): its sandbox's phase and its

@@ -1,0 +1,385 @@
+import DozableKit
+import DozableChat
+import Foundation
+
+// 790a: the keeper — kept agents on this Mac restarted when their program dies, never when it is quiet
+// (docs/engineering/sessions.md, "Kept agents"). The policy is `KeepPolicy` (pure); this is where it is applied:
+//
+//   · `macProgramEnded` (the status watcher saw a program end, no end asked) hands EVERY exit of a kept session here —
+//     exit 0 (`/exit`) too; a slow first screen or a quiet agent is never an exit (only the holder saying "ended", or no
+//     holder at all, is);
+//   · a 15 s backstop tick (`runKeeper`) catches what the watcher missed: a kept session ended or gone with its exit not
+//     handled (an older holder, a daemon that was not running), and a due restart nobody scheduled (a new daemon);
+//   · each restart is a person's restart done by the daemon: a loose session through `macReopen` under the session gate
+//     (its conversation resumed, its fence and grants kept), a workspace's agent through the workspace's own wake of that
+//     one agent, under the workspace's gate.
+//
+// Only THIS store's records and holders are ever read (`mac` is the store's; its socket folder is the store's): two
+// Dozables on one Mac never see each other's kept agents.
+extension HostCore {
+    /// The restart being made is the keeper's (`macReopen` counts it, rather than clearing the streak as a person's does).
+    @TaskLocal static var keeperRestarting = false
+
+    /// The kept sessions that keep the daemon up (and turn on the login item's rule): kept, not stopped, not ended by you.
+    public nonisolated func macKeepers() -> Int { MacSessions.keptCount(mac.records()) }
+
+    // MARK: the hook
+
+    /// A kept session's program ended (`code`; nil: unknown). Answers what the keeper decided (nil: it is not kept).
+    @discardableResult
+    func keeperSawExit(_ s: String, code: Int32?) async -> KeepPolicy.Decision? {
+        guard !readOnly else { return nil }
+        await syncWorkspaceKeeps(only: s)
+        guard !keeperBusy.contains(s), !keeperPending.contains(s) else { return nil }
+        keeperBusy.insert(s)
+        defer { keeperBusy.remove(s) }
+        guard let rec = mac.records().sessions[s], let k = rec.keep else { return nil }
+        let now = Date()
+        let (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment))
+        if after != k { await mac.updateRecord(s) { $0.keep = after } }
+        let exit = code.map { "exit \($0)" } ?? "its holder is gone"
+        switch d {
+        case .none:
+            return nil
+        case .restart(let delay):
+            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay))")
+            metrics?.record(run: metricsRun, action: "mac session kept restart scheduled", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
+                            detail: ["session": s, "exit": code.map(String.init) ?? "?", "after": Self.seconds(delay)])
+            keeperSchedule(s, after: delay)
+        case .stop(let why):
+            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — \(why); it stays stopped until you restart it")
+            await keeperStopped(s, why: why)
+            syncLoginItemForKeepers()
+        }
+        return d
+    }
+
+    /// The restart, `after` seconds from now (one per session).
+    func keeperSchedule(_ s: String, after: TimeInterval) {
+        guard keeperPending.insert(s).inserted else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(after * 1000)))
+            await self?.keeperRestart(s)
+        }
+    }
+
+    /// The scheduled restart: re-checked first (a person's restart, an end, an unkeep in the meantime makes it nothing).
+    func keeperRestart(_ s: String) async {
+        keeperPending.remove(s)
+        guard !readOnly, let rec = mac.records().sessions[s], let k = rec.keep, k.active, k.nextAt != nil else { return }
+        if await mac.isRunning(s) {
+            await mac.updateRecord(s) { $0.keep?.nextAt = nil }
+            return
+        }
+        var failure: String?
+        do {
+            try await HostCore.$keeperRestarting.withValue(true) {
+                if let w = k.workspace { try await keeperRestartWorkspaceAgent(w, session: s) } else { try await keeperRestartLoose(s) }
+            }
+        } catch {
+            failure = HostError.from(error).message
+        }
+        let now = Date()
+        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.restarted($0, now: now) } }
+        let total = mac.records().sessions[s]?.keep?.total ?? 0
+        if let failure {
+            note(MacPlace.name, "kept agent \(s) on this Mac: the restart failed (\(failure.split(separator: "\n").first ?? ""))")
+        } else {
+            note(MacPlace.name, "kept agent \(s) on this Mac restarted (\(total)× since kept)")
+            metrics?.record(run: metricsRun, action: "mac session kept restart", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
+                            detail: ["session": s, "total": String(total)])
+        }
+        if let w = k.workspace, let name = workspaceAgentName(w, session: s) {
+            try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "agent-restarted", agent: name, place: "mac:" + s,
+                                                        reason: failure == nil ? "kept: \(total)× since kept" : "kept: the restart failed"))
+        }
+        // A restart that did not come up (it exited at once, or could not start) is the next exit — also when no new program
+        // was recorded (the same pid as the exit just handled).
+        if !(await mac.isRunning(s)) {
+            await mac.updateRecord(s) { r in if r.keep?.handledPid == r.pid { r.keep?.handledPid = nil } }
+            if case .ended(let code) = await mac.state(s) { await keeperSawExit(s, code: code) } else { await keeperSawExit(s, code: nil) }
+        }
+    }
+
+    /// A loose session opened again from its record, as `doz sessions restart` does (its program has ended).
+    func keeperRestartLoose(_ s: String) async throws {
+        guard let holder = MacDeckhold.locate().url else { throw HostError(.unavailable, "sessions on this Mac need deckhold-mac beside doz") }
+        await sessionGate.lock(MacPlace.name)
+        defer { sessionGate.unlock(MacPlace.name) }
+        guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "its record is gone") }
+        if let why = rec.fence?.stoppedForGit { throw HostError(.invalid, "it is stopped for a git config change (\(why))") }
+        if await mac.isRunning(s) { return }
+        let ended: String
+        if case .ended(let code) = await mac.state(s) { ended = code.map { "exit \($0)" } ?? "ended" } else { ended = "gone" }
+        _ = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? TermSize(cols: 80, rows: 24),
+                                knownID: nil, ended: ended, request: HostRequest(.sessionRestart, name: MacPlace.name))
+    }
+
+    /// A workspace's agent on this Mac started again by the workspace's own wake of that one agent, under its gate — only
+    /// while it is still the workspace's running agent (not stopped, asleep, ended, being added; the workspace not changing,
+    /// finished or archived).
+    func keeperRestartWorkspaceAgent(_ n: String, session s: String) async throws {
+        await workspaceGate.lock("workspace:" + n)
+        defer { workspaceGate.unlock("workspace:" + n) }
+        guard !lifecycleWorkspaces.contains(n) else { throw HostError(.invalidPhase, "\(n) is changing (sleep, wake, finish…)") }
+        let rec = try workspaceRecord(n)
+        guard rec.flags.finishedAt == nil, rec.flags.archivedAt == nil,
+              let a = rec.agents.last(where: { $0.place.mac == true && $0.place.session == s && $0.endedAt == nil }),
+              a.pendingAt == nil, a.stoppedAt == nil else {
+            throw HostError(.invalidPhase, "it is not a running agent of \(n) now")
+        }
+        let results = await wakeChange(rec, LifecycleChange(key: a.name, agents: [a]))
+        if let bad = results.first(where: { !$0.ok }) { throw HostError(.failed, bad.text) }
+    }
+
+    /// The name of the workspace `n`'s agent in session `s` (nil: none).
+    nonisolated func workspaceAgentName(_ n: String, session s: String) -> String? {
+        (try? workspaces.read(n))?.agents.last { $0.place.mac == true && $0.place.session == s && $0.endedAt == nil }?.name
+    }
+
+    // MARK: stopped restarting
+
+    /// It stopped restarting: said in its workspace's room as a notice and Dozable's own Ask (Restart again / Leave it stopped).
+    /// A loose agent has no room: the daemon's log and `doz sessions @mac` say it.
+    func keeperStopped(_ s: String, why: String) async {
+        guard let k = mac.records().sessions[s]?.keep, let n = k.workspace, let name = workspaceAgentName(n, session: s),
+              let rec = try? workspaceRecord(n) else { return }
+        feedAgentStoppedRestarting(n, agent: name, why: why)
+        try? workspaces.append(n, WorkspaceLogEntry(by: "doz", action: "agent-stopped-restarting", agent: name, place: "mac:" + s, reason: why))
+        guard let room = rec.mainRoom?.chatRoom, let chat = workspaceChat, await chat.readiness() == .ready else { return }
+        let spec: JValue = .map([
+            "options": .array([.map(["id": .string("restart"), "label": .string("Restart again")]),
+                               .map(["id": .string("leave"), "label": .string("Leave it stopped")])]),
+            "about": .map(["agent": .string(name), "workspace": .string(n)]),
+            "reason": .string("\(name) is kept running and \(why)"),
+        ])
+        do {
+            let v = try await chat.control("systemAsk", .map(["room": .string(room), "msgId": .string(chatNewID()),
+                                                             "question": .string("\(name) \(why). Restart it again?"), "ask": spec]))
+            if let id = v.field("asked")?.field("msgId")?.stringValue {
+                await mac.updateRecord(s) { $0.keep?.askID = id; $0.keep?.askRoom = room }
+            }
+        } catch {
+            note(nil, "workspace \(n): the Ask for \(name) was not posted (\(HostError.from(error).message)) — doz sessions restart @mac \(s) restarts it")
+        }
+    }
+
+    /// Each stopped agent's Ask answered: Restart again → restarted (as yours: the streak cleared); Leave it stopped, a
+    /// decline, an expiry → it stays stopped (the Ask forgotten). After a `chat-decide` in `room`, and at each tick.
+    func keeperAsksAnswered(room: String? = nil) async {
+        guard !readOnly, let chat = workspaceChat, await chat.readiness() == .ready else { return }
+        for (s, rec) in mac.records().sessions {
+            guard let k = rec.keep, let id = k.askID, let r = k.askRoom, room == nil || room == r else { continue }
+            guard let (status, m) = try? chat.lookAsk(room: r, ref: id), status == 200, let a = ChatAsk.read(message: m), a.state != "open" else { continue }
+            let restart = a.state == "decided" && a.decision.map { !$0.declined && $0.option == "restart" } == true
+            await mac.updateRecord(s) { $0.keep?.askID = nil; $0.keep?.askRoom = nil }
+            guard restart else {
+                note(MacPlace.name, "kept agent \(s) on this Mac: left stopped (its Ask was \(a.state == "decided" ? "answered Leave it stopped" : a.state))")
+                continue
+            }
+            await keeperRestartByYou(s)
+        }
+    }
+
+    /// You restarted a stopped kept agent (its Ask): the streak cleared, then started as a person's restart is.
+    func keeperRestartByYou(_ s: String) async {
+        let now = Date()
+        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.startedByPerson($0, now: now) } }
+        syncLoginItemForKeepers()
+        guard let k = mac.records().sessions[s]?.keep else { return }
+        do {
+            if let w = k.workspace { try await keeperRestartWorkspaceAgent(w, session: s) } else { try await keeperRestartLoose(s) }
+            note(MacPlace.name, "kept agent \(s) on this Mac restarted by you")
+        } catch {
+            note(MacPlace.name, "kept agent \(s) on this Mac: your restart failed (\(HostError.from(error).message))")
+        }
+    }
+
+    // MARK: the backstop
+
+    /// Every 15 s while the daemon runs: a kept session ended or gone whose exit was not handled, or a due restart nobody
+    /// scheduled; the Asks answered; the workspaces' policies onto their sessions' records.
+    public nonisolated func runKeeper() async {
+        try? await Task.sleep(for: .seconds(2))
+        while !Task.isCancelled {
+            await keeperTick()
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    func keeperTick(now: Date = Date()) async {
+        guard !readOnly else { return }
+        await syncWorkspaceKeeps()
+        for (s, rec) in mac.records().sessions {
+            guard let k = rec.keep, k.active, !keeperPending.contains(s), !keeperBusy.contains(s) else { continue }
+            if let due = k.nextAt {
+                // A restart was due when no daemon ran (or its task was lost): now, or at its time.
+                keeperSchedule(s, after: max(0, due.timeIntervalSince(now)))
+                continue
+            }
+            switch await mac.state(s) {
+            case .ended(let code):
+                if k.handledPid == nil || k.handledPid != rec.pid { await keeperSawExit(s, code: code) }
+            case .noSession:
+                if k.handledPid == nil || k.handledPid != rec.pid { await keeperSawExit(s, code: nil) }
+            case .stale:
+                // A socket nothing answers: only a death when its program is gone (a busy holder is never a death).
+                if let p = rec.pid, p > 1, kill(pid_t(p), 0) != 0, k.handledPid != rec.pid { await keeperSawExit(s, code: nil) }
+            case .info:
+                continue
+            }
+        }
+        await keeperAsksAnswered()
+    }
+
+    // MARK: workspaces' policies
+
+    /// Each workspace agent's keep policy (`WorkspaceAgent.keep`) onto its session's record on this Mac: kept when the policy
+    /// says so, not kept when it no longer does (only a record the workspace kept — a loose `--keep` is the person's).
+    func syncWorkspaceKeeps(only: String? = nil) async {
+        guard !readOnly else { return }
+        var want: [String: (workspace: String, keep: AgentKeep)] = [:]
+        for w in workspaces.records() where w.flags.archivedAt == nil {
+            for a in w.agents where a.endedAt == nil && a.retiredAt == nil && a.place.mac == true {
+                guard let s = a.place.session, let k = a.keep else { continue }
+                want[s] = (w.name, k)
+            }
+        }
+        var changed = false
+        for (s, rec) in mac.records().sessions where only == nil || s == only {
+            if let w = want[s] {
+                if rec.keep == nil {
+                    // An exit before the keep is not the keeper's: kept from its next start (as `doz sessions keep`).
+                    let running = await mac.isRunning(s)
+                    await mac.updateRecord(s) { r in
+                        var k = MacKeep(since: Date(), workspace: w.workspace, atLogin: w.keep.atLogin)
+                        k.upSince = running ? r.openedAt : nil
+                        k.handledPid = running ? nil : r.pid
+                        r.keep = k
+                    }
+                    changed = true
+                } else if rec.keep?.workspace != w.workspace || rec.keep?.atLogin != w.keep.atLogin {
+                    await mac.updateRecord(s) { $0.keep?.workspace = w.workspace; $0.keep?.atLogin = w.keep.atLogin }
+                }
+            } else if rec.keep?.workspace != nil {
+                await mac.updateRecord(s) { $0.keep = nil }
+                changed = true
+            }
+        }
+        if changed { syncLoginItemForKeepers() }
+    }
+
+    // MARK: the login item
+
+    /// The kept count changed: the login item follows its rule (`daemon.login_item on` and always on or a kept agent) — added,
+    /// or removed. A person's keep turned the rule on; nothing is written while the setting is not `on`.
+    nonisolated func syncLoginItemForKeepers() {
+        let store = self.store
+        let env = mac.hostEnvironment
+        Task.detached {
+            let chatOn = ChatSettingsView.read().enabled
+            let n = MacSessions.keptCount(store: store) + (chatOn ? 1 : 0)
+            let program = StableExecutable.path(for: HostLauncher.executablePath)
+            let r = DaemonLoginItem.sync(store: store, mode: .command, keepers: n, program: program, environment: env)
+            if r.decision.action != .none { HostLog.line("login item: " + r.line) }
+        }
+    }
+
+    // MARK: `doz sessions keep|unkeep @mac S`
+
+    func macKeep(_ r: HostRequest) async throws -> SessionKept {
+        guard !readOnly else { throw HostError(.unavailable, "session-keep needs the daemon") }
+        guard let s = r.session else { throw HostError(.invalid, "which session? doz sessions keep @mac SESSION") }
+        try MacPlace.validateSessionName(s)
+        guard let want = r.keep else { throw HostError(.invalid, "keep or unkeep?") }
+        // A workspace's agent: its identity's policy (as doz workspace edit W --keep-agent NAME), then its session's record.
+        if let w = workspaces.membership()["mac:" + s] {
+            guard let name = workspaceAgentName(w, session: s) else { throw HostError(.notFound, "\(s) is not a running agent of \(w)") }
+            _ = try await workspaceUpdate(w) { r in try Self.applyKeepEdits(&r, keep: want ? [name] : [], unkeep: want ? [] : [name]) }
+            await syncWorkspaceKeeps()
+            let now = mac.records().sessions[s]?.keep
+            return SessionKept(session: s, kept: now != nil, keep: now.map(MacKeepRow.init),
+                               notice: "\(name) of \(w) " + (want ? "is kept running" : "is no longer kept running")
+                                   + (SpaceRecordRef.of(try workspaceRecord(w)) != nil ? " — its space file decides again at the next up" : ""))
+        }
+        await sessionGate.lock(MacPlace.name)
+        defer { sessionGate.unlock(MacPlace.name) }
+        guard let rec = mac.records().sessions[s] else {
+            throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (doz sessions @mac) — doz run @mac --keep --session \(s) -- CMD")
+        }
+        let running = await mac.isRunning(s)
+        var notice: String?
+        if want {
+            let now = Date()
+            await mac.updateRecord(s) { r in
+                if var k = r.keep {
+                    // Kept again: a stopped one starts afresh (your keep is a person's say).
+                    k.stoppedAt = nil; k.stoppedWhy = nil; k.restarts = []; k.askID = nil; k.askRoom = nil
+                    r.keep = k
+                } else {
+                    var k = MacKeep(since: now)
+                    k.upSince = running ? r.openedAt : nil
+                    k.handledPid = running ? nil : r.pid      // an exit before the keep is not the keeper's
+                    r.keep = k
+                }
+            }
+            if !running { notice = "it is not running: doz sessions restart @mac \(s) starts it (it is kept from then on)" }
+            note(MacPlace.name, "session \(s) on this Mac is kept running")
+        } else {
+            await mac.updateRecord(s) { $0.keep = nil }
+            keeperPending.remove(s)
+            note(MacPlace.name, "session \(s) on this Mac is no longer kept running")
+        }
+        if (rec.keep != nil) != want { syncLoginItemForKeepers() }
+        let now = mac.records().sessions[s]?.keep
+        return SessionKept(session: s, kept: now != nil, keep: now.map(MacKeepRow.init), notice: notice)
+    }
+
+    // MARK: workspace agents (`doz workspace edit --keep-agent / --no-keep-agent`)
+
+    /// The edit's keep part: each named agent's identity kept or not (on this Mac only — a Sandbox agent is refused).
+    static func applyKeepEdits(_ r: inout WorkspaceRecord, keep: [String], unkeep: [String]) throws -> [WorkspaceLogEntry] {
+        var log: [WorkspaceLogEntry] = []
+        for (names, on) in [(keep, true), (unkeep, false)] {
+            for name in names {
+                guard let i = r.agents.lastIndex(where: { $0.name == name && $0.endedAt == nil }) else {
+                    throw HostError(.notFound, "\(r.name) has no agent \(name) (doz worker ls \(r.name))")
+                }
+                if on, r.agents[i].place.mac != true {
+                    throw HostError(.notImplemented, "\(name) runs in a Sandbox: keeping a Sandbox agent running comes in a later version — only an agent on this Mac is kept")
+                }
+                guard (r.agents[i].keep != nil) != on else { continue }
+                r.agents[i].keep = on ? AgentKeep() : nil
+                log.append(WorkspaceLogEntry(by: "you", action: on ? "agent-kept" : "agent-unkept", agent: name))
+            }
+        }
+        return log
+    }
+
+    static func seconds(_ t: TimeInterval) -> String {
+        t < 10 && t != t.rounded() ? String(format: "%.1f s", t) : "\(Int(t.rounded())) s"
+    }
+}
+
+extension MacSessions {
+    /// The kept sessions of `records` that count (kept, not stopped, not ended by you, not waiting).
+    public static func keptCount(_ records: MacSessionRecords) -> Int { records.sessions.values.filter { $0.keep?.active == true }.count }
+
+    /// The same, read from `store`'s own record file (no daemon asked; only this store).
+    public static func keptCount(store: DozableStore) -> Int {
+        let url = store.root.appendingPathComponent("mac-sessions").appendingPathComponent("sessions.json")
+        guard let d = try? Data(contentsOf: url), let r = try? HostWire.decoder.decode(MacSessionRecords.self, from: d) else { return 0 }
+        return keptCount(r)
+    }
+}
+
+/// `doz sessions keep|unkeep @mac S`'s answer.
+public struct SessionKept: Codable, Equatable, Sendable {
+    public var session: String
+    public var kept: Bool
+    public var keep: MacKeepRow?
+    public var notice: String?
+    public init(session: String, kept: Bool, keep: MacKeepRow?, notice: String?) {
+        self.session = session; self.kept = kept; self.keep = keep; self.notice = notice
+    }
+}

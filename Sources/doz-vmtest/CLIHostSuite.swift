@@ -446,6 +446,9 @@ func cliHostSuite(binary: String) async {
     check(t.run(["sessions", "@mac"]).out.contains("permissions bypassed"), "sessions @mac: marked")
     check(row("envs")?.bypassed == nil, "a session without one is not marked")
 
+    // KR1–KR9 (790a): kept sessions — restarted when they die, never when you ended them; two stores never cross.
+    cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that
     // would run any other) and a scratch credentials file (DOZ_TEST_CLAUDE_CREDENTIALS_FILE). Never the real `claude -p`.
     cliHostKeepaliveRows(t, root: root, run: { run($0, $1, extra: $2) }, row: row)

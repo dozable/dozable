@@ -17,7 +17,7 @@ struct WorkspaceStateCommand: AsyncParsableCommand {
         file, each thing the file declares, what the workspace or the chat server holds that the file does not name, and an \
         up that stopped at a failure. Never a chat message's text. With no daemon running none is started: every state is \
         then "not known". --json is {kind: WorkspaceState, schema: 1, …the document the dashboard's space view reads, with \
-        its sha, from, agents: {NAME: {condition, reason, role, place, since}}, conditions: {ready, allocated, hot, run, archived}, \
+        its sha, from, agents: {NAME: {condition, reason, role, place, since, keep?}}, conditions: {ready, allocated, hot, run, archived}, \
         identities: [{name, id, role, kind, lifetime: workspace|run, bot, place, memory: {present, files, bytes, path}, \
         token: {issuedAt, revokedAt} — a time, never the token, hasSession}], sessions: [{identity, place, state, since}], \
         places: [{name, isolation, view, network, credentials, sessions: [{identity, session, state, fence}]}] — a fenced \
@@ -64,7 +64,9 @@ func spaceStateText(_ s: SpaceState) -> String {
         var t: [[String]] = [["  AGENT", "ROLE", "PLACE", "CONDITION", "WHY"]]
         for k in c.agents.keys.sorted() {
             let a = c.agents[k]!
-            t.append(["  " + k, a.role, a.place, a.condition == "unknown" ? "not known" : a.condition.replacingOccurrences(of: "-", with: " "), a.reason ?? ""])
+            // 790a: a kept agent says so, and what the keeper did (restarted 2× …, restarting in N s, stopped restarting).
+            let why = [a.reason, a.keep.map { $0.words() }].compactMap { $0 }.joined(separator: " · ")
+            t.append(["  " + k, a.role, a.place, a.condition == "unknown" ? "not known" : a.condition.replacingOccurrences(of: "-", with: " "), why])
         }
         out += "agents" + (c.ready ? " (every one running)" : "") + ":\n" + Out.table(t)
     }

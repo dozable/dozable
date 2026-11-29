@@ -368,12 +368,15 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
     public var tokenTakenAt: Date?
     /// 776: when the identity itself was retired (`down --purge`): its token refused, its memory gone. Additive.
     public var retiredAt: Date?
+    /// 790a: kept running — Dozable restarts its program on this Mac when it dies (the identity's policy; `doz worker add
+    /// --keep`, `doz workspace edit --keep-agent`, a space file's `restart: on-failure` or `x-dozable.keep`). nil: not kept.
+    public var keep: AgentKeep?
     public var unknown = UnknownFields()
     /// 776: the fields of its session's half (`sessions[]`) this build does not know — kept and written back there.
     public var sessionUnknown = UnknownFields()
     static let known: Set<String> = ["name", "role", "place", "startedBy", "startedAt", "bot", "isolation", "stoppedAt", "task", "anonymous",
                                      "pendingAt", "endedAt", "template", "participant", "tokenFingerprint", "placeName",
-                                     "identityID", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt"]
+                                     "identityID", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep"]
 
     public init(name: String, role: String = "worker", place: AgentPlace, startedBy: String = "you", startedAt: Date, bot: String? = nil,
                 isolation: String? = nil) {
@@ -451,6 +454,7 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         tokenRevokedAt = try c.decodeIfPresent(Date.self, forKey: "tokenRevokedAt")
         tokenTakenAt = try c.decodeIfPresent(Date.self, forKey: "tokenTakenAt")
         retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
+        keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
         unknown = try UnknownFields(c, known: Self.known)
     }
 
@@ -480,7 +484,15 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         try c.encodeIfPresent(tokenRevokedAt, forKey: "tokenRevokedAt")
         try c.encodeIfPresent(tokenTakenAt, forKey: "tokenTakenAt")
         try c.encodeIfPresent(retiredAt, forKey: "retiredAt")
+        try c.encodeIfPresent(keep, forKey: "keep")
     }
+}
+
+/// 790a: an identity's keep policy (`WorkspaceAgent.keep`). Additive; its fields only ever added.
+public struct AgentKeep: Codable, Equatable, Sendable {
+    /// 790b (held: `x-dozable.keep.at_login`): it starts at login too. Recorded only in this version.
+    public var atLogin: Bool?
+    public init(atLogin: Bool? = nil) { self.atLogin = atLogin }
 }
 
 /// 776: the record's two halves of an agent, as `workspace.json` holds them since identities and sessions were split
@@ -494,7 +506,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
     public init(_ a: WorkspaceAgent) { agent = a }
 
     static let known: Set<String> = ["id", "name", "role", "bot", "isolation", "task", "anonymous", "template", "participant", "tokenFingerprint",
-                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt"]
+                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicKey.self)
@@ -514,6 +526,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         a.tokenRevokedAt = try c.decodeIfPresent(Date.self, forKey: "tokenRevokedAt")
         a.tokenTakenAt = try c.decodeIfPresent(Date.self, forKey: "tokenTakenAt")
         a.retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
+        a.keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
         a.identityID = try c.decodeIfPresent(String.self, forKey: "id")
         a.unknown = try UnknownFields(c, known: Self.known)
         agent = a
@@ -540,6 +553,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         try c.encodeIfPresent(a.tokenRevokedAt, forKey: "tokenRevokedAt")
         try c.encodeIfPresent(a.tokenTakenAt, forKey: "tokenTakenAt")
         try c.encodeIfPresent(a.retiredAt, forKey: "retiredAt")
+        try c.encodeIfPresent(a.keep, forKey: "keep")
     }
 }
 
@@ -890,6 +904,7 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
                                               "run-archive-failed", "room-closed", "room-opened", "room-removed", "transcripts-discarded",
                                               "granted", "revoked", "ceiling-set", "request-recorded", "permission-decided",
                                               "agent-joined", "agent-crashed", "worker-declared",
+                                              "agent-restarted", "agent-stopped-restarting", "agent-kept", "agent-unkept",
                                               "addendum-added", "proposal-made", "proposal-applied", "proposal-declined"]
 
     /// The line as a person reads it.
@@ -913,6 +928,10 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
         case "bot-invited": return "invited \(agent ?? "?") to \(room ?? "the room")"
         case "agent-joined": return "\(agent ?? "?") joined"
         case "agent-crashed": return "\(agent ?? "?") crashed: exit \(exitCode.map(String.init) ?? "?")"
+        case "agent-restarted": return "\(agent ?? "?") restarted" + (reason.map { " (\($0))" } ?? "")
+        case "agent-stopped-restarting": return "\(agent ?? "?") \(reason ?? "stopped restarting")"
+        case "agent-kept": return "\(agent ?? "?") is kept running (restarted when it dies)"
+        case "agent-unkept": return "\(agent ?? "?") is no longer kept running"
         case "kicked-off": return "started the work: posted the brief in \(room ?? "the room") (\(bytes ?? 0) bytes)"
         case "manager-started": return "started the manager \(agent ?? "?") (\(BotIsolation.words(isolation ?? "fenced"))" + (place.map { ", \($0)" } ?? "") + ")"
         case "manager-stopped": return "stopped the manager \(agent ?? "?")"

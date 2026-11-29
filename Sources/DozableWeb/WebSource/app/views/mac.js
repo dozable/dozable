@@ -31,6 +31,7 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities.js';
 import { openMacWizard } from './mac-wizard.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame.js';
 import { moreMenu } from '../components/menus.js';
+import { keepChip, keepLine, keepSwitch } from '../components/keep-running.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace.js';
 import { networkPanel } from './sandbox-network.js';
 import { canDoHash, placeHash } from '../core/routes.js';
@@ -190,7 +191,7 @@ function paintTile(t, s) {
   t.title.title = s.command || '';
   paintStatusChip(t.agent, s.status);
   t.marks.replaceChildren(capChips(s, () => openPane(s.name, 'watch', 'can')), ...fenceMarks(s, (tab) => openPane(s.name, 'watch', tab)),
-    ...(s.bypassed ? [bypassedChip()] : []));
+    ...(s.bypassed ? [bypassedChip()] : []), ...(s.keep ? [keepChip(s.keep)] : []));
   t.el.dataset.fenced = s.fenced ? 'true' : 'false';
   t.folder.textContent = s.folder ? tildePath(s.folder) : '';
   t.folder.title = s.folder || '';
@@ -283,7 +284,9 @@ function paintPaneHead() {
   mac.head.replaceChildren(
     h('span', { class: 'mac-pane-title' }, icon('monitor'), session),
     capChips(s, () => canTab(s)), ...fenceMarks(s, (tab) => showTab(tab)), ...(s.bypassed ? [bypassedChip()] : []),
-    h('span', { class: 'mac-pane-acts' }, paneMore(s), btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
+    ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []),
+    h('span', { class: 'mac-pane-acts' }, keepSwitch(s.name, s.keep, { onDone: () => macRefresh(true) }), paneMore(s),
+      btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
   mac.modeBox.replaceChildren(
     ...(mode === 'watch' ? [h('span', { class: 'mac-pane-mode' }, 'what you type does not reach it')] : []),
     modeToggle(s, mode));

@@ -41,11 +41,13 @@ inspect
 sessions
 sessions/bridges
 sessions/end
+sessions/keep
 sessions/ls
 sessions/restart
 sessions/resume
 sessions/screen
 sessions/send
+sessions/unkeep
 sessions/wait
 attach
 run

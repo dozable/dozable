@@ -6,7 +6,15 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "6061cf4b999c7726372422fe68b01e9fa0d600a522dc1adc8414d355326b7f49"
+      "sha256" : "7e08e8798a36b82c1fe58bb5c35909853590b7d17b41d4bbabcb80803bae01e1"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app-5467bc06d45fce8c.js",
+      "resourcePath" : "assets/app-5467bc06d45fce8c.js",
+      "sha256" : "5467bc06d45fce8c35524f3f7b81f5493e378a4916c7f10a1f44c56daf0c8d4e"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -19,18 +27,10 @@
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
-      "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-dfe8f8787e19a0e5.js",
-      "resourcePath" : "assets/app-dfe8f8787e19a0e5.js",
-      "sha256" : "dfe8f8787e19a0e5a3bce3a6396d5a7841f6ee3561b1cdb97ec6353883735a9f"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
       "mimeType" : "text/css; charset=utf-8",
-      "publicPath" : "/assets/app-eb99792d823275bc.css",
-      "resourcePath" : "assets/app-eb99792d823275bc.css",
-      "sha256" : "eb99792d823275bcc79919bf5cb637ffe003816ec4512d80c990f675158e8e2c"
+      "publicPath" : "/assets/app-960dc3a5b2225495.css",
+      "resourcePath" : "assets/app-960dc3a5b2225495.css",
+      "sha256" : "960dc3a5b2225495fe75f4d8c1c2d4d5e16d7d4f3f2fe91386063415d0139fab"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -303,6 +303,14 @@
       "publicPath" : "/assets/app/components/iso-chip-a73338c55e096b10.js",
       "resourcePath" : "assets/app/components/iso-chip-a73338c55e096b10.js",
       "sha256" : "a73338c55e096b10b6da8bbea238e688531c8129efb8e878d61afa49da5e5ce4"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app/components/keep-running-bc625d73e9ae301c.js",
+      "resourcePath" : "assets/app/components/keep-running-bc625d73e9ae301c.js",
+      "sha256" : "bc625d73e9ae301cc62df3befe841f3e99122ba382800b5527b002d570a288ce"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1156,17 +1164,17 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
-      "resourcePath" : "assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
-      "sha256" : "6e334ce2ee59562ffa705a6169763a7dad9a11ee98a49020770e437c0416bb39"
+      "publicPath" : "/assets/app/views/mac-9649aaec55608c33.js",
+      "resourcePath" : "assets/app/views/mac-9649aaec55608c33.js",
+      "sha256" : "9649aaec55608c33488b11701197a153868898a8a5413885cd5394b200f2c789"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/mac-efa149beeecf0093.js",
-      "resourcePath" : "assets/app/views/mac-efa149beeecf0093.js",
-      "sha256" : "efa149beeecf00933af67fcda0854c9360ab824e4c8b2c02dab70c341461def7"
+      "publicPath" : "/assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
+      "resourcePath" : "assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
+      "sha256" : "6e334ce2ee59562ffa705a6169763a7dad9a11ee98a49020770e437c0416bb39"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1316,9 +1324,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/sessions-5bfae464d7bcea8d.js",
-      "resourcePath" : "assets/app/views/sessions-5bfae464d7bcea8d.js",
-      "sha256" : "5bfae464d7bcea8d7e9cfaa26137fec02d027a672813da13367836f7b25e13b9"
+      "publicPath" : "/assets/app/views/sessions-99400e0ed5ddb997.js",
+      "resourcePath" : "assets/app/views/sessions-99400e0ed5ddb997.js",
+      "sha256" : "99400e0ed5ddb997f70dc9be6a7058e1b29b712d5dd9d854b48a6166698412b3"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1364,9 +1372,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/workspace-ad8a6ebbfa10fcdf.js",
-      "resourcePath" : "assets/app/views/workspace-ad8a6ebbfa10fcdf.js",
-      "sha256" : "ad8a6ebbfa10fcdf4c5c5d9fd081b5fe4bed222f00149a2ac2d84e01924480c5"
+      "publicPath" : "/assets/app/views/workspace-a696e5ff2f9e7a48.js",
+      "resourcePath" : "assets/app/views/workspace-a696e5ff2f9e7a48.js",
+      "sha256" : "a696e5ff2f9e7a487bba976936e51752c10a4fdeee2afdc446d7dd6268236cee"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1388,9 +1396,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/ws-agents-3c3005426840cf13.js",
-      "resourcePath" : "assets/app/views/ws-agents-3c3005426840cf13.js",
-      "sha256" : "3c3005426840cf135065f6cc7aecd4f6fd40884ae25ee0f40af71f564d3ea853"
+      "publicPath" : "/assets/app/views/ws-agents-6ddeddd7772159d4.js",
+      "resourcePath" : "assets/app/views/ws-agents-6ddeddd7772159d4.js",
+      "sha256" : "6ddeddd7772159d4e6df4acd5b81a65f34c170963587b95c05e617329c94e81c"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1854,7 +1862,7 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/chat",
       "resourcePath" : "chat.html",
-      "sha256" : "317cfc10dd159c8401fe45387098a70ee9b3acb6c6e51d2837c06d6da6309501"
+      "sha256" : "44fb8ede1a7c68bbf78411356cfd8a54b8509179aec71680ff259fd9e88bb3c1"
     },
     {
       "cachePolicy" : "no-store",

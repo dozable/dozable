@@ -97,6 +97,7 @@ struct WorkerAdd: AsyncParsableCommand {
     @Flag(name: .customLong("dry-run"), help: "Show what would be added, or what would be refused, and the command; add nothing.") var dryRun = false
     @Option(name: .customLong("request-id"), help: "An id of yours for this request: sent again with the same id and arguments, it answers the first answer (\"replayed\": true) and adds nothing again (kept 24 h).")
     var requestID: String?
+    @Flag(name: .long, help: "Keep it running: its program on this Mac is restarted when it exits or dies, never when it is quiet (not with --isolation sandbox).") var keep = false
 
     /// The request this command sends.
     func request() -> WorkerRequest {
@@ -112,6 +113,7 @@ struct WorkerAdd: AsyncParsableCommand {
         q.rooms = rooms.isEmpty ? nil : rooms
         q.allowTools = allowTools.isEmpty ? nil : allowTools
         q.permissionMode = permissions
+        q.keep = keep ? true : nil
         return q
     }
 
@@ -125,6 +127,7 @@ struct WorkerAdd: AsyncParsableCommand {
         }
         var r = workerRequest(.workerAdd, q)
         r.requestID = requestID
+        if keep { r.v = HostProtocol.keepVersion }          // 790a: an older daemon refuses it rather than not keeping it
         let a = try decode(try call(r, g), WorkerAdded.self, g)
         if g.json { Out.json(a); return }
         let w = a.worker

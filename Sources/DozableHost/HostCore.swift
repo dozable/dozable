@@ -112,6 +112,10 @@ public actor HostCore {
     var macLastCopy: [String: Date] = [:]
     /// 685 M1: when each session on this Mac last had its Claude conversation id read (≤ once a minute on idle).
     var macLearnedAt: [String: Date] = [:]
+    /// 790a: the kept sessions on this Mac with a restart scheduled (the backoff's task is sleeping), and those whose exit
+    /// the keeper is handling now — one exit, one decision (`HostCore+Keep`).
+    var keeperPending: Set<String> = []
+    var keeperBusy: Set<String> = []
     /// The fence's refusals from the system log (`MacFenceDenials`) — one `log stream` while a fenced session lives.
     lazy var macDenials = MacFenceDenials(environment: mac.hostEnvironment)
     /// Names being created right now (so two `create`s cannot race).
@@ -880,6 +884,8 @@ public actor HostCore {
             throw HostError(.invalid, "only a fenced session on this Mac has these (doz sessions bridges @mac SESSION, doz sessions @mac --transcripts SESSION) — a sandbox's bridges are doz config set --sandbox NAME")
         case .sessionForget:
             throw HostError(.invalid, "only a session on this Mac is forgotten this way (doz sessions @mac --forget-ended) — a sandbox's sessions end with it")
+        case .sessionKeep:
+            throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
         case .bootLog:
             return try bootLog(r)
         case .buildLog:

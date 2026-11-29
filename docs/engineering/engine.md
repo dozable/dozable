@@ -122,7 +122,8 @@ A bare file name is in `Sources/DozableKit/`.
     a cleanup leaves the old keg in place, so by its own path alone the daemon saw no change. `StableExecutableTests`.
     `homebrewKeg`, `formula` and `installation` live there too (`doz uninstall` uses them).
   - **Status:** `HostStatus.alwaysOn` (effective — false for a locked daemon), `keepers` (sessions on this Mac kept
-    running, which keep the daemon up whatever `alwaysOn` says; 0 until kept sessions exist), and `idleTimeoutMinutes`
+    running, which keep the daemon up whatever `alwaysOn` says — 790a: `MacSessions.keptCount(store:)`, this store's
+    records only: kept, not stopped, not ended by you; sessions.md, "Kept agents"), and `idleTimeoutMinutes`
     is the EFFECTIVE timeout (0 while always on). `doz daemon status` says it in one line; `doctor` says "always on".
     One warning, `DozableSettings.daemonIdleWarning` (nil unless always-on is off AND the timeout is 0: nothing then
     switches the daemon off by idling), in the same words in `doz config show` / `config set|unset` (of either key or
@@ -149,8 +150,9 @@ A bare file name is in `Sources/DozableKit/`.
     `StandardOutPath`/`StandardErrorPath` = `<store>/login-item.log` (cut back above 256 KiB), `EnvironmentVariables
     {XDG_CONFIG_HOME}` only when set and not the default. Never `KeepAlive`, `Sockets` or `MachServices`.
     `DaemonLoginItemTests` round-trips it through `PropertyListSerialization`.
-  - **The rule**: present ⇔ `login_item == on` AND (`always_on` OR ≥ 1 kept session — `HostServer.keepers`, 0 until kept
-    sessions exist) AND no app-owned job (`com.dozable.app.daemon`, the menu bar app's SMAppService agent; loaded AND its program
+  - **The rule**: present ⇔ `login_item == on` AND (`always_on` OR ≥ 1 kept session — `HostServer.keepers`; 790a: a keep,
+    unkeep, end or stop re-runs the rule with `mode: .command`, so a kept agent installs the item and the last one gone
+    removes it) AND no app-owned job (`com.dozable.app.daemon`, the menu bar app's SMAppService agent; loaded AND its program
     still on disk — one whose program is gone counts as absent. Its program is the app's own executable named RELATIVE
     to the bundle (`BundleProgram`), so `print` shows no absolute path: then it counts while a plist path in a bundle that
     `print` names, or an installed `Dozable.app` in /Applications or ~/Applications (`MenuBarAppPlaces`; a test run: the

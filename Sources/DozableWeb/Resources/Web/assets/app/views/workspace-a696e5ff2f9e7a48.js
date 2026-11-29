@@ -32,7 +32,7 @@ import { chatLeave, chatNavCheck, chatRefresh, mountChat } from './chat-1bb72cae
 import { chatOnForm } from '../components/chat-on-540e49bdb63dd24e.js';
 import { drawSys } from './chat-messages-6cc15a4315b4d60a.js';
 import { openRoom, refreshState } from './chat-rooms-eefac70e2456f7ec.js';
-import { agentsTab } from './ws-agents-3c3005426840cf13.js';
+import { agentsTab } from './ws-agents-6ddeddd7772159d4.js';
 import { networkTab } from './ws-network-1454c8fd93668507.js';
 import { foldersTab } from './ws-folders-35eb364c11a97bfd.js';
 import { activityTab } from './ws-activity-da35b0f47b00323f.js';

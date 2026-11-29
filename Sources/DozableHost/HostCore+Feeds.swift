@@ -284,12 +284,34 @@ extension HostCore {
         Task { [weak self] in _ = try? await self?.postFeedNotice(n, feed: "journal", notice: notice) }
     }
 
-    /// The health feed: a workspace agent's program on this Mac exited with an error.
-    func feedAgentCrashed(_ n: String, agent: String, exitCode: Int32) {
+    /// The health feed: a workspace agent's program on this Mac exited with an error. 790a: a kept one's says what the keeper
+    /// does — "restarting in N s" (each restart its own notice), or that it stopped restarting.
+    func feedAgentCrashed(_ n: String, agent: String, exitCode: Int32, keep: KeepPolicy.Decision? = nil) {
+        var text = "Its program on this Mac exited with \(exitCode)."
+        var dedupe = "health.crashed:\(agent)"
+        switch keep {
+        case .restart(let after)?:
+            text += " It is kept running: restarting in \(Self.seconds(after))."
+            dedupe += ":" + chatNewID()
+        case .stop?:
+            return              // the "stopped restarting" notice says it (feedAgentStoppedRestarting)
+        default:
+            break
+        }
         let notice = ChatNotice(kind: "health.crashed", severity: "warning", subject: ChatNoticeSubject(type: "identity", name: agent),
-                                source: ChatNoticeSource(name: "this Mac", log: "health"), text: "Its program on this Mac exited with \(exitCode).",
+                                source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
                                 action: ChatNoticeAction(label: "See", command: "doz", args: ["workspace", "state", n]),
-                                dedupe: "health.crashed:\(agent)", title: "\(agent) crashed")
+                                dedupe: dedupe, title: "\(agent) crashed")
+        Task { [weak self] in _ = try? await self?.postFeedNotice(n, feed: "health", notice: notice) }
+    }
+
+    /// 790a: the health feed: a kept agent stopped restarting (the cap) — how many restarts were made, and what to do.
+    func feedAgentStoppedRestarting(_ n: String, agent: String, why: String) {
+        let notice = ChatNotice(kind: "health.stopped-restarting", severity: "critical", subject: ChatNoticeSubject(type: "identity", name: agent),
+                                source: ChatNoticeSource(name: "this Mac", log: "health"),
+                                text: "It is kept running, and \(why). It stays stopped until you restart it: answer the Ask in this room, or run the command.",
+                                action: ChatNoticeAction(label: "See", command: "doz", args: ["workspace", "state", n]),
+                                dedupe: "health.stopped-restarting:\(agent):" + chatNewID(), title: "\(agent) stopped restarting")
         Task { [weak self] in _ = try? await self?.postFeedNotice(n, feed: "health", notice: notice) }
     }
 

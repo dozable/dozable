@@ -38,6 +38,8 @@ public struct WebMacSession: Codable, Equatable, Sendable {
     public var moreCapabilities: Int = 0
     /// The workspace it is an agent of (nil: loose) — a workspace's session is never removed from This Mac's page.
     public var workspace: String? = nil
+    /// 790a: kept running — its state and counts (nil: not kept).
+    public var keep: MacKeepRow? = nil
 
     public init(_ s: SessionRow) {
         name = s.name
@@ -57,6 +59,7 @@ public struct WebMacSession: Codable, Equatable, Sendable {
         capabilities = (s.capabilities ?? []).map(WebMacCapability.init)
         (chips, moreCapabilities) = WebMacChips.pick(capabilities, fenced: fenced)
         workspace = s.workspace
+        keep = s.keep
     }
 }
 
