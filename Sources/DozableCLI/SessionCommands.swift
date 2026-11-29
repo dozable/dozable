@@ -852,7 +852,7 @@ struct Run: AsyncParsableCommand {
         if keep, !opened.created, !g.json {
             Out.stderr("[doz] \(opened.session) was already running, so --keep did nothing: doz sessions keep @mac \(opened.session) keeps it\n")
         } else if keep, !g.quiet, !g.json {
-            Out.stderr("[doz] session \(opened.session) is kept running: restarted when it dies, never when it is quiet (doz sessions unkeep @mac \(opened.session) stops that)\n")
+            Out.stderr("[doz] session \(opened.session) is kept running: restarted when it dies, never when it is quiet (\(CommandName.current) sessions unkeep @mac \(opened.session) stops that)\n")
         }
         if onMac, opened.bypassed == true, !g.quiet {
             Out.stderr("[doz] session \(opened.session): \(fence ? "permissions bypassed — fenced" : MacPlace.bypassedMark) (its own command line asked for it)\n")

@@ -60,8 +60,9 @@ doz sessions consent revoke @mac admin                # take it away
 
 - You give it only **at a terminal on this Mac** (typing the agent's name), or with the agent's **Start at login**
   switch in this Mac's own browser. Never from an environment value, a space file or another computer.
-- It covers only Dozable's own starts: at login, and after a lost login. When you start the agent yourself, you are
-  asked as always.
+- It covers every start Dozable makes by itself: the restart after a crash, at login, and after a lost login. Without
+  it such an agent is not restarted ("stopped: restarting it needs your consent"). When you start the agent yourself,
+  you are asked as always.
 - It is for the agent's program, permission mode, model, folder and fence. A change to any of these voids it. Its
   conversation, a resume and its display name are not part of it, so a resumed Claude keeps its consent.
 
@@ -70,8 +71,8 @@ Giving it then starts the agent at once. A Fenced agent, or one that does not by
 
 ## What a restart loses
 
-A restart resumes the conversation, but the running program is new. Each automatic restart's notice says what went with
-the old one:
+A restart resumes the conversation, but the running program is new. Each automatic restart's notice (the workspace's
+room, or for an agent in no workspace This Mac's page and `doz daemon status`) says what went with the old one:
 
 - **the turn in progress**, when it was working: the answer it was writing is gone, so ask again;
 - **its child programs**, with the ports they listened on (`node :4319, python3`): a dev server it started is no longer

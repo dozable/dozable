@@ -44,6 +44,8 @@ extension HostCore {
         st.health = healthReport
         let old = await oldLoginSessions()
         st.oldLoginSessions = old.isEmpty ? nil : old
+        let ny = macNeedsYouNow()
+        st.needsYou = ny.isEmpty ? nil : ny
         return st
     }
 
@@ -114,7 +116,7 @@ extension HostCore {
         guard reason == "dead-login" else { throw HostError(.invalid, "daemon-handover: only for a lost login (dead-login)") }
         let (st, _) = lookAtLogin()
         guard st != .live else {
-            throw HostError(.invalid, "this daemon's login is live — nothing handed over (doz daemon restart replaces it on purpose)")
+            throw HostError(.invalid, "this daemon's login is live — nothing handed over (\(CommandName.current) daemon restart replaces it on purpose)")
         }
         handingOver = true
         var ended: [String] = []
@@ -166,12 +168,14 @@ extension HostCore {
         case .missing, .voided:
             let why: String
             if case .voided(let w) = StartConsent.check(StartConsent.read(store), subject: subject, command: cmd, needed: needed) { why = w } else { why = "none was given" }
-            await mac.updateRecord(s) { $0.keep?.waiting = "consent"; $0.keep?.loginResume = nil }
-            note(MacPlace.name, "kept agent \(s) on this Mac was not started at login: start at login needs your consent (\(why)) — "
-                 + "doz sessions consent @mac \(s) --start-at-login in a terminal on this Mac, or its Start at login switch")
+            let words = "start at login needs your consent (\(why)) — \(consentCommand(subject))"
+            let waitingWhy = "start at login needs your consent (\(consentCommand(subject)))"
+            await mac.updateRecord(s) { $0.keep?.waiting = "consent"; $0.keep?.waitingWhy = waitingWhy; $0.keep?.loginResume = nil }
+            note(MacPlace.name, "kept agent \(s) on this Mac was not started at login: " + words)
             if let w = k.workspace, let name = workspaceAgentName(w, session: s) {
                 try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "agent-waiting-consent", agent: name, place: "mac:" + s, reason: why))
             }
+            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) was not started at login", text: words)
             syncLoginItemForKeepers()
             return
         case .notNeeded, .valid:
@@ -217,7 +221,7 @@ extension HostCore {
         guard !old.isEmpty else { return }
         oldLoginNoted.formUnion(old)
         note(MacPlace.name, "left in the old login (not kept): \(old.joined(separator: ", ")) — they run without DNS or Keychain "
-             + "if that login has ended; restart them: " + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", "))
+             + "if that login has ended; restart them: " + old.map { "\(CommandName.current) sessions restart @mac \($0)" }.joined(separator: ", "))
         for s in old {
             guard let w = workspaces.membership()["mac:" + s], let name = workspaceAgentName(w, session: s) else { continue }
             let notice = ChatNotice(kind: "health.old-login", severity: "warning", subject: ChatNoticeSubject(type: "identity", name: name),
@@ -234,15 +238,18 @@ extension HostCore {
     /// From the keeper's tick: a running kept session's child programs and whether it is mid-turn.
     func keeperRemember(_ s: String, pid: Int?) {
         if let p = pid, p > 1 { keeperChildren[s] = ChildProgram.of(pid_t(p)) }
-        if statuses[MacPlace.name]?[s]?.state == .working { keeperWorking.insert(s) } else { keeperWorking.remove(s) }
+        if statuses[MacPlace.name]?[s]?.state == .working { keeperWorking.insert(s) }
+        else if let st = statuses[MacPlace.name]?[s]?.state, st != .working { keeperWorking.remove(s) }
     }
 
     /// "lost: the turn in progress, its child programs node :4319, python3, and anything it scheduled in its session".
     func lostWords(_ s: String) -> String {
         var parts: [String] = []
-        if keeperWorking.contains(s) { parts.append("the turn in progress") }
+        // The turn in progress: it was working at its death (its last known status).
+        if keeperWorking.contains(s) || statuses[MacPlace.name]?[s]?.state == .working { parts.append("the turn in progress") }
         let kids = keeperChildren[s] ?? []
         if !kids.isEmpty { parts.append("its child programs " + ChildProgram.words(kids)) }
+        else { parts.append("no child programs") }
         parts.append("anything it scheduled inside its session (a /loop, a reminder)")
         return "lost: " + parts.joined(separator: ", ")
     }
@@ -260,7 +267,7 @@ extension HostCore {
         if let w = c.workspace, let a = c.agent {
             let rec = try workspaceRecord(w)
             guard let ag = rec.agents.last(where: { $0.name == a && $0.endedAt == nil }) else {
-                throw HostError(.notFound, "\(w) has no agent \(a) (doz worker ls \(w))")
+                throw HostError(.notFound, "\(w) has no agent \(a) (\(CommandName.current) worker ls \(w))")
             }
             guard ag.place.mac == true, let s = ag.place.session else {
                 throw HostError(.notImplemented, "\(a) runs in a Sandbox: start at login is for an agent on this Mac")
@@ -276,7 +283,7 @@ extension HostCore {
         guard !readOnly else { throw HostError(.unavailable, "consent-give needs the daemon") }
         let c = r.consent ?? ConsentRequest()
         let s = try consentSession(c)
-        guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (doz sessions @mac)") }
+        guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (\(CommandName.current) sessions @mac)") }
         let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil)
         if c.preview == true {
             var a = ConsentAnswer(subject: consentSubject(session: s), given: false)
@@ -297,12 +304,12 @@ extension HostCore {
         }
         let record = try StartConsent.give(store, subject: subject, command: cmd, by: c.from ?? "terminal")
         note(MacPlace.name, "standing consent given for \(subject) to start at login (\(record.by)): \(cmd.words)")
-        var notice: String? = rec.keep == nil ? "it is not kept running: doz sessions keep @mac \(s) keeps it (consent alone starts nothing)" : nil
+        var notice: String? = rec.keep == nil ? "it is not kept running: \(CommandName.current) sessions keep @mac \(s) keeps it (consent alone starts nothing)" : nil
         // Waiting for this: started now (your consent is your say, here at the Mac).
         if rec.keep?.waiting == "consent" {
-            await mac.updateRecord(s) { $0.keep?.waiting = nil; $0.keep?.loginResume = Date() }
+            // You consented, here at the Mac: started now, as yours.
             notice = "it was waiting for your consent — starting it now"
-            Task { await self.keeperLoginStart(s) }
+            Task { await self.keeperRestartByYou(s) }
         }
         return ConsentAnswer(subject: subject, given: true, consent: record, notice: notice)
     }

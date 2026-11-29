@@ -39,7 +39,7 @@ enum MacCLI {
         if gone > 0 { parts.append("\(gone) gone") }
         if ended > 0 { parts.append("\(ended) ended") }
         let how = fenced == 0 ? "no isolation" : fenced == running ? "fenced" : "\(fenced) fenced, \(running - fenced) no isolation"
-        return "this Mac: " + parts.joined(separator: ", ") + " (\(how)) — doz sessions @mac"
+        return "this Mac: " + parts.joined(separator: ", ") + " (\(how)) — \(CommandName.current) sessions @mac"
     }
 
     /// The sessions on this Mac that run now (read from the socket folder; no host asked).
@@ -93,7 +93,7 @@ enum MacCLI {
         if let k = s.keep { t += " · " + k.words() }          // 790a
         // 790b: left in an older login; a kept No-fence bypass agent's standing consent.
         if s.oldLogin == true { t += " · left in the old login (restart it)" }
-        if s.consentNeeded == true { t += s.consent != nil ? " · starts at login (your consent)" : " · start at login needs your consent" }
+        if s.consentNeeded == true, s.keep?.waiting != "consent" { t += s.consent != nil ? " · starts by itself (your consent)" : " · starts by itself only with your consent" }
         return t
     }
 

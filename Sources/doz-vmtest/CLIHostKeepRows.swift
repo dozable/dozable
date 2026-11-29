@@ -16,7 +16,13 @@ import DozableHost
 //       and each daemon counts its own (daemon status --json keepers)
 //  KR8. DOZ_DAEMON_IDLE=0.05 (3 s) with a kept session: the daemon is still up after 10 s; unkeep → it exits by itself
 //  KR9. unkeep, then kill: not restarted
-//  KR10. 790b: what a restart loses — a kept agent's child program and the port it listens on, named in the restart's notice
+//  KR10. 790b: what a restart loses — the turn in progress (it reported working), a kept agent's child program and the port
+//        it listens on, named in the restart's notice; a loose agent's restart is in this Mac's Needs you (daemon status)
+//  KR11. 790a-fix (F2): a command that can't start — the same non-zero exit twice, at once — stops at once: "it can't start",
+//        its last line kept and said; never the 11 minutes of the cap
+//  KR12. 790a-fix: consent covers the keeper — a kept No-fence agent that bypasses its permissions, killed, is NOT restarted:
+//        "stopped: restarting it needs your consent (<invoked name> sessions consent @mac … --start-at-login)", in its row and
+//        this Mac's Needs you; consent given on a terminal → started again
 func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, started: (String) -> Void) {
     print("cli: kept sessions on this Mac (--keep)")
     func rows(_ h: CLIHarness = t) -> [SessionRow] { h.json(["sessions", "@mac"], [SessionRow].self) ?? [] }
@@ -39,6 +45,8 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     t.run(["daemon", "stop"], timeout: 60)
     _ = t.waitFor(20) { !t.hostRunning }
     t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
+    t.env["DOZ_COMMAND_NAME"] = "doz-kr"                                // F4: hints name the invoked program
+    defer { t.env["DOZ_COMMAND_NAME"] = nil }
 
     // KR1
     var r = t.run(["run", "@mac", "-d", "--unfenced", "--keep", "--session", "kpe", "--folder", work.path, "-e", "X=1", "--", "/bin/sleep", "600"], timeout: 30)
@@ -80,9 +88,10 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     check(r.code == 0 && t.waitFor(5) { row("kx")?.ended == false && row("kx")?.keep?.state == "kept" }, "KR5 restart: running and kept again")
 
     // KR6: a program that dies at once, every time.
-    r = run("kd", ["/bin/sh", "-c", "sleep 0.5; exit 3"])
+    // (More than 5 s a run: a quicker one is "can't start", KR11.)
+    r = run("kd", ["/bin/sh", "-c", "sleep 5.5; exit 3"])
     check(r.code == 0 && r.out.contains("started"), "KR6 a kept session that dies at once (\(r.code) \(r.err.prefix(160)))")
-    let stopped = t.waitFor(60) { row("kd")?.keep?.state == "stopped-restarting" }
+    let stopped = t.waitFor(90) { row("kd")?.keep?.state == "stopped-restarting" }
     let kd = row("kd")?.keep
     check(stopped && kd?.total == 5 && kd?.stoppedWhy?.contains("after 5 restarts") == true,
           "KR6 six quick deaths: stopped restarting after 5 restarts (\(kd?.state ?? "none"), \(kd?.total ?? -1), \(kd?.stoppedWhy ?? "none"))")
@@ -130,7 +139,8 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
         p.arguments = ["-f", "nc -l 127.0.0.1 \(port)"]
         try? p.run(); p.waitUntilExit()
     }
-    r = run("kl", ["/bin/sh", "-c", "/usr/bin/nc -l 127.0.0.1 \(port) & exec /bin/sleep 600"])
+    r = run("kl", ["/bin/sh", "-c", #"printf '\033]7501;?\033\\'; sleep 1; printf '\033]7501;state=working:app=fake\033\\'; "#
+                   + "/usr/bin/nc -l 127.0.0.1 \(port) & exec /bin/sleep 600"])
     check(r.code == 0 && t.waitFor(5) { row("kl")?.pid != nil }, "KR10 a kept agent with a child listening on :\(port)")
     Thread.sleep(forTimeInterval: 19)                                    // the keeper's look (2 s, then every 15 s)
     let kl0 = row("kl")?.pid
@@ -140,9 +150,59 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     let lostLine = daemonLog.split(separator: "\n").last { $0.contains("kept agent kl on this Mac ended") }.map(String.init) ?? ""
     check(klBack != nil && lostLine.contains("lost:") && lostLine.contains("nc :\(port)") && lostLine.contains("scheduled inside its session"),
           "KR10 the restart's notice names its child program and port (\(lostLine.suffix(200)))")
+    check(lostLine.contains("the turn in progress"), "KR10 …and the turn in progress (it was working)")
+    var ny: [FeedNeedsYou] = []
+    _ = t.waitFor(6) {
+        ny = t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []
+        return ny.contains { $0.kind == "health.restarted" && $0.source == "this Mac · kl" }
+    }
+    check(ny.contains { $0.kind == "health.restarted" && $0.source == "this Mac · kl" && ($0.text ?? "").contains("nc :\(port)") },
+          "KR10 a loose agent's restart and what it lost are in this Mac's Needs you (daemon status --json needsYou: \(ny.map(\.title)))")
     t.run(["sessions", "unkeep", "@mac", "kl"], timeout: 30)
     t.run(["sessions", "end", "@mac", "kl", "--yes"], timeout: 30)
     pkillChild()
+
+    // KR11 (F2): a command that can't start.
+    func why(_ s: String) {
+        info("sessions @mac: " + t.run(["sessions", "@mac"]).out.split(separator: "\n").filter { $0.hasPrefix(s + " ") }.joined(separator: " | "))
+        let log = (try? String(contentsOf: DozableStore(root: root).logFile, encoding: .utf8)) ?? ""
+        for l in log.split(separator: "\n").filter({ $0.contains(" \(s) ") || $0.contains("session \(s)") }).suffix(8) { info(String(l.prefix(300))) }
+    }
+    r = run("kz", ["/bin/sh", "-c", "echo boom-cant-start; exit 7"])
+    let cant = t.waitFor(15) { row("kz")?.keep?.state == "stopped-restarting" }
+    let kz = row("kz")?.keep
+    check(cant && kz?.stoppedWhy?.contains("it can't start (exit 7 twice") == true && kz?.lastLine?.contains("boom-cant-start") == true
+            && (kz?.total ?? 9) <= 1,
+          "KR11 can't start: stopped at once with its last line (\(kz?.stoppedWhy ?? "nil"), restarts \(kz?.total ?? -1))")
+    if !cant { why("kz") }
+    check((t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "health.stopped-restarting" && $0.source == "this Mac · kz" },
+          "KR11 …and it is in this Mac's Needs you (a loose agent has no room)")
+    t.run(["sessions", "unkeep", "@mac", "kz"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "kz", "--yes"], timeout: 30)
+
+    // KR12: consent covers the keeper.
+    r = run("kw", ["/bin/sh", "-c", "exec /bin/sleep 600", "sh", "--dangerously-skip-permissions"])
+    check(r.code == 0 && t.waitFor(5) { row("kw")?.pid != nil }, "KR12 a kept No-fence agent whose command bypasses its permissions")
+    let kb0 = row("kw")?.pid
+    if let p = kb0 { kill(pid_t(p), SIGKILL) }
+    let waits = t.waitFor(8) { row("kw")?.keep?.waiting == "consent" }
+    Thread.sleep(forTimeInterval: 2)
+    let kb = row("kw")
+    check(waits && kb?.ended == true && kb?.keep?.waitingWhy == "stopped: restarting it needs your consent (doz-kr sessions consent @mac kw --start-at-login)",
+          "KR12 killed with no consent: not restarted, and says so by the invoked name (\(kb?.keep?.waitingWhy ?? "nil"))")
+    if !waits { why("kw") }
+    check(t.run(["sessions", "@mac"]).out.contains("restarting it needs your consent"), "KR12 …sessions @mac says it")
+    check((t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "health.waiting-consent" && $0.source == "this Mac · kw" },
+          "KR12 …and this Mac's Needs you has it")
+    if let pty = try? PTYClient(t, ["sessions", "consent", "@mac", "kw", "--start-at-login"]) {
+        if pty.wait(20, { $0.text.contains("Type kw to agree") }) { pty.type("kw\r") }
+        _ = pty.exited(within: 20)
+        pty.close()
+    }
+    let kbBack = restartPid("kw", from: kb0, within: 10)
+    check(kbBack != nil && row("kw")?.keep?.waiting == nil, "KR12 consent given on a terminal: started again (\(kb0 ?? -1) → \(kbBack?.pid ?? -1))")
+    t.run(["sessions", "unkeep", "@mac", "kw"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "kw", "--yes"], timeout: 30)
 
     // KR8: a kept session keeps the daemon up past its idle timeout.
     t.run(["daemon", "stop"], timeout: 60)

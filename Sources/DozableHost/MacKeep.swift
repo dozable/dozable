@@ -42,6 +42,15 @@ public struct MacKeep: Codable, Equatable, Sendable {
     /// 790b: its holder was ended by a daemon handing over in a lost login (`daemon-handover`): resumable — the next daemon,
     /// in the live login, resumes it with the same conversation and flags (`lastRestartBy` `login`). Never "ended by you".
     public var loginResume: Date?
+    /// 790a-fix: why it waits, in words (`waiting` `consent`: "stopped: restarting it needs your consent (…)" or "start at
+    /// login needs your consent (…)").
+    public var waitingWhy: String?
+    /// 790a-fix (F2): the previous exit's code when it came within `KeepPolicy.cantStartWithin` of its start (nil: it did not).
+    public var quickExit: Int32?
+    /// 790a-fix (F2): the last line its program left on screen (deckhold's `.final`), at its last exit.
+    public var lastLine: String?
+    /// 790a-fix: what its last automatic restart lost, in words, and when.
+    public var lost: String?
 
     public init(since: Date = Date(), workspace: String? = nil, atLogin: Bool? = nil) {
         self.since = since
@@ -83,8 +92,15 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
     public var stoppedWhy: String?
     public var waiting: String?
     public var workspace: String?
+    /// 790a-fix: why it waits; the last line its program left; what its last automatic restart lost.
+    public var waitingWhy: String?
+    public var lastLine: String?
+    public var lost: String?
 
     public init(_ k: MacKeep) {
+        waitingWhy = k.waitingWhy
+        lastLine = k.lastLine
+        lost = k.lost
         state = k.state
         total = k.total ?? 0
         lastExit = k.lastExit
@@ -108,7 +124,7 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
         case "waiting":
             // 790b: the two waits of a login start, in words.
             switch waiting {
-            case "consent": t = "kept · start at login needs your consent"
+            case "consent": t = "kept · " + (waitingWhy ?? "start at login needs your consent")
             case "login": t = "kept · waiting for a daemon from your login"
             default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
             }
@@ -137,6 +153,8 @@ public enum KeepPolicy {
     public static let resetAfter: TimeInterval = 600
     /// The automatic restarts of one streak; the death after them stops it.
     public static let cap = 5
+    /// 790a-fix (F2): two exits in a row with the same non-zero code, each this soon after its start, mean it can't start.
+    public static let cantStartWithin: TimeInterval = 5
 
     /// The schedule in effect: `DOZ_TEST_KEEP_BACKOFF=0.2,0.4,…` in a guarded run only, else `backoff`.
     public static func schedule(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [TimeInterval] {
@@ -155,13 +173,27 @@ public enum KeepPolicy {
     }
 
     /// Its program `pid` exited (`code`; nil: unknown) at `now`: the record after, and what to do.
-    public static func onExit(_ k: MacKeep, pid: Int?, code: Int32?, now: Date, schedule: [TimeInterval] = backoff) -> (MacKeep, Decision) {
+    public static func onExit(_ k: MacKeep, pid: Int?, code: Int32?, now: Date, schedule: [TimeInterval] = backoff,
+                              startedAt: Date? = nil, lastLine: String? = nil) -> (MacKeep, Decision) {
         var k = k
         if let pid, k.handledPid == pid { return (k, .none) }
         guard k.active, k.nextAt == nil else { return (k, .none) }
         k.handledPid = pid
         k.lastExit = code
         k.lastExitAt = now
+        if let lastLine { k.lastLine = lastLine }
+        // F2: a command that can never start — the same non-zero exit twice, each within seconds of its start — stops at once.
+        let started = startedAt ?? k.upSince
+        let quick: Int32? = code.flatMap { c in c != 0 && started.map { now.timeIntervalSince($0) <= cantStartWithin } == true ? c : nil }
+        if let q = quick, k.quickExit == q {
+            let why = "stopped: it can't start (exit \(q) twice, each within \(Int(cantStartWithin)) s of its start)"
+                + (k.lastLine.map { " — its last line: \($0)" } ?? "")
+            k.stoppedAt = now
+            k.stoppedWhy = why
+            k.quickExit = nil
+            return (k, .stop(why: why))
+        }
+        k.quickExit = quick
         // A long run ends the streak.
         if let up = k.upSince, now.timeIntervalSince(up) >= resetAfter { k.restarts = [] }
         let streak = k.restarts ?? []
@@ -197,6 +229,8 @@ public enum KeepPolicy {
         k.stoppedAt = nil
         k.stoppedWhy = nil
         k.waiting = nil
+        k.waitingWhy = nil
+        k.quickExit = nil
         k.endedByYou = nil
         k.nextAt = nil
         k.askID = nil
@@ -217,6 +251,7 @@ public enum KeepPolicy {
         k.nextAt = nil
         k.loginResume = nil
         k.waiting = nil
+        k.waitingWhy = nil
         return k
     }
 

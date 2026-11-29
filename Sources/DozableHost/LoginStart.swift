@@ -92,7 +92,7 @@ public enum LoginStart {
     public static func hold(_ store: DozableStore, asid: Int32? = LoginGeneration.asid()) {
         try? store.ensureDirectory()
         let login = asid.map { "login \($0)\n" } ?? ""
-        try? Data(("held by doz daemon stop — removed by the next command that starts the daemon\n" + login).utf8).write(to: store.heldFile, options: .atomic)
+        try? Data(("held by \(CommandName.current) daemon stop — removed by the next command that starts the daemon\n" + login).utf8).write(to: store.heldFile, options: .atomic)
     }
 
     /// 790b: the login the held marker was written in (nil: none recorded — a marker from before 790b).
@@ -131,7 +131,7 @@ public enum LoginStart {
         let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard fd >= 0 else { return }
         defer { close(fd) }
-        let d = Data("\(f.string(from: now)) doz daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
+        let d = Data("\(f.string(from: now)) \(CommandName.current) daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
         _ = d.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
     }
 
@@ -158,7 +158,7 @@ public enum LoginStart {
                             alwaysOn: alwaysOn, keepers: keepers, selfLocked: selfLocked, me: me)
         switch action {
         case .held:
-            log(store, "held — doz daemon stop was the last word in this login; nothing started (until a doz command, or the next login)")
+            log(store, "held — \(CommandName.current) daemon stop was the last word in this login; nothing started (until a doz command, or the next login)")
             return 0
         case .replaceSurvivor(let pid):
             let d = daemon

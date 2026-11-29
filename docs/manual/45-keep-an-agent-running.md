@@ -43,6 +43,29 @@ works only in this Mac's own browser; another computer sees it, and is told to u
 - **The variables you gave with `-e` are never stored**, so a kept agent could not have them after a restart:
   `--keep` with `-e` is refused. Put them in the program's own configuration.
 
+## An agent with No fence that bypasses its permissions
+
+A kept agent with **No fence** whose command bypasses its permissions (`--permission-mode bypassPermissions`,
+`--dangerously-skip-permissions`) acts as you with nobody watching. Dozable restarts one by itself only with your
+standing consent ([After a restart or a lost login](46-after-a-restart-or-a-lost-login.md)). Without it, a crash leaves
+it stopped until you consent:
+
+```
+admin    —      ended (exit 137) · kept · stopped: restarting it needs your consent (doz sessions consent @mac admin --start-at-login)
+```
+
+Giving the consent starts it again at once. A Fenced agent, or one that does not bypass its permissions, needs none.
+
+## When it can't start
+
+A command that can never start (a typing mistake, a program that is not installed) exits at once. When it exits twice in
+a row with the same error, each time within 5 seconds of starting, Dozable stops at once and says so, with the last
+line it printed:
+
+```
+kept · stopped: it can't start (exit 127 twice, each within 5 s of its start) — its last line: zsh: command not found: claud
+```
+
 ## When it keeps dying
 
 Each restart waits a little longer while the deaths come quickly: 2 s, then 10 s, 60 s, and 300 s after that. A run of
@@ -52,6 +75,9 @@ agent does not spend your account's usage over and over:
 ```
 admin    —      ended (exit 1) · kept · stopped restarting after 5 restarts in 7 min
 ```
+
+An agent on this Mac that is in no workspace has no room: Dozable tells you on This Mac's page, and in
+`doz daemon status` (`needsYou` in `--json`, which the menu bar reads). Each restart is there too, with what it lost.
 
 For a workspace's agent, Dozable says it in the workspace's room — a notice from the `health` feed, and an Ask to you:
 **Restart again** or **Leave it stopped**. Restart again starts it at once, with the count cleared. For any kept agent,

@@ -712,6 +712,8 @@ public final class HostServer: @unchecked Sendable {
             case .chatSet:
                 guard let n = c.name, c.deliver != nil || c.roles != nil else { throw HostError(.invalid, "which participant, and how is it reached or its role?") }
                 let p = try await chat.set(n, deliver: c.deliver, kind: c.kind, entry: c.entry, session: c.session, roles: c.roles)
+                // 790a-fix (F5): an inbox into a session of this store: bound to the conversation id it recorded.
+                if let s = p.inboxSession { await core.bindInboxes(session: s) }
                 // The server restarted to take it: answered once it is ready again (or stopped), at most 15 s.
                 _ = try await chat.sync(human: nil, retry: false, waitReady: true, blocked: await chatBlocked())
                 return .success(try JSONValue(encoding: ChatSetAnswer(name: n, kind: p.kind, delivery: p.delivery, webhookEntry: p.webhookEntry,
@@ -1217,6 +1219,10 @@ struct SupervisorBotChat: BotChat {
     func set(_ name: String, deliver: String, entry: String?, session: String?) async throws {
         _ = try await supervisor.set(name, deliver: deliver, entry: entry, session: session)
         await settle()
+    }
+
+    func bindInbox(_ name: String, sessionID: String?) async throws {
+        if try await supervisor.bindInbox(name, sessionID: sessionID) { await settle() }
     }
 
     func replaceToken(_ name: String, token: String) async throws {

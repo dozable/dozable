@@ -139,10 +139,31 @@ final class AgentHealthTests: XCTestCase {
         ]
         let found = StrandedProcesses.stranded(procs, uid: me, windowServerStart: ws)
         XCTAssertEqual(found.map(\.pid), [10, 11, 12])
-        XCTAssertEqual(found.first { $0.pid == 11 }?.what, "Claude Code's background host (claude daemon run)")
-        XCTAssertEqual(found.first { $0.pid == 10 }?.what, "doz ui start")
+        XCTAssertEqual(found.first { $0.pid == 11 }?.what, "Claude Code's own background host (claude daemon run)")
+        XCTAssertEqual(found.first { $0.pid == 11 }?.whose, "claude")
+        XCTAssertEqual(found.first { $0.pid == 10 }?.what, "another Dozable store's doz ui start")
+        // B10: this store's own stale `doz ui` is named first, as this Dozable's own, with what to do (by its own name).
+        let ui = StrandedProcesses.Proc(pid: 31105, ppid: 1, uid: me, startedAt: before, name: "doz", path: "/Users/x/.local/doz-dev/libexec/doz/doz",
+                                         args: ["doz", "ui", "start", "--launched", "--no-open", "--store", "/Users/x/doz-dev-store", "--restarted"])
+        let canary = StrandedProcesses.Proc(pid: 7861, ppid: 1, uid: me, startedAt: before.addingTimeInterval(-60), name: "doz", path: "/opt/homebrew/opt/doz-canary/libexec/doz/doz",
+                                             args: ["doz", "ui", "start", "--launched", "--no-open", "--store", "/Users/x/Library/Application Support/doz", "--restarted"])
+        let mine = StrandedProcesses.stranded([canary, ui], uid: me, windowServerStart: ws, store: "/Users/x/doz-dev-store", command: "doz-dev")
+        XCTAssertEqual(mine.map(\.pid), [31105, 7861], "this store's first")
+        XCTAssertEqual(mine.first?.whose, "this-store")
+        XCTAssertEqual(mine.first?.what, "this Dozable's own doz ui start")
+        XCTAssertEqual(mine.first?.todo, "doz-dev ui stop, then doz-dev ui (it starts again in this login)")
+        XCTAssertEqual(mine.last?.whose, "other-store")
+        XCTAssertTrue(mine.last?.what.contains("another Dozable store's doz ui start") == true)
         XCTAssertTrue(StrandedProcesses.stranded(procs, uid: me, windowServerStart: nil).isEmpty, "no WindowServer: nothing said")
         XCTAssertNil(StrandedProcesses.look(environment: ["DOZ_TEST_GUARD": "1"]), "a guarded run looks at nothing")
+        // B10's cause: WindowServer is another user's process — proc_pidinfo refuses it; the scan reads it through sysctl.
+        let scan = StrandedProcesses.scan()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        p.arguments = ["-x", "WindowServer"]
+        p.standardOutput = FileHandle.nullDevice
+        try? p.run(); p.waitUntilExit()
+        if p.terminationStatus == 0 { XCTAssertNotNil(scan.windowServer, "WindowServer runs: its start is read") }
     }
 
     func testWhatARestartLosesIsWorded() {

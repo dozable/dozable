@@ -719,6 +719,7 @@ func loginLine(_ st: HostStatus) -> String {
     var s = "login: \(l)" + (st.loginSince.map { " (since \(f.string(from: $0)))" } ?? "") + "\n"
     if let state = LoginGeneration.State(rawValue: l), let a = LoginGeneration.advice(state) { s += "  " + a + "\n" }
     if let h = st.health, h.verdict == "network-trouble" { s += "health: " + h.words + "\n" }
+    for n in (st.needsYou ?? []).prefix(5) { s += "needs you: \(n.title)" + (n.text.map { " — \($0)" } ?? "") + "\n" }
     if let old = st.oldLoginSessions, !old.isEmpty {
         s += "left in the old login (not kept): \(old.joined(separator: ", ")) — restart them: " + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", ") + "\n"
     }

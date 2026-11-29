@@ -159,6 +159,24 @@ public enum StartConsent {
     public static func subject(session s: String) -> String { MacPlace.name + "/" + s }
     public static func subject(workspace w: String, agent a: String) -> String { w + "/" + a }
 
+    /// The command that gives `subject` its consent, by the name this Dozable is run by.
+    public static func agreeCommand(_ subject: String, command: String) -> String {
+        subject.hasPrefix(MacPlace.name + "/")
+            ? "\(command) sessions consent @mac \(subject.dropFirst(MacPlace.name.count + 1)) --start-at-login"
+            : "\(command) bot consent \(subject) --start-at-login"
+    }
+
+    /// 790a-fix: why the KEEPER may not restart this agent by itself (nil: it may) — No fence, its command bypasses its
+    /// permissions, and no valid consent (pure — `ConsentTests`). It comes back only once you consent.
+    public static func keeperRefusal(_ file: File, subject: String, argv: [String], workdir: String, fenced: Bool, command: String) -> String? {
+        guard needed(argv: argv, fenced: fenced) else { return nil }
+        switch check(file, subject: subject, command: normalise(argv: argv, workdir: workdir, fenced: fenced), needed: true) {
+        case .valid, .notNeeded: return nil
+        case .missing: return "stopped: restarting it needs your consent (\(agreeCommand(subject, command: command)))"
+        case .voided(let w): return "stopped: restarting it needs your consent again — \(w) (\(agreeCommand(subject, command: command)))"
+        }
+    }
+
     /// What the person is told before agreeing (one plain line — 784: no warning tick).
     public static func question(_ name: String, _ c: Command) -> String {
         "\(name) will start by itself when you log in and after a lost login, with No fence, as you, with its permissions bypassed: \(c.words)."

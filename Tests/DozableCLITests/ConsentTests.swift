@@ -105,4 +105,29 @@ final class ConsentTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return DozableStore(root: root)
     }
+
+    /// 790a-fix: the keeper restarts a No-fence bypass agent only with a valid consent; a Fenced or non-bypass one as before.
+    func testTheKeepersRestartNeedsAConsentToo() throws {
+        let store = try scratch()
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let none = StartConsent.read(store)
+        let why = StartConsent.keeperRefusal(none, subject: "@mac/admin", argv: claude, workdir: "/tmp", fenced: false, command: "doz-dev")
+        XCTAssertEqual(why, "stopped: restarting it needs your consent (doz-dev sessions consent @mac admin --start-at-login)")
+        XCTAssertNil(StartConsent.keeperRefusal(none, subject: "@mac/admin", argv: claude, workdir: "/tmp", fenced: true, command: "doz"), "Fenced: restarts")
+        XCTAssertNil(StartConsent.keeperRefusal(none, subject: "@mac/admin", argv: ["claude", "--model", "opus"], workdir: "/tmp", fenced: false, command: "doz"),
+                     "no bypass: restarts")
+        XCTAssertTrue(StartConsent.keeperRefusal(none, subject: "team/ana", argv: claude, workdir: "/tmp", fenced: false, command: "doz")?
+            .contains("doz bot consent team/ana --start-at-login") == true)
+        try StartConsent.give(store, subject: "@mac/admin", command: StartConsent.normalise(argv: claude, workdir: "/tmp", fenced: false), by: "terminal")
+        XCTAssertNil(StartConsent.keeperRefusal(StartConsent.read(store), subject: "@mac/admin", argv: claude, workdir: "/tmp", fenced: false, command: "doz"))
+        let changed = ["claude", "--permission-mode", "bypassPermissions", "--model", "sonnet"]
+        XCTAssertTrue(StartConsent.keeperRefusal(StartConsent.read(store), subject: "@mac/admin", argv: changed, workdir: "/tmp", fenced: false, command: "doz")?
+            .contains("needs your consent again") == true, "a changed command needs it again")
+    }
+
+    func testTheCommandNameIsTheInvokedOne() {
+        XCTAssertEqual(CommandName.of([:]), "doz")
+        XCTAssertEqual(CommandName.of(["DOZ_COMMAND_NAME": "doz-dev"]), "doz-dev")
+        for bad in ["", "rm -rf /", "a;b", "-x", String(repeating: "a", count: 40)] { XCTAssertEqual(CommandName.of(["DOZ_COMMAND_NAME": bad]), "doz", bad) }
+    }
 }

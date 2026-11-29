@@ -96,7 +96,7 @@ struct SessionsConsent: AsyncParsableCommand {
 
 struct SessionsConsentGive: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "give",
-        abstract: "Give it (doz sessions consent @mac SESSION --start-at-login): only at a terminal on this Mac, its name typed.",
+        abstract: "Give it (\(CommandName.current) sessions consent @mac SESSION --start-at-login): only at a terminal on this Mac, its name typed.",
         discussion: """
             It covers only Dozable's own starts — at login, and after a lost login. Your own start still asks. It is for the \
             command's program, permission mode, model, folder and fence: a change to any voids it. Its conversation id, a \
@@ -107,7 +107,7 @@ struct SessionsConsentGive: AsyncParsableCommand {
     @Argument var session: String
     @Flag(name: .customLong("start-at-login"), help: "What the consent is for: starting at login (the only kind).") var startAtLogin = false
     func run() async throws {
-        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "a consent is for an agent on this Mac — doz sessions consent @mac SESSION --start-at-login"), g) }
+        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "a consent is for an agent on this Mac — \(CommandName.current) sessions consent @mac SESSION --start-at-login"), g) }
         guard startAtLogin else { throw fail(HostError(.usage, "say what it is for: --start-at-login"), g) }
         try ConsentCLI.give(ConsentRequest(session: session), typed: session, g)
     }
@@ -120,12 +120,12 @@ struct SessionsConsentList: AsyncParsableCommand {
 }
 
 struct SessionsConsentRevoke: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (doz sessions consent revoke @mac SESSION).")
+    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (\(CommandName.current) sessions consent revoke @mac SESSION).")
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     @Argument var session: String
     func run() async throws {
-        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "doz sessions consent revoke @mac SESSION"), g) }
+        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "\(CommandName.current) sessions consent revoke @mac SESSION"), g) }
         try ConsentCLI.revoke(ConsentRequest(session: session), session, g)
     }
 }
@@ -139,7 +139,7 @@ struct BotConsent: AsyncParsableCommand {
 
 struct BotConsentGive: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "give",
-        abstract: "Give it (doz bot consent WORKSPACE/AGENT --start-at-login): only at a terminal on this Mac, its name typed.")
+        abstract: "Give it (\(CommandName.current) bot consent WORKSPACE/AGENT --start-at-login): only at a terminal on this Mac, its name typed.")
     @OptionGroup var g: GlobalOptions
     @Argument(help: "WORKSPACE/AGENT") var agent: String
     @Flag(name: .customLong("start-at-login"), help: "What the consent is for: starting at login (the only kind).") var startAtLogin = false
@@ -157,7 +157,7 @@ struct BotConsentList: AsyncParsableCommand {
 }
 
 struct BotConsentRevoke: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (doz bot consent revoke WORKSPACE/AGENT).")
+    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (\(CommandName.current) bot consent revoke WORKSPACE/AGENT).")
     @OptionGroup var g: GlobalOptions
     @Argument(help: "WORKSPACE/AGENT") var agent: String
     func run() async throws {

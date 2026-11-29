@@ -113,10 +113,10 @@ public enum LoginGeneration {
         case .dead:
             return "the login this daemon was started in has ended (macOS ended it without a restart — WindowServer quit): it and "
                 + "its agents have no DNS, user lookup or Keychain. Log in again: the login item replaces it within 15 minutes "
-                + "(doz daemon start --login-item does it now), or doz daemon restart from a Terminal in your login"
+                + "(\(CommandName.current) daemon start --login-item does it now), or \(CommandName.current) daemon restart from a Terminal in your login"
         case .background:
             return "this daemon was not started from your desktop login (ssh?) — kept agents wait for a daemon from your login; "
-                + "the login item replaces it, or doz daemon restart from a Terminal on the Mac"
+                + "the login item replaces it, or \(CommandName.current) daemon restart from a Terminal on the Mac"
         }
     }
 }
@@ -144,53 +144,87 @@ public enum StrandedProcesses {
         public var pid: Int32
         public var what: String
         public var startedAt: Date
+        /// `this-store` (this Dozable's own), `other-store` (another Dozable store's), `claude` (Claude Code's own).
+        public var whose: String
+        /// What to do about it.
+        public var todo: String
     }
 
-    /// What kind of program it is, in words (nil: not one doctor names).
-    static func what(_ p: Proc) -> String? {
+    /// The `--store PATH` a doz process was started with (nil: none given).
+    static func storeArg(_ args: [String]) -> String? {
+        guard let i = args.firstIndex(of: "--store"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    /// What kind of program it is, whose, and what to do — in words (nil: not one doctor names). `store`: this Dozable's
+    /// store; `command`: the name this Dozable is run by.
+    static func describe(_ p: Proc, store: String?, command: String) -> (what: String, whose: String, todo: String)? {
         let base = (p.path as NSString).lastPathComponent
-        if base == "doz" { return "doz " + p.args.dropFirst().prefix(2).joined(separator: " ") }
-        if base == "deckhold-mac" { return "an agent's holder (deckhold-mac)" }
+        if base == "doz" || base == "deckhold-mac" {
+            let st = storeArg(p.args)
+            let same = st != nil && store != nil && URL(fileURLWithPath: st!).standardizedFileURL.path == URL(fileURLWithPath: store!).standardizedFileURL.path
+            let prog = base == "doz" ? "doz " + p.args.dropFirst().prefix(2).joined(separator: " ") : "an agent's holder (deckhold-mac)"
+            if same {
+                let todo = p.args.dropFirst().prefix(1) == ["ui"] ? "\(command) ui stop, then \(command) ui (it starts again in this login)"
+                    : "kill \(p.pid), then \(command) daemon start"
+                return ("this Dozable's own " + prog, "this-store", todo)
+            }
+            return ("another Dozable store's " + prog + (st.map { " (store " + DisplayPath.tilde($0) + ")" } ?? ""), "other-store",
+                    "stop it with that Dozable's own command, or kill \(p.pid)")
+        }
         if base == "claude" || p.name == "claude" {
             let a = p.args.dropFirst().prefix(2).joined(separator: " ")
-            if a.hasPrefix("daemon run") { return "Claude Code's background host (claude daemon run)" }
-            if a.hasPrefix("bg-pty-host") { return "Claude Code's background session (claude bg-pty-host)" }
+            if a.hasPrefix("daemon run") { return ("Claude Code's own background host (claude daemon run)", "claude", "quit Claude Code's sessions, then kill \(p.pid)") }
+            if a.hasPrefix("bg-pty-host") { return ("Claude Code's own background session (claude bg-pty-host)", "claude", "quit it, then start it again") }
         }
         return nil
     }
 
+    static func what(_ p: Proc) -> String? { describe(p, store: nil, command: "doz")?.what }
+
     /// The stranded ones in `procs`: yours, parent launchd, named, started before `windowServerStart`.
-    public static func stranded(_ procs: [Proc], uid: uid_t, windowServerStart: Date?) -> [Found] {
+    public static func stranded(_ procs: [Proc], uid: uid_t, windowServerStart: Date?, store: String? = nil, command: String = "doz") -> [Found] {
         guard let ws = windowServerStart else { return [] }
         return procs.compactMap { p in
-            guard p.uid == uid, p.ppid == 1, p.startedAt < ws.addingTimeInterval(-1), let w = what(p) else { return nil }
-            return Found(pid: p.pid, what: w, startedAt: p.startedAt)
-        }.sorted { $0.startedAt < $1.startedAt }
+            guard p.uid == uid, p.ppid == 1, p.startedAt < ws.addingTimeInterval(-1), let d = describe(p, store: store, command: command) else { return nil }
+            return Found(pid: p.pid, what: d.what, startedAt: p.startedAt, whose: d.whose, todo: d.todo)
+        }.sorted { ($0.whose == "this-store" ? 0 : 1, $0.startedAt) < ($1.whose == "this-store" ? 0 : 1, $1.startedAt) }
     }
 
     /// The process table now (this user's, plus WindowServer's start). Guarded: nothing is looked at (`nil`).
     public static func look(environment env: [String: String] = ProcessInfo.processInfo.environment) -> (procs: [Proc], windowServer: Date?)? {
         if TestSafety.guarded(env) { return nil }
-        let n = proc_listallpids(nil, 0)
-        guard n > 0 else { return ([], nil) }
-        var pids = [pid_t](repeating: 0, count: Int(n) + 64)
-        let m = Int(pids.withUnsafeMutableBufferPointer { proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size)) })
+        return scan()
+    }
+
+    /// The scan itself (read only). Every process through `sysctl(KERN_PROC_ALL)` — `proc_pidinfo` refuses another user's
+    /// process (WindowServer runs as `_windowserver`: EPERM, which left the WindowServer start unknown and the list empty).
+    static func scan() -> (procs: [Proc], windowServer: Date?) {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+        var size = 0
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return ([], nil) }
+        size += 64 * MemoryLayout<kinfo_proc>.stride
+        var kps = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+        guard kps.withUnsafeMutableBytes({ sysctl(&mib, 4, $0.baseAddress, &size, nil, 0) }) == 0 else { return ([], nil) }
+        let n = size / MemoryLayout<kinfo_proc>.stride
         var out: [Proc] = []
         var ws: Date?
         let me = getuid()
-        for pid in pids.prefix(max(0, m)) where pid > 1 {
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { continue }
-            let start = Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1e6)
-            let name = withUnsafeBytes(of: info.pbi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        for kp in kps.prefix(n) {
+            let pid = kp.kp_proc.p_pid
+            guard pid > 1 else { continue }
+            let t = kp.kp_proc.p_starttime
+            let start = Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_usec) / 1e6)
+            let name = withUnsafeBytes(of: kp.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
             if name == "WindowServer" { ws = max(ws ?? .distantPast, start); continue }
-            guard info.pbi_uid == me, info.pbi_ppid == 1 else { continue }
+            let uid = kp.kp_eproc.e_ucred.cr_uid
+            let ppid = kp.kp_eproc.e_ppid
+            guard uid == me, ppid == 1 else { continue }
             var buf = [CChar](repeating: 0, count: 4096)
             let len = proc_pidpath(pid, &buf, UInt32(buf.count))
             let path = len > 0 ? String(decoding: buf.prefix(Int(len)).map { UInt8(bitPattern: $0) }, as: UTF8.self) : ""
-            let p = Proc(pid: pid, ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: start, name: name, path: path, args: arguments(pid))
-            if what(p) != nil { out.append(p) }
+            let p = Proc(pid: pid, ppid: ppid, uid: uid, startedAt: start, name: name, path: path, args: arguments(pid))
+            if describe(p, store: nil, command: "doz") != nil { out.append(p) }
         }
         return (out, ws)
     }
@@ -207,7 +241,7 @@ public enum StrandedProcesses {
         while i < size, buf[i] != 0 { i += 1 }          // the executable path
         while i < size, buf[i] == 0 { i += 1 }
         var args: [String] = []
-        while i < size, args.count < min(argc, 8) {
+        while i < size, args.count < min(argc, 16) {
             let start = i
             while i < size, buf[i] != 0 { i += 1 }
             args.append(String(decoding: buf[start..<i], as: UTF8.self))

@@ -25,7 +25,7 @@ import { restartSessionDialog } from '../components/session-actions-1d5ffa7455eb
 import { programName } from '../components/ws-panel-7425c5f4b8b3576a.js';
 import { workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { addWorkerLink, endWorkerItem } from '../components/worker-end-9633696897bffec8.js';
-import { consentLine, keepChip, keepLine, keepSwitch, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-de2ade7379e992f0.js';
+import { consentLine, keepChip, keepLine, keepSwitch, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-2caee39372928e93.js';
 import { openInTerminal } from './sandbox-dialogs-7e89466127669e55.js';
 
 /// An agent's state as a phase the dots and pills know.

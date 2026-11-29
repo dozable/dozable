@@ -19,7 +19,7 @@ final class KeepPolicyTests: XCTestCase {
         var t = t0
         var delays: [TimeInterval] = []
         for pid in 1...5 {
-            t = t.addingTimeInterval(1)
+            t = t.addingTimeInterval(6)
             guard case .restart(let d) = die(&k, pid: pid, at: t) else { return XCTFail("restart \(pid)") }
             delays.append(d)
             t = t.addingTimeInterval(d)
@@ -34,10 +34,10 @@ final class KeepPolicyTests: XCTestCase {
         var k = MacKeep(since: t0).startedNow(t0)
         var t = t0
         for pid in 1...5 {
-            t = t.addingTimeInterval(1)
+            t = t.addingTimeInterval(6)
             if case .restart(let d) = die(&k, pid: pid, at: t) { t = t.addingTimeInterval(d) } else { XCTFail("restart \(pid)") }
         }
-        let d = die(&k, pid: 6, at: t.addingTimeInterval(1))
+        let d = die(&k, pid: 6, at: t.addingTimeInterval(6))
         guard case .stop(let why) = d else { return XCTFail("the sixth death stops it: \(d)") }
         XCTAssertTrue(why.hasPrefix("stopped restarting after 5 restarts in "), why)
         XCTAssertEqual(k.state, "stopped-restarting")
@@ -50,7 +50,7 @@ final class KeepPolicyTests: XCTestCase {
         var k = MacKeep(since: t0).startedNow(t0)
         var t = t0
         for pid in 1...4 {
-            t = t.addingTimeInterval(1)
+            t = t.addingTimeInterval(6)
             if case .restart(let d) = die(&k, pid: pid, at: t) { t = t.addingTimeInterval(d) }
         }
         // It ran 11 minutes this time: the next delay is the first again, and the streak starts over.
@@ -146,5 +146,48 @@ final class KeepPolicyTests: XCTestCase {
         }
         XCTAssertEqual(MacSessions.keptCount(store: DozableStore(root: s1)), 1)
         XCTAssertEqual(MacSessions.keptCount(store: DozableStore(root: s2)), 0, "another store's kept agents never count here")
+    }
+
+    // MARK: 790a-fix
+
+    /// F2: the same non-zero exit twice, each within 5 s of its start — it can't start: stopped at once, with its last line.
+    func testACommandThatCannotStartStopsAtOnce() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        var (after, d) = KeepPolicy.onExit(k, pid: 1, code: 127, now: t0.addingTimeInterval(1), lastLine: "zsh: command not found: claud")
+        guard case .restart(let delay) = d else { return XCTFail("the first quick exit restarts") }
+        k = KeepPolicy.restarted(after, now: t0.addingTimeInterval(1 + delay))
+        (after, d) = KeepPolicy.onExit(k, pid: 2, code: 127, now: t0.addingTimeInterval(1 + delay + 0.5), lastLine: "zsh: command not found: claud")
+        guard case .stop(let why) = d else { return XCTFail("the second stops it: \(d)") }
+        XCTAssertTrue(why.hasPrefix("stopped: it can't start (exit 127 twice"), why)
+        XCTAssertTrue(why.contains("its last line: zsh: command not found: claud"), why)
+        XCTAssertEqual(after.lastLine, "zsh: command not found: claud")
+        XCTAssertEqual(after.state, "stopped-restarting")
+    }
+
+    func testDifferentCodesOrASlowExitAreNotCantStart() {
+        var k = MacKeep(since: t0).startedNow(t0)
+        _ = die(&k, pid: 1, at: t0.addingTimeInterval(1), code: 3)
+        let up = k.upSince!
+        let (_, d) = KeepPolicy.onExit(k, pid: 2, code: 4, now: up.addingTimeInterval(1))
+        if case .stop = d { XCTFail("another code is another failure") }
+        var k2 = MacKeep(since: t0).startedNow(t0)
+        _ = die(&k2, pid: 1, at: t0.addingTimeInterval(1), code: 3)
+        let (_, d2) = KeepPolicy.onExit(k2, pid: 2, code: 3, now: k2.upSince!.addingTimeInterval(30))
+        if case .stop = d2 { XCTFail("a run of 30 s started") }
+        var k3 = MacKeep(since: t0).startedNow(t0)
+        _ = die(&k3, pid: 1, at: t0.addingTimeInterval(1), code: 0)
+        let (_, d3) = KeepPolicy.onExit(k3, pid: 2, code: 0, now: k3.upSince!.addingTimeInterval(1))
+        if case .stop = d3 { XCTFail("exit 0 (/exit) is never can't-start") }
+    }
+
+    /// F3: a running program never shows "restarting".
+    func testTheRowOfARunningProgramIsNeverRestarting() {
+        var k = MacKeep(since: t0)
+        k.nextAt = t0
+        var row = SessionRow(SessionInfo(name: "kp", command: "x"))
+        row.ended = false
+        MacSessions.fill(&row, MacSessionRecord(argv: ["x"], workdir: "/tmp", openedAt: t0, keep: k))
+        XCTAssertEqual(row.keep?.state, "kept")
+        XCTAssertNil(row.keep?.nextAt)
     }
 }

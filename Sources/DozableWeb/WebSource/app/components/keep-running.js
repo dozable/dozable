@@ -30,7 +30,8 @@ function hhmm(iso) {
 /// The chip for a kept agent's state (null: not kept).
 export function keepChip(keep) {
   if (!keep) return null;
-  let text = (keep.state === 'waiting' && WORDS['waiting-' + keep.waiting]) || WORDS[keep.state] || 'Kept running';
+  let text = (keep.state === 'waiting' && keep.waiting === 'consent' && keep.waitingWhy && /restarting it needs your consent/.test(keep.waitingWhy)
+    ? 'Restarting needs your consent' : null) || (keep.state === 'waiting' && WORDS['waiting-' + keep.waiting]) || WORDS[keep.state] || 'Kept running';
   if (keep.state === 'restarting' && keep.nextAt) {
     const s = Math.max(0, Math.ceil((new Date(keep.nextAt) - Date.now()) / 1000));
     text = 'Restarting in ' + s + ' s';
@@ -50,6 +51,8 @@ export function keepLine(keep) {
     parts.push('restarted ' + keep.total + '×' + (last.length ? ' (' + last.join(', ') + ')' : ''));
   }
   if (keep.state === 'stopped-restarting' && keep.stoppedWhy) parts.push(keep.stoppedWhy);
+  if (keep.state === 'waiting' && keep.waitingWhy) parts.push(keep.waitingWhy);
+  if (keep.lost && keep.state !== 'stopped-restarting' && keep.state !== 'waiting') parts.push('its last restart ' + keep.lost);
   return h('div', { class: 'keep-line', 'data-keep-line': keep.state }, parts.join(' · '));
 }
 
@@ -133,4 +136,14 @@ export function oldLoginNotice(rows, o = {}) {
       + (rows.length === 1 ? 'it' : 'them') + ' to bring ' + (rows.length === 1 ? 'it' : 'them') + ' into your login.'
       + (remote ? ' Restart in this Mac’s own browser.' : ''),
     actions: acts });
+}
+
+/// 790a-fix (F1): what loose agents on this Mac need you for — they have no room, so This Mac says it: stopped restarting,
+/// or waiting for your consent. null: nothing.
+export function looseNeedsYouNotice(sessions) {
+  const rows = (sessions || []).filter((s) => !s.workspace && s.keep && (s.keep.state === 'stopped-restarting' || s.keep.state === 'waiting'));
+  if (!rows.length) return null;
+  return callout('warn', { compact: true, attrs: { 'data-needs-you': rows.map((s) => s.name).join(' ') },
+    title: rows.length === 1 ? rows[0].name + ' needs you' : rows.length + ' agents need you',
+    body: rows.map((s) => s.name + ': ' + (s.keep.state === 'waiting' ? (s.keep.waitingWhy || 'waiting for you') : (s.keep.stoppedWhy || 'stopped restarting'))).join(' · ') });
 }

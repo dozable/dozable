@@ -1809,6 +1809,9 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var health: HealthReport? = nil
     /// 790b: the sessions on this Mac still running in an older login than this daemon's (left there by a lost login).
     public var oldLoginSessions: [String]? = nil
+    /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
+    /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
+    public var needsYou: [FeedNeedsYou]? = nil
 }
 
 /// What a `chat-*` request carries.

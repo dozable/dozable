@@ -1265,7 +1265,21 @@ extension HostCore {
             }
             HostLog.line("\(MacPlace.name): session \(s): its Claude conversation is \(id)")
         }
+        await bindInboxes(session: s)
         return id
+    }
+
+    /// 790a-fix (F5): every inbox participant delivered into session `s` is bound to the conversation id THIS store recorded
+    /// for it — the chat server then finds the Claude session by that id, never by a name another store's session could
+    /// share. Nothing when no id is known yet (delivery stays by name until then).
+    func bindInboxes(session s: String) async {
+        guard !readOnly, let id = mac.records().sessions[s]?.claudeSessionID, let chat = botChat,
+              let d = try? ChatDirectory.load(ChatPaths(store: store)) else { return }
+        for p in d.participants where p.inboxSession == s && p.sessionID != id {
+            do { try await chat.bindInbox(p.name, sessionID: id) } catch {
+                note(MacPlace.name, "\(p.name)'s inbox could not be bound to session \(s)'s conversation: \(HostError.from(error).message)")
+            }
+        }
     }
 
     /// Learn a Claude Code session's conversation `seconds` after it opened (it writes its record once it starts).
@@ -1280,6 +1294,8 @@ extension HostCore {
     /// A session on this Mac turned idle after working: its conversation may have changed (`/clear`, `/resume`) — read
     /// again, at most once a minute.
     func macStatusChanged(_ s: String, from old: ProgramStatus.State?, to new: ProgramStatus.State?) {
+        // 790a-fix: whether it is mid-turn (what a restart loses) follows each change it reports; an end reports none.
+        if new == .working { keeperWorking.insert(s) } else if let new, new != .working { keeperWorking.remove(s) }
         guard old == .working, new == .idle, Date().timeIntervalSince(macLearnedAt[s] ?? .distantPast) >= 60 else { return }
         macLearnedAt[s] = Date()
         Task { await self.macLearnClaudeID(s) }

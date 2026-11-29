@@ -286,8 +286,9 @@ extension HostCore {
 
     /// The health feed: a workspace agent's program on this Mac exited with an error. 790a: a kept one's says what the keeper
     /// does — "restarting in N s" (each restart its own notice), or that it stopped restarting.
-    func feedAgentCrashed(_ n: String, agent: String, exitCode: Int32, keep: KeepPolicy.Decision? = nil) {
+    func feedAgentCrashed(_ n: String, agent: String, exitCode: Int32, keep: KeepPolicy.Decision? = nil, lost: String? = nil) {
         var text = "Its program on this Mac exited with \(exitCode)."
+        if let lost { text += " It " + lost + "." }
         var dedupe = "health.crashed:\(agent)"
         switch keep {
         case .restart(let after)?:

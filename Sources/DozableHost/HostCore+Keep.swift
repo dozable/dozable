@@ -43,20 +43,39 @@ extension HostCore {
             note(MacPlace.name, "kept agent \(s) on this Mac ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
             return KeepPolicy.Decision.none
         }
-        let (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment))
+        // F2: the last line its program left on screen (deckhold's `.final`), kept in the record and said.
+        let lastLine = mac.finalScreen(s).flatMap { Self.lastLines($0.text, 1).first }.map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
+        var (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment),
+                                           startedAt: k.upSince ?? rec.openedAt, lastLine: lastLine)
+        // What this death lost (the turn in progress, its child programs and their ports, what it scheduled in its session).
+        let lost = lostWords(s)
+        if case .restart = d { after.lost = lost }
+        // 790a-fix (consent covers the keeper): No fence + a bypass and no valid consent — never restarted by itself.
+        if case .restart = d, let why = keeperConsentRefusal(s, rec) {
+            after.nextAt = nil
+            after.waiting = "consent"
+            after.waitingWhy = why
+            await mac.updateRecord(s) { $0.keep = after }
+            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(code.map { "exit \($0)" } ?? "its holder is gone")) — \(why)")
+            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) needs your consent to restart", text: why + " · " + lost)
+            syncLoginItemForKeepers()
+            return KeepPolicy.Decision.none
+        }
         if after != k { await mac.updateRecord(s) { $0.keep = after } }
         let exit = code.map { "exit \($0)" } ?? "its holder is gone"
         switch d {
         case .none:
             return nil
         case .restart(let delay):
-            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay)) · \(lostWords(s))")
+            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay)) · \(lost)")
             metrics?.record(run: metricsRun, action: "mac session kept restart scheduled", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
                             detail: ["session": s, "exit": code.map(String.init) ?? "?", "after": Self.seconds(delay)])
             keeperSchedule(s, after: delay)
         case .stop(let why):
             note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — \(why); it stays stopped until you restart it")
             await keeperStopped(s, why: why)
+            await keeperNeedsYou(s, kind: "health.stopped-restarting", title: "\(s) stopped restarting",
+                                 text: why + " — \(CommandName.current) sessions restart @mac \(s) starts it again")
             syncLoginItemForKeepers()
         }
         return d
@@ -79,6 +98,17 @@ extension HostCore {
             await mac.updateRecord(s) { $0.keep?.nextAt = nil }
             return
         }
+        // Consent revoked during the backoff: not restarted.
+        if let why = keeperConsentRefusal(s, rec) {
+            await mac.updateRecord(s) { $0.keep?.nextAt = nil; $0.keep?.waiting = "consent"; $0.keep?.waitingWhy = why }
+            note(MacPlace.name, "kept agent \(s) on this Mac — \(why)")
+            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) needs your consent to restart", text: why)
+            return
+        }
+        // F3: the restart is under way — no longer "restarting in 0 s" while it starts.
+        await mac.updateRecord(s) { $0.keep?.nextAt = nil }
+        // The new run starts now (not after the open's 2 s "exited at once" look): F2 measures from here.
+        let runStart = Date()
         var failure: String?
         do {
             try await HostCore.$keeperRestarting.withValue(true) {
@@ -88,12 +118,18 @@ extension HostCore {
             failure = HostError.from(error).message
         }
         let now = Date()
-        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.restarted($0, now: now) } }
+        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.restarted($0, now: runStart) } }
         let total = mac.records().sessions[s]?.keep?.total ?? 0
         if let failure {
             note(MacPlace.name, "kept agent \(s) on this Mac: the restart failed (\(failure.split(separator: "\n").first ?? ""))")
         } else {
-            note(MacPlace.name, "kept agent \(s) on this Mac restarted (\(total)× since kept)")
+            let lost = mac.records().sessions[s]?.keep?.lost
+            note(MacPlace.name, "kept agent \(s) on this Mac restarted (\(total)× since kept)" + (lost.map { " · " + $0 } ?? ""))
+            // A loose agent has no room: the owner hears of it (Needs you, daemon status).
+            if k.workspace == nil {
+                await keeperNeedsYou(s, kind: "health.restarted", title: "\(s) was restarted", text: "It is kept running and died; it was restarted"
+                                     + (lost.map { " — " + $0 } ?? "") + ".")
+            }
             metrics?.record(run: metricsRun, action: "mac session kept restart", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
                             detail: ["session": s, "total": String(total)])
         }
@@ -145,6 +181,53 @@ extension HostCore {
         (try? workspaces.read(n))?.agents.last { $0.place.mac == true && $0.place.session == s && $0.endedAt == nil }?.name
     }
 
+    // MARK: consent and the owner
+
+    /// Why the keeper may not restart session `s` by itself (nil: it may): No fence, its command bypasses its permissions,
+    /// and no valid standing consent — it comes back only once you consent (790a-fix; the owner's ruling: consent covers
+    /// every automatic start, the keeper's and the login's).
+    func keeperConsentRefusal(_ s: String, _ rec: MacSessionRecord) -> String? {
+        StartConsent.keeperRefusal(StartConsent.read(store), subject: consentSubject(session: s), argv: rec.argv, workdir: rec.workdir,
+                                   fenced: rec.fence != nil, command: CommandName.current)
+    }
+
+    /// The command that gives `subject` its consent.
+    nonisolated func consentCommand(_ subject: String) -> String { StartConsent.agreeCommand(subject, command: CommandName.current) }
+
+    /// An owner-level notice about kept session `s` (790a-fix F1): a loose agent has no room, so it goes to this Mac's own
+    /// Needs you (`HostStatus.needsYou`, kept a day, read by `daemon status` and the menu bar); a workspace's agent's goes to
+    /// its room's health feed too. Dozable has no macOS notification of its own: this is the owner's channel.
+    func keeperNeedsYou(_ s: String, kind: String, title: String, text: String) async {
+        let item = FeedNeedsYou(at: Date(), feed: "health", kind: kind, title: title, text: text, source: "this Mac · " + s)
+        feedNeedsYou[MacPlace.name] = Array(((feedNeedsYou[MacPlace.name] ?? []) + [item]).suffix(20))
+        guard let w = mac.records().sessions[s]?.keep?.workspace, let name = workspaceAgentName(w, session: s), kind == "health.waiting-consent" else { return }
+        let notice = ChatNotice(kind: kind, severity: "critical", subject: ChatNoticeSubject(type: "identity", name: name),
+                                source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
+                                action: ChatNoticeAction(label: "See", command: "doz", args: ["workspace", "state", w]),
+                                dedupe: "\(kind):\(name):" + chatNewID(), title: title)
+        _ = try? await postFeedNotice(w, feed: "health", notice: notice)
+    }
+
+    /// This Mac's own Needs you now: the notices of the last day, and every kept agent that waits for you or stopped
+    /// restarting (from the records, so a daemon's restart keeps them).
+    func macNeedsYouNow() -> [FeedNeedsYou] {
+        let cut = Date().addingTimeInterval(-FeedNeedsYou.keptFor)
+        var out = (feedNeedsYou[MacPlace.name] ?? []).filter { $0.at > cut }
+        feedNeedsYou[MacPlace.name] = out.isEmpty ? nil : out
+        for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key }) {
+            guard let k = rec.keep, k.endedByYou == nil else { continue }
+            let src = "this Mac · " + s
+            if k.stoppedAt != nil, !out.contains(where: { $0.source == src && $0.kind == "health.stopped-restarting" }) {
+                out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(s) stopped restarting",
+                                        text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src))
+            } else if k.waiting == "consent", !out.contains(where: { $0.source == src && $0.kind == "health.waiting-consent" }) {
+                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "health.waiting-consent", title: "\(s) needs your consent to restart",
+                                        text: k.waitingWhy ?? "it needs your consent", source: src))
+            }
+        }
+        return out.sorted { $0.at > $1.at }
+    }
+
     // MARK: stopped restarting
 
     /// It stopped restarting: said in its workspace's room as a notice and Dozable's own Ask (Restart again / Leave it stopped).
@@ -168,7 +251,7 @@ extension HostCore {
                 await mac.updateRecord(s) { $0.keep?.askID = id; $0.keep?.askRoom = room }
             }
         } catch {
-            note(nil, "workspace \(n): the Ask for \(name) was not posted (\(HostError.from(error).message)) — doz sessions restart @mac \(s) restarts it")
+            note(nil, "workspace \(n): the Ask for \(name) was not posted (\(HostError.from(error).message)) — \(CommandName.current) sessions restart @mac \(s) restarts it")
         }
     }
 
@@ -305,7 +388,7 @@ extension HostCore {
 
     func macKeep(_ r: HostRequest) async throws -> SessionKept {
         guard !readOnly else { throw HostError(.unavailable, "session-keep needs the daemon") }
-        guard let s = r.session else { throw HostError(.invalid, "which session? doz sessions keep @mac SESSION") }
+        guard let s = r.session else { throw HostError(.invalid, "which session? \(CommandName.current) sessions keep @mac SESSION") }
         try MacPlace.validateSessionName(s)
         guard let want = r.keep else { throw HostError(.invalid, "keep or unkeep?") }
         // A workspace's agent: its identity's policy (as doz workspace edit W --keep-agent NAME), then its session's record.
@@ -321,7 +404,7 @@ extension HostCore {
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         guard let rec = mac.records().sessions[s] else {
-            throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (doz sessions @mac) — doz run @mac --keep --session \(s) -- CMD")
+            throw HostError(.notFound, "no session \(s) on this Mac was opened by doz (\(CommandName.current) sessions @mac) — \(CommandName.current) run @mac --keep --session \(s) -- CMD")
         }
         let running = await mac.isRunning(s)
         var notice: String?
@@ -339,7 +422,7 @@ extension HostCore {
                     r.keep = k
                 }
             }
-            if !running { notice = "it is not running: doz sessions restart @mac \(s) starts it (it is kept from then on)" }
+            if !running { notice = "it is not running: \(CommandName.current) sessions restart @mac \(s) starts it (it is kept from then on)" }
             note(MacPlace.name, "session \(s) on this Mac is kept running")
         } else {
             await mac.updateRecord(s) { $0.keep = nil }
@@ -359,7 +442,7 @@ extension HostCore {
         for (names, on) in [(keep, true), (unkeep, false)] {
             for name in names {
                 guard let i = r.agents.lastIndex(where: { $0.name == name && $0.endedAt == nil }) else {
-                    throw HostError(.notFound, "\(r.name) has no agent \(name) (doz worker ls \(r.name))")
+                    throw HostError(.notFound, "\(r.name) has no agent \(name) (\(CommandName.current) worker ls \(r.name))")
                 }
                 if on, r.agents[i].place.mac != true {
                     throw HostError(.notImplemented, "\(name) runs in a Sandbox: keeping a Sandbox agent running comes in a later version — only an agent on this Mac is kept")

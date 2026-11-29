@@ -295,7 +295,8 @@ struct Doctor: AsyncParsableCommand {
         // 790b: the live login — the daemon's (dead, or not a desktop login, with what to do), sessions left in an older login,
         // and what still runs from an older login (Dozable's own programs and Claude Code's background host; read only).
         out += Self.liveLoginChecks(daemon: daemonStatus, mine: LoginGeneration.state().0,
-                                    stranded: StrandedProcesses.look().map { StrandedProcesses.stranded($0.procs, uid: getuid(), windowServerStart: $0.windowServer) })
+                                    stranded: StrandedProcesses.look().map { StrandedProcesses.stranded($0.procs, uid: getuid(), windowServerStart: $0.windowServer,
+                                                                                                         store: store.root.path, command: CommandName.current) })
         // The chat server the daemon runs (read only: the setting, the supervisor's record, the server's own status).
         out.append(chatDoctorCheck(store))
         out += chatRemoteDoctorChecks(store)
@@ -462,10 +463,10 @@ struct Doctor: AsyncParsableCommand {
                                        : "no daemon runs; this command runs \(mine == .dead ? "in a login that has ended — open a new Terminal after logging in again" : "outside your desktop login (ssh?)")"))
         }
         if let stranded, !stranded.isEmpty {
-            let list = stranded.prefix(8).map { "pid \($0.pid) \($0.what) (since \(f.string(from: $0.startedAt)))" }.joined(separator: "; ")
+            let list = stranded.prefix(8).map { "pid \($0.pid), \($0.what), since \(f.string(from: $0.startedAt)) — \($0.todo)" }.joined(separator: "; ")
             out.append(DoctorCheck(check: "older login", status: .warn,
-                                   detail: "still running from a login that has ended: \(list)" + (stranded.count > 8 ? " and \(stranded.count - 8) more" : "")
-                                       + " — they have no DNS, user lookup or Keychain; quit them and start them again from this login"))
+                                   detail: "still running from a login that has ended (no DNS, user lookup or Keychain): \(list)"
+                                       + (stranded.count > 8 ? "; and \(stranded.count - 8) more" : "")))
         }
         return out
     }

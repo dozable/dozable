@@ -6,7 +6,7 @@ import DozableHost
 /// 790a: a session on this Mac kept running (restarted when it dies), or no longer.
 struct SessionsKeep: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "keep",
-        abstract: "Keep a session on this Mac running: Dozable restarts its program when it exits or dies, never when it is quiet (doz sessions keep @mac SESSION).",
+        abstract: "Keep a session on this Mac running: Dozable restarts its program when it exits or dies, never when it is quiet (\(CommandName.current) sessions keep @mac SESSION).",
         discussion: """
             Any exit restarts it — quitting the program included — after 2 s, then 10 s, 60 s and 300 s for quick deaths in a \
             row (a run of 10 minutes starts the count again). After 5 restarts without such a run it stops restarting and says \
@@ -21,7 +21,7 @@ struct SessionsKeep: AsyncParsableCommand {
 
     static func send(_ name: String, _ session: String, keep: Bool, _ g: GlobalOptions) throws {
         guard MacPlace.isPlace(name) else {
-            throw fail(HostError(.usage, "only a session on this Mac is kept running in this version — doz sessions \(keep ? "keep" : "unkeep") @mac SESSION"), g)
+            throw fail(HostError(.usage, "only a session on this Mac is kept running in this version — \(CommandName.current) sessions \(keep ? "keep" : "unkeep") @mac SESSION"), g)
         }
         var r = HostRequest(.sessionKeep, name: name)
         r.session = session
@@ -37,7 +37,7 @@ struct SessionsKeep: AsyncParsableCommand {
 
 struct SessionsUnkeep: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "unkeep",
-        abstract: "Stop keeping a session on this Mac running: its program goes on, and is not restarted when it ends (doz sessions unkeep @mac SESSION).")
+        abstract: "Stop keeping a session on this Mac running: its program goes on, and is not restarted when it ends (\(CommandName.current) sessions unkeep @mac SESSION).")
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     @Argument var session: String

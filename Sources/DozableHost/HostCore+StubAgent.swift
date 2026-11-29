@@ -47,7 +47,7 @@ extension HostCore {
             try? workspaces.append(rec.name, e)
             note(nil, "workspace \(rec.name): \(a.name) crashed: exit \(code)")
             // FEEDS: the health feed tells whoever can act (the manager, else the owner).
-            feedAgentCrashed(rec.name, agent: a.name, exitCode: code, keep: kept)
+            feedAgentCrashed(rec.name, agent: a.name, exitCode: code, keep: kept, lost: mac.records().sessions[session]?.keep?.lost)
             return
         }
     }

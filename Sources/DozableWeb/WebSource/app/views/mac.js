@@ -31,7 +31,7 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities.js';
 import { openMacWizard } from './mac-wizard.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame.js';
 import { moreMenu } from '../components/menus.js';
-import { consentLine, keepChip, keepLine, keepSwitch, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running.js';
+import { consentLine, keepChip, keepLine, keepSwitch, looseNeedsYouNotice, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace.js';
 import { networkPanel } from './sandbox-network.js';
 import { canDoHash, placeHash } from '../core/routes.js';
@@ -141,7 +141,7 @@ function render() {
     mac.status.textContent = '';
     return;
   }
-  mac.oldLogin.replaceChildren(...[oldLoginNotice(mac.sessions.filter((s) => s.oldLogin && s.state === 'running')
+  mac.oldLogin.replaceChildren(...[looseNeedsYouNotice(mac.sessions), oldLoginNotice(mac.sessions.filter((s) => s.oldLogin && s.state === 'running')
     .map((s) => ({ name: s.name, session: s.name })), { onDone: () => macRefresh(true) })].filter(Boolean));
   const want = mac.sessions.slice().sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || a.name.localeCompare(b.name));
   const keep = new Set(want.map((s) => s.name));
