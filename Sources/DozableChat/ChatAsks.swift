@@ -360,7 +360,7 @@ extension ChatServerCore {
     /// A Claude session on this Mac sees no receipt for what it sends: why its /decide or /withdraw was refused goes to its
     /// inbox, to it alone. Nothing of a refusal is written into the room.
     func tellRefused(_ sender: String, _ cmd: String, _ rc: ChatReceipt) {
-        guard rc.state == "refused", let p = participant(sender), p.deliver == "inbox-socket", let s = claudeSession(p.session) else { return }
+        guard rc.state == "refused", let p = participant(sender), p.deliver == "inbox-socket", let s = claudeSession(p) else { return }
         note(s, "Your \(cmd) was refused, and nothing was written in the room: \(rc.detail)")
     }
 
@@ -548,10 +548,10 @@ extension ChatServerCore {
             }
         case "inbox-socket":
             let line = "[room \(room) · ask \(Self.short(m.msgID)) · \(a.state)] \(text)"
-            let (session, id, to) = (p.session, m.msgID, p.name)
+            let (target, id, to) = (p, m.msgID, p.name)
             background {
                 do {
-                    guard let s = self.claudeSession(session) else { throw ChatStoreError(description: Self.noSession) }
+                    guard let s = self.claudeSession(target) else { throw ChatStoreError(description: Self.noSession) }
                     try Self.writeInbox(s, msgID: chatNewID(), text: line)
                 } catch { self.log("chat: ask outcome \(id) to \(to): \(error)") }
             }
