@@ -27,10 +27,12 @@ agents:
     keep: { at_login: true }
     folders: [app, notes]
     home: true
+    directs: [builder, reviewer]
   builder: { kind: claude-code, prompt: Build it., where: lab }
   reviewer: { kind: claude-code, prompt: Review the diff., where: scratch, lives: run }
 schedules:
   morning: { to: keeper, every: 1d, prompt: "Post the morning summary.", quiet: "20:00-06:00" }
+  review-loop: { to: keeper, at: ":04,:19,:34,:49", prompt_file: loop.md, quiet: "20:00-06:00", zone: Australia/Sydney }
 chat:
   rooms:
     team: { main: true, members: [owner, manager, keeper, builder] }

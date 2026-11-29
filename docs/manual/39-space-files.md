@@ -163,10 +163,16 @@ schedules:
 - **The dependency rule:** nothing that lives with the workspace may need something that lives with the run — an agent
   `where:` a place that lives with the run, a room whose members include an agent that lives with the run → 65 with the
   fix. The reverse is fine (a run's reviewer in the workspace's place).
-- **`restart: always`** restarts an agent on any exit; **`keep:`** (`{ at_login: true }`) is first-class.
+- **`restart: always`** restarts an agent on any exit, `/exit` included; **`restart: on-failure`** only when it fails
+  (never after exit 0). **`keep:`** (`{ at_login: true }`) is first-class. A kept agent with No fence that bypasses
+  its permissions is restarted only with your consent: the plan says so per agent, with the command.
+- **`directs: [NAME…]`** on an agent names the helpers it directs (agents of the file; not itself; never in a circle).
+  Recorded; directing comes in a later version.
 - **`brief.criteria`**: `[{ id, text, check? }]`. A `check:` is a command, so the plan lists it as a risk (runs-commands).
-- Recorded and named in the plan, applied in a later version: `schedules:` (`{NAME: {to: AGENT, every: 15m|2h|1d,
-  prompt | prompt_file, quiet?: "HH:MM-HH:MM"}}`), an agent's `folders: [NAME…]` and `home: true`,
+- Recorded and named in the plan, applied in a later version: `schedules:` (`{NAME: {to: AGENT, every: 15m|2h|1d` or
+  `at: ":04,:19,:34,:49"` (minutes past each hour) or `"09:00,17:30"` (times of day) — one of the two —, `prompt |
+  prompt_file, quiet?: "HH:MM-HH:MM", zone?: Australia/Sydney}}`; times and quiet hours are in `zone`, else this Mac's,
+  and the plan names it), an agent's `folders: [NAME…]` and `home: true`,
   `agent_defaults.instructions`, the criteria.
 - **Moving a file to 3.2** (`doz workspace doc W --write` does it): `x-dozable.lifetime: standing` → `lives: workspace`,
   `runs` (or none) → `lives: run`; a resource's `x-dozable.lifetime: run` → `lives: run`; each `persist:` entry that names

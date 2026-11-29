@@ -247,7 +247,8 @@ public enum SpaceUp {
 
         // The owner: the person deciding must be this Mac's owner.
         if let o = f.owner, o != i.owner {
-            refuse("owner: \(i.owner) is not this Mac's owner — the chat server knows you as \(o)", .invalid)
+            // 791d-fix (G5): say exactly what to write, and where the name comes from.
+            refuse("owner: \(i.owner) is not this Mac's owner: write owner: \(o) — your name in chat on this Mac (given when chat was turned on, \(CommandName.current) chat on --name NAME; a space file's owner is that name, not your display name)", .invalid)
         } else if f.owner == nil {
             p.notes.append("owner: \(i.owner) — chat has no one yet, so it is not checked")
         }
@@ -488,7 +489,21 @@ public enum SpaceUp {
             let bypass = a.permissions?.value == "bypass"
             if bypass { w.permissionMode = "bypass" }
             var text = "start \(a.name) " + whereText
-            if w.keep == true { text += ", kept running (restarted when it dies)" }
+            if w.keep == true {
+                // 791d-fix (G1): on-failure restarts it when it fails (not after /exit); always, whenever it exits.
+                text += a.restart == "on-failure" ? ", kept running (restarted when it fails, not after it exits by itself)"
+                    : ", kept running (restarted whenever it exits)"
+                // G4: No fence and bypassed permissions — the keeper restarts it only with your standing consent.
+                if iso == "unfenced" {
+                    let session = WorkerLaunch.placeName(workspace: i.space, name: a.name)
+                    let consent = StartConsent.agreeCommand(MacPlace.name + "/" + session, command: CommandName.current)
+                    if bypass || a.bypassFromSettings == true {
+                        text += " once you give consent (\(consent))"
+                    } else {
+                        text += "; if it runs with bypass permissions, it needs your consent (\(consent))"
+                    }
+                }
+            }
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
             if let m = a.memory { text += "; its memory persisted (\(m.source)): it continues its conversation" }
             let entry = rec?.agents.last { $0.name == a.name && $0.isWorker && $0.endedAt == nil }

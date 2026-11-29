@@ -51,6 +51,11 @@ public struct MacKeep: Codable, Equatable, Sendable {
     public var lastLine: String?
     /// 790a-fix: what its last automatic restart lost, in words, and when.
     public var lost: String?
+    /// 791d-fix (G1): when it restarts — `on-failure` (not after exit 0: `/exit` ends it) or `always` (any exit). nil:
+    /// `always` (every keep before, `doz sessions keep`).
+    public var restart: String?
+    /// 791d-fix (G1): it ended with exit 0 under `restart: on-failure` — left ended, not restarted, until a person starts it.
+    public var exitedCleanly: Date?
 
     public init(since: Date = Date(), workspace: String? = nil, atLogin: Bool? = nil) {
         self.since = since
@@ -66,12 +71,13 @@ public struct MacKeep: Codable, Equatable, Sendable {
     }
 
     /// It counts as kept now: it keeps the daemon up and is restarted when it dies.
-    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil }
+    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil && exitedCleanly == nil }
 
     /// Its state in a word: `running`, `restarting`, `stopped-restarting`, `waiting` or `ended-by-you` (`running` is
     /// "kept"; the caller knows whether its program runs).
     public var state: String {
         if endedByYou != nil { return "ended-by-you" }
+        if exitedCleanly != nil { return "exited" }
         if stoppedAt != nil { return "stopped-restarting" }
         if waiting != nil { return "waiting" }
         if nextAt != nil { return "restarting" }
@@ -131,6 +137,7 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
             default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
             }
         case "ended-by-you": t = "kept · ended by you (not restarted until you start it)"
+        case "exited": t = "kept · it exited (exit 0) — restarted only when it fails; start it to run it again"
         default: t = "kept"
         }
         if total > 0, state != "stopped-restarting" {
@@ -145,7 +152,8 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
     }
 }
 
-/// The restart policy, pure (790a; KeepPolicyTests). On death only — any exit, `/exit` (exit 0) included; never on silence.
+/// The restart policy, pure (790a; KeepPolicyTests). On death only — any exit, `/exit` (exit 0) included (`restart: always`;
+/// 791d-fix: `on-failure` leaves an exit 0 ended); never on silence.
 /// Backoff 2 s, 10 s, 60 s, then 300 s for each restart of a streak; a run longer than 10 minutes ends the streak. A streak's
 /// sixth death (five automatic restarts, none of whose runs lasted 10 minutes) stops it: "stopped restarting". You ending it
 /// is never a death; your restart clears everything and is not counted.
@@ -196,6 +204,11 @@ public enum KeepPolicy {
             return (k, .stop(why: why))
         }
         k.quickExit = quick
+        // G1: `restart: on-failure` — exit 0 (`/exit`) is no failure: it stays ended.
+        if k.restart == "on-failure", code == 0 {
+            k.exitedCleanly = now
+            return (k, .none)
+        }
         // A long run ends the streak.
         if let up = k.upSince, now.timeIntervalSince(up) >= resetAfter { k.restarts = [] }
         let streak = k.restarts ?? []
@@ -234,6 +247,7 @@ public enum KeepPolicy {
         k.waitingWhy = nil
         k.quickExit = nil
         k.endedByYou = nil
+        k.exitedCleanly = nil
         k.nextAt = nil
         k.askID = nil
         k.askRoom = nil

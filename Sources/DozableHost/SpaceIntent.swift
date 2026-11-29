@@ -50,6 +50,9 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         public var keep: Bool? = nil
         /// 790a: `x-dozable.keep.at_login` (790b's; recorded only).
         public var keepAtLogin: Bool? = nil
+        /// 791d-fix (G4): Claude's own settings for its folder say bypass (`ClaudePermissionMode`, read where the plan is
+        /// made; nil: not known or not bypass). Optional (an older plan decodes).
+        public var bypassFromSettings: Bool? = nil
         /// 774: where it runs — a place's name (x-dozable.places, a sandbox's), or `mac`. Optional (an older plan decodes).
         public var place: String? = nil
         /// 774: its own network as written (an agent of a fenced place: it narrows its own fence's). Optional.
@@ -256,7 +259,10 @@ extension SpaceIntent {
                 } else {
                     x.keep = true
                     x.keepAtLogin = SpaceDoc.bool(SpaceDoc.member(keepMap, "at_login"))
-                    if x.keepAtLogin == true { i.notes.append("agent \(a.name): \(SpaceDozable.isV32(doc) ? "keep.at_login" : "x-dozable.keep.at_login") is recorded; starting at login comes in a later version") }
+                    // 791d-fix: every kept agent on this Mac starts again at login when the daemon does (790b) — said, not "later".
+                    if x.keepAtLogin == true {
+                        i.notes.append("agent \(a.name): \(SpaceDozable.isV32(doc) ? "keep.at_login" : "x-dozable.keep.at_login") — it starts again at login when the daemon does, as every kept agent does (daemon login-item on)")
+                    }
                 }
             }
             if let sb = a.sandbox {
@@ -302,6 +308,13 @@ extension SpaceIntent {
                 i.requests.append(Request(agent: a.name, role: SpaceDoc.string(SpaceDoc.member(r, "role")), grants: SpaceDoc.strings(SpaceDoc.member(r, "grants")),
                                           reason: SpaceDoc.string(SpaceDoc.member(r, "reason")) ?? "", source: src(p + "/requests")))
             }
+            // 791d-fix (G4): a kept No-fence agent — its Claude settings for its folder (read only, as 790c reads them; a guarded
+            // run only through its seam) may say bypass, which needs your consent before the keeper restarts it.
+            if x.keep == true, x.isolation?.value == "unfenced",
+               let path = (x.folder.flatMap { f in i.folders.first { $0.name == f } } ?? i.folders.first(where: { $0.path != nil }))?.path,
+               ClaudePermissionMode.settingsMode(workdir: (path as NSString).expandingTildeInPath, configDir: ClaudePermissionMode.configDir(ProcessInfo.processInfo.environment)) == "bypassPermissions" {
+                x.bypassFromSettings = true
+            }
             i.agents.append(x)
         }
 
@@ -338,7 +351,17 @@ extension SpaceIntent {
         // 791d: space/3.2 keys this version reads and records but does not yet apply — each named, never silently.
         if SpaceDozable.isV32(doc) {
             for s in SpaceDoc.members(SpaceDoc.member(doc, "schedules")) where !s.key.hasPrefix("x-") {
-                i.notes.append("schedule \(s.key): schedules are recorded; sending them comes in a later version")
+                // G3: its times and quiet hours in their zone (as written, else this Mac's).
+                let zone = SpaceDoc.string(SpaceDoc.member(s.value, "zone")) ?? TimeZone.current.identifier
+                var when = SpaceDoc.string(SpaceDoc.member(s.value, "every")).map { "every \($0)" } ?? SpaceDoc.string(SpaceDoc.member(s.value, "at")).map { "at \($0)" } ?? ""
+                if let q = SpaceDoc.string(SpaceDoc.member(s.value, "quiet")) { when += ", quiet \(q.replacingOccurrences(of: "-", with: "–"))" }
+                when += " \(zone)"
+                let to = SpaceDoc.string(SpaceDoc.member(s.value, "to")) ?? "?"
+                i.notes.append("schedule \(s.key): to \(to), \(when) — schedules are recorded; sending them comes in a later version")
+            }
+            for a in model.agents where a.external == nil {
+                guard let d = SpaceDoc.member(a.def, "directs") else { continue }
+                i.notes.append("agent \(a.name): directs \(SpaceDoc.strings(d).joined(separator: ", ")) — recorded; directing comes in a later version")
             }
             for a in model.agents where a.external == nil {
                 if SpaceDoc.member(a.def, "folders") != nil { i.notes.append("agent \(a.name): folders: is recorded; its own clones come in a later version") }

@@ -492,7 +492,9 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
 public struct AgentKeep: Codable, Equatable, Sendable {
     /// 790b (held: `x-dozable.keep.at_login`): it starts at login too. Recorded only in this version.
     public var atLogin: Bool?
-    public init(atLogin: Bool? = nil) { self.atLogin = atLogin }
+    /// 791d-fix (G1): `on-failure` or `always` (nil: always — a `--keep`, `doz workspace edit --keep-agent`).
+    public var restart: String?
+    public init(atLogin: Bool? = nil, restart: String? = nil) { self.atLogin = atLogin; self.restart = restart }
 }
 
 /// 776: the record's two halves of an agent, as `workspace.json` holds them since identities and sessions were split

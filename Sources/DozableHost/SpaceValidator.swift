@@ -858,6 +858,30 @@ public enum SpaceValidator {
                         "write lives: run on room \"\(r.key)\" (a fresh room each run), or remove lives: run from agent \"\(m)\"")
                 }
             }
+            // G7: `directs:` names agents of this file, never itself, and no one directs in a circle.
+            var directs: [String: [String]] = [:]
+            for a in agents {
+                let names = SpaceDoc.strings(SpaceDoc.member(a.value, "directs"))
+                for (k, n) in names.enumerated() {
+                    if n == a.key { err("/agents/\(a.key)/directs/\(k)", "agent \"\(a.key)\" can't direct itself"); continue }
+                    if agentOwner[n] == nil { err("/agents/\(a.key)/directs/\(k)", "agent \"\(a.key)\" directs no agent \"\(n)\"" + dym(n, Array(agentOwner.keys)), "name an agent of agents:") }
+                }
+                if !names.isEmpty { directs[a.key] = names.filter { $0 != a.key } }
+            }
+            for start in directs.keys.sorted() {
+                // A walk from each: back to the start is a circle (reported once, at its first name in file order).
+                var path = [start], seen: Set<String> = [start]
+                func walk(_ n: String) -> [String]? {
+                    for next in directs[n] ?? [] {
+                        if next == start { return path + [start] }
+                        if seen.insert(next).inserted { path.append(next); if let c = walk(next) { return c }; path.removeLast() }
+                    }
+                    return nil
+                }
+                if let circle = walk(start), circle.dropLast().min() == start {
+                    err("/agents/\(start)/directs", "directs goes in a circle: " + circle.joined(separator: " → "), "an agent directs helpers below it, never one above")
+                }
+            }
             // A schedule prompts an agent of this space.
             for s in SpaceDoc.members(SpaceDoc.member(raw, "schedules")) where !s.key.hasPrefix("x-") {
                 if let to = SpaceDoc.string(SpaceDoc.member(s.value, "to")), agentOwner[to] == nil {

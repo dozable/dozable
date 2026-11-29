@@ -65,6 +65,25 @@ final class KeepPolicyTests: XCTestCase {
         XCTAssertEqual(KeepPolicy.onExit(k, pid: 1, code: 0, now: t0).1, .restart(after: 2), "/exit restarts it")
     }
 
+    /// 791d-fix (G1): `restart: on-failure` leaves an exit 0 (`/exit`) ended; a failure restarts it; `always` restarts any.
+    func testOnFailureLeavesExitZeroEndedAndAlwaysDoesNot() {
+        var f = MacKeep(since: t0).startedNow(t0)
+        f.restart = "on-failure"
+        let t = t0.addingTimeInterval(700)
+        let (after, d) = KeepPolicy.onExit(f, pid: 1, code: 0, now: t)
+        XCTAssertEqual(d, .none)
+        XCTAssertEqual(after.exitedCleanly, t)
+        XCTAssertEqual(after.state, "exited")
+        XCTAssertFalse(after.active, "an ended on-failure agent keeps nothing up")
+        XCTAssertTrue(MacKeepRow(after).words().contains("restarted only when it fails"))
+        XCTAssertEqual(KeepPolicy.startedByPerson(after, now: t).exitedCleanly, nil, "your start runs it again")
+        guard case .restart = KeepPolicy.onExit(f, pid: 1, code: 1, now: t).1 else { return XCTFail("a failure restarts it") }
+        guard case .restart = KeepPolicy.onExit(f, pid: 1, code: nil, now: t).1 else { return XCTFail("a holder gone is a failure") }
+        var a = MacKeep(since: t0).startedNow(t0)
+        a.restart = "always"
+        guard case .restart = KeepPolicy.onExit(a, pid: 1, code: 0, now: t).1 else { return XCTFail("always restarts exit 0") }
+    }
+
     func testOneExitIsHandledOnce() {
         let k = MacKeep(since: t0)
         let (after, d) = KeepPolicy.onExit(k, pid: 42, code: 1, now: t0)

@@ -400,13 +400,14 @@ extension HostCore {
                     let running = await mac.isRunning(s)
                     await mac.updateRecord(s) { r in
                         var k = MacKeep(since: Date(), workspace: w.workspace, atLogin: w.keep.atLogin)
+                        k.restart = w.keep.restart
                         k.upSince = running ? r.openedAt : nil
                         k.handledPid = running ? nil : r.pid
                         r.keep = k
                     }
                     changed = true
-                } else if rec.keep?.workspace != w.workspace || rec.keep?.atLogin != w.keep.atLogin {
-                    await mac.updateRecord(s) { $0.keep?.workspace = w.workspace; $0.keep?.atLogin = w.keep.atLogin }
+                } else if rec.keep?.workspace != w.workspace || rec.keep?.atLogin != w.keep.atLogin || rec.keep?.restart != w.keep.restart {
+                    await mac.updateRecord(s) { $0.keep?.workspace = w.workspace; $0.keep?.atLogin = w.keep.atLogin; $0.keep?.restart = w.keep.restart }
                 }
             } else if rec.keep?.workspace != nil {
                 await mac.updateRecord(s) { $0.keep = nil }

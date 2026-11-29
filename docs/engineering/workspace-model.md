@@ -541,9 +541,9 @@ takes):
 
 | where | first-class in 3.2 (beyond 3.1) |
 |---|---|
-| top level | `lives: workspace\|run` (the default; none: `workspace`), `places: {NAME: {…, lives?}}` (was `x-dozable.places`), `schedules: {NAME: {to, every, prompt\|prompt_file, quiet?}}` |
+| top level | `lives: workspace\|run` (the default; none: `workspace`), `places: {NAME: {…, lives?}}` (was `x-dozable.places`), `schedules: {NAME: {to, every\|at, prompt\|prompt_file, quiet?, zone?}}` (791d-fix: `at: ":MM,…"` or `"HH:MM,…"`, one of every/at; `zone` an IANA name, else the Mac's) |
 | a folder, a room, a sandbox, a place | `lives:` |
-| an agent | `lives:`, `keep: {at_login?}` (was `x-dozable.keep`), `folders: [NAME…]`, `home: true`; `restart:` takes `always` |
+| an agent | `lives:`, `keep: {at_login?}` (was `x-dozable.keep`), `folders: [NAME…]`, `home: true`, `directs: [NAME…]` (791d-fix: agents of the file, not itself, no circle; recorded); `restart:` takes `always` |
 | `agent_defaults` | `instructions: [TEXT…]` |
 | `brief` | `criteria: [{id, text, check?}]` (ids unique; a `check` is a risk, `brief.criteria.ID.check (runs-commands)`) |
 
@@ -567,7 +567,9 @@ Rules (`Schema.dozValue`/`schedules`/`briefMap`; `Rules.v32` in `SpaceValidator`
 - A schedule's `to` names an agent of `agents:`; `every` is `Ns|Nm|Nh|Nd`, at least 1m; one of `prompt`/`prompt_file`;
   `quiet` `HH:MM-HH:MM`. An agent's `folders:` name folders of `folders:`.
 - Recorded and named in the plan's notes, applied by a later step (791e–h): schedules, `folders:`, `home:`,
-  `instructions`, the criteria. `restart: always` keeps an agent as `on-failure` does today.
+  `instructions`, the criteria, `directs`. 791d-fix (G1): the keeper honours the difference — `AgentKeep.restart` /
+  `MacKeep.restart`: `on-failure` leaves an exit 0 ended (`MacKeep.exitedCleanly`, state `exited`, not active) until a
+  person starts it; `always` (and nil: every `--keep`) restarts any exit.
 
 **Migration** (`SpaceDozable.lift32`, what `doc` writes): `x-dozable.lifetime: standing` → `lives: workspace`, `runs` or
 none → `lives: run`; a resource's `x-dozable.lifetime: run` → `lives: run` (dropped where the top already says run); each

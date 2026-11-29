@@ -45,12 +45,45 @@ final class Space32Tests: XCTestCase {
         XCTAssertEqual(keeper.keepAtLogin, true, "keep: is first-class")
         XCTAssertTrue(i.risks.contains { $0.setting == "brief.criteria.ci-green.check (runs-commands)" }, "\(i.risks)")
         XCTAssertFalse(i.risks.contains { $0.setting.contains("criteria.notes") }, "a criterion with no check runs nothing")
-        for said in ["schedule morning: schedules are recorded", "agent keeper: folders: is recorded", "agent keeper: home: is recorded",
+        XCTAssertTrue(i.notes.contains("schedule review-loop: to keeper, at :04,:19,:34,:49, quiet 20:00–06:00 Australia/Sydney — schedules are recorded; sending them comes in a later version"), "\(i.notes)")
+        XCTAssertTrue(i.notes.contains { $0.hasPrefix("schedule morning: to keeper, every 1d, quiet 20:00–06:00 \(TimeZone.current.identifier)") }, "the Mac's zone named")
+        XCTAssertTrue(i.notes.contains { $0.hasPrefix("agent keeper: directs builder, reviewer — recorded") })
+        XCTAssertFalse(i.notes.contains { $0.contains("comes in a later version") && $0.contains("at_login") }, "start at login is applied (790b)")
+        for said in [ "agent keeper: folders: is recorded", "agent keeper: home: is recorded",
                      "agent_defaults.instructions is recorded", "brief.criteria is recorded"] {
             XCTAssertTrue(i.notes.contains { $0.hasPrefix(said) }, "\(said) — \(i.notes)")
         }
         XCTAssertEqual(i.places?.map(\.name).prefix(2), ["lab", "scratch"], "the first-class places: are the places")
         XCTAssertTrue(SpaceDozable.deprecatedUses(r.merged).isEmpty, "\(SpaceDozable.deprecatedUses(r.merged))")
+    }
+
+    func plan(_ yaml: String, owner: String = "ada") -> SpacePlan {
+        let i = intent(yaml)
+        let f = SpaceFacts(known: true, home: "/Users/ada", projectsDir: "/Users/ada/doz-workspaces", owner: owner, chatOn: true)
+        return SpaceUp.plan(i, facts: f, specSHA: "x", sources: [])
+    }
+
+    /// 791d-fix (G1, G4): the plan says how each kept agent restarts, and that a No-fence one may need your consent.
+    func testThePlanSaysHowAKeptAgentRestarts() {
+        let p = plan(Self.head + """
+        agents:
+          f: { kind: claude-code, prompt: x, restart: on-failure }
+          a: { kind: claude-code, prompt: y, restart: always }
+          u: { kind: claude-code, prompt: z, restart: always, isolation: unfenced }
+          b: { kind: claude-code, prompt: z, restart: always, isolation: unfenced, permissions: bypass }
+        """)
+        func text(_ n: String) -> String { p.steps.first { $0.subject == "agent \(n)" }?.text ?? "" }
+        XCTAssertTrue(text("f").contains("kept running (restarted when it fails, not after it exits by itself)"), text("f"))
+        XCTAssertTrue(text("a").contains("kept running (restarted whenever it exits)"), text("a"))
+        XCTAssertFalse(text("a").contains("consent"), "a fenced agent needs no consent")
+        XCTAssertTrue(text("u").contains("if it runs with bypass permissions, it needs your consent (\(CommandName.current) sessions consent @mac app-u --start-at-login)"), text("u"))
+        XCTAssertTrue(text("b").contains("kept running (restarted whenever it exits) once you give consent (\(CommandName.current) sessions consent @mac app-b --start-at-login)"), text("b"))
+    }
+
+    /// 791d-fix (G5): the owner refusal says what to write and where the name comes from.
+    func testTheOwnerRefusalSaysWhatToWrite() {
+        let p = plan(Self.head, owner: "jscott")
+        XCTAssertTrue(p.refusals.contains { $0.contains("write owner: jscott — your name in chat on this Mac") }, "\(p.refusals)")
     }
 
     func testThePerVersionDefault() {

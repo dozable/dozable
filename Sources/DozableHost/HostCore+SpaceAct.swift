@@ -144,7 +144,8 @@ extension HostCore {
                 // 790a: each owned agent on this Mac is kept running as its file says now (restart: on-failure, x-dozable.keep).
                 for i in r.agents.indices where r.agents[i].endedAt == nil && r.agents[i].place.mac == true {
                     guard let a = keepOf[r.agents[i].name] else { continue }
-                    let want: AgentKeep? = a.keep == true ? AgentKeep(atLogin: a.keepAtLogin) : nil
+                    // 791d-fix (G1): its restart policy goes with it (on-failure leaves an exit 0 ended; always restarts any).
+                    let want: AgentKeep? = a.keep == true ? AgentKeep(atLogin: a.keepAtLogin, restart: a.restart == "on-failure" ? "on-failure" : "always") : nil
                     if r.agents[i].keep != want { r.agents[i].keep = want }
                 }
                 // 755: a brief held in the document that changed since the last up: the store's copy follows it.

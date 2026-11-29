@@ -49,7 +49,7 @@ public enum SpaceDozable {
             switch self {
             case .top: ["lives", "places", "schedules"]
             case .folder, .room, .sandbox: ["lives"]
-            case .agent: ["lives", "keep", "folders", "home"]
+            case .agent: ["lives", "keep", "folders", "home", "directs"]
             case .agentDefaults: ["instructions"]
             }
         }
@@ -115,6 +115,19 @@ public enum SpaceDozable {
         switch u { case "s": return n; case "m": return n * 60; case "h": return n * 3600; case "d": return n * 86400; default: return nil }
     }
 
+    /// 791d-fix (G2): `at:` — `:MM` (that minute of every hour) or `HH:MM` (that time each day), comma-separated, as
+    /// (hour or nil, minute) pairs (nil: not that, or none).
+    public static func clockTimes(_ s: String) -> [(hour: Int?, minute: Int)]? {
+        var out: [(hour: Int?, minute: Int)] = []
+        for part in s.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if part.hasPrefix(":"), part.count == 3, let m = Int(part.dropFirst()), (0...59).contains(m) { out.append((nil, m)); continue }
+            let hm = part.split(separator: ":")
+            guard part.count == 5, hm.count == 2, let h = Int(hm[0]), let m = Int(hm[1]), (0...23).contains(h), (0...59).contains(m) else { return nil }
+            out.append((h, m))
+        }
+        return out.isEmpty ? nil : out
+    }
+
     /// 791d: quiet hours `HH:MM-HH:MM` as minutes of the day (nil: not that).
     public static func quietHours(_ s: String) -> (from: Int, to: Int)? {
         let p = s.split(separator: "-").map(String.init)
@@ -137,7 +150,7 @@ public enum SpaceDozable {
     /// 791d: who owns a resource — the workspace (lives `up` → `down`, its data until `--purge`) or the run (`finish`).
     public static let lives = ["workspace", "run"]
     /// 791d: a schedule's keys (`schedules: {NAME: {to, every, prompt | prompt_file, quiet?}}`, 791f's shape).
-    public static let scheduleKeys = ["to", "every", "prompt", "prompt_file", "quiet"]
+    public static let scheduleKeys = ["to", "every", "at", "prompt", "prompt_file", "quiet", "zone"]
     /// 791d: a standing criterion of the brief (`brief.criteria`).
     public static let criterionKeys = ["id", "text", "check"]
     /// 790a: `x-dozable.keep` (held — a space/3.2 key later): `{ at_login?: bool }` keeps the agent running.
@@ -464,7 +477,7 @@ extension SpaceDozable {
             case "agents":
                 ms[i].value = editSection(ms[i].value) { m in
                     resource(&m)
-                    m.removeAll { $0.key == "folders" || $0.key == "home" }
+                    m.removeAll { $0.key == "folders" || $0.key == "home" || $0.key == "directs" }
                     if let k = m.firstIndex(where: { $0.key == "keep" }) { let v = m.remove(at: k).value; holdKey(&m, "keep", v) }
                     if let r = m.firstIndex(where: { $0.key == "restart" }), SpaceDoc.string(m[r].value) == "always" { m[r].value = .string("on-failure") }
                 } ?? ms[i].value
@@ -586,11 +599,25 @@ extension SpaceValidator.Schema {
             if !SpaceFormat.isName(m.key) { err(r, "\"\(m.key)\" can't be a schedule's name", "names are a lower-case letter, then lower-case letters, digits and -", key: true); continue }
             guard strictMap(v, r, SpaceDozable.scheduleKeys, "schedule \"\(m.key)\"") else { continue }
             if let t = SpaceDoc.member(v, "to") { text(t, r + "/to", nonEmpty: true) } else { err(r, "schedule \"\(m.key)\" needs to: — the agent it prompts") }
+            // 791d-fix (G2): how often (`every: 15m`) or at clock times (`at: ":04,:19,:34,:49"`, `"09:00"`) — one of them.
+            let when = ["every", "at"].filter { SpaceDoc.member(v, $0) != nil }
+            if when.count != 1 {
+                err(r, when.isEmpty ? "schedule \"\(m.key)\" needs every: or at: — how often (15m, 2h, 1d) or at what times (\":04,:34\", \"09:00\")"
+                                    : "schedule \"\(m.key)\" is every: or at:, not both")
+            }
             if let e = SpaceDoc.member(v, "every") {
                 if let s = SpaceDoc.string(e), let secs = SpaceDozable.everySeconds(s) {
                     if secs < 60 { err(r + "/every", "every \(s) is too often: at least 1m") }
                 } else { err(r + "/every", "\"\(SpaceDoc.string(e) ?? SpaceDoc.typeName(e))\" is not a period", "a number and a unit: 15m, 2h, 1d") }
-            } else { err(r, "schedule \"\(m.key)\" needs every: — how often (15m, 2h, 1d)") }
+            }
+            if let a = SpaceDoc.member(v, "at"), SpaceDoc.string(a).flatMap(SpaceDozable.clockTimes) == nil {
+                err(r + "/at", "\"\(SpaceDoc.string(a) ?? SpaceDoc.typeName(a))\" is not clock times",
+                    "minutes past each hour (\":04,:19,:34,:49\") or times of day (\"09:00,17:30\"), comma-separated")
+            }
+            // G3: the zone its times and quiet hours are in (nil: this Mac's).
+            if let z = SpaceDoc.member(v, "zone"), SpaceDoc.string(z).flatMap({ TimeZone(identifier: $0) }) == nil {
+                err(r + "/zone", "\"\(SpaceDoc.string(z) ?? SpaceDoc.typeName(z))\" is not a time zone", "a zone's name, e.g. Australia/Sydney or Europe/London")
+            }
             let forms = ["prompt", "prompt_file"].filter { SpaceDoc.member(v, $0) != nil }
             if forms.count != 1 { err(r, forms.isEmpty ? "schedule \"\(m.key)\" needs its prompt or its prompt_file" : "schedule \"\(m.key)\" is its prompt or its prompt_file, not both") }
             for k in forms { if let f = SpaceDoc.member(v, k) { text(f, r + "/" + k, nonEmpty: true) } }
@@ -707,6 +734,11 @@ extension SpaceValidator.Schema {
             // 791d: `home: true` — a folder of its own that lasts across its runs and restarts (made by the next version).
             _ = type(x, "boolean", q)
             if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent's home is its own: home can't apply", "remove home:") }
+        case (.agent, "directs"):
+            // 791d-fix (G7): the helpers this agent directs (names of agents:; checked across the file in the rules).
+            strings(x, q, nonEmpty: true)
+            notEmpty(x, q, "directs")
+            if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent directs no one here: directs can't apply", "remove directs:") }
         case (.agentDefaults, "instructions"):
             // 791d: rules every agent's prompt carries ("headless shell only", "helpers never push").
             strings(x, q, nonEmpty: true)

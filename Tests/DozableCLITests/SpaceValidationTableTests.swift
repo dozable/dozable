@@ -62,7 +62,7 @@ final class SpaceValidationTableTests: XCTestCase {
 
     func testEveryRowOfTheSpace32Vectors() throws {
         let rows = try Self.rows32()
-        XCTAssertEqual(rows.count, 21)
+        XCTAssertEqual(rows.count, 28)
         for r in rows {
             let (got, _) = try problems(r)
             guard let p = got.first(where: { $0.message == r.message }) else {

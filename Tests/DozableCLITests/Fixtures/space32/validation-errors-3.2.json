@@ -246,5 +246,86 @@
   "message": "\"lifetime\" is not a space/3.2 key: who owns a resource is lives:",
   "hint": "write lives: run (workspace or run)",
   "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x, lifetime: run }\n"
+ },
+ {
+  "n": 22,
+  "area": "schedules",
+  "spec": "a schedule is every: or at:, not both",
+  "layer": "schema",
+  "severity": "error",
+  "path": "/schedules/s",
+  "line": 8,
+  "message": "schedule \"s\" is every: or at:, not both",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x }\nschedules:\n  s: { to: w, every: 1h, at: \":04\", prompt: hi }\n"
+ },
+ {
+  "n": 23,
+  "area": "schedules",
+  "spec": "a schedule needs every: or at:",
+  "layer": "schema",
+  "severity": "error",
+  "path": "/schedules/s",
+  "line": 8,
+  "message": "schedule \"s\" needs every: or at: — how often (15m, 2h, 1d) or at what times (\":04,:34\", \"09:00\")",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x }\nschedules:\n  s: { to: w, prompt: hi }\n"
+ },
+ {
+  "n": 24,
+  "area": "schedules",
+  "spec": "at: is clock times",
+  "layer": "schema",
+  "severity": "error",
+  "path": "/schedules/s/at",
+  "line": 8,
+  "message": "\":4,:61\" is not clock times",
+  "hint": "minutes past each hour (\":04,:19,:34,:49\") or times of day (\"09:00,17:30\"), comma-separated",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x }\nschedules:\n  s: { to: w, at: \":4,:61\", prompt: hi }\n"
+ },
+ {
+  "n": 25,
+  "area": "schedules",
+  "spec": "zone: is a time zone",
+  "layer": "schema",
+  "severity": "error",
+  "path": "/schedules/s/zone",
+  "line": 8,
+  "message": "\"Mars/Olympus\" is not a time zone",
+  "hint": "a zone's name, e.g. Australia/Sydney or Europe/London",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x }\nschedules:\n  s: { to: w, at: \":04\", prompt: hi, zone: Mars/Olympus }\n"
+ },
+ {
+  "n": 26,
+  "area": "directs",
+  "spec": "directs names agents of the file",
+  "layer": "rules",
+  "severity": "error",
+  "path": "/agents/w/directs/0",
+  "line": 6,
+  "message": "agent \"w\" directs no agent \"nobody\"",
+  "hint": "name an agent of agents:",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x, directs: [nobody] }\n"
+ },
+ {
+  "n": 27,
+  "area": "directs",
+  "spec": "an agent can't direct itself",
+  "layer": "rules",
+  "severity": "error",
+  "path": "/agents/w/directs/0",
+  "line": 6,
+  "message": "agent \"w\" can't direct itself",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  w: { kind: claude-code, prompt: x, directs: [w] }\n"
+ },
+ {
+  "n": 28,
+  "area": "directs",
+  "spec": "directs never goes in a circle",
+  "layer": "rules",
+  "severity": "error",
+  "path": "/agents/a/directs",
+  "line": 6,
+  "message": "directs goes in a circle: a → b → a",
+  "hint": "an agent directs helpers below it, never one above",
+  "yaml": "doz: space/3.2\nspace: t\nbrief: B.md\nowner: ada\nagents:\n  a: { kind: claude-code, prompt: x, directs: [b] }\n  b: { kind: claude-code, prompt: y, directs: [a] }\n"
  }
 ]

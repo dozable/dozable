@@ -31,7 +31,9 @@ works only in this Mac's own browser; another computer sees it, and is told to u
 ## What restarts it, and what does not
 
 - **Any exit restarts it**: a crash, `kill -9`, and quitting the program yourself — typing `/exit` in Claude Code
-  restarts it too. To stop it, end it (below) or unkeep it.
+  restarts it too. To stop it, end it (below) or unkeep it. A space file's **`restart: on-failure`** is the exception: it
+  restarts the agent when it fails, never after it exits by itself (exit 0, `/exit`) — it then shows "it exited" and runs
+  again when you start it; **`restart: always`** (space/3.2) restarts any exit.
 - **You ending it never does.** `doz sessions end @mac admin`, `doz worker end`, a workspace's stop or sleep: the agent
   stays kept, but is not restarted until you start it again (`doz sessions restart @mac admin`, or the workspace's wake).
   `doz sessions end` says so.
