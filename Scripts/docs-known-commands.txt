@@ -140,6 +140,7 @@ daemon/restart
 daemon/status
 daemon/login-item
 daemon/upgrade-check
+daemon/dismiss
 app
 app/install
 app/status

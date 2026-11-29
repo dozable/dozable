@@ -113,6 +113,8 @@ public protocol DozableWebData: Sendable {
     func grids(_ items: [SessionGridRequest]) async -> WebGrids
     /// The sessions on this Mac (`@mac`): the host's `sessions` for the place, read from its socket folder in-process when
     /// no host runs — looking never starts one.
+    /// 790c (F7): this Mac's own Needs you (nil: none, or no daemon). A default (none) for a source that has none.
+    func macNeedsYou() async -> [FeedNeedsYou]?
     func macSessions() async throws -> [WebMacSession]
     /// 683 M5: a fenced session's Network tab — its permissions and policy (`net-permissions`/`net-policy` for the place),
     /// its connection log and its fence's refusals (a host's; empty with none). Looking never starts a host.
@@ -184,6 +186,7 @@ extension DozableWebData {
     public func editors() async throws -> [WebEditor] { throw HostError(.notImplemented, "editors") }
     public func grids(_ items: [SessionGridRequest]) async -> WebGrids { .unavailable(items, WebGrids.sentence(.noHost)) }
     public func macSessions() async throws -> [WebMacSession] { [] }
+    public func macNeedsYou() async -> [FeedNeedsYou]? { nil }
     public func macNetwork(_ session: String) async throws -> WebMacNetwork { throw HostError(.notImplemented, "mac network") }
     public func macTranscripts(_ session: String) async throws -> WebMacTranscripts { throw HostError(.notImplemented, "transcripts") }
     public func macTranscript(_ session: String, endedAt: String, name: String) async throws -> Data { throw HostError(.notImplemented, "transcripts") }
@@ -597,6 +600,8 @@ public final class HostWebData: DozableWebData, @unchecked Sendable {
     public func sessions(_ name: String) async throws -> [WebSessionRow] {
         try await query(HostRequest(.sessions, name: name)).0.decode([SessionRow].self).map(WebSessionRow.init)
     }
+
+    public func macNeedsYou() async -> [FeedNeedsYou]? { await hostStatus()?.needsYou }
 
     public func macSessions() async throws -> [WebMacSession] {
         try await query(HostRequest(.sessions, name: MacPlace.name)).0.decode([SessionRow].self).map(WebMacSession.init)

@@ -78,6 +78,9 @@ admin    —      ended (exit 1) · kept · stopped restarting after 5 restarts 
 
 An agent on this Mac that is in no workspace has no room: Dozable tells you on This Mac's page, and in
 `doz daemon status` (`needsYou` in `--json`, which the menu bar reads). Each restart is there too, with what it lost.
+What needs you clears by itself when its cause does: you restart, unkeep or end the agent, or give its consent. A notice
+that only informs (a restart, a Remote Control nudge) goes after a day, or when you dismiss it: Dismiss on This Mac,
+or `doz daemon dismiss ID`.
 
 For a workspace's agent, Dozable says it in the workspace's room — a notice from the `health` feed, and an Ask to you:
 **Restart again** or **Leave it stopped**. Restart again starts it at once, with the count cleared. For any kept agent,
@@ -99,6 +102,9 @@ and when one stopped restarting. The dashboard shows a chip — Kept running, Re
 the Kept running line.
 
 ## The daemon and the login
+
+With chat on, the chat server keeps the daemon running even when always on is off: `doz daemon status` says so.
+`doz chat off` lets it exit when idle.
 
 A kept agent keeps the daemon running: it does not stop at its idle timeout while an agent is kept (a stopped or ended
 one does not count). With the login item on (`doz daemon login-item on`, [Sessions on this Mac](34-sessions-on-this-mac.md)),

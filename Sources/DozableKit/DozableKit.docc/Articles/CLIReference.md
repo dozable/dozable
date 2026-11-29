@@ -671,6 +671,7 @@ doz daemon restart                                 # stop it (sandboxes hibernat
 doz daemon status                                  # is one running, and what does it hold? never starts one (no daemon: the store, the hold, the login item); login: live|dead (since …)
 doz daemon login-item [status|on|off]              # start the daemon when you log in: ONE login item in ~/Library/LaunchAgents, only with on
 doz daemon upgrade-check                           # after an upgrade: is a daemon of an older build still running?
+doz daemon dismiss ID                              # dismiss a notice of this Mac's Needs you that only informs (daemon status --json: needsYou[].id); one that needs you clears with its cause
 ```
 
 **The login item.** Nothing is written to `~/Library/LaunchAgents` unless you say `on` (the setting

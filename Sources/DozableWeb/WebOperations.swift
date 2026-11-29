@@ -584,6 +584,8 @@ final class WebOperations: @unchecked Sendable {
         case .macSessionConsent(let session, _):
             let r = try? v.decode(ConsentAnswer.self)
             return (r?.given == true ? "\(session) starts at login with your consent" + (r?.notice.map { " (\($0))" } ?? "") : (r?.notice ?? "not given"))
+        case .needsYouDismiss:
+            return (try? v.decode(NeedsYouDismissed.self)).map { "dismissed: \($0.title)" } ?? "dismissed"
         case .macSessionConsentRevoke(let session):
             let r = try? v.decode(ConsentAnswer.self)
             return r?.revoked == true ? "\(session) no longer starts at login by itself" : (r?.notice ?? "nothing to take away")

@@ -195,6 +195,9 @@ public struct WebMacSessions: Codable, Equatable, Sendable {
     /// 683 M5: whether this browser may use the New session wizard (the Mac's own browser only).
     public var plan: Bool = false
 
+    /// 790c (F7): this Mac's own Needs you (`daemon status`'s), for This Mac's page — information only to this Mac's own
+    /// browser (`plan`); nil: none.
+    public var needsYou: [FeedNeedsYou]? = nil
     public init(sessions: [WebMacSession], access: String, plan: Bool = false) {
         self.sessions = sessions
         self.access = access

@@ -203,6 +203,9 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// `HostStopResult` and exits; the job then starts a daemon in the live login, which resumes the kept agents. A daemon
     /// whose login is live refuses it.
     case daemonHandover = "daemon-handover"
+    /// 790c (F7): an informational notice of this Mac's Needs you dismissed (`needsYouID`) — `NeedsYouDismissed`. One
+    /// that needs you clears only with its cause.
+    case needsYouDismiss = "needs-you-dismiss"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -749,6 +752,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var consent: ConsentRequest?
     /// 790b: `daemon-handover`'s reason (`dead-login`).
     public var handoverReason: String?
+    /// 790c (F7): `needs-you-dismiss`'s notice id.
+    public var needsYouID: String?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,

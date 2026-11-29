@@ -72,6 +72,7 @@ final class WebActionTests: XCTestCase {
         "agent-keep": #"{"action":"agent-keep","session":"admin","keep":true}"#,
         "agent-consent": #"{"action":"agent-consent","session":"admin","ifCommand":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
         "agent-consent-revoke": #"{"action":"agent-consent-revoke","session":"admin"}"#,
+        "needs-you-dismiss": #"{"action":"needs-you-dismiss","id":"a1b2c3d4"}"#,
         "mac-sessions-forget-ended": #"{"action":"mac-sessions-forget-ended","sessions":["old","older"]}"#,
         // 644: the Files panel's changes.
         "files-mkdir": #"{"action":"files-mkdir","sandbox":"web","path":"/workspace/src/new"}"#,
@@ -189,6 +190,8 @@ final class WebActionTests: XCTestCase {
         .sessionKeep,
         // 790b: Start at login — exactly `doz sessions consent @mac S` / `… consent revoke`, this Mac's own browser only.
         .consentGive, .consentRevoke,
+        // 790c: a notice of this Mac's Needs you dismissed, this Mac's own browser only.
+        .needsYouDismiss,
         // Owner, 2026-10-23: a shut-down sandbox's new name (nothing is lost).
         .rename,
         // 669: a sandbox's own value of a per-sandbox setting, or Follow the Mac (doz config set|unset --sandbox).
@@ -555,7 +558,7 @@ final class WebActionTests: XCTestCase {
             XCTAssertTrue(Self.allowedOps.contains(a.hostOp), "\(name) → \(a.hostOp)")
             XCTAssertEqual(a.hostRequest.op, a.hostOp)
             // 790a: a keep carries keepVersion, so an older daemon refuses it rather than not keeping.
-            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
+            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke, .needsYouDismiss].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
             XCTAssertNil(a.hostRequest.secret, "no action ever carries a secret")
             ops.append(a.hostOp)
             // The sessions on this Mac have their own two actions: the same HostOp, on the place @mac.
@@ -677,6 +680,17 @@ final class WebActionTests: XCTestCase {
                     #"{"action":"agent-consent","session":"../x","ifCommand":"\#(String(repeating: "a", count: 64))"}"#,
                     #"{"action":"agent-consent","session":"admin","ifCommand":"\#(String(repeating: "a", count: 64))","from":"terminal"}"#,
                     #"{"action":"agent-consent-revoke"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
+    /// 790c (F7): Dismiss is exactly `needs-you-dismiss` with its id; strictly decoded; this Mac's own.
+    func testDismissingANotice() throws {
+        let a = try decode(Self.samples["needs-you-dismiss"]!)
+        XCTAssertEqual(a.hostRequest.op, .needsYouDismiss)
+        XCTAssertEqual(a.hostRequest.needsYouID, "a1b2c3d4")
+        XCTAssertTrue(a.isMacConsent, "this Mac's own browser only")
+        for bad in [#"{"action":"needs-you-dismiss"}"#, #"{"action":"needs-you-dismiss","id":"../x"}"#, #"{"action":"needs-you-dismiss","id":"a b"}"#] {
             XCTAssertThrowsError(try decode(bad), bad)
         }
     }

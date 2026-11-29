@@ -147,3 +147,17 @@ export function looseNeedsYouNotice(sessions) {
     title: rows.length === 1 ? rows[0].name + ' needs you' : rows.length + ' agents need you',
     body: rows.map((s) => s.name + ': ' + (s.keep.state === 'waiting' ? (s.keep.waitingWhy || 'waiting for you') : (s.keep.stoppedWhy || 'stopped restarting'))).join(' · ') });
 }
+
+/// 790c (F7): this Mac's notices that only inform (a restart and what it lost, a Remote Control nudge) — each with
+/// Dismiss (exactly `needs-you-dismiss`, this Mac's own browser only); they also age out. null: none.
+export function macNoticesList(items, o = {}) {
+  const info = (items || []).filter((n) => n.dismissible && n.id);
+  if (!info.length || isRemote()) return null;
+  return callout('info', { compact: true, attrs: { 'data-mac-notices': String(info.length) },
+    title: info.length === 1 ? info[0].title : info.length + ' notices',
+    body: info.map((n) => h('div', { class: 'mac-notice', 'data-notice': n.id }, n.title + (n.text ? ' — ' + n.text : '') + ' ',
+      btn('Dismiss', async () => {
+        try { await actOrThrow({ action: 'needs-you-dismiss', id: n.id }); if (o.onDone) o.onDone(); }
+        catch (e) { pageFailure(e.message || String(e)); }
+      }, { small: true, quiet: true }))) });
+}

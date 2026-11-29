@@ -99,11 +99,11 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     Thread.sleep(forTimeInterval: 5)
     check(r.code == 0 && typed("cwc").isEmpty, "CW4 mac.remote_control off: nothing typed (\(typed("cwc")))")
     check(row("cwc")?.claudeMarks?.contains("Remote Control disconnected") == true, "CW4 …the mark still shows (\(row("cwc")?.claudeMarks ?? []))")
-    t.run(["config", "unset", "mac.remote_control"])
 
-    // CW5
+    // CW5 (the screen changed first: once it no longer says disconnected, reconnect is the default again)
     show("cwc", "trust")
     check(t.waitFor(8) { row("cwc")?.claudeMarks?.contains { $0.contains("trust its folder") } == true }, "CW5 the trust question is a mark")
+    t.run(["config", "unset", "mac.remote_control"])
     Thread.sleep(forTimeInterval: 2)
     check(typed("cwc").isEmpty, "CW5 …never answered (\(typed("cwc")))")
 

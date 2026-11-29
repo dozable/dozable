@@ -198,8 +198,12 @@ extension HostCore {
     /// Needs you (`HostStatus.needsYou`, kept a day, read by `daemon status` and the menu bar); a workspace's agent's goes to
     /// its room's health feed too. Dozable has no macOS notification of its own: this is the owner's channel.
     func keeperNeedsYou(_ s: String, kind: String, title: String, text: String) async {
-        let item = FeedNeedsYou(at: Date(), feed: "health", kind: kind, title: title, text: text, source: "this Mac · " + s)
-        feedNeedsYou[MacPlace.name] = Array(((feedNeedsYou[MacPlace.name] ?? []) + [item]).suffix(20))
+        var item = FeedNeedsYou(at: Date(), feed: "health", kind: kind, title: title, text: text, source: "this Mac · " + s,
+                                id: String(UUID().uuidString.prefix(8)).lowercased())
+        item.dismissible = Self.needsYouInformational(kind) ? true : nil
+        // One per agent and kind: the newest says it.
+        let kept = (feedNeedsYou[MacPlace.name] ?? []).filter { !($0.source == item.source && $0.kind == kind) }
+        feedNeedsYou[MacPlace.name] = Array((kept + [item]).suffix(20))
         guard let w = mac.records().sessions[s]?.keep?.workspace, let name = workspaceAgentName(w, session: s), kind == "health.waiting-consent" else { return }
         let notice = ChatNotice(kind: kind, severity: "critical", subject: ChatNoticeSubject(type: "identity", name: name),
                                 source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
@@ -208,24 +212,59 @@ extension HostCore {
         _ = try? await postFeedNotice(w, feed: "health", notice: notice)
     }
 
-    /// This Mac's own Needs you now: the notices of the last day, and every kept agent that waits for you or stopped
-    /// restarting (from the records, so a daemon's restart keeps them).
+    /// A notice that only informs (a restart and what it lost, a Remote Control nudge): dismissible, and it ages out.
+    static func needsYouInformational(_ kind: String) -> Bool { !["health.stopped-restarting", "health.waiting-consent", "account.trouble"].contains(kind) }
+
+    /// F7: whether a notice about an agent still holds — it clears when its cause does: unkept, ended by you, a person's
+    /// restart, consent given, the agent gone. Information holds while the agent is still kept and not ended.
+    func needsYouHolds(_ n: FeedNeedsYou, _ recs: [String: MacSessionRecord]) -> Bool {
+        guard let src = n.source, src.hasPrefix("this Mac · ") else { return true }
+        let s = String(src.dropFirst("this Mac · ".count))
+        guard let rec = recs[s] else { return false }
+        let k = rec.keep
+        switch n.kind {
+        case "health.stopped-restarting": return k?.stoppedAt != nil && k?.endedByYou == nil
+        case "health.waiting-consent": return k?.waiting == "consent" && k?.endedByYou == nil
+        case "account.trouble": return k?.waiting == "account" || (k == nil && claudeWatch[s]?.account != nil)
+        default: return k != nil && k?.endedByYou == nil
+        }
+    }
+
+    /// `needs-you-dismiss`: an informational notice dismissed (one that needs you clears only with its cause).
+    func needsYouDismiss(_ r: HostRequest) throws -> NeedsYouDismissed {
+        guard let id = r.needsYouID, !id.isEmpty else { throw HostError(.invalid, "which notice? its id (daemon status --json needsYou)") }
+        let all = feedNeedsYou[MacPlace.name] ?? []
+        guard let n = all.first(where: { $0.id == id }) else {
+            if id.hasPrefix("derived:") { throw HostError(.invalid, "it clears by itself when its cause does — restart, unkeep or end the agent, or give its consent") }
+            throw HostError(.notFound, "no notice \(id) (it may have cleared already)")
+        }
+        guard Self.needsYouInformational(n.kind) else {
+            throw HostError(.invalid, "\(n.title) needs you: it clears by itself when its cause does — restart, unkeep or end the agent, or give its consent")
+        }
+        feedNeedsYou[MacPlace.name] = all.filter { $0.id != id }
+        return NeedsYouDismissed(id: id, title: n.title)
+    }
+
+    /// This Mac's own Needs you now: the notices of the last day that still hold, and every kept agent that waits for you
+    /// or stopped restarting (from the records, so a daemon's restart keeps them).
     func macNeedsYouNow() -> [FeedNeedsYou] {
         let cut = Date().addingTimeInterval(-FeedNeedsYou.keptFor)
-        var out = (feedNeedsYou[MacPlace.name] ?? []).filter { $0.at > cut }
+        let recs = mac.records().sessions
+        var out = (feedNeedsYou[MacPlace.name] ?? []).filter { $0.at > cut && needsYouHolds($0, recs) }
         feedNeedsYou[MacPlace.name] = out.isEmpty ? nil : out
         for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key }) {
             guard let k = rec.keep, k.endedByYou == nil else { continue }
             let src = "this Mac · " + s
             if k.stoppedAt != nil, !out.contains(where: { $0.source == src && $0.kind == "health.stopped-restarting" }) {
                 out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(s) stopped restarting",
-                                        text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src))
+                                        text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src,
+                                        id: "derived:stopped:" + s))
             } else if k.waiting == "account", !out.contains(where: { $0.source == src && $0.kind == "account.trouble" }) {
                 out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "accounts", kind: "account.trouble", title: "\(s) needs you: its account",
-                                        text: k.waitingWhy ?? "its account needs you", source: src))
+                                        text: k.waitingWhy ?? "its account needs you", source: src, id: "derived:account:" + s))
             } else if k.waiting == "consent", !out.contains(where: { $0.source == src && $0.kind == "health.waiting-consent" }) {
                 out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "health.waiting-consent", title: "\(s) needs your consent to restart",
-                                        text: k.waitingWhy ?? "it needs your consent", source: src))
+                                        text: k.waitingWhy ?? "it needs your consent", source: src, id: "derived:consent:" + s))
             }
         }
         return out.sorted { $0.at > $1.at }
@@ -484,4 +523,10 @@ public struct SessionKept: Codable, Equatable, Sendable {
     public init(session: String, kept: Bool, keep: MacKeepRow?, notice: String?) {
         self.session = session; self.kept = kept; self.keep = keep; self.notice = notice
     }
+}
+
+/// `needs-you-dismiss`'s answer.
+public struct NeedsYouDismissed: Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
 }

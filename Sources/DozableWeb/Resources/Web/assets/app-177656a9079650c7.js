@@ -17,8 +17,8 @@
 //     resolve, a newer build offers a reload); a sign-in again happens INSIDE the page, over what it shows.
 
 import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/chat-1bb72caecfb0f256.js';
-import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-df1150af56c096bb.js';
-import { viewWsAgent } from './app/views/ws-agents-4909859f2e364a44.js';
+import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-268712148f257b87.js';
+import { viewWsAgent } from './app/views/ws-agents-8ed6d805b7bff720.js';
 import { viewIsolationGuide } from './app/views/isolation-guide-f6288229a4a860e0.js';
 import { viewAddWorker } from './app/views/add-worker-246011510935ace5.js';
 import { interleave } from './app/core/ws-log-725b407c6811cd6c.js';
@@ -96,8 +96,8 @@ import './app/views/sandbox-network-c03ece1783d69445.js';
 import { newShellTerminal, paintSplitButton, paintTabs, renderTerminals, splitWith, syncBuildLogTab, syncConsoleTab } from './app/views/sandbox-terminals-9c3bb7b71b531f0f.js';
 import { paintHome } from './app/views/sandbox-home-21743e55537e5d93.js';
 import { refreshSandbox, showSandbox } from './app/views/sandbox-2a9f016d6d97701f.js';
-import { gridEnter, gridLeave, gridRefresh, gridSchedule } from './app/views/sessions-bbd4be362bf6654a.js';
-import { macEnter, macLeave, macRefresh } from './app/views/mac-a00ba6e1293419ab.js';
+import { gridEnter, gridLeave, gridRefresh, gridSchedule } from './app/views/sessions-03b65abb7c959e2e.js';
+import { macEnter, macLeave, macRefresh } from './app/views/mac-e6d78cec8a71b2d4.js';
 import { viewBrowse, viewRecipes, viewSettings } from './app/views/settings-02dad1119905792c.js';
 import { viewThisMac } from './app/views/this-mac-5f9a92a27f7b4b9a.js';
 import './app/views/shortcuts-b1dfd82b58f88b9d.js';

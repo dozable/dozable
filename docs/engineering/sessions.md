@@ -209,6 +209,11 @@ after the run started (a resumed conversation is slow).
 - F6: the footer's "bypass permissions on" → `MacSessionRecord.bypassFrom` (`settings` when Claude's settings set it, else
   `screen`); `ClaudePermissionMode.effective` (command → settings local/project/user, read only, no link → screen) decides
   bypass for consent, and the consent's command carries the effective mode.
+- This Mac's Needs you (`HostStatus.needsYou`, 790c F7): each notice about an agent holds only while its cause does
+  (`needsYouHolds`: stopped restarting, waiting for consent or its account; information while it is kept and not ended;
+  nothing once its record is gone), one per agent and kind; information is `dismissible` (`needs-you-dismiss`, one
+  HostOp; `doz daemon dismiss ID`; `needs-you-dismiss` on the page, this Mac's own browser only) and goes after a day.
+  `make test-cli-host` KR13.
 - Marks (`SessionRow.claudeMarks`): waiting for you, login expires in N days, the trust question (never answered),
   Remote Control's state, the last nudge.
 - `make test-cli-host` CW1–CW6 (a fake claude drawing a fixture, recording what is typed).

@@ -22,8 +22,12 @@ public struct FeedNeedsYou: Codable, Equatable, Sendable {
     public var title: String
     public var text: String?
     public var source: String?
-    public init(at: Date, feed: String, kind: String, title: String, text: String?, source: String?) {
-        self.at = at; self.feed = feed; self.kind = kind; self.title = title; self.text = text; self.source = source
+    /// 790c (F7): its id — what `needs-you-dismiss` names (an informational one only). nil: an older daemon's.
+    public var id: String? = nil
+    /// Whether it can be dismissed (information: a restart, a nudge); one that needs you clears when its cause does.
+    public var dismissible: Bool? = nil
+    public init(at: Date, feed: String, kind: String, title: String, text: String?, source: String?, id: String? = nil) {
+        self.at = at; self.feed = feed; self.kind = kind; self.title = title; self.text = text; self.source = source; self.id = id
     }
     public static let keptFor: TimeInterval = 24 * 3600
 }

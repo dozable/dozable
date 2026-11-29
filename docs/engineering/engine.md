@@ -184,6 +184,10 @@ A bare file name is in `Sources/DozableKit/`.
   - **The hold** (decision 7): `doz daemon stop` while `daemon.always_on` is on writes `daemon.held`; the job starts nothing
     until the next boot, or until any daemon starts (`HostServer.run` and `DaemonStarter.start` remove it). The answer
     says "it stays stopped until a doz command or your next login".
+  - **What "locked" means** (790c F8): `HostSessionKind.lockedReason` takes the session's attributes as a first look
+    only — a tool shell with no tty in the live desktop login (how agents drive doz) carries no graphic-access bit —
+    and decides by the login (`LoginGeneration`: Aqua plus the user lookup) and the keychain's own unlock state
+    (`SecKeychainGetStatus`): live and unlocked is never "ssh" (`HostSessionKindTests.testAToolShellInTheLiveLoginIsNotSSH`).
   - **The locked-Keychain guard** (decision 8, `DaemonStarter`): a client that would autostart a daemon from a session
     where the login keychain is locked (ssh), while a login item is LOADED (`launchctl print` = 0: this store's, or the
     app's), runs `launchctl kickstart gui/<uid>/<label>` instead, waits 15 s for the socket and says "doz: started the

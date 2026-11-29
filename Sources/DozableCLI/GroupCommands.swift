@@ -594,7 +594,7 @@ struct MetricsCommand: AsyncParsableCommand {
 struct HostCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "daemon",
         abstract: "Dozable's background process: it owns every running sandbox and the sessions' proxies (started for you; it keeps running — daemon.always_on).",
-        subcommands: [HostRun.self, HostStop.self, HostRestart.self, HostStatusCommand.self, HostLoginItemCommand.self, HostUpgradeCheck.self],
+        subcommands: [HostRun.self, HostStop.self, HostRestart.self, HostStatusCommand.self, HostLoginItemCommand.self, HostUpgradeCheck.self, HostDismiss.self],
         defaultSubcommand: HostRun.self)
 }
 
@@ -699,7 +699,8 @@ func describe(_ st: HostStatus) -> String {
         return s + "\n" + (st.executableNote.map { (st.executableChange == "overwritten" ? "PROBLEM: " : "note: ") + $0 + "\n" } ?? "")
     }
     if let i = st.idleSeconds { s += String(format: " (idle %.0f s)", i) }
-    s += "\n" + alwaysOnLine(alwaysOn: alwaysOn, idleTimeoutMinutes: st.idleTimeoutMinutes, keychainLocked: st.keychainLocked) + "\n"
+    s += "\n" + alwaysOnLine(alwaysOn: alwaysOn, idleTimeoutMinutes: st.idleTimeoutMinutes, keychainLocked: st.keychainLocked,
+                              chatOn: st.chat?.enabled == true) + "\n"
     // 700: always-on off with the timeout 0 — nothing switches it off by idling.
     if let w = DozableSettings.daemonIdleWarning(alwaysOn: alwaysOn, idleTimeoutMinutes: st.idleTimeoutMinutes) { s += w + "\n" }
     if let k = st.keepers, k > 0 { s += "kept sessions: \(k) (they keep the daemon running)\n" }
@@ -719,7 +720,10 @@ func loginLine(_ st: HostStatus) -> String {
     var s = "login: \(l)" + (st.loginSince.map { " (since \(f.string(from: $0)))" } ?? "") + "\n"
     if let state = LoginGeneration.State(rawValue: l), let a = LoginGeneration.advice(state) { s += "  " + a + "\n" }
     if let h = st.health, h.verdict == "network-trouble" { s += "health: " + h.words + "\n" }
-    for n in (st.needsYou ?? []).prefix(5) { s += "needs you: \(n.title)" + (n.text.map { " — \($0)" } ?? "") + "\n" }
+    for n in (st.needsYou ?? []).prefix(5) {
+        s += (n.dismissible == true ? "notice: " : "needs you: ") + n.title + (n.text.map { " — \($0)" } ?? "")
+            + (n.dismissible == true ? (n.id.map { " (\(CommandName.current) daemon dismiss \($0))" } ?? "") : "") + "\n"
+    }
     if let old = st.oldLoginSessions, !old.isEmpty {
         s += "left in the old login (not kept): \(old.joined(separator: ", ")) — restart them: " + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", ") + "\n"
     }
@@ -727,9 +731,14 @@ func loginLine(_ st: HostStatus) -> String {
 }
 
 /// 693: the `daemon status` line that says whether the daemon keeps running with nothing open.
-func alwaysOnLine(alwaysOn: Bool, idleTimeoutMinutes: Double, keychainLocked: String?) -> String {
+/// A10: with chat on the chat server is work (it keeps the daemon running whatever always on says) — said, never "exits
+/// after 5 min" while it cannot.
+func alwaysOnLine(alwaysOn: Bool, idleTimeoutMinutes: Double, keychainLocked: String?, chatOn: Bool = false) -> String {
     let exits = idleTimeoutMinutes > 0 ? "exits after \(idleTimeoutMinutes.formatted()) min with nothing running" : "never exits by itself"
     if alwaysOn { return "always on: it keeps running with nothing open (doz config set daemon.always_on off to let it exit when idle)" }
+    if chatOn, keychainLocked == nil {
+        return "always on is off (daemon.always_on), but chat is on: the chat server keeps the daemon running — it \(exits) only once chat is off (\(CommandName.current) chat off)"
+    }
     if let why = keychainLocked {
         return "not always on: it was started where the login keychain is locked (\(why)), so it \(exits) — doz daemon restart from a logged-in session"
     }
@@ -810,6 +819,21 @@ final class LockedEvents: @unchecked Sendable {
     private var events: [HostEvent] = []
     func append(_ e: HostEvent) { lock.withLock { events.append(e) } }
     var all: [HostEvent] { lock.withLock { events } }
+}
+
+/// 790c (F7): an informational notice of this Mac's Needs you dismissed (`daemon status --json` gives each its `id`).
+struct HostDismiss: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "dismiss",
+        abstract: "Dismiss a notice of this Mac's Needs you that only informs (a restart, a Remote Control nudge); one that needs you clears by itself when its cause does.")
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The notice's id (doz daemon status --json: needsYou).") var id: String
+    func run() async throws {
+        var r = HostRequest(.needsYouDismiss)
+        r.needsYouID = id
+        r.v = HostProtocol.keepVersion
+        let a = try decode(try call(r, g, autostart: false), NeedsYouDismissed.self, g)
+        if g.json { Out.json(a) } else { Out.stdout("dismissed: \(a.title)\n") }
+    }
 }
 
 struct HostStatusCommand: AsyncParsableCommand {

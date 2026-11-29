@@ -6,7 +6,15 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "ebbe6500d7240d4ca2180f6313bfb6bfe1e2fb266785272f2c4ea85e7e56ea03"
+      "sha256" : "60b49a656fe2e7a0e5644ce03eb068deda827cc95096c648f6fbc7d008f9e47a"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app-177656a9079650c7.js",
+      "resourcePath" : "assets/app-177656a9079650c7.js",
+      "sha256" : "177656a9079650c77c56641cb5faf03852eee7e871efb65f45d59485b0eaab88"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -23,14 +31,6 @@
       "publicPath" : "/assets/app-960dc3a5b2225495.css",
       "resourcePath" : "assets/app-960dc3a5b2225495.css",
       "sha256" : "960dc3a5b2225495fe75f4d8c1c2d4d5e16d7d4f3f2fe91386063415d0139fab"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
-      "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-dddf9f723632e7e5.js",
-      "resourcePath" : "assets/app-dddf9f723632e7e5.js",
-      "sha256" : "dddf9f723632e7e5784afedd1766540ec45e1a4a59741919281a97a29730a805"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -308,9 +308,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/components/keep-running-2caee39372928e93.js",
-      "resourcePath" : "assets/app/components/keep-running-2caee39372928e93.js",
-      "sha256" : "2caee39372928e933bc0c2cacb4b5fa2793aee2bab732f453fd425416c27bd94"
+      "publicPath" : "/assets/app/components/keep-running-76df44f52f03624d.js",
+      "resourcePath" : "assets/app/components/keep-running-76df44f52f03624d.js",
+      "sha256" : "76df44f52f03624df7def61b99dcbd57adeaa4820ebb5867c9c5d2dba5c0ee5c"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1164,17 +1164,17 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/mac-a00ba6e1293419ab.js",
-      "resourcePath" : "assets/app/views/mac-a00ba6e1293419ab.js",
-      "sha256" : "a00ba6e1293419ab5b09d179e65c1d9c062989c83282e6b08d43e379eba12651"
+      "publicPath" : "/assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
+      "resourcePath" : "assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
+      "sha256" : "6e334ce2ee59562ffa705a6169763a7dad9a11ee98a49020770e437c0416bb39"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
-      "resourcePath" : "assets/app/views/mac-capabilities-6e334ce2ee59562f.js",
-      "sha256" : "6e334ce2ee59562ffa705a6169763a7dad9a11ee98a49020770e437c0416bb39"
+      "publicPath" : "/assets/app/views/mac-e6d78cec8a71b2d4.js",
+      "resourcePath" : "assets/app/views/mac-e6d78cec8a71b2d4.js",
+      "sha256" : "e6d78cec8a71b2d42155e870f5997173b18fb995fd1270ecbbf6481fe2795770"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1324,9 +1324,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/sessions-bbd4be362bf6654a.js",
-      "resourcePath" : "assets/app/views/sessions-bbd4be362bf6654a.js",
-      "sha256" : "bbd4be362bf6654a48821dc9150c3b0ac6c4fdc6e3e86cd58eed52dad94a93da"
+      "publicPath" : "/assets/app/views/sessions-03b65abb7c959e2e.js",
+      "resourcePath" : "assets/app/views/sessions-03b65abb7c959e2e.js",
+      "sha256" : "03b65abb7c959e2e66cdb2ffc2f8ed7e8e221885fb78cee9bad41be1bdc7bff4"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1372,9 +1372,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/workspace-df1150af56c096bb.js",
-      "resourcePath" : "assets/app/views/workspace-df1150af56c096bb.js",
-      "sha256" : "df1150af56c096bb088235e309eacf138ed7706f4888fc52877cf4214049f057"
+      "publicPath" : "/assets/app/views/workspace-268712148f257b87.js",
+      "resourcePath" : "assets/app/views/workspace-268712148f257b87.js",
+      "sha256" : "268712148f257b874723425a5346d56feda6e13b0d52d21c25c94bf247b4ac36"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1396,9 +1396,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/ws-agents-4909859f2e364a44.js",
-      "resourcePath" : "assets/app/views/ws-agents-4909859f2e364a44.js",
-      "sha256" : "4909859f2e364a44389ecde72eed1f9620214d8971434ed616f3c68327e806f9"
+      "publicPath" : "/assets/app/views/ws-agents-8ed6d805b7bff720.js",
+      "resourcePath" : "assets/app/views/ws-agents-8ed6d805b7bff720.js",
+      "sha256" : "8ed6d805b7bff72002a8f64f364e527f31a1f3be1cb67169b0471151e6dc4dc0"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",

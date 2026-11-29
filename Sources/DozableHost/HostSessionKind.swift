@@ -46,7 +46,28 @@ public enum HostSessionKind {
         if env["DOZ_TEST_KEYCHAIN_LOCKED"] == "1", TestSafety.guarded(env) { return "ssh" }
         // A guarded run never looks at the real Mac's login, so its session is no reason to warn.
         if TestSafety.guarded(env) { return nil }
-        return lockedReason(current(environment: env))
+        let a = current(environment: env)
+        guard lockedReason(a) != nil else { return nil }
+        return decide(a, login: LoginGeneration.state(environment: env).0, keychainUnlocked: loginKeychainUnlocked())
+    }
+
+    /// 790c (F8): the session's attributes are only a first look — a tool shell (Claude Code's, no tty) in your live
+    /// desktop login can carry no graphic-access bit and still read the keychain. So: your live login (790b's decider,
+    /// `managername` Aqua plus the user lookup) AND a login keychain that is unlocked is a good session, whatever the
+    /// attributes said; otherwise the attributes' reason (pure — `HostSessionKindTests`).
+    public static func decide(_ a: Attributes, login: LoginGeneration.State, keychainUnlocked: Bool?) -> String? {
+        guard let why = lockedReason(a) else { return nil }
+        if login == .live, keychainUnlocked == true { return nil }
+        return why
+    }
+
+    /// Whether this process's default (login) keychain is unlocked — asked of the Keychain, never read (nil: not known).
+    public static func loginKeychainUnlocked() -> Bool? {
+        var kc: SecKeychain?
+        guard SecKeychainCopyDefault(&kc) == errSecSuccess, let kc else { return nil }
+        var status: SecKeychainStatus = 0
+        guard SecKeychainGetStatus(kc, &status) == errSecSuccess else { return nil }
+        return status & UInt32(kSecUnlockStateStatus) != 0
     }
 
     /// What to do about it, said where an account shows (`account ls`, `ls`, doctor).

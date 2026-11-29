@@ -1044,7 +1044,9 @@ public final class DozableWebServer: @unchecked Sendable {
         case .macSessions:
             // The sessions on this Mac (WebMac.swift) — looking never starts a host. A remote browser here may at least watch.
             let access = remote ? settings.macSessions.rawValue : WebExposure.MacSessions.interactive.rawValue
-            return json(WebMacSessions(sessions: try await data.macSessions(), access: access, plan: !remote))
+            var answer = WebMacSessions(sessions: try await data.macSessions(), access: access, plan: !remote)
+            if !remote { answer.needsYou = await data.macNeedsYou() }       // 790c (F7)
+            return json(answer)
         case .workspaces, .loose:
             // One read-only HostOp each; another computer sees the rows on this Mac only as serve.mac_sessions allows.
             let all = WebWorkspaceListing(try await data.workspaces(loose: route == .loose))

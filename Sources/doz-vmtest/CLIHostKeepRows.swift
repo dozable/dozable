@@ -20,6 +20,9 @@ import DozableHost
 //        it listens on, named in the restart's notice; a loose agent's restart is in this Mac's Needs you (daemon status)
 //  KR11. 790a-fix (F2): a command that can't start — the same non-zero exit twice, at once — stops at once: "it can't start",
 //        its last line kept and said; never the 11 minutes of the cap
+//  KR13. 790c (F7): this Mac's Needs you holds only what still holds — an agent unkept and ended leaves none; an
+//        informational one is dismissed (`daemon dismiss ID`); one that needs you is not dismissible
+//  KR8 is also A10: kept → unkeep and end → the daemon exits after its timeout (chat off)
 //  KR12. 790a-fix: consent covers the keeper — a kept No-fence agent that bypasses its permissions, killed, is NOT restarted:
 //        "stopped: restarting it needs your consent (<invoked name> sessions consent @mac … --start-at-login)", in its row and
 //        this Mac's Needs you; consent given on a terminal → started again
@@ -203,6 +206,28 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     check(kbBack != nil && row("kw")?.keep?.waiting == nil, "KR12 consent given on a terminal: started again (\(kb0 ?? -1) → \(kbBack?.pid ?? -1))")
     t.run(["sessions", "unkeep", "@mac", "kw"], timeout: 30)
     t.run(["sessions", "end", "@mac", "kw", "--yes"], timeout: 30)
+
+    // KR13 (F7)
+    func needsYou() -> [FeedNeedsYou] { t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? [] }
+    check(!needsYou().contains { $0.source == "this Mac · kz" || $0.source == "this Mac · kw" || $0.source == "this Mac · kl" },
+          "KR13 agents unkept and ended leave nothing in Needs you (\(needsYou().map(\.title)))")
+    if let info = needsYou().first(where: { $0.dismissible == true && $0.source == "this Mac · kp" }), let id = info.id {
+        let d = t.run(["daemon", "dismiss", id], timeout: 30)
+        check(d.code == 0 && !needsYou().contains { $0.id == id }, "KR13 an informational notice dismissed (\(info.title))")
+    } else {
+        check(false, "KR13 kp's restart is an informational notice (\(needsYou().map { "\($0.title) \($0.dismissible ?? false)" }))")
+    }
+    r = run("ky", ["/bin/sh", "-c", "echo boom; exit 9"])
+    _ = t.waitFor(15) { row("ky")?.keep?.state == "stopped-restarting" }
+    if let n = needsYou().first(where: { $0.source == "this Mac · ky" && $0.kind == "health.stopped-restarting" }), let id = n.id {
+        check(t.run(["daemon", "dismiss", id], timeout: 30).code != 0, "KR13 one that needs you is not dismissed: it clears with its cause")
+    } else { check(false, "KR13 ky stopped restarting is in Needs you") }
+    t.run(["sessions", "restart", "@mac", "ky", "--yes", "-d"], timeout: 30)
+    check(t.waitFor(5) { !needsYou().contains { $0.source == "this Mac · ky" && $0.kind == "health.stopped-restarting" } },
+          "KR13 …your restart clears it")
+    t.run(["sessions", "unkeep", "@mac", "ky"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "ky", "--yes"], timeout: 30)
+    check(!needsYou().contains { $0.source == "this Mac · ky" }, "KR13 …unkept and ended: nothing left of it")
 
     // KR8: a kept session keeps the daemon up past its idle timeout.
     t.run(["daemon", "stop"], timeout: 60)
