@@ -126,6 +126,8 @@ public enum WebRejection: String, Error, Equatable, Sendable {
     case macOnlySessions = "mac-only-sessions"
     /// 790a: an agent kept running (or no longer) from another computer — the same `mac-only` code, its own words.
     case macOnlyKeep = "mac-only-keep"
+    /// 790b: a standing consent from another computer — the same `mac-only` code, its own words.
+    case macOnlyConsent = "mac-only-consent"
     /// The sessions on this Mac (no isolation) asked from another computer, beyond what `serve.mac_sessions` allows.
     case macSession = "mac-session"
     /// `doz ui`'s Devices page needs a running doz serve for this.
@@ -150,11 +152,11 @@ public enum WebRejection: String, Error, Equatable, Sendable {
     case chatFileTooLarge = "chat-file-too-large"
 
     /// The code a response and the audit log carry: one family's refusals share it (`mac-only`), each with its own words.
-    public var code: String { [.macOnlyFiling, .macOnlyBots, .macOnlyStart, .macOnlyWorkers, .macOnlyLifecycle, .macOnlyRooms, .macOnlyAsks, .macOnlyChatOn, .macOnlyMakeRoom, .macOnlyNet, .macOnlySessions, .macOnlyKeep, .macOnlySpace].contains(self) ? WebRejection.macOnly.rawValue : rawValue }
+    public var code: String { [.macOnlyFiling, .macOnlyBots, .macOnlyStart, .macOnlyWorkers, .macOnlyLifecycle, .macOnlyRooms, .macOnlyAsks, .macOnlyChatOn, .macOnlyMakeRoom, .macOnlyNet, .macOnlySessions, .macOnlyKeep, .macOnlyConsent, .macOnlySpace].contains(self) ? WebRejection.macOnly.rawValue : rawValue }
 
     public var status: Int {
         switch self {
-        case .hostRejected, .originRejected, .crossSite, .csrfRejected, .terminalsOff, .secretEntryOff, .secretOverHTTP, .macScreen, .macOnly, .macOnlyFiling, .macOnlyBots, .macOnlyStart, .macOnlyWorkers, .macOnlyLifecycle, .macOnlyRooms, .macOnlyAsks, .macOnlyChatOn, .macOnlyMakeRoom, .macOnlyNet, .macOnlySessions, .macOnlyKeep, .macOnlySpace, .macSession, .notServedAddress, .chatRemote, .chatReadOnly, .briefRemote, .spaceRemote: 403
+        case .hostRejected, .originRejected, .crossSite, .csrfRejected, .terminalsOff, .secretEntryOff, .secretOverHTTP, .macScreen, .macOnly, .macOnlyFiling, .macOnlyBots, .macOnlyStart, .macOnlyWorkers, .macOnlyLifecycle, .macOnlyRooms, .macOnlyAsks, .macOnlyChatOn, .macOnlyMakeRoom, .macOnlyNet, .macOnlySessions, .macOnlyKeep, .macOnlyConsent, .macOnlySpace, .macSession, .notServedAddress, .chatRemote, .chatReadOnly, .briefRemote, .spaceRemote: 403
         case .methodNotAllowed: 405
         case .alreadyRunning, .pickerOpen, .serveNotRunning: 409
         case .tooManyAttempts: 429
@@ -216,6 +218,7 @@ public enum WebRejection: String, Error, Equatable, Sendable {
         case .macOnlyWorkers: "Workers are added and ended only in this Mac's own browser, or with doz worker … in a terminal on the Mac"
         case .macOnlySessions: "Ended sessions on this Mac are removed only in this Mac's own browser, or with doz sessions @mac --forget-ended in a terminal on the Mac"
         case .macOnlyKeep: "An agent is kept running, or no longer, only in this Mac's own browser, or with doz sessions keep|unkeep @mac in a terminal on the Mac"
+        case .macOnlyConsent: "Start at login is given or taken away only in this Mac's own browser, or with doz sessions consent @mac in a terminal on the Mac"
         case .macOnlyNet: "A site is allowed for a session on this Mac only in this Mac's own browser, or with doz net allow @mac --session SESSION site:HOST in a terminal on the Mac"
         case .macOnlyLifecycle: "A workspace is put to sleep, woken, finished, archived, restored or deleted only in this Mac's own browser, or with doz workspace … in a terminal on the Mac"
         case .macOnlyChatOn: "Chat is turned on only in this Mac's own browser, or with doz chat on in a terminal on the Mac"

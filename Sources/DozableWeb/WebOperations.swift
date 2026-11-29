@@ -581,6 +581,12 @@ final class WebOperations: @unchecked Sendable {
         case .macSessionEnd(let session):
             let r = try? v.decode(SessionEnded.self)
             return r?.how == "not-running" ? "session \(session) on this Mac was not running" : "ended session \(session) on this Mac"
+        case .macSessionConsent(let session, _):
+            let r = try? v.decode(ConsentAnswer.self)
+            return (r?.given == true ? "\(session) starts at login with your consent" + (r?.notice.map { " (\($0))" } ?? "") : (r?.notice ?? "not given"))
+        case .macSessionConsentRevoke(let session):
+            let r = try? v.decode(ConsentAnswer.self)
+            return r?.revoked == true ? "\(session) no longer starts at login by itself" : (r?.notice ?? "nothing to take away")
         case .macSessionKeep(let session, let keep):
             let r = try? v.decode(SessionKept.self)
             return (keep ? "\(session) is kept running — restarted when it dies, never when it is quiet" : "\(session) is no longer kept running")

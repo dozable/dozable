@@ -171,6 +171,25 @@ quiet (manual: "Keep an agent running").
   Remote Control and account trouble (790c); the child programs a restart loses, with their ports (790b's "what a restart
   loses").
 
+### After a lost login (790b)
+
+A lost login (macOS ended the GUI login without a restart) leaves the daemon and every holder running with no DNS, user
+lookup or Keychain. The daemon tells (`HostStatus.login`, doctor), the login item replaces it from the new login, and the
+new daemon resumes kept agents as themselves (engine.md, "The login item", case e). What this page's parts add:
+
+- **The login a holder runs in**: `MacSessionRecord.loginSession` (the daemon's asid at the open; additive). A running
+  session whose record differs from the daemon's is `SessionRow.oldLogin` — "left in the old login" in `sessions @mac`,
+  This Mac's and the Agents tab's notice (Restart = `mac-session-restart`), `HostStatus.oldLoginSessions` and one
+  `health.old-login` notice per workspace agent.
+- **A hand-over's end is resumable**: `MacKeep.loginResume` (the keeper of the old daemon ignores that exit); the new
+  daemon's keeper starts it through `keeperLoginStart` — consent, then `macReopen` from the record.
+- **Waiting**: `MacKeep.waiting` `login` (a daemon not in your desktop login restarts nothing) or `consent` (a No-fence
+  bypass agent with no standing consent — `doz sessions consent`, `doz bot consent`, the Start at login switch).
+- **Consent**: `Consents.swift` — `<store>/consents.json`, the normalised command (program, permission mode, model,
+  folder, fence), `consent-give` (`from` terminal|browser, `ifCommand`), `consent-revoke`, `consent-list`;
+  `SessionRow.consentNeeded`/`consent`/`consentQuestion`/`consentCommand` feed the dashboard's switch
+  (`components/keep-running.js`: `startAtLoginSwitch`, `consentLine`, `oldLoginNotice`).
+
 ### Fenced sessions on this Mac (`doz run @mac --fenced`)
 
 `MacFence.swift` (the request, the record, the grants), `MacFencePaths.swift` (refusals, the home's read allowlist),

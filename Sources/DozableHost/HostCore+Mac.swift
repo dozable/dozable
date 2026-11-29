@@ -698,9 +698,12 @@ extension HostCore {
             let s = rows[i].name
             if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
                loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
-            if rows[i].consentNeeded == true {
+            if rows[i].consentNeeded == true, let rec = loginRecs[s] {
                 let subject = consentSubject(session: s)
                 rows[i].consent = consents.consents.last { $0.subject == subject }
+                let cmd = StartConsent.normalise(argv: rec.argv, workdir: rec.workdir, fenced: rec.fence != nil)
+                rows[i].consentQuestion = StartConsent.question(subject.hasPrefix(MacPlace.name + "/") ? s : String(subject.split(separator: "/").last ?? ""), cmd)
+                rows[i].consentCommand = cmd.sha256
             }
         }
         for i in rows.indices where rows[i].ended {

@@ -17,6 +17,7 @@ import DozableHost
 //   13f. the kept No-fence bypass agent without consent is not started: "start at login needs your consent"
 //   13g. the agent that was not kept is left in the old login (still its pid), listed (sessions, status); restarting it
 //        brings it into the new login
+//   13i. the consent listed (sessions consent ls) and revoked from the CLI
 //   13h. a second store's daemon in the same dead login is never touched by this store's job (never a survivor of ours)
 func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store: DozableStore,
                               killDaemon: () -> Void, pidFile: () -> Int32?,
@@ -142,6 +143,13 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     let kbWaits = h.waitFor(15) { row("kb")?.keep?.waiting == "consent" }
     check(kbWaits && row("kb")?.ended == true, "13f without a consent it is not started at login (waiting \(row("kb")?.keep?.waiting ?? "nil"))")
     check(h.run(["sessions", "@mac"]).out.contains("start at login needs your consent"), "13f …and sessions @mac says why")
+
+    // 13i: listed, and revoked from the CLI.
+    let ls = h.json(["sessions", "consent", "ls"], [StartConsent.Record].self) ?? []
+    check(ls.map(\.subject) == ["@mac/ka"], "13i sessions consent ls lists ka's consent (\(ls.map(\.subject)))")
+    r = h.run(["sessions", "consent", "revoke", "@mac", "ka"], timeout: 30)
+    check(r.code == 0 && r.out.contains("revoked") && StartConsent.read(store).consents.isEmpty && h.waitFor(5) { row("ka")?.consent == nil },
+          "13i sessions consent revoke @mac ka: gone from consents.json and the row (\(r.out.prefix(120)))")
 
     // 13g
     let kn = row("kn")

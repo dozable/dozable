@@ -1374,6 +1374,9 @@ public struct SessionRow: Codable, Equatable, Sendable {
     /// bypasses its permissions, so it starts by itself only with one.
     public var consent: StartConsent.Record? = nil
     public var consentNeeded: Bool? = nil
+    /// 790b: when a consent is needed — the one plain line the person agrees to, and the command's hash it is for (`ifCommand`).
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -2179,6 +2182,12 @@ public struct WorkspaceAgentRow: Codable, Equatable, Sendable {
     public var lifetime: String?
     /// 790a: kept running (an agent on this Mac): its state and counts. Additive.
     public var keep: MacKeepRow? = nil
+    /// 790b: an agent on this Mac — left in an older login; its start-at-login consent (needed, given, the line and command).
+    public var oldLogin: Bool? = nil
+    public var consentNeeded: Bool? = nil
+    public var consent: StartConsent.Record? = nil
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
     public init(name: String, role: String, place: String, state: String, startedAt: Date, bot: String? = nil, isolation: String? = nil,
                 actsAsYou: Bool? = nil, task: String? = nil, control: String? = nil, activity: String? = nil, startedBy: String? = nil,
                 session: String? = nil) {

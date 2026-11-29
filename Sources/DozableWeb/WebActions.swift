@@ -91,6 +91,12 @@ public enum WebAction: Equatable, Sendable {
     /// browser only (`isMacKeep`, `WebExposure.decideMacKeepAction`), whatever `serve.mac_sessions` says: a kept agent is
     /// started again without anyone there.
     case macSessionKeep(session: String, keep: Bool)
+    /// 790b: Start at login — a kept agent with No fence that bypasses its permissions starts by itself only with your
+    /// standing consent: `agent-consent` gives it (exactly `consent-give` with its session, `from: browser` and the
+    /// command's hash the page showed: changed since → refused); `agent-consent-revoke` takes it away (exactly
+    /// `consent-revoke`). This Mac's own browser only (`isMacConsent`, `WebExposure.decideMacConsentAction`).
+    case macSessionConsent(session: String, ifCommand: String)
+    case macSessionConsentRevoke(session: String)
     /// 683 M5: a fenced session stopped for a git config change continues (`doz sessions resume @mac S` — the host refuses
     /// while a change outside the allowlist is there again); its bridges switched live (`doz sessions bridges @mac S …`,
     /// each nil: as it is — the next open-URL, open-file or copy follows). Neither OPENS anything nor widens a grant made
@@ -214,7 +220,7 @@ public enum WebAction: Equatable, Sendable {
         case .imageBake, .imageRemove, .accountDefault, .accountKeepalive, .accountVerify, .accountRefresh, .accountEdit, .accountRemove, .onboard, .prepareCancel,
              .resourcesRemove, .resourcesClean, .resourcesKernel, .hostStart, .hostRestart, .builderStart, .builderInstall,
              .macSessionEnd, .macSessionRestart, .macSessionResume, .macSessionBridges, .macNetPolicy,   // this Mac is no sandbox
-             .macSessionForget, .macSessionsForgetEnded, .macSessionKeep,
+             .macSessionForget, .macSessionsForgetEnded, .macSessionKeep, .macSessionConsent, .macSessionConsentRevoke,
              .workspaceBrief, .workspaceAdopt, .workspaceNew, .workspaceFromTemplate, .workspaceRelease, .workspaceStart,   // nor is a workspace
              .botNew, .botSet, .botRetire, .botAdopt, .botToken,                          // nor is a bot
              .workerAdd, .workerEnd,                                                      // nor a worker (its place is the daemon's)
@@ -256,6 +262,11 @@ public enum WebAction: Equatable, Sendable {
     /// 790a: an agent on this Mac kept running or no longer: this Mac's own browser only (`WebExposure.decideMacKeepAction`).
     public var isMacKeep: Bool {
         if case .macSessionKeep = self { true } else { false }
+    }
+
+    /// 790b: a standing consent given or revoked: this Mac's own browser only (`WebExposure.decideMacConsentAction`).
+    public var isMacConsent: Bool {
+        switch self { case .macSessionConsent, .macSessionConsentRevoke: true; default: false }
     }
 
     /// A fenced session's site allowed: this Mac's own browser only (`WebExposure.decideMacNetAction`).
@@ -366,6 +377,8 @@ public enum WebAction: Equatable, Sendable {
         case .macSessionEnd(let s): return "end session \(s) on this Mac"
         case .macSessionForget(let s): return "remove session \(s) on this Mac"
         case .macSessionKeep(let s, let keep): return keep ? "keep \(s) running on this Mac" : "stop keeping \(s) running on this Mac"
+        case .macSessionConsent(let s, _): return "let \(s) start at login"
+        case .macSessionConsentRevoke(let s): return "stop \(s) starting at login"
         case .macSessionsForgetEnded(let ss): return "remove \(ss.count) ended session\(ss.count == 1 ? "" : "s") on this Mac"
         case .macSessionRestart(let s, _): return "restart session \(s) on this Mac"
         case .macSessionResume(let s): return "resume session \(s) on this Mac"
@@ -568,6 +581,16 @@ public enum WebAction: Equatable, Sendable {
             r.session = s
             r.keep = keep
             r.v = HostProtocol.keepVersion          // an older daemon refuses it rather than not keeping it
+            return r
+        case .macSessionConsent(let s, let sha):
+            var r = HostRequest(.consentGive)
+            r.consent = ConsentRequest(session: s, from: "browser", ifCommand: sha)
+            r.v = HostProtocol.keepVersion
+            return r
+        case .macSessionConsentRevoke(let s):
+            var r = HostRequest(.consentRevoke)
+            r.consent = ConsentRequest(session: s)
+            r.v = HostProtocol.keepVersion
             return r
         case .macSessionsForgetEnded(let ss):
             var r = HostRequest(.sessionForget, name: MacPlace.name)
@@ -780,6 +803,8 @@ public enum WebAction: Equatable, Sendable {
             "mac-session-end": ["session", "confirm"],
             "mac-session-forget": ["session"],
             "agent-keep": ["session", "keep"],
+            "agent-consent": ["session", "ifCommand"],
+            "agent-consent-revoke": ["session"],
             "mac-sessions-forget-ended": ["sessions"],
             "mac-session-restart": ["session", "fresh", "confirm"],
             "mac-session-resume": ["session"],
@@ -1015,6 +1040,18 @@ public enum WebAction: Equatable, Sendable {
             }
             guard let keep = try f.bool("keep") else { throw Invalid("keep: true (keep it running) or false") }
             a = .macSessionKeep(session: s, keep: keep)
+        case "agent-consent", "agent-consent-revoke":
+            guard let s = try f.session("session"), WebRoute.isMacSessionName(s) else {
+                throw Invalid("session: an agent's session on this Mac — 1–32 of letters, digits . _ - (not starting with .)")
+            }
+            if verb == "agent-consent-revoke" {
+                a = .macSessionConsentRevoke(session: s)
+            } else {
+                guard let sha = try f.string("ifCommand", max: 64), sha.count == 64, sha.allSatisfy(\.isHexDigit) else {
+                    throw Invalid("ifCommand: the command's hash the page showed (64 hex)")
+                }
+                a = .macSessionConsent(session: s, ifCommand: sha)
+            }
         case "mac-sessions-forget-ended":
             guard let v = d["sessions"] as? [Any], (1...64).contains(v.count) else { throw Invalid("sessions: the 1–64 ended sessions the page showed") }
             var ss: [String] = []

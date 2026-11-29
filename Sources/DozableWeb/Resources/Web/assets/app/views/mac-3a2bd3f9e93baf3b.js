@@ -31,7 +31,7 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities-6e33
 import { openMacWizard } from './mac-wizard-a1552b606763ea36.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame-0ff34850eeb22ffb.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
-import { keepChip, keepLine, keepSwitch } from '../components/keep-running-bc625d73e9ae301c.js';
+import { consentLine, keepChip, keepLine, keepSwitch, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-de2ade7379e992f0.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace-9c75b45dd6b33990.js';
 import { networkPanel } from './sandbox-network-c03ece1783d69445.js';
 import { canDoHash, placeHash } from '../core/routes-0babfc190b1519e4.js';
@@ -60,6 +60,8 @@ function build() {
   const root = $('mac');
   mac.status = h('span', { class: 'grid-status', role: 'status' });
   mac.body = h('div', { class: 'tiles mac-tiles' });
+  // 790b: agents left in an older login (not kept: not started again) — each with Restart.
+  mac.oldLogin = h('div', { class: 'mac-old-login' });
   mac.pane = h('div', { class: 'mac-pane', hidden: true });
   mac.newBtn = btn('New session on this Mac…', () => openMacWizard({ folder: lastFolder() }), { small: true, primary: true, icon: 'plus' });
   mac.newBtn.hidden = true;
@@ -72,7 +74,7 @@ function build() {
       h('div', { class: 'actions' }, mac.removeNote, mac.removeBtn, mac.newBtn, btn('Refresh', () => macRefresh(true), { small: true, icon: 'refresh-cw' }))),
     noIsolationCallout(false),
     h('div', { class: 'toolbar' }, mac.status),
-    mac.pane, mac.body);
+    mac.oldLogin, mac.pane, mac.body);
   mac.built = true;
 }
 
@@ -139,6 +141,8 @@ function render() {
     mac.status.textContent = '';
     return;
   }
+  mac.oldLogin.replaceChildren(...[oldLoginNotice(mac.sessions.filter((s) => s.oldLogin && s.state === 'running')
+    .map((s) => ({ name: s.name, session: s.name })), { onDone: () => macRefresh(true) })].filter(Boolean));
   const want = mac.sessions.slice().sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || a.name.localeCompare(b.name));
   const keep = new Set(want.map((s) => s.name));
   for (const [k, t] of mac.tiles) if (!keep.has(k)) { t.source.drop(); t.el.remove(); mac.tiles.delete(k); }
@@ -284,8 +288,9 @@ function paintPaneHead() {
   mac.head.replaceChildren(
     h('span', { class: 'mac-pane-title' }, icon('monitor'), session),
     capChips(s, () => canTab(s)), ...fenceMarks(s, (tab) => showTab(tab)), ...(s.bypassed ? [bypassedChip()] : []),
-    ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []),
-    h('span', { class: 'mac-pane-acts' }, keepSwitch(s.name, s.keep, { onDone: () => macRefresh(true) }), paneMore(s),
+    ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []), ...[consentLine(s)].filter(Boolean),
+    h('span', { class: 'mac-pane-acts' }, keepSwitch(s.name, s.keep, { onDone: () => macRefresh(true) }),
+      ...[s.keep ? startAtLoginSwitch(s.name, s, { onDone: () => macRefresh(true) }) : null].filter(Boolean), paneMore(s),
       btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
   mac.modeBox.replaceChildren(
     ...(mode === 'watch' ? [h('span', { class: 'mac-pane-mode' }, 'what you type does not reach it')] : []),

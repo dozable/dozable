@@ -164,7 +164,19 @@ A bare file name is in `Sources/DozableKit/`.
     with no plist it looks at nothing). Load: `launchctl bootstrap gui/<uid> <plist>` (best effort: from ssh the file is
     still written and "it loads at your next login" said); unload: `bootout gui/<uid>/<label>`, then unlink.
   - **The job** (`LoginStart`, `doz daemon start --login-item`, hidden): (a) `<store>/daemon.held` newer than
-    `kern.boottime` → nothing; (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
+    `kern.boottime` AND written in this login (790b: the marker records its login's asid; a hold from a login that has
+    ended is no hold — the 28 Nov outage's "kickstart started nothing while held"; a marker without one keeps the boot
+    rule) → nothing; (e) 790b, a SURVIVOR: a daemon answers whose `HostStatus.login` is `dead` or `background` while this
+    job's login is `live` and not the same (`loginSession` differs, or either is unknown) → `daemon-handover` (reason
+    `dead-login`; a live daemon refuses it): the old daemon stops its keeper, reads each running kept agent's
+    conversation, marks it `MacKeep.loginResume` and ends its holder (never "ended by you"), hibernates its sandboxes
+    (`shutdown(prepare: true)`, the guarded test end skipped), answers and exits; the job waits ≤ 120 s for it to go, logs
+    `replace-survivor`, then (d). The new daemon's keeper resumes each kept agent with `loginResume`, `waiting: login`, or
+    a record of an older login whose program is gone (a reboot) — `keeperLoginStart`: a No-fence bypass agent needs a
+    standing consent (`StartConsent`; else `waiting: consent`), then `macReopen` from the record (`--resume ID`, the same
+    flags), `KeepPolicy.resumedAtLogin` (`lastRestartBy login`, never in the streak); running agents that were not kept
+    are listed (`SessionRow.oldLogin`, `HostStatus.oldLoginSessions`, a `health.old-login` notice once) — never
+    restarted. Only this store's socket is asked: another store's daemon is never a survivor (13h); (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
     (no sandbox, preparation, fenced or kept session — `HostStatus.fencedSessions`/`preparations`) while this session can:
     it is asked to stop, then (d); (c) always on off and nothing kept → nothing; (d) `HostLauncher.spawn` from the stable
     path, wait ≤ 90 s for the socket. One line in `login-item.log` per action (the app's job has no StandardOutPath, so doz
@@ -182,12 +194,29 @@ A bare file name is in `Sources/DozableKit/`.
     doz|app|none, label, path, program, installed, loaded, disabled — `print-disabled` —, stale, wanted, note) and `held`,
     filled by the CLI (never the daemon's ping); with no daemon it is `{running: false, store, held, alwaysOn, loginItem}`.
     `doctor`'s "login item" row: not set up, missing, not loaded, switched off, stale, a locked daemon. All read only.
+  - **The login generation** (790b, `LoginGeneration.swift`, `AgentHealth.swift`): the daemon records its audit session
+    id (`SessionGetInfo`'s session id = `getaudit_addr`'s `ai_asid`) in `HostStatus.loginSession`, each holder it starts in
+    `MacSessionRecord.loginSession`. Live/dead is decided by `launchctl managername` run BY the daemon (`Aqua` = live; a
+    Terminal of a live login counts) plus `getpwuid_r` of its own uid: both failing is `dead` (the outage: "Could not get
+    manager name." exit 6, `id -un` the bare uid); anything else not `Aqua` is `background` (ssh). The asid never decides
+    alone (the same asid = the same login: never a survivor; unknown: the probes decide). Every status and every 5 minutes
+    (`runHealth`) it looks again, with DNS (`getaddrinfo`, 3 s, its own thread) and one credential-less HEAD of the model's
+    API (ANY HTTP status is up): in a live login their failure is "network trouble" — said (`health`, the health feed),
+    nothing restarted. A daemon whose login is not live restarts no kept agent (`waiting: login`). `daemon status`:
+    `login: live|dead (since …)`; doctor's "live login" row, and an "older login" row naming Dozable's own programs and
+    Claude Code's background host started before the running WindowServer (`StrandedProcesses`; not looked at in a test).
+    Each automatic restart's note says what it lost (`lostWords`: the turn in progress, the child programs with their
+    listening ports from the keeper's 15 s tick — `ChildProgram` —, anything scheduled inside its session).
   - **The seams** (`Launchctl.swift`): `Launchctl` is `/bin/launchctl`, or `DOZ_TEST_LAUNCHCTL` in a test run;
-    `LaunchAgentsFolder` is the real folder, or `DOZ_TEST_LAUNCH_AGENTS_DIR`; `DOZ_TEST_BOOT_TIME` stands in for the boot.
+    `LaunchAgentsFolder` is the real folder, or `DOZ_TEST_LAUNCH_AGENTS_DIR`; `DOZ_TEST_BOOT_TIME` stands in for the boot;
+    790b: `DOZ_TEST_LOGIN_SESSION` (the asid; with it `managername` asks the launchctl seam — the fake answers
+    `FAKE_LAUNCHCTL_MANAGERNAME`, `fail` = exit 6), `DOZ_TEST_HEALTH_USER=fail`, `DOZ_TEST_HEALTH_DNS=ok|fail`,
+    `DOZ_TEST_HEALTH_API` (a loopback URL), `DOZ_TEST_HEALTH_INTERVAL`; a guarded run without them looks at nothing of the
+    real login (no asid, live).
     `TestSafety` STOPS a guarded process that would run the real launchctl or touch the real folder; a LOOK with no seam
     (`forLooking`) looks at nothing. The Makefile sets a scratch folder and `Scripts/launchctl-refuse.sh` for every test
     target; `make test-cli-daemon` (`CLIDaemonSuite`, `Scripts/fake-launchctl.py`: records argv, keeps a state, runs a
-    kickstarted job without `DOZ_TEST_KEYCHAIN_LOCKED`) checks rows 1–12. Uninstall and nuke boot out and remove THIS
+    kickstarted job without `DOZ_TEST_KEYCHAIN_LOCKED`) checks rows 1–13 (13: a simulated dead login — `CLIDaemonLoginRows.swift`). Uninstall and nuke boot out and remove THIS
     store's item (listed in what they remove) and list other stores' read-only.
 - **A daemon stop shows its progress** (`HostStop.swift`): `host-stop` streams, per sandbox, a
   `started` "hibernating X" and a `step` "hibernated X (snapshot …)" / `failed` (why + "shut down

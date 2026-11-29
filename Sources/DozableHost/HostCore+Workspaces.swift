@@ -282,6 +282,12 @@ extension HostCore {
             // 790a: kept running — the identity's policy, and what its session's record says the keeper did.
             if a.place.mac == true, let s = a.place.session {
                 row.keep = macs[s]?.keep ?? (a.keep != nil ? MacKeepRow(MacKeep(since: a.startedAt, workspace: rec.name)) : nil)
+                // 790b: left in an older login; its start-at-login consent.
+                row.oldLogin = macs[s]?.oldLogin
+                row.consentNeeded = macs[s]?.consentNeeded
+                row.consent = macs[s]?.consent
+                row.consentQuestion = macs[s]?.consentQuestion
+                row.consentCommand = macs[s]?.consentCommand
             }
             out.append((row, counted))
         }

@@ -7,12 +7,17 @@ import { icon } from '../dom/icons.js';
 import { actOrThrow } from '../core/operations.js';
 import { isRemote } from '../core/session.js';
 import { pageFailure } from './notices.js';
+import { dialog } from './dialog.js';
+import { callout } from './callout.js';
+import { btn } from './button.js';
 
 const WORDS = {
   kept: 'Kept running',
   restarting: 'Restarting',
   'stopped-restarting': 'Stopped restarting',
   waiting: 'Waiting for you',
+  'waiting-consent': 'Start at login needs your consent',
+  'waiting-login': 'Waiting for your login',
   'ended-by-you': 'Ended by you',
 };
 
@@ -25,7 +30,7 @@ function hhmm(iso) {
 /// The chip for a kept agent's state (null: not kept).
 export function keepChip(keep) {
   if (!keep) return null;
-  let text = WORDS[keep.state] || 'Kept running';
+  let text = (keep.state === 'waiting' && WORDS['waiting-' + keep.waiting]) || WORDS[keep.state] || 'Kept running';
   if (keep.state === 'restarting' && keep.nextAt) {
     const s = Math.max(0, Math.ceil((new Date(keep.nextAt) - Date.now()) / 1000));
     text = 'Restarting in ' + s + ' s';
@@ -61,4 +66,71 @@ export function keepSwitch(session, keep, o = {}) {
     finally { sw.disabled = false; }
   });
   return h('label', { class: 'keep-switch' }, sw, h('span', null, 'Keep running'));
+}
+
+/// "29 Nov".
+function day(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+/// 790b: the Start at login line of a kept agent with No fence that bypasses its permissions (null: none needed).
+/// a: {consentNeeded, consent, keep}.
+export function consentLine(a) {
+  if (!a || !a.consentNeeded) return null;
+  const text = a.consent ? 'Starts at login · your consent of ' + day(a.consent.at)
+    : 'Start at login needs your consent';
+  return h('div', { class: 'keep-line', 'data-consent-line': a.consent ? 'given' : 'needed' }, text);
+}
+
+/// 790b: the Start at login switch — on opens the consent dialog (one plain line: what it starts, with No fence, as you;
+/// no tick), exactly `agent-consent` with the command's hash the page showed; off takes it away (`agent-consent-revoke`).
+/// This Mac's own browser only: another computer sees it read-only. a: {consentNeeded, consent, consentQuestion,
+/// consentCommand}; o: {name, onDone}.
+export function startAtLoginSwitch(session, a, o = {}) {
+  if (!a || !a.consentNeeded) return null;
+  const remote = isRemote();
+  const name = o.name || session;
+  const sw = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Start ' + name + ' at login', 'data-consent-switch': session,
+    disabled: remote || !a.consentCommand || null,
+    title: remote ? 'Only in this Mac’s own browser (doz sessions consent @mac ' + session + ' --start-at-login)' : null });
+  sw.checked = !!a.consent;
+  sw.addEventListener('change', async () => {
+    if (!sw.checked) {
+      sw.disabled = true;
+      try { await actOrThrow({ action: 'agent-consent-revoke', session }); if (o.onDone) o.onDone(); }
+      catch (e) { sw.checked = true; pageFailure(e.message || String(e)); }
+      finally { sw.disabled = false; }
+      return;
+    }
+    sw.checked = false;
+    let given = false;
+    const d = dialog('Start ' + name + ' at login', a.consentQuestion || '', [], 'Agree', async () => {
+      await actOrThrow({ action: 'agent-consent', session, ifCommand: a.consentCommand });
+      given = true;
+      if (o.onDone) o.onDone();
+    }, { icon: 'log-in' });
+    d.dataset.consentDialog = session;
+    d.addEventListener('close', () => { sw.checked = given; });
+  });
+  return h('label', { class: 'keep-switch' }, sw, h('span', null, 'Start at login'));
+}
+
+/// 790b: the "left in the old login" notice — agents still running in a login that has ended (they were not kept, so they
+/// were not started again): each with Restart (exactly `mac-session-restart`). null: none.
+/// rows: [{name, session}]; o: {onDone}.
+export function oldLoginNotice(rows, o = {}) {
+  if (!rows || !rows.length) return null;
+  const remote = isRemote();
+  const acts = remote ? [] : rows.map((r) => btn('Restart ' + r.name, async () => {
+    try { await actOrThrow({ action: 'mac-session-restart', session: r.session }); if (o.onDone) o.onDone(); }
+    catch (e) { pageFailure(e.message || String(e)); }
+  }, { small: true, icon: 'rotate-ccw' }));
+  return callout('warn', { compact: true, attrs: { 'data-old-login': rows.map((r) => r.name).join(' ') },
+    title: rows.length === 1 ? rows[0].name + ' was left in the old login' : rows.length + ' agents were left in the old login',
+    body: (rows.length === 1 ? 'It still runs' : rows.map((r) => r.name).join(', ') + ' still run')
+      + ' in a login that has ended, without network names or the Keychain. Not kept, so not started again: restart '
+      + (rows.length === 1 ? 'it' : 'them') + ' to bring ' + (rows.length === 1 ? 'it' : 'them') + ' into your login.'
+      + (remote ? ' Restart in this Mac’s own browser.' : ''),
+    actions: acts });
 }

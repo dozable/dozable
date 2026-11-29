@@ -40,6 +40,7 @@ ls
 inspect
 sessions
 sessions/bridges
+sessions/consent
 sessions/end
 sessions/keep
 sessions/ls
@@ -256,6 +257,7 @@ bot/retire
 bot/adopt
 bot/token
 bot/ceiling
+bot/consent
 worker
 worker/add
 worker/ls

@@ -40,6 +40,12 @@ public struct WebMacSession: Codable, Equatable, Sendable {
     public var workspace: String? = nil
     /// 790a: kept running — its state and counts (nil: not kept).
     public var keep: MacKeepRow? = nil
+    /// 790b: left in an older login (restart it); its start-at-login consent — needed, given, the line agreed to, the command.
+    public var oldLogin: Bool? = nil
+    public var consentNeeded: Bool? = nil
+    public var consent: StartConsent.Record? = nil
+    public var consentQuestion: String? = nil
+    public var consentCommand: String? = nil
 
     public init(_ s: SessionRow) {
         name = s.name
@@ -60,6 +66,8 @@ public struct WebMacSession: Codable, Equatable, Sendable {
         (chips, moreCapabilities) = WebMacChips.pick(capabilities, fenced: fenced)
         workspace = s.workspace
         keep = s.keep
+        oldLogin = s.oldLogin; consentNeeded = s.consentNeeded; consent = s.consent
+        consentQuestion = s.consentQuestion; consentCommand = s.consentCommand
     }
 }
 

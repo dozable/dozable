@@ -70,6 +70,8 @@ final class WebActionTests: XCTestCase {
         // Remove an ended session on this Mac, and Remove all ended (the names the page showed) — this Mac's own browser only.
         "mac-session-forget": #"{"action":"mac-session-forget","session":"old"}"#,
         "agent-keep": #"{"action":"agent-keep","session":"admin","keep":true}"#,
+        "agent-consent": #"{"action":"agent-consent","session":"admin","ifCommand":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+        "agent-consent-revoke": #"{"action":"agent-consent-revoke","session":"admin"}"#,
         "mac-sessions-forget-ended": #"{"action":"mac-sessions-forget-ended","sessions":["old","older"]}"#,
         // 644: the Files panel's changes.
         "files-mkdir": #"{"action":"files-mkdir","sandbox":"web","path":"/workspace/src/new"}"#,
@@ -185,6 +187,8 @@ final class WebActionTests: XCTestCase {
         .filesMkdir, .filesNew, .filesMove, .filesRm,
         // 790a: Keep running — exactly `doz sessions keep|unkeep @mac S`, this Mac's own browser only.
         .sessionKeep,
+        // 790b: Start at login — exactly `doz sessions consent @mac S` / `… consent revoke`, this Mac's own browser only.
+        .consentGive, .consentRevoke,
         // Owner, 2026-10-23: a shut-down sandbox's new name (nothing is lost).
         .rename,
         // 669: a sandbox's own value of a per-sandbox setting, or Follow the Mac (doz config set|unset --sandbox).
@@ -551,7 +555,7 @@ final class WebActionTests: XCTestCase {
             XCTAssertTrue(Self.allowedOps.contains(a.hostOp), "\(name) → \(a.hostOp)")
             XCTAssertEqual(a.hostRequest.op, a.hostOp)
             // 790a: a keep carries keepVersion, so an older daemon refuses it rather than not keeping.
-            XCTAssertEqual(a.hostRequest.v, a.hostOp == .sessionKeep ? HostProtocol.keepVersion : HostProtocol.version, name)
+            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
             XCTAssertNil(a.hostRequest.secret, "no action ever carries a secret")
             ops.append(a.hostOp)
             // The sessions on this Mac have their own two actions: the same HostOp, on the place @mac.
@@ -653,6 +657,30 @@ final class WebActionTests: XCTestCase {
 
     /// 790a: Keep running is exactly `session-keep` on @mac with the session and the switch's value (`doz sessions keep|unkeep
     /// @mac S`), carrying keepVersion; strictly decoded (a session name, a real boolean); this Mac's own, never a serve setting.
+    /// 790b: Start at login — `agent-consent` is exactly `consent-give` with the session, `from: browser` and the command's
+    /// hash the page showed; `agent-consent-revoke` exactly `consent-revoke`; both carry keepVersion, strictly decoded, this
+    /// Mac's own.
+    func testTheStartAtLoginConsent() throws {
+        let give = try decode(Self.samples["agent-consent"]!)
+        var want = HostRequest(.consentGive)
+        want.consent = ConsentRequest(session: "admin", from: "browser", ifCommand: String(repeating: "a", count: 64))
+        want.v = HostProtocol.keepVersion
+        XCTAssertEqual(give.hostRequest, want)
+        XCTAssertTrue(give.isMacConsent)
+        XCTAssertFalse(give.isMacSession || give.isMacKeep || give.isWorkspace, "decided as this Mac's own")
+        let revoke = try decode(Self.samples["agent-consent-revoke"]!)
+        XCTAssertEqual(revoke.hostRequest.op, .consentRevoke)
+        XCTAssertEqual(revoke.hostRequest.consent, ConsentRequest(session: "admin"))
+        XCTAssertTrue(revoke.isMacConsent)
+        for bad in [#"{"action":"agent-consent","session":"admin"}"#,
+                    #"{"action":"agent-consent","session":"admin","ifCommand":"abc"}"#,
+                    #"{"action":"agent-consent","session":"../x","ifCommand":"\#(String(repeating: "a", count: 64))"}"#,
+                    #"{"action":"agent-consent","session":"admin","ifCommand":"\#(String(repeating: "a", count: 64))","from":"terminal"}"#,
+                    #"{"action":"agent-consent-revoke"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
     func testTheKeepRunningSwitch() throws {
         let on = try decode(Self.samples["agent-keep"]!)
         var want = HostRequest(.sessionKeep, name: "@mac")

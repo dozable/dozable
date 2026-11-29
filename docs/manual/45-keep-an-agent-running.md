@@ -85,5 +85,5 @@ touches this one's.
 ## Not in this version
 
 - An agent in a Sandbox is not kept (its `restart:` in a space file is noted, not applied).
-- Starting a kept agent at login without you there, and replacing one left in a login that has ended, come in a later
-  version; so does reconnecting Remote Control after a restart and stopping on account trouble.
+- Reconnecting Remote Control after a restart, and stopping on account trouble, come in a later version. Starting a kept
+  agent at login and replacing one left in a login that has ended: [After a restart or a lost login](46-after-a-restart-or-a-lost-login.md).
