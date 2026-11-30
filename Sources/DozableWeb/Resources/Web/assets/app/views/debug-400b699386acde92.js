@@ -6,7 +6,7 @@ import { showUpdate } from '../core/session-d1ca323148740b13.js';
 import { saveSetting, setting } from '../core/settings-1dd31ee086a35147.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
-import { hostChanged } from '../components/host-8bd2ef6a928602dd.js';
+import { hostChanged } from '../components/host-9a35bd21feaee5f1.js';
 import { clearNotes, notesMode } from '../components/notes-b982b305c6f4f5bc.js';
 import { banner, dropPageNotice, failureFor, pageFailure, toast } from '../components/notices-7542b70b703ac83d.js';
 import { panel } from '../components/blocks-6b2d43608253a84f.js';

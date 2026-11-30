@@ -25,11 +25,11 @@ import { bootLogDialog, focusTerm, openTerminal, PHASE_WORD } from '../component
 import { ISOLATED_NOTE } from '../components/workspace-chooser-c9c52b01e8fd2b22.js';
 import { sourceTag } from '../components/setting-source-42701c4a247e8ecb.js';
 import { duplicateDialog, policyDialog, takePointDialog, templateDialog } from './sandbox-dialogs-927d6047742a6710.js';
-import { openSavedTerminal, promoteSaved, restorePanes, savedRows } from './sandbox-layout-e967d47345936442.js';
+import { openSavedTerminal, promoteSaved, restorePanes, savedRows } from './sandbox-layout-c7bbdb7fbd301bbb.js';
 import { networkPanel } from './sandbox-network-06ecac8ae93ba2be.js';
 import { filesPanel, syncFiles } from './sandbox-files-5fb70088791a7f9d.js';
-import { paintStripActs, paintTabs, renderTerminals, syncBuildLogTab, syncConsoleTab } from './sandbox-terminals-a8096568c50f1818.js';
-import { paintHome, soundLine } from './sandbox-home-71b28dcf0efcc87a.js';
+import { paintStripActs, paintTabs, renderTerminals, syncBuildLogTab, syncConsoleTab } from './sandbox-terminals-4f7606aa47dafedb.js';
+import { paintHome, soundLine } from './sandbox-home-697e27a2b2b4c2e9.js';
 import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
 import { frameBar, frameBlock, frameOf, memberStrip } from '../components/agent-frame-ecf574fcfe2ddcad.js';
 import { putInWorkspace } from '../components/put-in-workspace-07e37f56912362fc.js';

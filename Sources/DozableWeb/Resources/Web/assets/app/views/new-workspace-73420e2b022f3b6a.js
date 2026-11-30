@@ -17,7 +17,7 @@ import { chatRooms } from '../components/bot-invite-ed7cce67213ff247.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { cmdLine } from '../components/cmd-line-471c08b813d63f0b.js';
-import { wizardCloseRequest, wizMount } from '../components/modal-e4f0ea77dd48efc4.js';
+import { wizardCloseRequest, wizMount } from '../components/modal-fd5b8ece9d888241.js';
 import { addNote } from '../components/notes-b982b305c6f4f5bc.js';
 import { pageFailure, toast } from '../components/notices-7542b70b703ac83d.js';
 import { stepperNode } from '../components/stepper-9f1fb5c64eac92d6.js';

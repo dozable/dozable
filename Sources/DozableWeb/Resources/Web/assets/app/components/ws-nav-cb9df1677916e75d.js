@@ -2,10 +2,11 @@
 // opens its page (#/w/NAME — its Home tab). Unfolded (GET /api/v1/workspaces/{w}): its rooms (`# label`, each its Room
 // tab's address: #/w/NAME/room, #/w/NAME/room/LABEL) and its agents — a sandbox's opens its page, a session on this Mac its pane, one elsewhere is a name only.
 // Asleep and Finished & archived fold into a line each. What is unfolded is kept in this browser (doz.nav.ws). An unfolded
-// workspace a space file made shows its picture first (ui.nav_thumbnails; components/space-picture.js).
+// workspace a space file made shows its picture first (ui.nav_thumbnails; components/space-picture.js). A workspace group's
+// members are drawn under its line (#/g/NAME).
 import { $, h } from '../dom/h-f853cc7eb6672c45.js';
 import { icon } from '../dom/icons-aaec6b77d82a3494.js';
-import { agentHash, roomHash, workspaceHash } from '../core/routes-bbf32923220ec52d.js';
+import { agentHash, groupHash, roomHash, workspaceHash } from '../core/routes-bbf32923220ec52d.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { byState, forgetWorkspaces, isDone, loadWorkspace } from '../core/workspaces-07036f2cf12d8805.js';
 import { setting } from '../core/settings-1dd31ee086a35147.js';
@@ -46,7 +47,16 @@ export function renderNavWorkspaces(opts = {}) {
   const live = sorted.filter((w) => !down(w) && !isDone(w));
   const asleep = sorted.filter(down);
   const done = sorted.filter(isDone);
-  const lines = live.map((w) => line(w, open));
+  // 792: a workspace group's members under its line (a link to its page); folded only when you fold it.
+  const lines = [];
+  const drawn = new Set();
+  for (const w of live) {
+    if (drawn.has(w.name)) continue;
+    if (!w.group) { lines.push(line(w, open)); continue; }
+    const members = live.filter((x) => x.group === w.group);
+    for (const m of members) drawn.add(m.name);
+    lines.push(workspaceGroup(w.group, members, open));
+  }
   if (asleep.length) lines.push(group('~asleep', 'Asleep', asleep, open));
   if (done.length) lines.push(group('~done', 'Finished & archived', done, open));
   if (!all.length) lines.push(h('div', { class: 'nav-ws-none', role: 'listitem' }, 'none yet'));
@@ -115,6 +125,17 @@ function agentPhase(s) {
 }
 
 /// Asleep (N), Finished & archived (N): folded into one line; unfolded, their workspaces under it.
+/// A workspace group's line: its name (its page, #/g/NAME), a caret, its members under it.
+function workspaceGroup(name, list, open) {
+  const key = '~g:' + name, folded = open.has(key);
+  const btn = h('button', { type: 'button', class: 'nav-ws-group', 'data-ws-group': key, 'aria-expanded': folded ? 'false' : 'true',
+    'aria-label': (folded ? 'Unfold ' : 'Fold ') + name, on: { click: () => { setOpen(key, !folded); renderNavWorkspaces(); } } },
+    h('span', { class: 'nav-ws-gcaret' + (folded ? ' folded' : '') }, icon('chevron-down')));
+  return h('div', { class: 'nav-ws-fold', role: 'listitem', 'data-nav-group': name }, h('div', { class: 'nav-ws-gline' }, btn,
+    h('a', { class: 'nav-name', href: groupHash(name), 'data-nav-group-link': name }, name + ' (' + list.length + ')')),
+    folded ? null : h('div', { class: 'nav-ws-under', role: 'list', 'aria-label': name }, ...list.map((w) => line(w, open))));
+}
+
 function group(key, label, list, open) {
   const unfolded = open.has(key);
   const btn = h('button', { type: 'button', class: 'nav-ws-group', 'data-ws-group': key, 'aria-expanded': unfolded ? 'true' : 'false',

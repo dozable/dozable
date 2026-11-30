@@ -1812,8 +1812,11 @@ public struct WebWorkspaceRow: Codable, Equatable, Sendable {
     /// When its log's last line was written (nil: none, or left out for this browser — `WebWorkspaceReads.forBrowser`): the
     /// Workspaces page's "last activity".
     public var lastAt: Date?
+    /// 792: its workspace group (the sidebar draws the members under it).
+    public var group: String?
 
     public init(_ r: WorkspaceRow) {
+        group = r.group
         name = r.name; state = r.state; words = WorkspaceState(rawValue: r.state)?.words ?? r.state; driver = r.driver; agents = r.agents
         room = r.room; manager = r.manager.map(WebWorkspaceManager.init); working = r.working; folders = r.folders ?? []
         places = r.places ?? []; space = r.space; lastAt = r.lastAt

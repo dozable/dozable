@@ -12,7 +12,7 @@ import { agentChip, agentDot, paintAgentStatuses } from './agent-status-8ea59c33
 import { moreMenu } from './menus-2bfb74f31fa5969c.js';
 import { canPeek, peekIcon, peekRegion } from './nav-peek-0d7fbc411774b169.js';
 import { renameItem } from './rename-dialog-a7a01df3b4ee7ac7.js';
-import { renderNavWorkspaces } from './ws-nav-4746869834172649.js';
+import { renderNavWorkspaces } from './ws-nav-cb9df1677916e75d.js';
 import { loadBots, loadWorkspaces } from '../core/workspaces-07036f2cf12d8805.js';
 import { sessionMenuItems } from './session-actions-f2fea5918bfb8e1e.js';
 import { isAux, pageTerminals } from '../core/terminals-e2028f16ee8fa887.js';

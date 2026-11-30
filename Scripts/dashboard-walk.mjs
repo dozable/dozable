@@ -152,7 +152,7 @@
 // SHOTS=DIR (optional, under /tmp) keeps pictures of a workspace's page (light, dark, 390 px) for a person to look at;
 // CHAT_WINDOW_ONLY=1 walks the chat rows alone (chat on, the asks, the chat window's rows, then the chat pictures); with
 // ASKS_ONLY=1 as well, the asks' rows alone. CHAT_PERF_ONLY=1 measures "chat perf" alone (an A/B of two builds: DOZ=…).
-// GROUP_ONLY=1 walks the workspace group's page alone (group 1–8).
+// GROUP_ONLY=1 walks the workspace group's page alone (group 1–9).
 // SPACE_ONLY=1 walks the space editor's rows alone (chat on, then those rows: a quicker loop while working on them).
 // Run from the repository's root (make does).
 import { spawn, spawnSync } from 'node:child_process';
@@ -540,6 +540,11 @@ async function walkGroup() {
   check(JSON.stringify(watchers) === '["gengine=isodiag","gtown=gm"]', 'group 4 one row per member, who watches it (' + JSON.stringify(watchers) + ')');
   check(await evaluate(`document.querySelector('[data-grp-room="studio"]')?.getAttribute('href') === '#/chat/studio'`), 'group 5 the group room links to #/chat/studio');
   check(await evaluate(`!!document.querySelector('[data-grp-service-row="gweb"]') && !!document.querySelector('[data-grp-schedule-row="gtick"]')`), 'group 6 its services and schedules listed');
+  await send('Page.reload');
+  await waitFor(`typeof state === 'object' && !!state.csrf`, 30000);
+  check(await waitFor(`!!document.querySelector('[data-nav-group="studio"] [data-nav-ws="gengine"]') && !!document.querySelector('[data-nav-group="studio"] [data-nav-ws="gtown"]')`, 15000)
+    && await evaluate(`document.querySelector('[data-nav-group-link="studio"]')?.getAttribute('href') === '#/g/studio'`),
+    'group 9 the sidebar draws gengine and gtown under studio, which links to its page');
   const post = await evaluate(`(async () => (await fetch('/api/v1/groups/studio', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Doz-CSRF': state.csrf }, body: '{}' })).status)()`);
   check(post === 404, 'group 7 no group action in a browser: POST /api/v1/groups/studio is no route (' + post + ')');
   await goHash('#/g/nosuch');

@@ -12,11 +12,11 @@ import { refresh } from '../core/router-153f010165d28406.js';
 import { roomHash, workspaceHash } from '../core/routes-bbf32923220ec52d.js';
 import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
 import { byState, isDone, loadWorkspaces } from '../core/workspaces-07036f2cf12d8805.js';
-import { paintWorkspaceCounts } from '../components/nav-091bda076355e64e.js';
+import { paintWorkspaceCounts } from '../components/nav-91950dd91b3f0502.js';
 import { forgetThumbs, spaceThumb } from '../components/space-picture-7d3242648aa55ab4.js';
 import { transitional } from '../components/ws-lifecycle-44f6dbc1c56bcb66.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
-import { renderNavWorkspaces } from '../components/ws-nav-4746869834172649.js';
+import { renderNavWorkspaces } from '../components/ws-nav-cb9df1677916e75d.js';
 import { wsNext } from '../components/ws-next-725b2d68dbb0de74.js';
 
 const SHOW = [

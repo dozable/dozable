@@ -17,7 +17,7 @@ import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { createDialog } from '../components/create-dialog-eaff1b299f371632.js';
 import { dialog } from '../components/dialog-c60f46edb576de5e.js';
 import { imagePicker } from '../components/image-picker-63e02ea98064a907.js';
-import { renderModal, wizHead, wizMount } from '../components/modal-e4f0ea77dd48efc4.js';
+import { renderModal, wizHead, wizMount } from '../components/modal-fd5b8ece9d888241.js';
 import { pageFailure, toast } from '../components/notices-7542b70b703ac83d.js';
 import { confirmWeb, isAgentModel, permissionSwitches } from '../components/permissions-38bea60700465e3f.js';
 import { rulesStep } from '../components/rules-step-cac5aa73d2ddfdaa.js';

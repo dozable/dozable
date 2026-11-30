@@ -3708,4 +3708,5 @@ a.btn.is-disabled { color: var(--ink-3); cursor: not-allowed; }
 .grp-floor-desk { font-size: var(--fs-sm); color: var(--ink-2); }
 .grp-base { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); }
 .grp-problem { color: var(--warn); font-size: var(--fs-sm); }
+.nav-ws-gline { display: flex; align-items: center; gap: var(--sp-1); }
 }

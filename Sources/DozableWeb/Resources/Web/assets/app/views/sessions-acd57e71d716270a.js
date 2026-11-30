@@ -8,7 +8,7 @@ import { saveSetting, setting } from '../core/settings-1dd31ee086a35147.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { lifecycle } from '../components/lifecycle-5562a8f514cf067c.js';
-import { renderNavSandboxes, sessionGlyph } from '../components/nav-091bda076355e64e.js';
+import { renderNavSandboxes, sessionGlyph } from '../components/nav-91950dd91b3f0502.js';
 import { hidePeek, hoverPeek } from '../components/nav-peek-0d7fbc411774b169.js';
 import { agentChip } from '../components/agent-status-8ea59c33a2e63ab9.js';
 import { pageFailure } from '../components/notices-7542b70b703ac83d.js';

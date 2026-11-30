@@ -370,6 +370,7 @@ extension HostCore {
         var member: [String: String] = [:]
         for r in records { for a in r.agents { if let k = a.place.key, member[k] == nil { member[k] = r.name } } }
         var rows: [WorkspaceRow] = []
+        let groupIndex = groups.index()
         if !looseOnly {
             for rec in records {
                 let agents = await workspaceAgents(rec, macs: macs)
@@ -383,6 +384,7 @@ extension HostCore {
                                          space: WorkspaceRowSpace.of(rec),
                                          lastAt: (try? workspaces.logPage(rec.name, limit: 1))?.entries.first?.at))
                 rows[rows.count - 1].lifetime = SpaceRecordRef.lifetime(of: rec)
+                rows[rows.count - 1].group = groupIndex[rec.name]
                 // 764: the short form of `state`'s conditions — the same builder, from what the daemon holds (no chat, no
                 // folder, no guest call) and — only when an agent is neither running nor asleep, the one case its last log
                 // line decides (crashed, slept, stopped) — the newest page of the log, so `ls` stays as quick as it was.

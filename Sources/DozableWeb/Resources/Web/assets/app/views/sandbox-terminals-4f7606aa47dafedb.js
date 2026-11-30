@@ -17,7 +17,7 @@ import { btn } from '../components/button-030d384b64f8d75d.js';
 import { dialog } from '../components/dialog-c60f46edb576de5e.js';
 import { sessionsWhyNot } from '../components/lifecycle-5562a8f514cf067c.js';
 import { menuButton } from '../components/menus-2bfb74f31fa5969c.js';
-import { markNavSession } from '../components/nav-091bda076355e64e.js';
+import { markNavSession } from '../components/nav-91950dd91b3f0502.js';
 import { agentChip } from '../components/agent-status-8ea59c33a2e63ab9.js';
 import { failureFor, pageFailure } from '../components/notices-7542b70b703ac83d.js';
 import { bootTerm, closeTerminal, focusTerm, openBuildLogTerminal, openConsoleTerminal, openHomePane, openTerminal, terminalTitle } from '../components/terminal-82c1adf79faab8ba.js';

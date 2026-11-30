@@ -2210,6 +2210,8 @@ public struct WorkspaceRow: Codable, Equatable, Sendable {
     public var lastAt: Date?
     /// 764: the short form of `state --json`'s conditions — `allocated`, `hot` (its value only), `run`. Additive; `--json` only.
     public var conditions: WorkspaceRowConditions?
+    /// 792: the workspace group it is a member of (derived from the groups' records). Additive.
+    public var group: String?
     public init(name: String, state: String, driver: String, agents: Int, room: String?, manager: WorkspaceManagerRow? = nil,
                 working: [String]? = nil, folders: [String]? = nil, places: [String]? = nil, space: WorkspaceRowSpace? = nil,
                 lastAt: Date? = nil) {

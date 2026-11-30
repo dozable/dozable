@@ -18,14 +18,14 @@ import { ACCESS_TITLES, renderAccessStep } from '../components/access-step-3ea69
 import { baseFraction, basePrep, baseStrip, stripPhase } from '../components/base-strip-4d0188989ecbe703.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
-import { wizHead, wizMount } from '../components/modal-e4f0ea77dd48efc4.js';
+import { wizHead, wizMount } from '../components/modal-fd5b8ece9d888241.js';
 import { haveList, keyPill } from '../components/model-source-861a5217f6ca184a.js';
-import { refreshNav } from '../components/nav-091bda076355e64e.js';
+import { refreshNav } from '../components/nav-91950dd91b3f0502.js';
 import { pageFailure, toast } from '../components/notices-7542b70b703ac83d.js';
 import { rulesStep } from '../components/rules-step-cac5aa73d2ddfdaa.js';
 import { stepperNode } from '../components/stepper-9f1fb5c64eac92d6.js';
 import { renderOps } from './operations-427ddcb25d383ebd.js';
-import { startQuickMade } from './quick-make-d2a480adde1f0a82.js';
+import { startQuickMade } from './quick-make-9972927c95a88c91.js';
 
 // The First sandbox's tools (the four published coding agents), in this order; a family by its recommended major.
 const FIRST_TOOLS = ['claude-code', 'pi', 'opencode', 'codex'];

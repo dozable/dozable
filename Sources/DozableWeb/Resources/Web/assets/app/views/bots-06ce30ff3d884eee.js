@@ -19,7 +19,7 @@ import { dialog } from '../components/dialog-c60f46edb576de5e.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
 import { toast } from '../components/notices-7542b70b703ac83d.js';
 import { programName } from '../components/ws-panel-f0075619afbe031d.js';
-import { adoptDialog, botAvatar, botMenuItems, isolationChips } from './bot-dbc1c728622c03db.js';
+import { adoptDialog, botAvatar, botMenuItems, isolationChips } from './bot-48d1c3ddf43604df.js';
 
 const KEY = { dozable: 'held', elsewhere: 'elsewhere', none: 'none' };
 

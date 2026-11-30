@@ -20,13 +20,13 @@ import { panel } from '../components/blocks-6b2d43608253a84f.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { cmdLine } from '../components/cmd-line-471c08b813d63f0b.js';
-import { paintWorkspaceCounts } from '../components/nav-091bda076355e64e.js';
+import { paintWorkspaceCounts } from '../components/nav-91950dd91b3f0502.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
-import { renderNavWorkspaces } from '../components/ws-nav-4746869834172649.js';
+import { renderNavWorkspaces } from '../components/ws-nav-cb9df1677916e75d.js';
 import { forgetThumbs, spaceThumb } from '../components/space-picture-7d3242648aa55ab4.js';
 import { transitional } from '../components/ws-lifecycle-44f6dbc1c56bcb66.js';
 import { wsNext } from '../components/ws-next-725b2d68dbb0de74.js';
-import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-ec38f4983c3b7926.js';
+import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-73420e2b022f3b6a.js';
 import { WORKSPACE_DEFINITION } from '../core/ws-new-8d4b9044162db48b.js';
 
 const LAST_ROWS = 12;

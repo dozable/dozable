@@ -5,7 +5,7 @@ import { setting, terminalsAllowed } from '../core/settings-1dd31ee086a35147.js'
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { isAux, pageTerminals, sview, terminals } from '../core/terminals-e2028f16ee8fa887.js';
 import { closeTerminal, goLive, newTerm, paintCover } from '../components/terminal-82c1adf79faab8ba.js';
-import { renderTerminals } from './sandbox-terminals-a8096568c50f1818.js';
+import { renderTerminals } from './sandbox-terminals-4f7606aa47dafedb.js';
 
 // ── the terminal layout (593 §9 — S1): the HOST keeps each sandbox's panes (`terminal-layout`, beside
 // its doz.json), so a UI restart, a reload or another browser shows the same ones. The page writes it

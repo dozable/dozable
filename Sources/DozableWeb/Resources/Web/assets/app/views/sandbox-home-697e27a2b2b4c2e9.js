@@ -21,8 +21,8 @@ import { endSessionDialog, restartSessionDialog, sessionMenuItems } from '../com
 import { thumbFrame } from '../components/session-thumb-c034511f6eda2c56.js';
 import { bootLogDialog, focusTerm, openConsoleTerminal, openDefaultTerminal, openTerminal } from '../components/terminal-82c1adf79faab8ba.js';
 import { openInTerminal, runDetachedDialog } from './sandbox-dialogs-927d6047742a6710.js';
-import { openSavedTerminal } from './sandbox-layout-e967d47345936442.js';
-import { newShellTerminal, openBuildLog, renderTerminals } from './sandbox-terminals-a8096568c50f1818.js';
+import { openSavedTerminal } from './sandbox-layout-c7bbdb7fbd301bbb.js';
+import { newShellTerminal, openBuildLog, renderTerminals } from './sandbox-terminals-4f7606aa47dafedb.js';
 
 /// Each sandbox's Home: its document and the parts that hold a picture (built once and painted in place), keyed by
 /// session.

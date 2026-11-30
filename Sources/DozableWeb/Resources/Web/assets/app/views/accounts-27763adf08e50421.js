@@ -37,7 +37,7 @@ import { btn as baseBtn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { confirmAction } from '../components/dialog-c60f46edb576de5e.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
-import { paintAccountsBadge } from '../components/nav-091bda076355e64e.js';
+import { paintAccountsBadge } from '../components/nav-91950dd91b3f0502.js';
 import { toast } from '../components/notices-7542b70b703ac83d.js';
 
 /// The one button family, with data-* hooks for the probes (opts.data).

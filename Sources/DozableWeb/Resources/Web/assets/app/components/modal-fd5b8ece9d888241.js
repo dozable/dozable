@@ -7,7 +7,7 @@ import { WIZ } from '../core/wizards-58ec31b532e6415d.js';
 import { btn } from './button-030d384b64f8d75d.js';
 import { callout } from './callout-a906e34ef11cba9d.js';
 import { dialog } from './dialog-c60f46edb576de5e.js';
-import { paintNav } from './nav-091bda076355e64e.js';
+import { paintNav } from './nav-91950dd91b3f0502.js';
 // Calls up the layers (provided by app.js — core/hooks.js):
 const viewNew = upcall('viewNew'), viewOnboarding = upcall('viewOnboarding'), viewTry = upcall('viewTry'),
   wizardStopPolling = upcall('wizardStopPolling'), viewNewWorkspace = upcall('viewNewWorkspace'),

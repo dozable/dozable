@@ -9,7 +9,7 @@ import { state } from '../core/state-f551ebce9066b2c8.js';
 import { card } from './blocks-6b2d43608253a84f.js';
 import { btn } from './button-030d384b64f8d75d.js';
 import { dialog } from './dialog-c60f46edb576de5e.js';
-import { refreshNav } from './nav-091bda076355e64e.js';
+import { refreshNav } from './nav-91950dd91b3f0502.js';
 import { banner, dropBanner, pageFailure, toast } from './notices-7542b70b703ac83d.js';
 
 function sandboxLinks(names) {
