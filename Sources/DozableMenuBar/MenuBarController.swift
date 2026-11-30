@@ -307,6 +307,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
 
     private func openWindow(_ page: DashboardPage) {
         guard let id = beginJob(.openingDashboard, workspace: nil, seconds: Self.windowJobSeconds) else { return }
+        // In the click's own turn: the window comes forward now, while macOS still counts it as the answer to the click.
+        dashboard.present()
         let source = self.source
         Task { @MainActor in
             let r = await onActionQueue { source.dashboardForWindow() }

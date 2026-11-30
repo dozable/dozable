@@ -100,6 +100,26 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
 
     // MARK: opening a page
 
+    /// Show the window at once, in the click's own turn (791: macOS lets an app come to the front only while it answers
+    /// the person's click — finding and starting the dashboard takes seconds, after which a window stays behind). A window
+    /// with nothing in it yet says it is opening; the page follows in `open`.
+    func present() {
+        let wv = ensureWindow()
+        if wv.url == nil, !wv.isLoading {
+            wv.loadHTMLString(Self.openingPage(name: flavour.name), baseURL: nil)
+        }
+        bringForward()
+    }
+
+    static func openingPage(name: String) -> String {
+        """
+        <!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+        <title>\(name)</title>
+        <body style="font: 15px -apple-system, sans-serif; display: grid; place-items: center; height: 90vh; margin: 0;
+        color: CanvasText; background: Canvas"><p>Opening the dashboard…</p></body>
+        """
+    }
+
     /// Open `page` of the dashboard at `origin`, signing in when it must (`getLink`: one new link, asked at most once).
     /// Answers nil when the page shows, else what went wrong — also said inside the window.
     func open(_ page: DashboardPage, origin: String, getLink: () async -> (link: URL?, error: String?)) async -> String? {
