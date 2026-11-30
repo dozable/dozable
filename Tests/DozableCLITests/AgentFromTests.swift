@@ -48,7 +48,10 @@ final class VendorResumeClaudeTests: XCTestCase {
         XCTAssertFalse(ClaudeResume.idle(h).isIdle)
         h.status = "idle"; XCTAssertTrue(ClaudeResume.idle(h).isIdle)
         h.status = "busy"; XCTAssertEqual(ClaudeResume.idle(h), .working("busy"))
-        h.status = "waiting"; XCTAssertFalse(ClaudeResume.idle(h).isIdle, "only idle is idle")
+        h.status = "waiting"; XCTAssertFalse(ClaudeResume.idle(h).isIdle, "a question for the person is not idle")
+        // 792 (AD-F1): an agent at its prompt with a background Bash task or a Monitor: its turn is over — idle.
+        h.status = "shell"; XCTAssertTrue(ClaudeResume.idle(h).isIdle, "a background shell is not a turn")
+        h.status = "monitor"; XCTAssertTrue(ClaudeResume.idle(h).isIdle)
     }
 
     func testTheCommandFromHowItRuns() {
@@ -353,6 +356,15 @@ final class AgentMoveStateTests: XCTestCase {
         XCTAssertEqual(w.started, 0)
     }
 
+    /// 792 (AD-F1): an idle agent with a background task (its record says "shell") moves at once — never a wait to the timeout.
+    func testAnIdleAgentWithABackgroundTaskMovesAtOnce() async {
+        let w = idleWorld()
+        w.holders[0].status = "shell"
+        let m = await AgentMoveRunner(system: system(w)).run(move(w, timeout: 10))
+        XCTAssertEqual(m.state, .done, m.steps.map(\.words).joined(separator: "\n"))
+        XCTAssertEqual(w.saved.first, .ending)
+    }
+
     func testItGoesAheadTheMomentTheTurnEnds() async {
         let w = idleWorld()
         w.busyLooks = 5
@@ -540,6 +552,28 @@ final class AgentFromPlanTests: XCTestCase {
         let busy = try plan(await ask(await core(), .agentFromPlan))
         XCTAssertFalse(busy.idleNow)
         XCTAssertEqual(busy.sha, p.sha)
+    }
+
+    /// 792 (AD-F1): a terminal Claude at its prompt with a LIVE background child (its run_in_background server): the plan
+    /// says idle (from the record's turn state, never its children), and names the child and the background tasks as lost.
+    func testAnIdleClaudeWithALiveBackgroundChildIsIdle() async throws {
+        let bg = root.appendingPathComponent("bin/claude-bg").path
+        let src = bg + ".c"
+        try Data(("#include <unistd.h>\n#include <string.h>\nint main(int c, char **v){ if (c > 1 && strcmp(v[1], \"--child\") == 0) { sleep(60); return 0; }"
+                  + " if (fork() == 0) { execl(v[0], v[0], \"--child\", (char *)0); _exit(1); } sleep(60); return 0; }\n").utf8).write(to: URL(fileURLWithPath: src))
+        let cc = Process(); cc.executableURL = URL(fileURLWithPath: "/usr/bin/cc"); cc.arguments = ["-o", bg, src]; cc.standardError = FileHandle.nullDevice
+        try cc.run(); cc.waitUntilExit()
+        guard cc.terminationStatus == 0 else { throw XCTSkip("cc failed") }
+        try FileManager.default.removeItem(atPath: root.appendingPathComponent("bin/claude").path)
+        try FileManager.default.createSymbolicLink(atPath: root.appendingPathComponent("bin/claude").path, withDestinationPath: bg)
+        let pid = try terminalClaude(status: "shell")
+        usleep(200_000)
+        XCTAssertFalse(ChildProgram.of(pid_t(pid)).isEmpty, "the fake has a live background child")
+        let p = try plan(await ask(await core(), .agentFromPlan))
+        XCTAssertTrue(p.idleNow, "idle by its turn: \(p.idle)")
+        XCTAssertTrue(p.lost.contains { $0.contains("background Bash and Monitor tasks") }, "\(p.lost)")
+        // The tear-down ends the fake; its child is ended here.
+        for k in ChildProgram.of(pid_t(pid)) { kill(k.pid, SIGTERM) }
     }
 
     func testTheRefusals() async throws {
