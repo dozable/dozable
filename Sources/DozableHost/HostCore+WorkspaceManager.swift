@@ -76,10 +76,10 @@ extension HostCore {
     /// isolation resolved (unfenced only when named).
     func workspaceManagerEntry(bot: String, asked: String?, workspace w: String, at: Date) throws -> WorkspaceAgent {
         if let why = ChatNames.refusal(bot) { throw HostError(.invalid, why) }
-        guard let b = try bots.read().bot(bot) else { throw HostError(.notFound, "\(bot) is not a bot (doz bot ls)") }
+        guard let b = try bots.read().bot(bot) else { throw HostError(.notFound, "there is no agent \(bot) you keep (doz agent ls)") }
         if let at = b.retiredAt { throw BotName.retiredRefusal(bot, at) }
         guard b.isolation.default != "elsewhere" else {
-            throw HostError(.invalid, "a bot elsewhere runs on its own machine; Dozable never starts it — choose a bot that runs here")
+            throw HostError(.invalid, "an agent elsewhere runs on its own machine; Dozable never starts it — choose an agent that runs here")
         }
         let iso = try ManagerIsolation.resolve(asked: asked, botDefault: b.isolation.default)
         if iso == .unfenced, let no = unfencedManagerRefusal() { throw no }
@@ -394,7 +394,7 @@ extension HostCore {
     /// The manager's launch: its token, its START, its session or sandbox. Answers the token's fingerprint.
     func workspaceLaunchManager(_ rec: WorkspaceRecord, bot: String, isolation iso: ManagerIsolation, place: String,
                                 restart: Bool) async throws -> (fingerprint: String, notes: [String]) {
-        guard let b = try bots.read().bot(bot) else { throw HostError(.notFound, "\(bot) is not a bot (doz bot ls)") }
+        guard let b = try bots.read().bot(bot) else { throw HostError(.notFound, "there is no agent \(bot) you keep (doz agent ls)") }
         let pagePort = ChatSettingsView.read().pagePort
         let workdir = try managerFolder(rec)
         let instructions = bots.readInstructions(bot)
@@ -450,10 +450,10 @@ extension HostCore {
     /// port is the one the manager is given); there is no source file to check.
     func botLaunchSecret(_ bot: String, port: Int, variable: String = ManagerLaunch.tokenVariable,
                          fileVariable: String = ManagerLaunch.tokenFileVariable) throws -> LaunchSecret {
-        guard let b = try bots.read().bot(bot), b.holdsToken else { throw HostError(.invalid, "\(bot)'s token is not held by Dozable — doz bot token \(bot) --new") }
+        guard let b = try bots.read().bot(bot), b.holdsToken else { throw HostError(.invalid, "\(bot)'s token is not held by Dozable — doz agent token \(bot) --new") }
         guard let v = services.keychain.read(service: botService(bot), account: Keychain.user).value,
               BotTokens.fingerprint(v) == b.token.fingerprint else {
-            throw HostError(.unavailable, "\(bot)'s token cannot be read from the login keychain — unlock it, or doz bot token \(bot) --new")
+            throw HostError(.unavailable, "\(bot)'s token cannot be read from the login keychain — unlock it, or doz agent token \(bot) --new")
         }
         let (host, p) = try LaunchSecrets.destination("\(HostRoute.hostName):\(port)", variable: variable)
         return LaunchSecret(variable: variable, fileVariable: fileVariable, host: host, port: p,
@@ -759,7 +759,7 @@ extension HostCore {
         TestSafety.enforce(TestSafety.managerTokenViolation(store: store.root))
         guard let v = services.keychain.read(service: botService(b.name), account: Keychain.user).value,
               BotTokens.fingerprint(v) == b.token.fingerprint else {
-            throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz bot token \(b.name) --new")
+            throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz agent token \(b.name) --new")
         }
         let files = try writeAgentTokenFolder(managerTokenFolder(place), token: v, start: start, who: b.name)
         var notes = ["unfenced: \(b.name) acts as you; its token is in a 0600 file named by $\(ManagerLaunch.tokenFileVariable), deleted at stop"]

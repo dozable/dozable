@@ -421,7 +421,7 @@ public enum WorkspaceLifecycle {
             notes.append("nothing runs yet: doz workspace wake \(n) brings its agents back")
         case .archive:
             keeps = [.init(rec.rooms.isEmpty ? "no room" : "the history and files of \(roomList) (read-only)"), .init("the brief, its log and the conversations"),
-                     .init("every bot and its token")]
+                     .init("every agent and its token")]
             folders()
             if o.removeSandboxes, o.keepTemplates, !templates.isEmpty { keeps.append(.init("a saved disk of each sandbox removed: " + templates.values.sorted().joined(separator: ", "))) }
             if !rec.rooms.isEmpty { goes.append(.init("writing in \(roomList) (archived: read-only)")) }
@@ -445,7 +445,7 @@ public enum WorkspaceLifecycle {
                 notes.append("\(s) is gone" + (rec.flags.archive?.templates[s].map { " — its disk is the image \($0)" } ?? " — no disk was saved"))
             }
         case .delete:
-            keeps = [.init(rec.rooms.isEmpty ? "no room" : "\(roomList), archived, with their history"), .init("every bot and its token"), .init("saved disks"),
+            keeps = [.init(rec.rooms.isEmpty ? "no room" : "\(roomList), archived, with their history"), .init("every agent and its token"), .init("saved disks"),
                      .init("adopted sandboxes and sessions — loose again")]
             if !o.binFolders { keeps.append(.init(rec.folders.isEmpty ? "no folder" : "every folder, untouched")) }
             goes = [.init("the workspace's record, brief and log — this cannot be undone")]

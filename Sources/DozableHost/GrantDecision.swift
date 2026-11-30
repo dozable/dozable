@@ -135,7 +135,7 @@ public struct GrantDecision: Equatable, Sendable, Codable {
         struct Held { let role: String; let scope: GrantScope; let fromRecord: Bool }
         var held: [Held] = q.recordRoles.filter { $0.workspace == q.workspace }.map { Held(role: $0.role, scope: .workspace($0.workspace), fromRecord: true) }
         for g in active {
-            guard let r = g.role, RoleTable.isRole(r), r != "owner", let s = g.subjectValue, let sc = g.scopeValue else { continue }
+            guard let r = g.effectiveRole, RoleTable.isRole(r), r != "owner", let s = g.subjectValue, let sc = g.scopeValue else { continue }
             if s == agentSubject || s == botSubject { held.append(Held(role: r, scope: sc, fromRecord: false)) }
         }
         let heldNames = Set(held.map(\.role))
@@ -160,7 +160,7 @@ public struct GrantDecision: Equatable, Sendable, Codable {
             // Another workspace is Dozable's own — unless an everywhere grant reaches it.
             let reaches = active.contains { g in
                 g.scopeValue == .everywhere && applies(g)
-                    && ((g.perm.map(ids.contains) == true && g.answerValue != nil && g.answerValue != .never) || (g.role.map { Self.roleAnswer($0, perm) != nil } ?? false))
+                    && ((g.perm.map(ids.contains) == true && g.answerValue != nil && g.answerValue != .never) || (g.effectiveRole.map { Self.roleAnswer($0, perm) != nil } ?? false))
             }
             if !reaches { dozable[perm] = .never }
         }

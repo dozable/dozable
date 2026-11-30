@@ -69,11 +69,26 @@ public struct BotTokenState: Codable, Equatable, Sendable {
     public static let keepers = ["dozable", "elsewhere", "none"]
 }
 
+/// 791n: what an agent made by `doz agent new NAME --from VENDOR:ID` continued.
+public struct BotContinuedFrom: Codable, Equatable, Sendable {
+    public var vendor: String
+    public var conversation: String
+    public var at: Date
+    /// Who asked (`Acting.words`, or "itself (…) for you").
+    public var by: String
+    /// `terminal` (a program in a terminal, ended and resumed held) or `conversation` (nothing held it).
+    public var from: String
+    public init(vendor: String, conversation: String, at: Date, by: String, from: String) {
+        self.vendor = vendor; self.conversation = conversation; self.at = at; self.by = by; self.from = from
+    }
+}
+
 /// One Agent / Bot.
 public struct BotRecord: Codable, Equatable, Sendable {
     public var name: String
     public var createdAt: Date
-    /// `new` (made by `doz bot new`) or `adopted` (an existing participant in chat).
+    /// `new` (made by `doz bot new`), `adopted` (an existing participant in chat) or `continued` (791n: made from a
+    /// conversation a program held — `continuedFrom`).
     public var origin: String
     /// The agent program, as resolved (`claude-code`, `codex`, …).
     public var agent: String
@@ -94,9 +109,11 @@ public struct BotRecord: Codable, Equatable, Sendable {
     public var retiredAt: Date?
     /// Its ceiling: per permission the most it may ever be, `ask` or `never` (`doz bot ceiling`; nil: none set). Additive.
     public var ceilingAnswers: [String: String]?
+    /// 791n: the conversation it was continued from, when, and by whom. Additive (an older build keeps it as unknown).
+    public var continuedFrom: BotContinuedFrom?
     public var unknown = UnknownFields()
     static let known: Set<String> = ["name", "createdAt", "origin", "agent", "model", "account", "avatar", "isolation", "kind", "deliver",
-                                     "webhookEntry", "session", "skills", "instructions", "token", "retiredAt", "ceilingAnswers"]
+                                     "webhookEntry", "session", "skills", "instructions", "token", "retiredAt", "ceilingAnswers", "continuedFrom"]
 
     public init(name: String, createdAt: Date, origin: String = "new", agent: String, model: String? = nil, account: String? = nil,
                 avatar: String? = nil, isolation: BotIsolation, kind: String, deliver: String = "poll", webhookEntry: String? = nil,
@@ -125,6 +142,7 @@ public struct BotRecord: Codable, Equatable, Sendable {
         token = try c.decode(BotTokenState.self, forKey: "token")
         retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
         ceilingAnswers = try c.decodeIfPresent([String: String].self, forKey: "ceilingAnswers")
+        continuedFrom = try c.decodeIfPresent(BotContinuedFrom.self, forKey: "continuedFrom")
         unknown = try UnknownFields(c, known: Self.known)
     }
 
@@ -148,6 +166,7 @@ public struct BotRecord: Codable, Equatable, Sendable {
         try c.encode(token, forKey: "token")
         try c.encodeIfPresent(retiredAt, forKey: "retiredAt")
         if let a = ceilingAnswers, !a.isEmpty { try c.encode(a, forKey: "ceilingAnswers") }
+        try c.encodeIfPresent(continuedFrom, forKey: "continuedFrom")
     }
 
     public var retired: Bool { retiredAt != nil }
@@ -192,10 +211,10 @@ public enum BotName {
     /// Why `name` cannot be a new bot's (nil: it can). `human`: chat's human (nil: none named yet).
     public static func refusal(_ name: String, human: String?, file: BotsFile) -> HostError? {
         if let why = ChatNames.refusal(name) { return HostError(.invalid, why) }
-        if name == human { return HostError(.invalid, "\(name) is you in chat — a bot needs a name of its own") }
+        if name == human { return HostError(.invalid, "\(name) is you in chat — an agent needs a name of its own") }
         if let b = file.bot(name) {
             if let at = b.retiredAt { return retiredRefusal(name, at) }
-            return HostError(.exists, "there is already a bot \(name) (doz bot show \(name))")
+            return HostError(.exists, "there is already an agent \(name) (doz agent show \(name))")
         }
         return nil
     }
@@ -206,7 +225,7 @@ public enum BotName {
 
     /// The words for a retired name, wherever it is refused.
     public static func retiredRefusal(_ name: String, _ at: Date) -> HostError {
-        HostError(.exists, "\(name) was a bot, retired \(day(at)) — the name stays with its old messages")
+        HostError(.exists, "\(name) was an agent, retired \(day(at)) — the name stays with its old messages")
     }
 
     /// A day as `2026-11-19`.

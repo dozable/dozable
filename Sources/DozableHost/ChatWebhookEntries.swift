@@ -54,7 +54,7 @@ public enum ChatWebhookEntries {
 
     /// Why `name` cannot be an entry's name: the session-name rule, and never `default` (no shared entry nobody chose).
     public static func nameRefusal(_ name: String) -> String? {
-        if name == ChatSecrets.sharedWebhook { return "\(name) is not an entry name here (each bot has its own, or one named for it)" }
+        if name == ChatSecrets.sharedWebhook { return "\(name) is not an entry name here (each agent has its own, or one named for it)" }
         guard chatIsSessionName(name) else { return "\(name) is not an entry name: a lower-case letter, then lower-case letters, digits and -, at most 40" }
         return nil
     }

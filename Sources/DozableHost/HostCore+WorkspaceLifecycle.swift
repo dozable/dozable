@@ -541,7 +541,7 @@ extension HostCore {
         let shared = a.place.sandbox != nil && a.place.session != nil
         let place = a.place.sandbox ?? a.place.session ?? name
         let bot = try a.bot.flatMap { try bots.read().bot($0) }
-        if a.bot != nil, bot == nil { throw HostError(.notFound, "\(a.bot!) is not a bot any more (doz bot ls)") }
+        if a.bot != nil, bot == nil { throw HostError(.notFound, "\(a.bot!) is no longer an agent you keep (doz agent ls)") }
         let agent: String
         if let b = bot { agent = b.agent }
         else if let s = a.place.sandbox, let m = managed[s] { agent = m.config.image == "codex" ? "codex" : "claude-code" }
@@ -601,7 +601,7 @@ extension HostCore {
             if let b = bot {
                 guard let v = services.keychain.read(service: botService(b.name), account: Keychain.user).value,
                       BotTokens.fingerprint(v) == b.token.fingerprint else {
-                    throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz bot token \(b.name) --new")
+                    throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz agent token \(b.name) --new")
                 }
                 value = v
             } else {

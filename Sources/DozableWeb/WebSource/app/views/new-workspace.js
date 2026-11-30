@@ -176,7 +176,7 @@ function managerSelect(w) {
   w.newBot = w.manager === nb.name ? nb : null;
   const sel = h('select', { 'data-wsn-manager': '', 'aria-label': 'Manager' },
     ...fits.map((b) => h('option', { value: b.name }, b.name + ' — ' + (PROGRAM_WORDS[b.agent] || b.agent) + ', ' + (WHERE_WORDS[b.isolation] || b.isolation))),
-    h('option', { value: nb.name }, 'A new bot, ' + nb.name + ' — Claude Code, Fenced on this Mac'));
+    h('option', { value: nb.name }, 'A new agent, ' + nb.name + ' — Claude Code, Fenced on this Mac'));
   sel.value = w.manager;
   sel.addEventListener('change', () => {
     w.manager = sel.value;

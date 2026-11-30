@@ -21,7 +21,7 @@ export function botChangeRefusal() { return isRemote() ? BOT_REMOTE : null; }
 export const INSTRUCTIONS_MAX_BYTES = 15 * 1024;
 /// How a bot elsewhere is made: in a terminal on this Mac, its token written to a file (never shown in a browser).
 export function elsewhereCommand(name, agent) {
-  return 'doz bot new ' + (name || 'far') + ' --agent ' + (agent || 'codex') + ' --isolation elsewhere --to-file ~/' + (name || 'far') + '.token';
+  return 'doz agent new ' + (name || 'far') + ' --program ' + (agent || 'codex') + ' --isolation elsewhere --to-file ~/' + (name || 'far') + '.token';
 }
 export const ISOLATION_WORDS = { vm: 'Sandbox', fenced: 'fenced on this Mac', unfenced: 'unfenced on this Mac — acts as you', elsewhere: 'elsewhere' };
 export const REACHED_WORDS = { inbox: 'inbox', poll: 'poll (dozchat)', webhook: 'webhook' };
@@ -79,7 +79,7 @@ export function botForm({ bot, tab, accounts, readOnly, seed }) {
 
   // Identity
   const identity = () => h('section', { class: 'bf-section', 'data-bf-section': 'identity' },
-    isNew ? field('Bot name', text('name', { placeholder: 'mira', maxlength: 40 }),
+    isNew ? field('Agent name', text('name', { placeholder: 'mira', maxlength: 40 }),
       'A lower-case letter, then lower-case letters, digits and -. It is its name in chat for good: a retired name is never used again.')
       : h('p', { class: 'muted' }, 'Its name in every room is ' + bot.name + ' — names are chat identities and are not renamed (retire it and make a new one).'),
     field('Avatar', text('avatar', { placeholder: 'a letter, a short text or an emoji', maxlength: 64 })),
@@ -90,14 +90,14 @@ export function botForm({ bot, tab, accounts, readOnly, seed }) {
   // How it runs
   const runs = () => {
     const fromElsewhere = !isNew && bot.isolation === 'elsewhere';
-    const moveCmd = (to) => 'doz bot set ' + bot.name + ' --isolation ' + to;
+    const moveCmd = (to) => 'doz agent set ' + bot.name + ' --isolation ' + to;
     const choices = [
       { value: 'vm', label: 'Sandbox', note: 'A Sandbox of its own: no way out but the proxy.' },
       { value: 'fenced', label: 'fenced on this Mac', note: 'A session on this Mac behind the fence: proxy, placeholders, guard.' },
       { value: 'unfenced', label: 'unfenced on this Mac — acts as you', note: 'No proxy, no placeholders, no guard. Only when you pick it.' },
       { value: 'elsewhere', label: 'elsewhere', disabled: true, why: 'Made in a terminal on this Mac: its token is shown once there, never in a browser',
         note: 'Another machine runs it with its own token — given in a terminal on this Mac, never here:',
-        extra: cmdLine(isNew ? elsewhereCommand(v.name || null, v.agent === 'claude-code' ? 'claude-code' : v.agent) : 'doz bot set ' + bot.name + ' --isolation elsewhere --to-file ~/' + bot.name + '.token', { cls: 'bf-elsewhere' }) },
+        extra: cmdLine(isNew ? elsewhereCommand(v.name || null, v.agent === 'claude-code' ? 'claude-code' : v.agent) : 'doz agent set ' + bot.name + ' --isolation elsewhere --to-file ~/' + bot.name + '.token', { cls: 'bf-elsewhere' }) },
     ];
     if (fromElsewhere) for (const c of choices) if (c.value !== 'elsewhere') { c.disabled = true; c.why = 'A move to this Mac makes a new token: in a terminal'; c.extra = cmdLine(moveCmd(c.value)); }
     if (readOnly) for (const c of choices) c.disabled = true;
@@ -117,7 +117,7 @@ export function botForm({ bot, tab, accounts, readOnly, seed }) {
       radios('deliver', [
         // 782: inbox only for an unfenced Claude Code bot — a Sandbox or fenced bot polls (it could never manage otherwise).
         { value: 'inbox', label: 'inbox', note: 'Written into its Claude Code session, busy or idle.', disabled: readOnly || !claude || (v.isolation !== 'unfenced' && v.deliver !== 'inbox'),
-          why: !claude ? 'Inbox is for a Claude Code bot' : v.isolation !== 'unfenced' ? 'Inbox reaches only a session run unfenced: a Sandbox or fenced bot polls' : null },
+          why: !claude ? 'Inbox is for a Claude Code agent' : v.isolation !== 'unfenced' ? 'Inbox reaches only a session run unfenced: a Sandbox or fenced agent polls' : null },
         { value: 'poll', label: 'poll', note: 'It collects its messages with dozchat listen.', disabled: readOnly },
         { value: 'webhook', label: 'webhook', note: 'Called at an entry kept in your keychain.', disabled: readOnly },
       ], v.deliver, (x) => { v.deliver = x; changed(); repaint(); }),
@@ -136,7 +136,7 @@ export function botForm({ bot, tab, accounts, readOnly, seed }) {
     const paint = () => {
       const n = utf8Bytes(v.instructions), over = n > INSTRUCTIONS_MAX_BYTES;
       count.replaceChildren(Math.ceil(n / 102.4) / 10 + ' of ' + INSTRUCTIONS_MAX_BYTES / 1024 + ' KiB',
-        over ? h('span', { class: 'bf-over' }, ' — too long for this page: ', cmdLine('doz bot set ' + (isNew ? v.name || 'NAME' : bot.name) + ' --instructions-file F')) : '');
+        over ? h('span', { class: 'bf-over' }, ' — too long for this page: ', cmdLine('doz agent set ' + (isNew ? v.name || 'NAME' : bot.name) + ' --instructions-file F')) : '');
       count.classList.toggle('is-over', over);
     };
     area.addEventListener('input', () => { v.instructions = area.value; changed(); paint(); });

@@ -132,6 +132,6 @@ export function madeNote(name, line, tone, row) {
 }
 /// A template's agents in the full view's words: [name, role words, where words].
 export function templateAgentWords(a) {
-  const role = a.where === 'manager' ? 'manager — your bot, where it runs' : a.readOnly ? a.role + ' — reads only' : a.role;
+  const role = a.where === 'manager' ? 'manager — your agent, where it runs' : a.readOnly ? a.role + ' — reads only' : a.role;
   return [a.name, role, a.where === 'manager' ? null : WHERE_WORDS[a.where] || a.where];
 }

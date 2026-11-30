@@ -136,6 +136,6 @@ function empty(l) {
     l.loose.length ? h('p', null, h('b', null, 'Already have sandboxes? '),
       plural(sbx, 'sandbox', 'sandboxes') + ' and ' + plural(macs, 'session', 'sessions') + ' on this Mac are not in any workspace. ',
       h('a', { href: '#/mac/loose' }, 'Put them in workspaces…')) : null,
-    h('p', null, h('b', null, 'An agent elsewhere? '), 'A bot on another machine can join a room with its own token. ', h('a', { href: '#/bots' }, 'Agents / Bots…')),
+    h('p', null, h('b', null, 'An agent elsewhere? '), 'An agent on another machine can join a room with its own token. ', h('a', { href: '#/agents' }, 'Agents…')),
     h('p', { class: 'sub' }, 'Make one in a terminal on this Mac: ', cmdLine('doz workspace new NAME --prompt-file BRIEF.md')));
 }

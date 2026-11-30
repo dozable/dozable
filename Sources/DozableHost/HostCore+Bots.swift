@@ -36,11 +36,11 @@ public enum BotGuards {
             return op == .chatAdd || op == .chatSync ? BotName.retiredRefusal(n, at) : nil
         }
         switch op {
-        case .chatAdd: return HostError(.exists, "\(n) is already in chat as a bot (doz bot show \(n))")
-        case .chatSync: return HostError(.exists, "\(n) is a bot's name — you need a name of your own")
-        case .chatRemove: return HostError(.invalid, "\(n) is a bot — doz bot retire \(n)")
-        case .chatToken: return HostError(.invalid, "\(n) is a bot — doz bot token \(n) --new")
-        case .chatSet: return roleOnly ? nil : HostError(.invalid, "\(n) is a bot — doz bot set \(n) --deliver inbox|poll|webhook")
+        case .chatAdd: return HostError(.exists, "\(n) is already in chat as an agent (doz agent show \(n))")
+        case .chatSync: return HostError(.exists, "\(n) is an agent's name — you need a name of your own")
+        case .chatRemove: return HostError(.invalid, "\(n) is an agent — doz agent retire \(n)")
+        case .chatToken: return HostError(.invalid, "\(n) is an agent — doz agent token \(n) --new")
+        case .chatSet: return roleOnly ? nil : HostError(.invalid, "\(n) is an agent — doz agent set \(n) --deliver inbox|poll|webhook")
         default: return nil
         }
     }
@@ -50,25 +50,25 @@ public enum BotGuards {
     /// before the keychain or the chat server is touched, so a refusal changes nothing.
     public static func heldOnlyRefusal(_ op: HostOp, _ b: BotRequest, bots: BotsFile) -> HostError? {
         guard let n = b.name, ChatNames.refusal(n) == nil else { return nil }     // the name's own refusal comes later
-        let lead = "a bot elsewhere gets its token in a terminal on this Mac"
+        let lead = "an agent elsewhere gets its token in a terminal on this Mac"
         let agent = b.agent.flatMap { a in
             (1...60).contains(a.count) && a.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./@".contains($0)) }) ? a : nil
         } ?? "AGENT"
         switch op {
         case .botNew where b.isolation == "elsewhere":
-            return HostError(.invalid, "\(lead): doz bot new \(n) --agent \(agent) --isolation elsewhere --to-file F")
+            return HostError(.invalid, "\(lead): doz agent new \(n) --program \(agent) --isolation elsewhere --to-file F")
         case .botAdopt where b.isolation == "elsewhere":
-            return HostError(.invalid, "\(lead): doz bot adopt \(n) --agent \(agent) --isolation elsewhere --to-file F")
+            return HostError(.invalid, "\(lead): doz agent adopt \(n) --program \(agent) --isolation elsewhere --to-file F")
         case .botToken:
             guard let r = bots.bot(n), r.retiredAt == nil, !r.isolation.held else { return nil }
-            return HostError(.invalid, "\(lead): doz bot token \(n) --new --to-file F")
+            return HostError(.invalid, "\(lead): doz agent token \(n) --new --to-file F")
         case .botSet:
             guard let r = bots.bot(n), r.retiredAt == nil, let to = b.isolation, BotIsolation.choices.contains(to),
                   BotIsolation(default: to).held != r.isolation.held else { return nil }
             if !r.isolation.held {
-                return HostError(.invalid, "\(n) is elsewhere: moving it to this Mac makes it a new token — in a terminal on this Mac: doz bot set \(n) --isolation \(to)")
+                return HostError(.invalid, "\(n) is elsewhere: moving it to this Mac makes it a new token — in a terminal on this Mac: doz agent set \(n) --isolation \(to)")
             }
-            return HostError(.invalid, "\(lead): doz bot set \(n) --isolation elsewhere --to-file F")
+            return HostError(.invalid, "\(lead): doz agent set \(n) --isolation elsewhere --to-file F")
         default:
             return nil
         }
@@ -114,6 +114,7 @@ extension HostCore {
             var d = try botDetail(try botRecord(n, in: try bots.read()))
             d.running = await runningManagers()[n]
             d.worksIn = liveWorkers()[n]
+            d.move = agentMoves.all().first { $0.agent == n }
             // The instructions' text only when asked: `doz bot show --instructions` and the dashboard's bot screen.
             if b.withInstructions == true, d.instructions != nil { d.instructionsText = bots.readInstructions(n) }
             return try JSONValue(encoding: d)
@@ -136,20 +137,20 @@ extension HostCore {
         case .botRetire: return try JSONValue(encoding: try await botRetire(b, chat))
         case .botAdopt: return try JSONValue(encoding: try await botAdopt(b, chat))
         case .botToken: return try JSONValue(encoding: try await botToken(b, chat))
-        default: throw HostError(.invalid, "not a bot operation: \(r.op.rawValue)")
+        default: throw HostError(.invalid, "not an agent operation: \(r.op.rawValue)")
         }
     }
 
     // MARK: looking
 
     func botName(_ b: BotRequest) throws -> String {
-        guard let n = b.name, !n.isEmpty else { throw HostError(.invalid, "which bot? (doz bot ls)") }
+        guard let n = b.name, !n.isEmpty else { throw HostError(.invalid, "which agent? (doz agent ls)") }
         if let why = ChatNames.refusal(n) { throw HostError(.invalid, why) }
         return n
     }
 
     func botRecord(_ n: String, in file: BotsFile) throws -> BotRecord {
-        guard let r = file.bot(n) else { throw HostError(.notFound, "\(n) is not a bot (doz bot ls)") }
+        guard let r = file.bot(n) else { throw HostError(.notFound, "there is no agent \(n) you keep (doz agent ls)") }
         return r
     }
 
@@ -218,7 +219,7 @@ extension HostCore {
             throw HostError(.invalid, "--deliver is one of \(ChatDirectory.deliveries.joined(separator: ", ")), not \(deliver.prefix(40))")
         }
         if deliver == "inbox" && kind != "claude-session" {
-            throw HostError(.invalid, "inbox delivery is for a Claude Code bot (--agent claude-code); \(name) is \(kind == "agent" ? "an agent" : kind) — use --deliver poll or webhook")
+            throw HostError(.invalid, "inbox delivery is for a Claude Code agent (--program claude-code); \(name) is \(kind == "agent" ? "an agent" : kind) — use --deliver poll or webhook")
         }
         if entry != nil && deliver != "webhook" { throw HostError(.invalid, "--webhook-entry goes with --deliver webhook") }
         if deliver == "webhook", let why = ChatWebhookEntries.nameRefusal(entry ?? name) { throw HostError(.invalid, why) }
@@ -241,7 +242,7 @@ extension HostCore {
     /// A held bot's token needs the login keychain: refused where it is locked, nothing written (no memory fallback).
     func botCheckKeychain() throws {
         if let why = HostServer.keychainLocked {
-            throw HostError(.unavailable, "the login keychain is locked here (\(why)) — run it in the Mac's own session")
+            throw HostError(.unavailable, HostSessionKind.daemonLockedWords(why))
         }
     }
 
@@ -274,7 +275,7 @@ extension HostCore {
         let dir = try chat.directory()
         try BotName.validate(name, human: dir.human, file: file)
         if dir.participants.contains(where: { $0.name == name }) {
-            throw HostError(.exists, "\(name) is already in chat — doz bot adopt \(name) --agent AGENT makes it a bot")
+            throw HostError(.exists, "\(name) is already in chat — doz agent adopt \(name) --program PROGRAM makes it an agent")
         }
         let agent = try botAgent(b.agent)
         let instructions = try botCheckFields(b)
@@ -305,7 +306,7 @@ extension HostCore {
             if isolation.held { try? services.keychain.delete(service: botService(name), account: Keychain.user) }
             throw error
         }
-        note(nil, "bot \(name): made (\(isolation.default), \(deliver)), token fp \(fp)")
+        note(nil, "agent \(name): made (\(isolation.default), \(deliver)), token fp \(fp)")
         var notes = botNotes(rec, chat: chat)
         if isolation.held { notes.append("its token is kept in your login keychain (fingerprint \(fp)), for Dozable to start \(name) with — never shown") }
         return BotChange(bot: try botDetail(rec, notes: notes), oneTimeToken: isolation.held ? nil : token)
@@ -359,10 +360,10 @@ extension HostCore {
         if let a = b.avatar { rec.avatar = a }
         if let s = b.skills { rec.skills = s }
         if let instructions { rec.instructions = try bots.writeInstructions(name, instructions, at: now) }
-        guard let i = file.index(name) else { throw HostError(.notFound, "\(name) is not a bot (doz bot ls)") }
+        guard let i = file.index(name) else { throw HostError(.notFound, "there is no agent \(name) you keep (doz agent ls)") }
         file.bots[i] = rec
         try bots.write(file)
-        if moving { note(nil, "bot \(name): now \(newIsolation), a new token, fp \(rec.token.fingerprint ?? "?")") }
+        if moving { note(nil, "agent \(name): now \(newIsolation), a new token, fp \(rec.token.fingerprint ?? "?")") }
         var notes = moving ? ["its token was replaced: the old one is refused from now on"] : []
         if b.isolation == "unfenced" { notes.append("unfenced: \(name) acts as you") }
         if deliver == "webhook" { notes.append("set its webhook entry next: doz chat webhook set \(rec.webhookEntry ?? name)") }
@@ -389,7 +390,7 @@ extension HostCore {
             if let not = said.first {
                 notes.append("\(name) runs in \(w): its \(what) apply from its next session — \(not)")
             } else {
-                note(nil, "bot \(name): its \(what) changed; told \(w)'s room")
+                note(nil, "agent \(name): its \(what) changed; told \(w)'s room")
                 notes.append("\(name) runs in \(w): its \(what) apply from its next session; \(w)'s room is told")
             }
         }
@@ -416,10 +417,10 @@ extension HostCore {
         let now = Date()
         rec.retiredAt = now
         rec.token = BotTokenState(keeper: "none", fingerprint: nil, at: now)
-        guard let i = file.index(name) else { throw HostError(.notFound, "\(name) is not a bot (doz bot ls)") }
+        guard let i = file.index(name) else { throw HostError(.notFound, "there is no agent \(name) you keep (doz agent ls)") }
         file.bots[i] = rec
         try bots.write(file)
-        note(nil, "bot \(name): retired (its token refused, its name kept with its old messages)")
+        note(nil, "agent \(name): retired (its token refused, its name kept with its old messages)")
         return BotChange(bot: try botDetail(rec, notes: ["\(name)'s old messages keep its name; nobody else can take it"]))
     }
 
@@ -429,13 +430,13 @@ extension HostCore {
         let name = try botName(b)
         var file = try bots.read()
         let dir = try chat.directory()
-        if dir.human == name { throw HostError(.invalid, "\(name) is you in chat — only a participant can become a bot") }
+        if dir.human == name { throw HostError(.invalid, "\(name) is you in chat — only a participant can become an agent") }
         if let bot = file.bot(name) {
             if let at = bot.retiredAt { throw BotName.retiredRefusal(name, at) }
-            throw HostError(.exists, "\(name) is already a bot (doz bot show \(name))")
+            throw HostError(.exists, "\(name) is already an agent (doz agent show \(name))")
         }
         guard let p = dir.participants.first(where: { $0.name == name }) else {
-            throw HostError(.notFound, "no participant \(name) in chat (doz chat who) — doz bot new \(name) makes a new one")
+            throw HostError(.notFound, "no participant \(name) in chat (doz chat who) — doz agent new \(name) makes a new one")
         }
         let agent = try botAgent(b.agent)
         let instructions = try botCheckFields(b)
@@ -466,7 +467,7 @@ extension HostCore {
         if let instructions { rec.instructions = try bots.writeInstructions(name, instructions, at: now) } else { try bots.ensureFolder(name) }
         file.bots.append(rec)
         try bots.write(file)
-        note(nil, "bot \(name): adopted from chat (\(isolation.default), \(rec.deliver)), a new token, fp \(rec.token.fingerprint ?? "?")")
+        note(nil, "agent \(name): adopted from chat (\(isolation.default), \(rec.deliver)), a new token, fp \(rec.token.fingerprint ?? "?")")
         notes += botNotes(rec, chat: chat)
         return BotChange(bot: try botDetail(rec, notes: notes), oneTimeToken: isolation.held ? nil : token)
     }
@@ -493,10 +494,10 @@ extension HostCore {
             try await chat.replaceToken(name, token: token)
         }
         rec.token = BotTokenState(keeper: held ? "dozable" : "elsewhere", fingerprint: BotTokens.fingerprint(token), at: now)
-        guard let i = file.index(name) else { throw HostError(.notFound, "\(name) is not a bot (doz bot ls)") }
+        guard let i = file.index(name) else { throw HostError(.notFound, "there is no agent \(name) you keep (doz agent ls)") }
         file.bots[i] = rec
         try bots.write(file)
-        note(nil, "bot \(name): a new token, fp \(rec.token.fingerprint ?? "?")")
+        note(nil, "agent \(name): a new token, fp \(rec.token.fingerprint ?? "?")")
         let notes = ["the old token is refused from now on" + (held ? "; a running \(name) stops working until it is started again" : "")]
         return BotChange(bot: try botDetail(rec, notes: notes), oneTimeToken: held ? nil : token)
     }
@@ -511,6 +512,6 @@ extension HostCore {
         let items = services.keychain.items(servicePrefix: BotTokens.prefix(store: store.root))
         let orphans = BotTokens.orphans(items, store: store.root, bots: file)
         for s in orphans { try? services.keychain.delete(service: s, account: Keychain.user) }
-        if !orphans.isEmpty { HostLog.line("bots: \(orphans.count) keychain item\(orphans.count == 1 ? "" : "s") of no bot deleted") }
+        if !orphans.isEmpty { HostLog.line("agents: \(orphans.count) keychain item\(orphans.count == 1 ? "" : "s") of no agent deleted") }
     }
 }

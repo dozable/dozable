@@ -39,6 +39,9 @@ works only in this Mac's own browser; another computer sees it, and is told to u
   `doz sessions end` says so.
 - **Silence never does.** There is no watchdog on what the agent prints. A long resume of a long conversation is not a
   death either: only the program ending counts.
+- **Shutting down your Mac is not a crash.** An agent that ends while Dozable itself is stopping (a shutdown, a restart,
+  a logout, `doz daemon stop`) is not counted toward its restarts: it starts again when Dozable next starts from your
+  login.
 - **Claude Code resumes its own conversation.** The restart resumes the conversation the agent held, with the same
   flags — `--remote-control admin` comes back as `--resume ID --remote-control admin`, the same Remote Control session on
   your phone (see [Sessions on this Mac](34-sessions-on-this-mac.md), "Sleep, logout, restart").
@@ -50,6 +53,9 @@ works only in this Mac's own browser; another computer sees it, and is told to u
 Keeping an agent is your consent for Dozable to restart it when it dies and to start it when you log in. There is no
 second step, also for an agent with **No fence** whose command bypasses its permissions (`--permission-mode
 bypassPermissions`, `--dangerously-skip-permissions`), which acts as you with nobody watching.
+
+A **Fenced** Claude Code agent kept with a bypass is not asked Claude's "bypass permissions" question at each start:
+keeping it answered that question, so its private Claude folder records it as accepted. One that is not kept still asks.
 
 - **Who may keep one.** Anyone who could start it the way it runs. That is you, an agent that runs as you (No fence, on
   your login), or a **trusted agent** (one you gave the `superadmin` role). A Fenced helper may keep a Fenced helper, but
@@ -68,7 +74,7 @@ bypassPermissions`, `--dangerously-skip-permissions`), which acts as you with no
   it away. An agent can't, and nor can a command run from an agent's shell. Taking it away **suspends** what that agent
   kept: each one waits in Needs you until it is kept again (`doz sessions keep @mac NAME`).
 
-`doz sessions consent @mac NAME --start-at-login` and `doz bot consent W/NAME --start-at-login`, the old way, still work
+`doz sessions consent @mac NAME --start-at-login` and `doz agent consent W/NAME --start-at-login`, the old way, still work
 for one more release. They keep the agent, and say so.
 
 **The safety net is the restart cap.** With no consent step, a broken bypassed agent is stopped by the cap below: 5
@@ -151,10 +157,23 @@ for the agent.
   see it on This Mac's page, in the menu bar ("1 agent needs you"), in the room and in `doz daemon status`. It clears by
   itself when the error leaves its screen or this Mac's Claude login is good again, or when you restart it.
 - **Claude's bypass question.** When Claude starts in Bypass Permissions mode it can ask you to accept that ("No, exit /
-  Yes, I accept"). A Fenced agent's home is fresh at each start, so Claude asks it every time. Dozable never answers:
-  a kept agent **waits for you** ("Claude asks you to accept bypass permissions"), shown on This Mac, in the menu bar and
-  in `doz daemon status`, until you answer it in the agent (`doz attach @mac NAME`). `doz doctor` names a kept Fenced
-  agent that will ask.
+  Yes, I accept"). A Fenced agent you keep has it answered in its own private Claude folder (keeping it is your
+  consent), so it is not asked at each start. Otherwise Dozable never answers by itself: the agent **waits for you**
+  ("Claude asks you to accept bypass permissions"), shown on This Mac, in the menu bar and in `doz daemon status`,
+  until you answer it in the agent (`doz attach @mac NAME`) or with `doz sessions answer @mac NAME bypass`.
+  `doz doctor` names a kept Fenced agent that will ask.
+- **Claude's folder question, and pre-trust.** The first time Claude runs in a folder it asks whether to trust it.
+  A Fenced agent and a sandbox are never asked. For an agent with **No fence**, Dozable **pre-trusts** the folder
+  before it starts: it marks that one folder trusted in your `~/.claude.json` (nothing else of the file changes), when
+  whoever starts it may start it that way — you, an agent that runs as you, or a trusted agent. Each pre-trust is in
+  Done for you ("pre-trusted ~/work/x for Claude, for gm"). `doz config set agent.pre_trust false` turns it off: then
+  such an agent waits at Claude's question (it reaches you, or its manager in the Agents feed), and
+  `doz worker answer W NAME trust` (or `doz sessions answer @mac NAME trust`) answers it.
+- **Answering Claude yourself, or by an agent.** `doz sessions answer @mac NAME trust|bypass|continue` and
+  `doz worker answer W NAME trust|bypass|continue` answer only the question the agent's screen shows: its folder,
+  bypass permissions, or its first-run security notes ("Press Enter to continue"). Any other answer is refused and
+  nothing is typed. You may always answer; an agent may only when it is trusted, or when it manages that agent with
+  the **agent.health** grant. It is never automatic, and each answer is in Done for you.
 - **Marks.** Claude's own question whether to trust a folder, a login that expires in a few days, and Remote Control's
   state are shown beside the agent in `doz sessions @mac` and on its card.
 - **Bypass.** When its footer says "bypass permissions on", or Claude's settings set it, the agent counts as bypassing
@@ -216,3 +235,6 @@ your login is live, `doz daemon status` says **network trouble since HH:MM** and
 This Mac's Needs you has it too, and each workspace that keeps agents gets a card in its room. So a manager can tell
 "my helper is idle" from "my helper can't reach its model". All of it clears when the checks pass again. Nothing is
 restarted because of it.
+
+A Claude Code conversation you started yourself, in a terminal, can be moved into Dozable and kept from the start:
+`doz agent new gm --from claude:ID --no-fence --keep` ([Continue an agent you already run](49-continue-an-agent-you-already-run.md)).

@@ -95,6 +95,26 @@ final class MacAgentConfigTests: XCTestCase {
 
     // MARK: private (3.8)
 
+    /// 792: a kept agent whose command bypasses its permissions has Claude's bypass screen answered in its PRIVATE home
+    /// (keeping is consenting); a not-kept or not-bypassed one does not; the shared folder is never written.
+    func testAKeptBypassedAgentsHomeAcceptsTheBypass() throws {
+        twinClaude()
+        var f = try fence()
+        try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        f.agent = try MacAgentConfig.prepare(f.agent!, fence: f, acceptBypass: true)
+        let a = try XCTUnwrap(f.agent)
+        XCTAssertEqual(json(a.agentDir + "/.claude.json")["bypassPermissionsModeAccepted"] as? Bool, true)
+        XCTAssertEqual(json(a.agentDir + "/settings.json")["skipDangerousModePermissionPrompt"] as? Bool, true)
+        // The next open without it (unkept, or no bypass) writes neither: the files are made again at every open.
+        var g = try fence()
+        g.agent = try MacAgentConfig.prepare(g.agent!, fence: g)
+        XCTAssertNil(json(g.agent!.agentDir + "/.claude.json")["bypassPermissionsModeAccepted"])
+        XCTAssertNil(json(g.agent!.agentDir + "/settings.json")["skipDangerousModePermissionPrompt"])
+        XCTAssertTrue(HostCore.acceptsBypass(kept: true, argv: ["claude", "--dangerously-skip-permissions"]))
+        XCTAssertFalse(HostCore.acceptsBypass(kept: false, argv: ["claude", "--dangerously-skip-permissions"]), "not kept: not consented")
+        XCTAssertFalse(HostCore.acceptsBypass(kept: true, argv: ["claude"]), "no bypass asked")
+    }
+
     func testPrivate_linksSettingsFirstRunAndCloneIn() throws {
         twinClaude()
         var f = try fence()

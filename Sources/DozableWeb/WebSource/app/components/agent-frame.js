@@ -33,7 +33,7 @@ function programOf(a) {
 export function agentChips(a) {
   const iso = isolationWords(a), prog = programOf(a);
   return [
-    prog ? h('span', { class: 'ws-chip', title: a.bot ? 'Agent / Bot ' + a.bot : null }, icon('bot'), prog) : null,
+    prog ? h('span', { class: 'ws-chip', title: a.bot ? 'Agent ' + a.bot : null }, icon('bot'), prog) : null,
     isolationChip(iso),
     a.actsAsYou || (a.kind === 'mac' && a.isolation === 'unfenced')
       ? h('span', { class: 'ws-chip acts-as-you', title: 'Unfenced on this Mac: it acts as you' }, icon('triangle-alert'), 'acts as you') : null,
@@ -80,7 +80,7 @@ export function frameBlock(f) {
       ...fact('Role', a.role),
       ...fact('Task', a.task || (a.role === 'manager' ? 'runs the workspace' : 'adopted — no task of its own')),
       ...fact('Started by', h('span', { title: full(a.startedAt) }, (a.startedBy || 'you') + ' · ' + when(a.startedAt))),
-      ...fact('Agent / Bot', a.bot || null),
+      ...fact('Agent', a.bot || null),
       ...fact('Isolation', [isolationWords(a), a.control ? ' · ' + a.control : ''].join('')),
       ...fact('Rooms', rooms.length ? rooms.map((r) => '#' + (r.main ? r.room : r.label)).join(' · ') : 'none yet')),
     cmdLine('doz worker ls ' + f.workspace));

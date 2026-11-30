@@ -153,7 +153,7 @@ css-perf: cli ## The stylesheet's cost in a real headless Chrome against the bas
 # store, settings and Chrome profile under /tmp/doz-dashboard-walk, an OS-chosen port, the sign-in link never printed, chat
 # off, no VM. Home, the sidebar's parts, every old address, This Mac's links, Loose agents and Agents / Bots against the CLI,
 # and that looking starts no daemon.
-dashboard-walk: cli ## The dashboard's shell, a workspace's page, Agents / Bots with the leak sweep, the New workspace wizard and Add a worker with the isolation guide, a workspace's lifecycle dialogs (chat on, OS-chosen ports, a FAKE claude, a scratch Bin) in a real headless Chrome (scratch store and profile; nothing on screen; SHOTS=/tmp/DIR keeps pictures)
+dashboard-walk: cli ## The dashboard's shell, a workspace's page, Agents with the leak sweep, the New workspace wizard and Add a worker with the isolation guide, a workspace's lifecycle dialogs (chat on, OS-chosen ports, a FAKE claude, a scratch Bin) in a real headless Chrome (scratch store and profile; nothing on screen; SHOTS=/tmp/DIR keeps pictures)
 	node Scripts/dashboard-walk.mjs
 
 # Chat's Markdown renderer in a real headless Chrome (a scratch profile, Scripts/chrome-launch.mjs) over the corpus in
@@ -453,7 +453,7 @@ test-cli-workspace: cli vmtest-host ## Workspaces, no VM: a scratch store, free 
 test-cli-workspace-vm: cli vmtest-host ## A workspace's manager and workers in micro VMs: scratch lab VMs, one running at a time (the seams DOZ_TEST_MANAGER_IMAGE / DOZ_TEST_WORKER_IMAGE=lab and DOZ_TEST_MANAGER_ARGV / DOZ_TEST_WORKER_ARGV — FAKE scripts, never Claude Code), free ports, the memory keychain: the invite, your brief, then "is up"; only the placeholder in the guest; stop keeps the disk; a restart posts nothing; a VM worker of its own, a second one sharing its sandbox as its own participant (its own variables, aliased), end keeps the other talking, end stops and keeps the sandbox, --rm deletes it; the lifecycle: sleep hibernates a shared sandbox once (the same pids after the wake), finish then reopen and wake cold-boot it (both up again), archive --remove-sandboxes keeps a template first, delete --remove-sandboxes removes only what Dozable made (an adopted sandbox stays loose)
 	perl -e 'alarm shift; exec @ARGV' 2400 $(VMTEST_BIN) cli-workspace-vm --doz $(CLI_BIN)
 
-test-cli-bots: cli vmtest-host ## Agents / Bots, no VM: a scratch store, free ports, the memory keychain — ls with no daemon starts none; new (fenced, inbox) listed by bot ls and chat who as a bot; no token in any file, log, --json or ps; show with the daemon stopped; refusals; a bot elsewhere's token shown once in a 0600 file, rotated, retired (401, its messages keep its name, the name refused); adopt replaces the token (--yes); the chat guards; set keeps the token and an unknown field
+test-cli-bots: cli vmtest-host ## Agents (doz agent; doz bot, its alias, row by row), no VM: a scratch store, free ports, the memory keychain — ls with no daemon starts none; new (fenced, inbox) listed by bot ls and chat who as a bot; no token in any file, log, --json or ps; show with the daemon stopped; refusals; a bot elsewhere's token shown once in a 0600 file, rotated, retired (401, its messages keep its name, the name refused); adopt replaces the token (--yes); the chat guards; set keeps the token and an unknown field
 	perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-bots --doz $(CLI_BIN)
 
 test-cli-timeline: cli vmtest-host ## This Mac's history, no VM: a scratch store — the catalogue with no daemon (this Mac, starts none); an action, a workspace line and a grant with the contract's ids; a restart keeps them and closes the earlier daemon run; the live feed; retention settings, a clock moved ahead (DOZ_TEST_TIMELINE_NOW), prune --dry-run then a real prune: only the history's and the four new tables' old rows go, old sentinel metrics rows and the grants log remain, doz workspace log answers; rebuild gives the same ids; the file deleted is made again; the daemon stopped answers in-process and starts none; no real host name or path
@@ -495,6 +495,9 @@ test-cli-sessions: cli vmtest-host ## 608: a program in /workspace keeps its fol
 
 test-cli-host: cli vmtest-host ## Sessions on this Mac (@mac), no VM: the real deckhold-mac, a scratch store and folder, harmless programs only (sh, a fake agent) — refusals, the clean environment, the socket folder, OSC 7501 status, send/screen, a host stop and kill -9 adopted (same pid), end/restart, gone, bypass marked
 	perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
+
+test-cli-agentfrom: cli vmtest-host ## 791n: doz agent new NAME --from claude:ID end to end against a FAKE Claude (no VM): the plan, the refusals, the move (a hang-up, the same conversation, argv and environment), kept, an agent moving itself, a failed start, binding an agent
+	CLI_HOST_ONLY=agentfrom perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
 
 test-cli-fence: cli vmtest-host ## Fenced sessions on this Mac (@mac --fenced), no VM: the real deckhold-mac, a scratch store, folder and HOME with twins of your secrets, harmless programs only — writes and reads held to the folder, temp and caches the session's own, git hooks/config guarded (stop, strip, quarantine, resume, a detached re-adder), the store/sockets/Keychain/network closed, restart re-seeds, adoption, start cost
 	perl -e 'alarm shift; exec @ARGV' 900 $(VMTEST_BIN) cli-fence --doz $(CLI_BIN)

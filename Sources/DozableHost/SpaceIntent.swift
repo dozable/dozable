@@ -320,7 +320,7 @@ extension SpaceIntent {
                 x.folders = fs.isEmpty ? nil : fs
             }
             if a.role == "manager" {
-                i.refusals.append(Refusal(pointer: p, message: "a manager is an Agent / Bot: write external: { bot: NAME } for \(a.name)", code: "invalid"))
+                i.refusals.append(Refusal(pointer: p, message: "a manager is an agent you keep: write external: { bot: NAME } for \(a.name)", code: "invalid"))
             }
             if !x.secrets.isEmpty {
                 i.refusals.append(Refusal(pointer: p + "/secrets", message: "agent \(a.name): secrets for an agent Dozable starts come in a later version", code: "not-implemented"))

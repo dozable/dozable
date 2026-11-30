@@ -18,14 +18,14 @@ struct WorkerCommand: AsyncParsableCommand {
         (doz worker add W NAME --task …) it is a lasting identity of the workspace: when its session ends it is kept, with \
         its memory, and doz worker add W NAME starts it again as itself; doz workspace down W keeps it, and only down \
         --purge or doz worker reset W NAME --yes clears its memory. Unnamed (a name like bot1) it is the run's: it goes \
-        when its session ends or its run finishes. A bot (--from-bot NAME) is its own identity, token and skills, kept \
+        when its session ends or its run finishes. An agent you keep (--from-agent NAME) is its own identity, token and skills, kept \
         when it ends. Its chat token is new at each start; the old one is refused.
 
         It runs in the narrowest place unless you say otherwise: fenced on this Mac by default, in a Sandbox of its own \
-        (--isolation sandbox, or when the workspace's or the bot's default is a Sandbox), in a running sandbox of the workspace \
+        (--isolation sandbox, or when the workspace's or the agent's default is a Sandbox), in a running sandbox of the workspace \
         (--sandbox X), or unfenced — acting as you — only with --isolation unfenced. doz worker end ends it.
         """,
-        subcommands: [WorkerAdd.self, WorkerList.self, WorkerStatusCommand.self, WorkerEndCommand.self, WorkerResetCommand.self])
+        subcommands: [WorkerAdd.self, WorkerList.self, WorkerStatusCommand.self, WorkerAnswerCommand.self, WorkerEndCommand.self, WorkerResetCommand.self])
 }
 
 func workerRequest(_ op: HostOp, _ q: WorkerRequest) -> HostRequest {
@@ -79,7 +79,7 @@ struct WorkerAdd: AsyncParsableCommand {
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The workspace.") var workspace: String
-    @Argument(help: "Its name in chat (default: the first free botN; with --from-bot, the bot's).") var name: String?
+    @Argument(help: "Its name in chat (default: the first free botN; with --from-agent, the agent's).") var name: String?
     @Option(name: .long, help: "What it is to do (its START says it in full).") var task: String
     @Option(name: .long, help: "Its agent program: claude-code (the default) or codex.") var agent: String?
     @Option(name: .long, help: "Where it runs: fenced (the default), sandbox, or unfenced (it acts as you — only when named).") var isolation: String?
@@ -88,7 +88,7 @@ struct WorkerAdd: AsyncParsableCommand {
     @Option(name: .long, help: "Its session's name on this Mac (default: WORKSPACE-NAME).") var session: String?
     @Option(name: .long, help: "A new sandbox's CPUs (--isolation sandbox).") var cpus: Int?
     @Option(name: .long, help: "A new sandbox's memory, like 2G (--isolation sandbox).") var memory: String?
-    @Option(name: .customLong("from-bot"), help: "The Agent / Bot it is: its name, token, skills and instructions (doz bot ls).") var fromBot: String?
+    @Option(name: [.customLong("from-agent"), .customLong("from-bot")], help: ArgumentHelp("The agent it is: its name, token, skills and instructions (doz agent ls).", valueName: "agent")) var fromBot: String?
     @Option(name: .customLong("room"), help: "Also invite it to this room of the workspace, by its label (repeatable).") var rooms: [String] = []
     @Option(name: .customLong("allow-tool"), help: "One more tool a fenced Claude Code worker may use without asking, like Edit (repeatable).")
     var allowTools: [String] = []
@@ -196,13 +196,35 @@ struct WorkerStatusCommand: AsyncParsableCommand {
     }
 }
 
+/// 792: answer the question a worker's Claude screen shows (its folder's trust, bypass, its security notes).
+struct WorkerAnswerCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "answer",
+        abstract: "Answer the question a worker's Claude Code screen shows: trust (its folder), bypass or continue — only that one, never automatically (\(CommandName.current) worker answer W NAME trust).")
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The workspace.") var workspace: String
+    @Argument(help: "The agent.") var name: String
+    @Argument(help: "trust, bypass or continue.") var answer: String
+    func run() async throws {
+        // Its session on this Mac (the relay names it by its name in the workspace).
+        var session: String?
+        if AgentHealthRelay.target() == nil {
+            let l = try agentStatusQuery(AgentStatusQuery(workspace: workspace, agent: name), g)
+            guard let p = l.agents.first?.place, p.hasPrefix("mac:") else {
+                throw fail(HostError(.notFound, "\(workspace) has no agent \(name) on this Mac (a sandbox's image trusts its folder)"), g)
+            }
+            session = String(p.dropFirst(4))
+        }
+        try SessionsAnswer.send(session: session, agent: (workspace, name), answer: answer, g)
+    }
+}
+
 struct WorkerEndCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "end", abstract: "End a worker's session: the run's identity goes with it; a lasting one is kept.",
         discussion: """
         Its session ends. A run-owned worker (added with no name) goes with it: it leaves every room and its token is \
         refused from now on (its messages keep its name); its name is free again. A lasting one (added with a name) is \
         kept — an identity of the workspace, a member of its rooms, with its memory — and its token is no longer held by \
-        anything; doz worker add W NAME --task … starts it again as itself, with a new token. A bot's token is kept and \
+        anything; doz worker add W NAME --task … starts it again as itself, with a new token. An agent's token is kept and \
         it stays in the room. Its session's record (or its own sandbox, stopped, with its disk) is kept unless --rm. In a \
         sandbox it shares, only its session ends.
         """)

@@ -35,6 +35,8 @@ final class ActionClassTests: XCTestCase {
         .permissionsGrant: ["grant.give"], .permissionsRevoke: ["grant.give"],
         // 791m: re-discovery is the health grant's (a session on this Mac's restart, end and keep are too — AgentHealthDriftTests).
         .sessionFindConversation: ["agent.health"],
+        // 792: answering the question a Claude screen shows is the health grant's too (a trusted agent holds everything).
+        .sessionAnswer: ["agent.health"],
     ]
 
     /// Every HostOp has its class, and it is the table's: what the table does not name is Dozable's own. A new HostOp

@@ -832,10 +832,10 @@ final class WebActionTests: XCTestCase {
         want.instructions = "Be brief.\nAnswer in the room."
         XCTAssertEqual(new, .botNew(want))
         want.heldOnly = true
-        XCTAssertEqual(new.hostRequest.botRequest, want, "exactly doz bot new's request, with heldOnly")
+        XCTAssertEqual(new.hostRequest.botRequest, want, "exactly doz agent new's request, with heldOnly")
         XCTAssertEqual(new.hostRequest.op, .botNew)
         XCTAssertNil(new.hostRequest.name, "the bot travels in its own request")
-        XCTAssertEqual(new.label, "make Agent / Bot mira")
+        XCTAssertEqual(new.label, "make agent mira")
         XCTAssertNil(new.confirmationTarget, "a new bot: no confirmation")
         let set = try decode(Self.samples["bot-set"]!)
         XCTAssertEqual(set.hostRequest.botRequest?.model, "sonnet")
@@ -851,10 +851,10 @@ final class WebActionTests: XCTestCase {
         invalid(#"{"action":"bot-new","name":"otto","agent":"codex"}"#)
         // Elsewhere: refused at decode, with the terminal's command (the token is shown once, in a terminal only).
         for (json, cmd) in [(#"{"action":"bot-new","name":"far","agent":"codex","isolation":"elsewhere"}"#,
-                             "doz bot new far --agent codex --isolation elsewhere --to-file F"),
-                            (#"{"action":"bot-set","name":"mira","isolation":"elsewhere"}"#, "doz bot set mira --isolation elsewhere --to-file F"),
+                             "doz agent new far --program codex --isolation elsewhere --to-file F"),
+                            (#"{"action":"bot-set","name":"mira","isolation":"elsewhere"}"#, "doz agent set mira --isolation elsewhere --to-file F"),
                             (#"{"action":"bot-adopt","name":"olda","agent":"codex","isolation":"elsewhere","confirm":"olda"}"#,
-                             "doz bot adopt olda --agent codex --isolation elsewhere --to-file F")] {
+                             "doz agent adopt olda --program codex --isolation elsewhere --to-file F")] {
             XCTAssertThrowsError(try decode(json)) { e in
                 XCTAssertTrue((e as? WebAction.Invalid)?.message.hasSuffix(cmd) == true, "\(e)")
             }
@@ -915,7 +915,7 @@ final class WebActionTests: XCTestCase {
         let made = WebOperations.summary(.botSet(BotRequest(name: "mira")), try JSONValue(encoding: BotChange(bot: d)))
         XCTAssertEqual(made, "changed mira — mira runs in demo: its instructions apply from its next session; demo's room is told")
         XCTAssertEqual(WebOperations.summary(.botNew(BotRequest(name: "mira")), try JSONValue(encoding: BotChange(bot: d))),
-                       "made the Agent / Bot mira — held by Dozable · fp 3f9a01b2c3c2")
+                       "made the agent mira — held by Dozable · fp 3f9a01b2c3c2")
     }
 
     /// `workspace-brief` is exactly `workspace-edit` with the name, the brief and `ifBrief` — strictly decoded: nothing

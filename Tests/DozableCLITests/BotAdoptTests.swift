@@ -60,7 +60,7 @@ final class BotAdoptTests: BotTestCase {
         XCTAssertEqual(item("mira"), before.3)
         XCTAssertNil(item("olda"))
         let retired = await ask(c, .botAdopt, "gone") { $0.agent = "codex" }
-        XCTAssertTrue(retired.error?.message.contains("gone was a bot, retired") == true)
+        XCTAssertTrue(retired.error?.message.contains("gone was an agent, retired") == true)
     }
 
     /// The dashboard's adoption (`heldOnly`): elsewhere is refused before anything is touched — no item, no chat call, every
@@ -73,7 +73,7 @@ final class BotAdoptTests: BotTestCase {
         chat.failing = ["add", "set", "replaceToken", "remove"]          // any chat call would fail differently
         let m = await ask(c, .botAdopt, "olda") { $0.agent = "codex"; $0.isolation = "elsewhere"; $0.heldOnly = true }
         XCTAssertEqual(m.error?.code, .invalid, m.error?.message ?? "")
-        XCTAssertEqual(m.error?.message, "a bot elsewhere gets its token in a terminal on this Mac: doz bot adopt olda --agent codex --isolation elsewhere --to-file F")
+        XCTAssertEqual(m.error?.message, "an agent elsewhere gets its token in a terminal on this Mac: doz agent adopt olda --program codex --isolation elsewhere --to-file F")
         XCTAssertEqual(fileBytes(), before.0)
         XCTAssertEqual(chat.hashes, before.1)
         XCTAssertEqual(chat.dir, before.2)

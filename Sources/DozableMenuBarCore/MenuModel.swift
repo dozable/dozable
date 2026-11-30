@@ -216,14 +216,14 @@ public enum MenuModel {
     static func needsRestart(_ s: Snapshot) -> String? {
         guard let st = s.status, st.isRunning else { return nil }
         if let why = st.keychainLocked {
-            return why == "ssh" ? "Daemon started from ssh — it cannot read your Keychain"
-                                : "Daemon started outside your login session — it cannot read your Keychain"
+            return why == "ssh" ? "Dozable was started from ssh — it cannot read your Keychain"
+                                : "Dozable was started outside your login session — it cannot read your Keychain"
         }
         let v = st.version ?? "?"
-        if st.executableChange != nil { return "Daemon runs an older build (\(v)) — Restart to update" }
+        if st.executableChange != nil { return "Dozable runs an older build (\(v)) — Restart to update" }
         if let dv = s.dozVersion, let sv = st.version, dv != sv {
-            return DozVersion.isOlder(dv, than: sv) ? "Daemon runs another build (\(sv)) — Restart to switch to \(dv)"
-                                                    : "Daemon runs an older build (\(sv)) — Restart to update"
+            return DozVersion.isOlder(dv, than: sv) ? "Dozable runs another build (\(sv)) — Restart to switch to \(dv)"
+                                                    : "Dozable runs an older build (\(sv)) — Restart to update"
         }
         return nil
     }
@@ -231,9 +231,9 @@ public enum MenuModel {
     /// 791.B3: what a running job is called when a click comes while it runs ("Opening the dashboard… — wait for it").
     public static func busyWords(_ b: Snapshot.Busy) -> String {
         switch b {
-        case .starting: "Starting the daemon"
-        case .stopping: "Stopping the daemon"
-        case .restarting: "Restarting the daemon"
+        case .starting: "Starting Dozable"
+        case .stopping: "Stopping Dozable"
+        case .restarting: "Restarting Dozable"
         case .openingDashboard: "Opening the dashboard"
         case .updatingApp: "Updating the menu bar app"
         case .loginItem: "Changing Start at Login"
@@ -244,23 +244,23 @@ public enum MenuModel {
 
     public static func header(for s: Snapshot) -> String {
         switch s.busy {
-        case .starting?: return "Starting the daemon…"
-        case .stopping?: return "Stopping the daemon…"
-        case .restarting?: return "Restarting the daemon…"
+        case .starting?: return "Starting Dozable…"
+        case .stopping?: return "Stopping Dozable…"
+        case .restarting?: return "Restarting Dozable…"
         case .openingDashboard?: return "Opening the dashboard…"
         case .updatingApp?: return "Updating the menu bar app…"
         case .loginItem?: return "Changing Start at Login…"
         case .sleepingWorkspace?, .wakingWorkspace?, nil: break
         }
         guard case .found = s.doz else { return "doz is not installed" }
-        if s.statusProblem != nil { return "Cannot read the daemon's state" }
-        guard let st = s.status else { return "Daemon state not read yet" }
-        if st.isRunning { return needsRestart(s) ?? "Daemon running · \(st.version ?? s.dozVersion ?? "?")" }
+        if s.statusProblem != nil { return "Cannot read Dozable's state" }
+        guard let st = s.status else { return "Dozable's state not read yet" }
+        if st.isRunning { return needsRestart(s) ?? "Dozable is running · \(st.version ?? s.dozVersion ?? "?")" }
         if st.held == true {
             let atLogin = st.loginItem?.installed == true || st.loginItem?.owner == "app"
-            return "Daemon stopped until a doz command" + (atLogin ? " or your next login" : " starts it")
+            return "Dozable is stopped until a doz command" + (atLogin ? " or your next login" : " starts it")
         }
-        return "Daemon stopped"
+        return "Dozable is stopped"
     }
 
     /// "1 agent needs you ▸ Open" / "2 agents need you ▸ Open" (nil: none); its tooltip-free title names the first.
@@ -301,16 +301,16 @@ public enum MenuModel {
 
         items.append(.separator)
         if found {
-            items.append(MenuItem(kind: .action, title: "Start Daemon", enabled: idle && !running, action: .start))
+            items.append(MenuItem(kind: .action, title: "Start Dozable", enabled: idle && !running, action: .start))
             let live = st?.liveSandboxes ?? []
             let confirm: Confirmation? = live.isEmpty ? nil : Confirmation(
-                title: "Stop the daemon?",
+                title: "Stop Dozable?",
                 message: (live.count == 1 ? "The running sandbox (\(live[0])) hibernates and wakes when you use it again."
                                           : "The \(live.count) running sandboxes (\(live.joined(separator: ", "))) hibernate and wake when you use them again.")
                     + " Sessions on this Mac keep running.",
-                button: "Stop Daemon")
-            items.append(MenuItem(kind: .action, title: "Stop Daemon…", enabled: idle && running, action: .stop, confirm: confirm))
-            items.append(MenuItem(kind: .action, title: "Restart Daemon", enabled: idle && running, action: .restart))
+                button: "Stop Dozable")
+            items.append(MenuItem(kind: .action, title: "Stop Dozable…", enabled: idle && running, action: .stop, confirm: confirm))
+            items.append(MenuItem(kind: .action, title: "Restart Dozable", enabled: idle && running, action: .restart))
             if let login = loginItem(for: s) {
                 items.append(.separator)
                 items.append(login)
@@ -427,7 +427,7 @@ extension MenuModel {
             return MenuItem(kind: .action, title: "\(title) — open the copy in Applications (doz app install)", enabled: false, action: nil)
         }
         if let li = s.status?.loginItem, li.owner == "doz", li.installed == true {
-            return MenuItem(kind: .action, title: "\(title) (set by doz — click to let this app hold it)", enabled: idle, action: .loginOn, checked: true)
+            return MenuItem(kind: .action, title: "\(title) (set by doz)", enabled: idle, action: .loginOn, checked: true)
         }
         return MenuItem(kind: .action, title: title, enabled: idle, action: .loginOn)
     }

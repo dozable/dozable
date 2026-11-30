@@ -112,21 +112,21 @@ public struct GrantFactsReader: Sendable {
         if let s = GrantSubject(stored: name) {
             switch s {
             case .bot(let b):
-                guard let r = file.bot(b), !r.retired else { throw HostError(.notFound, "there is no bot \(b) (doz bot ls)") }
+                guard let r = file.bot(b), !r.retired else { throw HostError(.notFound, "there is no agent \(b) (doz agent ls)") }
                 return try resolve(b, in: w)
             case .agent(let ws, let n):
                 guard let rec = try workspaces.read(ws) else { throw HostError(.notFound, "\(ws) is not a workspace (doz workspace ls)") }
                 if let a = rec.agents.first(where: { $0.name == n && $0.endedAt == nil }) { return Self.who(a, in: rec) }
                 return GrantWho(name: n, home: ws, bot: nil)
             case .role:
-                throw HostError(.invalid, "\(name): a question is about one agent or bot, not a role")
+                throw HostError(.invalid, "\(name): a question is about one agent, not a role")
             }
         }
         if let w {
             guard let rec = try workspaces.read(w) else { throw HostError(.notFound, "\(w) is not a workspace (doz workspace ls)") }
             if let a = rec.agents.first(where: { ($0.name == name || $0.bot == name) && $0.endedAt == nil }) { return Self.who(a, in: rec) }
             if let b = file.bot(name), !b.retired { return GrantWho(name: name, home: nil, bot: name) }
-            throw HostError(.notFound, "\(w) has no agent \(name), and there is no bot \(name) (doz workspace show \(w), doz bot ls)")
+            throw HostError(.notFound, "\(w) has no agent \(name), and you keep no agent \(name) (doz workspace show \(w), doz agent ls)")
         }
         let found = workspaces.records().flatMap { rec in
             rec.agents.filter { ($0.name == name || $0.bot == name) && $0.endedAt == nil }.map { (rec, $0) }
@@ -136,7 +136,7 @@ public struct GrantFactsReader: Sendable {
             throw HostError(.invalid, "\(name) is in \(found.map(\.0.name).joined(separator: ", ")) — which one? (--in W)")
         }
         if let b = file.bot(name), !b.retired { return GrantWho(name: name, home: nil, bot: name) }
-        throw HostError(.notFound, "there is no agent or bot \(name) (doz workspace ls, doz bot ls)")
+        throw HostError(.notFound, "there is no agent \(name) (doz workspace ls, doz agent ls)")
     }
 
     /// The facts for `who` acting in workspace `w` (nil: outside every workspace).

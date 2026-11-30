@@ -18,7 +18,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
         Today's sandboxes and sessions on this Mac are loose agents until you adopt them; adopting writes only the \
         workspace's own record. With chat on, a new workspace gets a room of its own name (nothing is posted in it yet).
 
-        A bot can manage it (--manager BOT): doz workspace start runs the set-up check, posts the brief as your first \
+        An agent can manage it (--manager AGENT): doz workspace start runs the set-up check, posts the brief as your first \
         message in its room, and starts the manager — fenced on this Mac by default, in a Sandbox, or unfenced (acting as \
         you) only when you say so. doz workspace stop ends every agent's process and keeps every conversation; doz workspace \
         manager stop ends the manager alone.
@@ -155,7 +155,7 @@ struct WorkspaceNew: AsyncParsableCommand {
         now, started by doz workspace start with the workspace's default isolation (fenced on this Mac unless \
         --worker-isolation sandbox). The first --folder is the main one (--new-folder makes ~/doz-workspaces/NAME and puts it \
         first). With chat on, the room is named after the workspace (it must not exist yet — or link one with --room, or \
-        name the new one with --room-name; --invite NAME asks a bot or a person in). --dry-run shows what would be made, \
+        name the new one with --room-name; --invite NAME asks an agent or a person in). --dry-run shows what would be made, \
         every refusal and what the start would still need, and the commands — nothing is written and no daemon is started. \
         --start starts it once it is made. Example: doz workspace new app --brief "Fix the build" --folder ~/code/app \
         --worker "Fix the failing test"
@@ -178,11 +178,11 @@ struct WorkspaceNew: AsyncParsableCommand {
     @Option(name: .long, help: "Link this existing room in the chat server as its room, instead of making one (nothing is posted).") var room: String?
     @Flag(name: .customLong("no-room"), help: "No room, even with chat on.") var noRoom = false
     @Option(name: .customLong("room-name"), help: "Make its room under this name instead of the workspace's.") var roomName: String?
-    @Option(name: .customLong("invite"), help: "Invite this bot or person to the room made now (repeatable).") var invite: [String] = []
+    @Option(name: .customLong("invite"), help: "Invite this agent or person to the room made now (repeatable).") var invite: [String] = []
     @Flag(name: .customLong("from-project"), help: "Fill in its network preset from the project file (doz_project.yaml) in the main folder (never written).")
     var fromProject = false
     @Option(name: .customLong("adopt"), help: "Adopt this sandbox or @mac/SESSION at once (repeatable).") var adopt: [String] = []
-    @Option(name: .customLong("manager"), help: "The bot that manages it (doz bot ls); started by doz workspace start.") var manager: String?
+    @Option(name: .customLong("manager"), help: "The agent that manages it (doz agent ls); started by doz workspace start.") var manager: String?
     @Option(name: .customLong("manager-isolation"), help: "Where the manager runs: fenced (the default), sandbox, or unfenced (it acts as you — only when named).")
     var managerIsolation: String?
     @Option(name: .customLong("worker-isolation"), help: "Where its new workers run by default: fenced (the default) or sandbox — never unfenced by default.")
@@ -193,7 +193,7 @@ struct WorkspaceNew: AsyncParsableCommand {
     @Flag(name: .customLong("dry-run"), help: "Show what would be made, what is refused and what the start would still need, and the commands; make nothing.")
     var dryRun = false
     @Flag(name: .long, help: "Start it once it is made (doz workspace start NAME).") var start = false
-    @Flag(name: .long, help: "With --template: yes, a manager bot that runs unfenced acts as you.") var yes = false
+    @Flag(name: .long, help: "With --template: yes, a manager agent that runs unfenced acts as you.") var yes = false
     @Option(name: .customLong("request-id"), help: "An id of yours for this request: sent again with the same id and arguments, it answers the first answer (\"replayed\": true) and makes nothing again (kept 24 h).")
     var requestID: String?
 
@@ -298,7 +298,7 @@ struct WorkspaceNew: AsyncParsableCommand {
             || roomName != nil || !invite.isEmpty || fromProject || !adopt.isEmpty || managerIsolation != nil || workerIsolation != nil || network != nil
             || !sites.isEmpty || folders.count > 1
         if others {
-            throw fail(HostError(.usage, "--template takes only NAME, --manager BOT, --folder DIR, --brief TEXT (or --prompt-file FILE), --dry-run and --yes: the template decides the rest"), g)
+            throw fail(HostError(.usage, "--template takes only NAME, --manager AGENT, --folder DIR, --brief TEXT (or --prompt-file FILE), --dry-run and --yes: the template decides the rest"), g)
         }
         let text = try briefText()
         let folder = try folders.first.map { try workspaceFolder($0, g).path }
@@ -525,7 +525,7 @@ struct WorkspaceEdit: AsyncParsableCommand {
     @Option(name: .customLong("add-folder"), help: "Add a folder, DIR or DIR:ro (repeatable).") var addFolders: [String] = []
     @Option(name: .customLong("remove-folder"), help: "Remove a folder (repeatable).") var removeFolders: [String] = []
     @Flag(name: .customLong("make-room"), help: "Make its room in the chat server now (chat on), named after the workspace.") var makeRoom = false
-    @Option(name: .customLong("manager"), help: "Make this bot its manager (replacing any; not while one runs).") var manager: String?
+    @Option(name: .customLong("manager"), help: "Make this agent its manager (replacing any; not while one runs).") var manager: String?
     @Option(name: .customLong("manager-isolation"), help: "Where the manager runs: fenced (the default), sandbox, or unfenced (it acts as you — only when named).")
     var managerIsolation: String?
     @Flag(name: .customLong("no-manager"), help: "Remove its manager (not while it runs).") var noManager = false
@@ -613,9 +613,9 @@ struct WorkspaceStart: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "start", abstract: "Start the work: the set-up check, the brief posted, the manager started.",
         discussion: """
         Refused, listing every gap and its fix, until it is fully set up: the brief, its room (with chat on), its folders, \
-        each agent's place, and its manager's bot (its token held here, polling, its program known). Then the bot is invited \
+        each agent's place, and its manager (its token held here, polling, its program known). Then the manager is invited \
         to the room, the brief is posted as your first message — once: a start after a stop never posts it again — and the \
-        manager is started. For now a bot runs in one live workspace at a time.
+        manager is started. For now an agent runs in one live workspace at a time.
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The workspace.") var name: String

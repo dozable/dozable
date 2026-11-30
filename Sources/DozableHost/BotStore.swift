@@ -32,10 +32,10 @@ public struct BotStore: Sendable {
         guard MacFenceHostFS.kind(file) != nil else { return BotsFile() }
         let d: Data
         do { d = try MacFenceHostFS.readRegular(file, maximum: Self.maximumFileBytes) } catch {
-            throw HostError(.failed, "the bots' record cannot be read: \(error)")
+            throw HostError(.failed, "the agents' record cannot be read: \(error)")
         }
         do { return try HostWire.decoder.decode(BotsFile.self, from: d) } catch {
-            throw HostError(.failed, "the bots' record cannot be read: \(error.localizedDescription)")
+            throw HostError(.failed, "the agents' record cannot be read: \(error.localizedDescription)")
         }
     }
 

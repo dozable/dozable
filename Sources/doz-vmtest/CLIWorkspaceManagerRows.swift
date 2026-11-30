@@ -245,7 +245,7 @@ func cliWorkspaceManagerRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     r = h.run(["workspace", "new", "mgr2", "--prompt-file", mbrief, "--folder", mwork.path, "--manager", "mira"], timeout: 60)
     check(r.code == 0, "16 new mgr2 --manager mira (\(r.code) \(r.err.prefix(160)))")
     r = h.run(["workspace", "start", "mgr2"], timeout: 60)
-    check(r.code == 4 && r.err.contains("mira already manages mgr, which is running. For now a bot runs in one live workspace at a time — doz workspace stop mgr first."),
+    check(r.code == 4 && r.err.contains("mira already manages mgr, which is running. For now an agent runs in one live workspace at a time — doz workspace stop mgr first."),
           "16 start mgr2: refused with the sentence (\(r.code): \(r.err.prefix(240)))")
     check(mine("mgr2").isEmpty && macRow("mgr2") == nil, "16 …nothing posted, no session")
 
@@ -324,7 +324,7 @@ func cliWorkspaceManagerRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     h.run(["bot", "new", "inby", "--agent", "claude-code", "--deliver", "inbox"], timeout: 60)
     h.run(["workspace", "new", "r2", "--prompt-file", mbrief, "--folder", mwork.path, "--manager", "inby"], timeout: 60)
     r = h.run(["workspace", "start", "r2"], timeout: 60)
-    check(r.code == 3 && r.err.contains("doz bot set inby --deliver poll"), "21 a fenced inbox bot: refused, the fix named (\(r.code) \(r.err.prefix(240)))")
+    check(r.code == 3 && r.err.contains("doz agent set inby --deliver poll"), "21 a fenced inbox bot: refused, the fix named (\(r.code) \(r.err.prefix(240)))")
     h.run(["bot", "new", "hook", "--agent", "claude-code", "--deliver", "webhook"], timeout: 60)
     h.run(["workspace", "new", "r3", "--prompt-file", mbrief, "--folder", mwork.path, "--manager", "hook"], timeout: 60)
     r = h.run(["workspace", "start", "r3"], timeout: 60)

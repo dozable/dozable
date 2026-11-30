@@ -237,7 +237,7 @@ final class WorkspaceManagerTests: BotTestCase {
         let m = await ws(c, .workspaceStart, "demo")
         let msg = m.error?.message ?? ""
         XCTAssertEqual(m.error?.code, .invalidPhase)
-        XCTAssertTrue(msg.contains("--remove-folder") && msg.contains("doz bot set mira --deliver poll"), "every gap at once: \(msg)")
+        XCTAssertTrue(msg.contains("--remove-folder") && msg.contains("doz agent set mira --deliver poll"), "every gap at once: \(msg)")
         XCTAssertEqual(recordBytes("demo"), before)
         XCTAssertEqual(trace.all, [])
     }
@@ -289,7 +289,7 @@ final class WorkspaceManagerTests: BotTestCase {
         _ = try await newWorkspace(c, "demo2")
         _ = try started(await ws(c, .workspaceStart, "demo"))
         let m = await ws(c, .workspaceStart, "demo2")
-        XCTAssertEqual(m.error?.message, "mira already manages demo, which is running. For now a bot runs in one live workspace at a time — doz workspace stop demo first.")
+        XCTAssertEqual(m.error?.message, "mira already manages demo, which is running. For now an agent runs in one live workspace at a time — doz workspace stop demo first.")
         XCTAssertEqual(wchat.posts.count, 1)
         // Two at once: one wins.
         _ = try await newWorkspace(c, "w3")

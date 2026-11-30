@@ -165,7 +165,10 @@ enum MenuBarAppInstall {
     /// (`proc_pidpath` then fails) — is still found by its arguments (KERN_PROCARGS2: the path it was started from, and
     /// argv[0]): under the bundle's path, or under the staged name the old copy passed through (`isCopy`). Only this
     /// user's processes, ever.
-    static func runningCopies(_ app: URL, env: [String: String] = ProcessInfo.processInfo.environment) -> [pid_t] {
+    ///
+    /// 792 (U-F1): `anywhere` also counts a running copy of the release app (`identifier`) from ANY place — an older copy
+    /// started from elsewhere is what "single instance" activates instead of the new one.
+    static func runningCopies(_ app: URL, env: [String: String] = ProcessInfo.processInfo.environment, anywhere: Bool = false) -> [pid_t] {
         // realpath(3), not URL's resolvingSymlinksInPath (which strips /private: /tmp/x stays /tmp/x, while the kernel's
         // record of a program in it says /private/tmp/x).
         let matches: (_ path: String?, _ started: [String]) -> Bool
@@ -179,7 +182,13 @@ enum MenuBarAppInstall {
             let inside = String(cString: real) + "/"
             free(real)
             let staged = (((inside as NSString).deletingLastPathComponent as NSString).appendingPathComponent(stagedName)) + "/"
-            matches = { path, started in isCopy(path: path, started: started, inside: inside, staged: staged) }
+            let isApp: (String) -> Bool = { p in
+                guard anywhere, let b = bundle(ofExecutable: p) else { return false }
+                return info(URL(fileURLWithPath: b))?.identifier == identifier
+            }
+            matches = { path, started in
+                isCopy(path: path, started: started, inside: inside, staged: staged) || (path.map(isApp) ?? started.contains(where: isApp))
+            }
         }
         var n = proc_listallpids(nil, 0)
         guard n > 0 else { return [] }
@@ -204,6 +213,32 @@ enum MenuBarAppInstall {
     static func isCopy(path: String?, started: [String], inside: String, staged: String) -> Bool {
         if let path { return path.hasPrefix(inside) }
         return started.contains { $0.hasPrefix(inside) || $0.hasPrefix(staged) }
+    }
+
+    /// 792 (U-F1): the app bundle a program runs from (`/X/Dozable.app/Contents/MacOS/Dozable` → `/X/Dozable.app`); nil:
+    /// not inside an app's `Contents/MacOS`. Pure.
+    static func bundle(ofExecutable path: String) -> String? {
+        guard let r = path.range(of: ".app/Contents/MacOS/", options: .backwards) else { return nil }
+        let rest = path[r.upperBound...]
+        guard !rest.isEmpty, !rest.contains("/") else { return nil }
+        return String(path[..<r.lowerBound]) + ".app"
+    }
+
+    /// 792 (U-F2): an installed copy older than the one that came with this doz — `brew upgrade` (or the tarball's)
+    /// updates doz and the copy beside it, never the one in Applications. The line that says so plainly, with the exact
+    /// command (nil: none is older, or there is no bundled copy). Pure.
+    static func staleLine(bundled: String?, installed: [(path: String, version: String?)]) -> String? {
+        guard let b = bundled else { return nil }
+        let old = installed.filter { c in c.version.map { SemVer.compare($0, b) == .orderedAscending } ?? false }
+        guard let first = old.first else { return nil }
+        return "the menu bar app in \(DisplayPath.tilde((first.path as NSString).deletingLastPathComponent)) is \(first.version ?? "?"), older than doz \(b)"
+            + " — doz app install --open updates it"
+    }
+
+    /// The same, from this Mac's installed copies and this doz's bundled one.
+    static func staleLineNow() -> String? {
+        guard let b = bundled(), let bv = info(b)?.version else { return nil }
+        return staleLine(bundled: bv, installed: installedCopies(lookPlaces()).map { ($0.path, info($0)?.version) })
     }
 
     /// The uid a process runs as (nil: not readable).
@@ -234,12 +269,15 @@ enum MenuBarAppInstall {
         /// Running copies quit (with --open).
         var quit: Int
         var opened: Bool
+        /// 792 (U-F1): copies that did not quit (their pids) — then nothing was opened, and the person is told.
+        var stillRunning: [Int]? = nil
     }
 
     /// Install `bundled` into `dest`: verified, copied beside its place (`ditto`), the quarantine mark removed, verified
     /// again, then swapped in by ONE rename (`renamex_np` RENAME_SWAP when a copy is there — a running app keeps its own
     /// files; the previous copy is removed only after the swap). With `open`, a running copy is quit and the new one opened.
     static func install(bundled: URL, dest: URL, version: String, requireTeam: Bool, open: Bool,
+                        env: [String: String] = ProcessInfo.processInfo.environment, quitSeconds: Double = 8,
                         opener: (URL) -> Bool) throws -> Installed {
         TestSafety.enforce(TestSafety.applicationsViolation(dest))
         if let why = verify(bundled, version: version, requireTeam: requireTeam) { throw Failure(why) }
@@ -266,7 +304,7 @@ enum MenuBarAppInstall {
             try? fm.removeItem(at: staged)
             throw Failure("the copy does not verify: \(why)")
         }
-        let running = open ? runningCopies(target) : []
+        let running = open ? runningCopies(target, env: env, anywhere: true) : []
         if previous != nil {
             guard renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
                 let why = String(cString: strerror(errno))
@@ -282,11 +320,15 @@ enum MenuBarAppInstall {
             }
         }
         var opened = false
+        var left: [pid_t] = []
         if open {
-            quit(running)
-            opened = opener(target)
+            // 792 (U-F1): as Restart to Update — the older copy quits first; one that does not is never "opened" over
+            // (macOS would only bring the old one forward): the person is told it still runs.
+            left = quit(running, seconds: quitSeconds)
+            if left.isEmpty { opened = opener(target) }
         }
-        return Installed(path: target.path, version: version, previousVersion: previous, quit: running.count, opened: opened)
+        return Installed(path: target.path, version: version, previousVersion: previous, quit: running.count - left.count, opened: opened,
+                         stillRunning: left.isEmpty ? nil : left.map(Int.init))
     }
 
     /// Open an app through LaunchServices (`open`, an argv — no shell). A guarded test run never opens anything: it writes
@@ -336,7 +378,10 @@ struct AppInstall: AsyncParsableCommand {
             if g.json { Out.json(r); return }
             let was = r.previousVersion.map { $0 == r.version ? " (it was already \($0): replaced)" : " (was \($0))" } ?? ""
             Out.stdout("installed \(DisplayPath.tilde(r.path)) — the menu bar app \(r.version)\(was)\n")
-            if open { Out.stdout(r.opened ? "opened it\(r.quit > 0 ? " (the running copy was quit)" : "")\n" : "could not open it — open it from Finder\n") }
+            if open, let left = r.stillRunning {
+                Out.stdout("the older menu bar app still runs (pid \(left.map(String.init).joined(separator: ", "))) and did not quit, so the new one was not opened — "
+                           + "choose Quit in its menu, then open it: open \(DisplayPath.tilde(r.path))\n")
+            } else if open { Out.stdout(r.opened ? "opened it\(r.quit > 0 ? " (the older copy was quit first)" : "")\n" : "could not open it — open it from Finder\n") }
             else if !MenuBarAppInstall.runningCopies(URL(fileURLWithPath: r.path)).isEmpty {
                 Out.stdout("the menu bar app that is running is still the old copy: restart it to use \(r.version) — choose Restart to Update in its menu, or doz app install --open (quits it and opens the new one)\n")
             } else if r.previousVersion != nil { Out.stdout("a running copy keeps its version until it is opened again (doz app install --open restarts it)\n") }
@@ -371,7 +416,7 @@ struct AppStatusCommand: AsyncParsableCommand {
             Out.stdout("installed: none — doz app install\n")
         }
         for c in installed {
-            let newer = bundled?.version.map { v in c.version != v ? " — doz app install updates it to \(v)" : "" } ?? ""
+            let newer = bundled?.version.map { v in c.version != v ? " — doz app install --open updates it to \(v)" : "" } ?? ""
             Out.stdout("installed: \(DisplayPath.tilde(c.path)) (\(c.version ?? "?"))\(c.running == true ? ", running" : "")\(newer)\n")
         }
     }

@@ -104,19 +104,21 @@ extension HostCore {
             case .wait, .none:
                 break
             }
-            st.marks = Self.claudeMarks(r, st, now: now)
+            st.marks = Self.claudeMarks(r, st, now: now, session: s)
             claudeWatch[s] = st
         }
     }
 
     /// Its marks, in words.
-    static func claudeMarks(_ r: ClaudeScreenSignals.Read, _ st: ClaudeWatchState, now: Date) -> [String] {
+    /// 792: each question names its two answers — in the agent, or the answer verb (an explicit command; never automatic).
+    static func claudeMarks(_ r: ClaudeScreenSignals.Read, _ st: ClaudeWatchState, now: Date, session s: String = "S") -> [String] {
         var m: [String] = []
+        let answer = { (w: String) in "\(CommandName.current) sessions answer @mac \(s) \(w)" }
         if let t = st.account { m.append("waiting for you: " + t) }
         if let d = r.loginExpiresInDays { m.append("Claude's login expires in \(d) day\(d == 1 ? "" : "s") — sign in again on the Mac before then") }
-        if r.trustPrompt { m.append("asks whether to trust its folder — answer it in the agent (Dozable never does)") }
-        if r.bypassQuestion { m.append("waiting for you: Claude asks you to accept bypass permissions — answer it in the agent (Dozable never does)") }
-        if r.securityNotes { m.append("waiting for you: Claude shows its first-run security notes — press Enter in the agent (Dozable never does)") }
+        if r.trustPrompt { m.append("asks whether to trust its folder — answer it in the agent, or \(answer("trust"))") }
+        if r.bypassQuestion { m.append("waiting for you: Claude asks you to accept bypass permissions — answer it in the agent, or \(answer("bypass"))") }
+        if r.securityNotes { m.append("waiting for you: Claude shows its first-run security notes — press Enter in the agent, or \(answer("continue"))") }
         if r.rcPolicyOff { m.append("Remote Control turned off by its organisation") }
         else if r.rcDropped { m.append("Remote Control disconnected") }
         else if r.rcUnavailable { m.append("Remote Control did not come back") }

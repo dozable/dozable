@@ -49,7 +49,7 @@ export function roomMenu() {
     hold('off', 'Off', 'Agents talk to each other freely (the default)'),
     { sep: true },
     // Add an Agent / Bot as a voice: the chat server's /invite, posted as you — no token step.
-    { label: 'Add an Agent / Bot…', icon: 'users', desc: 'As a voice: it reads and speaks here, no grants', data: { 'room-add-bot': '' },
+    { label: 'Add an agent…', icon: 'users', desc: 'As a voice: it reads and speaks here, no grants', data: { 'room-add-bot': '' },
       onSelect: () => addBotToRoom(state.chat.room) },
     { label: 'Change your avatar…', icon: 'user-round', onSelect: avatarDialog },
   ], { label: 'Room options', align: 'end' }).el;

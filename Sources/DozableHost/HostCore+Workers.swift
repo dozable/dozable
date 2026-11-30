@@ -330,10 +330,10 @@ extension HostCore {
         var bot: BotRecord?
         if let b = q.fromBot {
             if let why = ChatNames.refusal(b) { throw no("fromBot", HostError(.invalid, why)) }
-            guard let rec = try tagged("fromBot", { try bots.read().bot(b) }) else { throw no("fromBot", HostError(.notFound, "\(b) is not a bot (doz bot ls)")) }
+            guard let rec = try tagged("fromBot", { try bots.read().bot(b) }) else { throw no("fromBot", HostError(.notFound, "there is no agent \(b) you keep (doz agent ls)")) }
             if let at = rec.retiredAt { throw WorkerFieldRefusal.tag("fromBot", BotName.retiredRefusal(b, at)) }
             guard rec.isolation.default != "elsewhere" else {
-                throw no("fromBot", HostError(.invalid, "a bot elsewhere runs on its own machine; Dozable never starts it — choose a bot that runs here"))
+                throw no("fromBot", HostError(.invalid, "an agent elsewhere runs on its own machine; Dozable never starts it — choose an agent that runs here"))
             }
             bot = rec
         }
@@ -367,17 +367,17 @@ extension HostCore {
         if iso != .vm, buildFlavor.isHelper { throw no("isolation", HostError(.notImplemented, BuildFlavor.helperLeavesOut("sessions on this Mac"))) }
         // A bot's own rules: one role in a workspace, one live workspace, reached by polling where it is fenced.
         if let b = bot {
-            if rec.manager?.bot == b.name { throw no("fromBot", HostError(.exists, "\(b.name) is \(n)'s manager — a bot plays one role in a workspace")) }
+            if rec.manager?.bot == b.name { throw no("fromBot", HostError(.exists, "\(b.name) is \(n)'s manager — an agent plays one role in a workspace")) }
             if rec.liveWorkerIndex(b.name) != nil { throw no("fromBot", HostError(.exists, "\(b.name) already works in \(n) (doz worker ls \(n))")) }
             if let other = await liveWorkspace(of: b.name, except: n) {
                 throw no("fromBot", HostError(.exists, WorkspaceSetupCheck.liveElsewhereRefusal(bot: b.name, other)))
             }
-            guard b.holdsToken else { throw no("fromBot", HostError(.invalid, "\(b.name)'s token is not held by Dozable — doz bot token \(b.name) --new")) }
+            guard b.holdsToken else { throw no("fromBot", HostError(.invalid, "\(b.name)'s token is not held by Dozable — doz agent token \(b.name) --new")) }
             if b.deliver == "inbox", iso != .unfenced {
-                throw no("fromBot", HostError(.invalid, "\(b.name) is reached by inbox, which only an unfenced session gets; a fenced or sandboxed worker polls — doz bot set \(b.name) --deliver poll"))
+                throw no("fromBot", HostError(.invalid, "\(b.name) is reached by inbox, which only an unfenced session gets; a fenced or sandboxed worker polls — doz agent set \(b.name) --deliver poll"))
             }
             if b.deliver == "webhook" {
-                throw no("fromBot", HostError(.invalid, "\(b.name) is reached by webhook; a worker Dozable starts collects its own messages — doz bot set \(b.name) --deliver poll"))
+                throw no("fromBot", HostError(.invalid, "\(b.name) is reached by webhook; a worker Dozable starts collects its own messages — doz agent set \(b.name) --deliver poll"))
             }
         }
         // Its name: the bot's, as given, or the first free botN.
@@ -396,7 +396,7 @@ extension HostCore {
         } else if let given = q.name {
             if let why = ChatNames.refusal(given) { throw no("name", HostError(.invalid, why)) }
             if let e = BotName.refusal(given, human: dir.human, file: file) {
-                throw no("name", e.code == .exists && file.bot(given)?.retiredAt == nil ? HostError(.exists, "\(given) is a bot — doz worker add \(n) --from-bot \(given)") : e)
+                throw no("name", e.code == .exists && file.bot(given)?.retiredAt == nil ? HostError(.exists, "\(given) is an agent — doz worker add \(n) --from-agent \(given)") : e)
             }
             if dir.has(given), lasting == nil { throw no("name", HostError(.exists, "\(given) is already in chat — choose another name, or leave it out")) }
             if liveNames.contains(given) { throw no("name", HostError(.exists, "\(given) is already a worker — choose another name, or leave it out")) }
@@ -686,7 +686,7 @@ extension HostCore {
             if let b = p.bot {
                 guard let v = services.keychain.read(service: botService(b.name), account: Keychain.user).value,
                       BotTokens.fingerprint(v) == b.token.fingerprint else {
-                    throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz bot token \(b.name) --new")
+                    throw HostError(.unavailable, "\(b.name)'s token cannot be read from the login keychain — unlock it, or doz agent token \(b.name) --new")
                 }
                 value = v
             } else {

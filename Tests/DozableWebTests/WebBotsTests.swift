@@ -15,11 +15,11 @@ final class WebBotsTests: XCTestCase {
         var retired = BotRequest()
         retired.retired = true
         var lsRetired = HostRequest(.botList)
-        lsRetired.botRequest = retired                                   // doz bot ls --retired
+        lsRetired.botRequest = retired                                   // doz agent ls --retired
         var shown = BotRequest(name: "mira")
         shown.withInstructions = true
         var show = HostRequest(.botShow)
-        show.botRequest = shown                                          // doz bot show mira --instructions
+        show.botRequest = shown                                          // doz agent show mira --instructions
         for (route, want) in [(WebRoute.bots, ls), (.botsRetired, lsRetired), (.bot("mira"), show)] {
             let r = try XCTUnwrap(WebWorkspaceReads.request(for: route))
             XCTAssertEqual(r, want, "\(route)")

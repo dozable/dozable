@@ -132,6 +132,11 @@ func cliHostSuite(binary: String) async {
         cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
         return
     }
+    // 791n: `CLI_HOST_ONLY=agentfrom` (make test-cli-agentfrom) runs the move rows alone.
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "agentfrom" {
+        cliHostAgentFromRows(t, root: root, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })

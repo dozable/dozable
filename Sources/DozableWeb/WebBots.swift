@@ -32,7 +32,7 @@ public enum WebBotReads {
     /// A bot's name in the address, checked by the chat name rule before any call; the refusal never echoes it.
     public static func checkName(_ n: String) throws {
         guard ChatNames.refusal(n) == nil else {
-            throw WebAction.Invalid("bot: its name — a lower-case letter, then lower-case letters, digits and -")
+            throw WebAction.Invalid("name: its name — a lower-case letter, then lower-case letters, digits and -")
         }
     }
 

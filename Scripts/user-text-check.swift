@@ -17,6 +17,10 @@
 // workspace.view, workspace.ignore_mode) and "workdir" as a word a person reads. From 0.52 "workspace" alone names a
 // space for work to be done (`doz workspace`), so the word itself is allowed. `/workspace` (the mount point inside a sandbox),
 // `~/doz-workspaces` and identifiers are not words.
+// Also (0.60.11): a lasting identity in chat is an AGENT (`doz agent`) — `botWords` find "Agent / Bot", "Agents / Bots",
+// `doz bot …` and "bot"/"bots" as a word a person reads. Data stays: `doz bot` as the earlier name's own note, the old
+// address `#/bots`, the HostOps and actions (`bot-new`), the grant key `bot.manage`, `bot:NAME`, `--bot`, `grok-bot`, `botN`,
+// and a literal that is one lower-case identifier ('bot', 'bots', an icon's name).
 //
 // Usage: swift Scripts/user-text-check.swift --doz .build/debug/doz
 import Foundation
@@ -38,6 +42,15 @@ let processData: Set<String> = ["host.lock", "host.pid", "host.sock", "host.log"
 /// The old phrases that called a sandbox's folder a workspace, and "workdir" as a word — not `/workspace`,
 /// `doz-workspaces`, `NSWorkspace` or an identifier. (`{workdir}` is a recipe's template token — data, not words.)
 let folderWords = try! NSRegularExpression(pattern: "\\b[Ss]hared workspace\\b|(?<![/A-Za-z0-9_.|{])[Ww]orkspace folder|--workspace(?![A-Za-z0-9_])|--workspace-view|\\bworkspace_view\\b|\\[workspace\\]|\\bworkspace\\.(view|ignore_mode)\\b|\\b[Nn]o workspace\\b|(?<![/A-Za-z0-9_.|{])[Ww]orkdir(?![A-Za-z0-9_])")
+/// "Bot" as a word a person reads (791r: it is an agent now) — not a part of an identifier, a flag, a path or an address.
+let botWords = try! NSRegularExpression(pattern: "\\b[Aa]gents? / [Bb]ots?\\b|\\bdoz bot\\b|(?<![-./_#:@<A-Za-z0-9]|\\{ )[Bb]ots?(?!\\.[A-Za-z]|:\\S|[-_=/>A-Za-z0-9(…])")
+/// The earlier name's own note says `doz bot` on purpose (and `doz --help` lists it as the alias: "agent, bot"); a
+/// --json shape names its key `bot`, and a space file its external `bot: NAME`.
+let botAllowed = ["doz bot is the earlier name of doz agent", "`doz bot` is the earlier name of `doz agent`", "agent, bot ", "lifetime: workspace|run, bot, place", "bot: …"]
+/// The space/3 reference's own refusals (vendored with its validation table, Tests/…/Fixtures/space3): its words, kept.
+let botExempt = ["Sources/DozableHost/SpaceValidator.swift:"]
+/// A literal that is one identifier — a key, an icon, an address's part — is data, not words.
+let identifierLiteral = try! NSRegularExpression(pattern: "^[a-z][A-Za-z0-9_.:?=/-]*$")
 /// A Swift interpolation `\(…)` (one level of parentheses inside) — code, not words.
 let interpolation = try! NSRegularExpression(pattern: "\\\\\\((?:[^()]|\\([^()]*\\))*\\)")
 /// Literals that are data, not prose: the daemon's operation name, a placeholder prefix the renamed-name hint matches.
@@ -54,6 +67,16 @@ func scan(_ text: String, _ where_: String) {
         let lo = t.index(r.lowerBound, offsetBy: -40, limitedBy: t.startIndex) ?? t.startIndex
         let hi = t.index(r.upperBound, offsetBy: 40, limitedBy: t.endIndex) ?? t.endIndex
         problems.append("\(where_): \"\(t[r])\" — say folder (or --folder / --cwd) in …\(t[lo..<hi].replacingOccurrences(of: "\n", with: " "))…")
+    }
+    var b = words
+    for a in botAllowed { b = b.replacingOccurrences(of: a, with: "") }
+    let data = identifierLiteral.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil
+    let exempt = data || botExempt.contains { where_.hasPrefix($0) }
+    for m in exempt ? [] : botWords.matches(in: b, range: NSRange(b.startIndex..., in: b)) {
+        guard let r = Range(m.range, in: b) else { continue }
+        let lo = b.index(r.lowerBound, offsetBy: -40, limitedBy: b.startIndex) ?? b.startIndex
+        let hi = b.index(r.upperBound, offsetBy: 40, limitedBy: b.endIndex) ?? b.endIndex
+        problems.append("\(where_): \"\(b[r])\" — say agent (doz agent) in …\(b[lo..<hi].replacingOccurrences(of: "\n", with: " "))…")
     }
     for m in processData.contains(t) ? [] : processWords.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
         guard let r = Range(m.range, in: t) else { continue }
@@ -119,7 +142,7 @@ if let r = try? JSONDecoder().decode(Report.self, from: Data(doz(["config", "sho
 var files = 0
 let stringRX = try! NSRegularExpression(pattern: "\"((?:[^\"\\\\]|\\\\.)*)\"")
 /// Cheap pre-filter: only a line with a candidate is worth the full pattern.
-let candidateRX = try! NSRegularExpression(pattern: "(58|59|60)[0-9]|W[0-9]|[Hh]ost|orkspace|orkdir")
+let candidateRX = try! NSRegularExpression(pattern: "(58|59|60)[0-9]|W[0-9]|[Hh]ost|orkspace|orkdir|[Bb]ot")
 for dir in ["Sources/DozableCLI", "Sources/DozableHost", "Sources/DozableWeb", "Sources/DozableKit"] {
     guard let e = FileManager.default.enumerator(atPath: dir) else { continue }
     for case let f as String in e where f.hasSuffix(".swift") {
@@ -178,9 +201,9 @@ for path in jsFiles.sorted() {
 }
 
 if problems.isEmpty {
-    print("ok user-text-check: \(helps) help texts, every setting, \(files) Swift files and the dashboard's \(jsCount) scripts (app.js, chat.js and their modules) carry no feature number or walkthrough ID, never call the daemon the host, and say folder where the old words said workspace")
+    print("ok user-text-check: \(helps) help texts, every setting, \(files) Swift files and the dashboard's \(jsCount) scripts (app.js, chat.js and their modules) carry no feature number or walkthrough ID, never call the daemon the host, say folder where the old words said workspace, and say agent where they said bot")
 } else {
     for p in problems { FileHandle.standardError.write(Data("x user-text-check: \(p)\n".utf8)) }
-    FileHandle.standardError.write(Data("Keep feature numbers in code comments; say what the thing is instead. The background process is the daemon.\n".utf8))
+    FileHandle.standardError.write(Data("Keep feature numbers in code comments; say what the thing is instead. The background process is the daemon; a lasting identity in chat is an agent.\n".utf8))
     exit(1)
 }

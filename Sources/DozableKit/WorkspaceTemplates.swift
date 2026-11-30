@@ -101,7 +101,7 @@ public enum WorkspaceTemplates {
     public static func render(_ id: String, space: String, owner: String, manager: String?, folder: String, bareNames: Bool = false,
                               in dir: URL? = directory()) throws -> (space: String, description: String) {
         let t = try read(id, in: dir)
-        if t.needs.manager, manager == nil { throw TemplateError.invalid("\(t.title) needs a manager: one of your bots") }
+        if t.needs.manager, manager == nil { throw TemplateError.invalid("\(t.title) needs a manager: one of your agents") }
         let base = dir!.appendingPathComponent(id)
         guard let yaml = try? String(contentsOf: base.appendingPathComponent("workspace.yaml"), encoding: .utf8),
               let desc = try? String(contentsOf: base.appendingPathComponent("DESCRIPTION.md"), encoding: .utf8) else {

@@ -61,13 +61,13 @@ function confirmBot(title, text, check, body, submit, opts = {}) {
   }, { danger: !!opts.danger, confirmCheck: check, icon: opts.icon || 'triangle-alert' });
 }
 export function retireDialog(name) {
-  confirmBot('Retire ' + name, 'It leaves chat and its token is refused. Its old messages keep its name, and the name is never used again. A bot in a workspace is released from it first.',
+  confirmBot('Retire ' + name, 'It leaves chat and its token is refused. Its old messages keep its name, and the name is never used again. An agent in a workspace is released from it first.',
     'Yes, retire ' + name, { action: 'bot-retire', name }, 'Retire', { danger: true, icon: 'ban' });
 }
 export function tokenDialog(b) {
   if (b.isolation === 'elsewhere' || b.keeper === 'elsewhere') {
-    dialog('A new token for ' + b.name, 'A bot elsewhere gets its token in a terminal on this Mac — it is shown once there, never in a browser.',
-      [{ name: 'cmd', type: 'custom', el: cmdLine('doz bot token ' + b.name + ' --new --to-file ~/' + b.name + '.token'), get: () => null }], 'Close', async () => null, { icon: 'x' });
+    dialog('A new token for ' + b.name, 'An agent elsewhere gets its token in a terminal on this Mac — it is shown once there, never in a browser.',
+      [{ name: 'cmd', type: 'custom', el: cmdLine('doz agent token ' + b.name + ' --new --to-file ~/' + b.name + '.token'), get: () => null }], 'Close', async () => null, { icon: 'x' });
     return;
   }
   confirmBot('A new token for ' + b.name, 'The old one is refused from now on; a running ' + b.name + ' stops working until started again. The new one stays in your login keychain — nothing is shown.',
@@ -76,15 +76,15 @@ export function tokenDialog(b) {
 /// Make a participant in chat an Agent / Bot (Q9's words: its token is replaced).
 export function adoptDialog(name) {
   const agents = [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['pi', 'pi']];
-  confirmBot('Make ' + name + ' an Agent / Bot',
-    name + ' becomes a bot. Its token is replaced: Dozable never had the old one. An agent still using the old token stops working the moment this runs.',
-    'Yes, make ' + name + ' a bot and replace its token', { action: 'bot-adopt', name }, 'Make it a bot', {
+  confirmBot('Make ' + name + ' an agent',
+    name + ' becomes an agent. Its token is replaced: Dozable never had the old one. An agent still using the old token stops working the moment this runs.',
+    'Yes, make ' + name + ' an agent and replace its token', { action: 'bot-adopt', name }, 'Make it an agent', {
       icon: 'bot',
       fields: [{ name: 'agent', label: 'Its agent program', type: 'select', options: agents, value: 'claude-code' },
         { name: 'isolation', label: 'Where it runs', type: 'select', options: [['fenced', 'fenced on this Mac'], ['vm', 'Sandbox'], ['unfenced', 'unfenced on this Mac — acts as you']], value: 'fenced' },
         { name: 'elsewhere', type: 'custom', get: () => null,
           el: h('p', { class: 'muted bf-elsewhere-note' }, 'Elsewhere (another machine with its own token) is done in a terminal on this Mac: ',
-            cmdLine('doz bot adopt ' + name + ' --agent codex --isolation elsewhere --to-file ~/' + name + '.token')) }],
+            cmdLine('doz agent adopt ' + name + ' --program codex --isolation elsewhere --to-file ~/' + name + '.token')) }],
       extra: (v) => ({ agent: v.agent, isolation: v.isolation }),
       after: () => { location.hash = botHash(name); },
     });
@@ -94,7 +94,7 @@ export function newWorkspaceDialog(name) { openNewWorkspace(name); }
 /// Duplicate: the new bot's form, filled from this one (its name empty).
 export async function duplicateBot(name) {
   try { state.botDraft = await loadBot(name, 0); } catch (_) { state.botDraft = null; }
-  location.hash = '#/bots/~new';
+  location.hash = '#/agents/~new';
 }
 
 /// A bot's ⋯: Open, Edit, Duplicate, a new workspace with it, Include in a room…, Pause it everywhere (later), a new token,
@@ -104,8 +104,8 @@ export function botMenuItems(b) {
   const items = [{ label: 'Open', icon: 'monitor', onSelect: () => { location.hash = botHash(b.name); } }];
   if (!why && !retired) {
     items.push({ label: 'Edit', icon: 'pencil', onSelect: () => { location.hash = botHash(b.name, 'identity'); } });
-    items.push({ label: 'Duplicate', icon: 'copy', desc: 'A new Agent / Bot like it (e.g. with another model)', onSelect: () => duplicateBot(b.name) });
-    items.push({ label: 'New workspace with this bot', icon: 'folder-plus', desc: 'As its manager', onSelect: () => newWorkspaceDialog(b.name) });
+    items.push({ label: 'Duplicate', icon: 'copy', desc: 'A new agent like it (e.g. with another model)', onSelect: () => duplicateBot(b.name) });
+    items.push({ label: 'New workspace with this agent', icon: 'folder-plus', desc: 'As its manager', onSelect: () => newWorkspaceDialog(b.name) });
   }
   if (!retired) items.push({ label: 'Include in a room…', icon: 'users', desc: 'As a voice: no grants, no token step', onSelect: () => includeInRoom(b.name) });
   if (!why && !retired) {
@@ -149,7 +149,7 @@ export async function viewBot() {
     head, keyLine,
     retired ? callout('info', { banner: true, attrs: { 'data-bot-retired': '' }, title: 'Retired ' + when(b.retiredAt),
       body: 'It left chat and its token is refused; its old messages keep its name, and the name is never used again.' }) : null,
-    remote && !retired ? callout('info', { compact: true, body: 'Read only in this browser: ' + remote.toLowerCase() + ' — or with doz bot … in a terminal on the Mac.' }) : null,
+    remote && !retired ? callout('info', { compact: true, body: 'Read only in this browser: ' + remote.toLowerCase() + ' — or with doz agent … in a terminal on the Mac.' }) : null,
     state.botLast && state.botLast.name === b.name ? callout('ok', { compact: true, attrs: { 'data-bot-last': '' }, body: state.botLast.text, dismiss: () => { state.botLast = null; } }) : null,
     tabs, body);
 }
@@ -190,7 +190,7 @@ function roles(b) {
         h('span', { class: 'muted' }, ' (its isolation ceiling: ' + (ISOLATION_WORDS[b.ceiling] || b.ceiling) + ')')) : null)
       : h('p', null, 'None set: no cap.'),
     h('p', { class: 'muted' }, 'The most it may ever get, wherever it works — read only here; set in a terminal: ',
-      cmdLine('doz bot ceiling ' + b.name + ' PERM=never')),
+      cmdLine('doz agent ceiling ' + b.name + ' PERM=never')),
     h('p', { class: 'muted' }, 'Enforced where an agent reaches Dozable: the run journal and the work description, through dozchat.'));
 }
 
@@ -264,13 +264,13 @@ async function newBot() {
         try { await loadBots(0); } catch (_) { /* the list is read again on the roster */ }
         location.hash = botHash(f.values.name.trim());
       }
-    } } }, icon('plus'), 'Make the Agent / Bot');
+    } } }, icon('plus'), 'Make the agent');
   return h('div', { class: 'bot-page bot-new', 'data-bot-page': '~new' },
-    h('div', { class: 'head' }, h('h1', null, draft ? 'A new Agent / Bot like ' + draft.name : 'A new Agent / Bot')),
+    h('div', { class: 'head' }, h('h1', null, draft ? 'A new agent like ' + draft.name : 'A new agent')),
     h('p', { class: 'sub' }, 'Defined once — its name in every room, its agent program, how it runs and is reached, its instructions — then played as a manager or a worker in workspaces.'),
-    remote ? callout('info', { compact: true, body: [remote + ' — in a terminal on the Mac: ', cmdLine('doz bot new NAME --agent claude-code')] }) : null,
-    callout('info', { compact: true, title: 'A bot on another machine?', body: ['It gets its token once, in a terminal on this Mac — never in a browser: ', cmdLine(elsewhereCommand())] }),
+    remote ? callout('info', { compact: true, body: [remote + ' — in a terminal on the Mac: ', cmdLine('doz agent new NAME --program claude-code')] }) : null,
+    callout('info', { compact: true, title: 'An agent on another machine?', body: ['It gets its token once, in a terminal on this Mac — never in a browser: ', cmdLine(elsewhereCommand())] }),
     f.el,
-    h('div', { class: 'bot-save' }, h('a', { href: '#/bots', class: 'btn quiet' }, 'Cancel'), make));
+    h('div', { class: 'bot-save' }, h('a', { href: '#/agents', class: 'btn quiet' }, 'Cancel'), make));
 }
 

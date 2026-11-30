@@ -5,8 +5,8 @@
 // page: its Home tab) · #/w/NAME/room[/LABEL] (its Room tab: its main room, or another of its rooms by its short label) ·
 // #/w/NAME/agents (its Agents tab) · #/w/NAME/network, /folders, /activity (its Network &
 // secrets, Folders & points and Activity tabs) · #/w/NAME/agent/AGENT[/SESSION|~home] (an agent's screen: its sandbox's or
-// its session's page, framed by the workspace) · #/w/NAME/agent/AGENT/can-do (what it can do) · #/bots · #/bots/~new (a new Agent / Bot) · #/bots/NAME[/TAB]
-// (one Agent / Bot: across its workspaces, or an edit tab — BOT_TABS) · #/sandbox/NAME[/SESSION|~home] · #/mac (This Mac) and its pages,
+// its session's page, framed by the workspace) · #/w/NAME/agent/AGENT/can-do (what it can do) · #/agents · #/agents/~new (a new agent you keep) · #/agents/NAME[/TAB]
+// (one agent you keep: across its workspaces, or an edit tab — BOT_TABS; #/bots… was its address until 0.60.11) · #/sandbox/NAME[/SESSION|~home] · #/mac (This Mac) and its pages,
 // #/mac/here[/SESSION] (the sessions on this Mac), #/mac/sessions, #/mac/sandboxes, #/mac/loose, #/mac/macs (Your Macs), #/mac/templates[/browse |
 // /V/P], #/mac/images, accounts, resources, devices, doctor, settings, debug, #/mac/logs/<operations|activity|notifications|
 // metrics> · the modals #/new (New sandbox), #/new-workspace[?bot=NAME|?template=ID] (New workspace: its manager chosen, or a template's screen), #/onboarding,
@@ -34,10 +34,10 @@ const MAC_SESSION = '[A-Za-z0-9_-][A-Za-z0-9._-]{0,31}';
 /// An agent's name in a workspace (the store's rule: 1–64 of letters, digits . _ -, not starting with - or .).
 const AGENT = '[A-Za-z0-9_][A-Za-z0-9._-]{0,63}';
 const SESSION = '[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}';
-/// An Agent / Bot's name (the chat rule: a lower-case letter, then lower-case letters, digits and -, at most 40) — so `~new` never
+/// An agent's name (the chat rule: a lower-case letter, then lower-case letters, digits and -, at most 40) — so `~new` never
 /// clashes with one.
 const BOT = '[a-z][a-z0-9-]{0,39}';
-/// A bot screen's tabs after "Across workspaces" (its own address, #/bots/NAME): the edit tabs, then Roles & ceiling.
+/// An agent's screen's tabs after "Across workspaces" (its own address, #/agents/NAME): the edit tabs, then Roles & ceiling.
 export const BOT_TABS = ['identity', 'runs', 'reached', 'instructions', 'account', 'roles'];
 /// A workspace's tabs drawn from a read of their own (Home is #/w/NAME itself, the Room tab #/w/NAME/room[/LABEL]).
 export const WS_VIEW_TABS = ['agents', 'network', 'folders', 'activity', 'runs'];
@@ -57,6 +57,8 @@ export const LEGACY = [
   [new RegExp('^#/(' + LOG_PAGES.join('|') + ')$'), (m) => '#/mac/logs/' + m[1]],
   [/^#\/mac\/logs\/?$/, () => '#/mac/logs/operations'],
   [/^#\/general$/, () => '#/chat'],
+  // 791r: the agents you keep — #/bots, #/bots/~new, #/bots/NAME[/TAB] — are #/agents… now.
+  [/^#\/bots(\/.*)?$/, (m) => '#/agents' + (m[1] || '')],
   [/^#\/needs-you$/, () => HOME],
   // A workspace's Home has one address: #/w/NAME (a trailing slash, or /home, lead to it); /room/ to its Room tab.
   [new RegExp('^#/w/(' + WORKSPACE + ')/(?:home)?$'), (m) => '#/w/' + m[1]],
@@ -89,10 +91,10 @@ export function parse(hash) {
     room: o.room || null, tab: o.tab || null, agent: o.agent || null, modal: !!o.modal, template: o.template || null });
   let m;
   if (hash === '#/home') return r('home');
-  if (hash === '#/bots') return r('bots');
+  if (hash === '#/agents') return r('bots');
   if (hash === '#/workspaces') return r('workspaces');
-  if (hash === '#/bots/~new') return r('bot', { param: '~new' });
-  if ((m = new RegExp('^#/bots/(' + BOT + ')(?:/(' + BOT_TABS.join('|') + '))?$').exec(hash))) return r('bot', { param: m[1], tab: m[2] });
+  if (hash === '#/agents/~new') return r('bot', { param: '~new' });
+  if ((m = new RegExp('^#/agents/(' + BOT + ')(?:/(' + BOT_TABS.join('|') + '))?$').exec(hash))) return r('bot', { param: m[1], tab: m[2] });
   if (hash === '#/mac') return r('thismac');
   if ((m = new RegExp('^#/mac/here(?:/(' + MAC_SESSION + '))?$').exec(hash))) return r('mac', { session: m[1] });
   if (hash === '#/mac/sessions') return r('sessions');
@@ -127,8 +129,9 @@ export function parse(hash) {
 export function roomHash(name, label) { return '#/w/' + name + '/room' + (label ? '/' + label : ''); }
 /// A workspace's page — its Home tab; with a `label`, that room (`roomHash`).
 export function workspaceHash(name, label) { return label ? roomHash(name, label) : '#/w/' + name; }
-/// An Agent / Bot's screen (`tab`: one of BOT_TABS; none: Across workspaces), or `~new` for a new one.
-export function botHash(name, tab) { return '#/bots/' + name + (tab ? '/' + tab : ''); }
+/// An agent's screen — one you keep (`tab`: one of BOT_TABS; none: Across workspaces), or `~new` for a new one. (Named
+/// botHash still: `agentHash` is a workspace agent's screen.)
+export function botHash(name, tab) { return '#/agents/' + name + (tab ? '/' + tab : ''); }
 /// The isolation guide, at one choice (`id`: vm, fenced, unfenced, elsewhere; none: the top).
 export function guideHash(id) { return '#/guide/isolation' + (id ? '/' + id : ''); }
 /// A workspace's Add a worker page.
@@ -165,7 +168,8 @@ export function placeHash(kind, name, session, frame) {
 
 /// The address of a view with no parameter (the sidebar's and a link's): `hashFor('images')` → '#/mac/images'.
 export function hashFor(view) {
-  if (view === 'home' || view === 'bots' || view === 'workspaces') return '#/' + view;
+  if (view === 'home' || view === 'workspaces') return '#/' + view;
+  if (view === 'bots') return '#/agents';
   if (view === 'thismac') return '#/mac';
   if (view === 'mac') return '#/mac/here';
   if (view === 'sessions' || view === 'loose' || view === 'macs') return '#/mac/' + view;

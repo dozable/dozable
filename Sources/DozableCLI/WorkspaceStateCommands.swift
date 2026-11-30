@@ -74,7 +74,7 @@ func spaceStateText(_ s: SpaceState) -> String {
     if let ids = s.identities, !ids.isEmpty {
         var t: [[String]] = [["  IDENTITY", "ROLE", "KIND", "LIFETIME", "MEMORY", "TOKEN ISSUED"]]
         for i in ids {
-            let token = i.token.map { $0.revokedAt != nil ? "revoked \($0.revokedAt!)" : $0.issuedAt } ?? (i.bot != nil ? "the bot's" : "—")
+            let token = i.token.map { $0.revokedAt != nil ? "revoked \($0.revokedAt!)" : $0.issuedAt } ?? (i.bot != nil ? "the agent's" : "—")
             t.append(["  " + i.name, i.role, i.kind ?? "—", i.lifetime == "workspace" ? "lasting" : "the run's", identityMemoryWords(i.memory), token])
         }
         out += "identities:\n" + Out.table(t)

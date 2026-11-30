@@ -432,10 +432,10 @@ public enum WebAction: Equatable, Sendable {
         case .workspaceFromTemplate(let q): return "make \(q.workspace) from the template \(q.template)"
         case .workspaceStart(let w, _): return "start \(w)"
         case .workspaceRelease(let w, let a): return "take \(a) out of \(w)"
-        case .botNew(let b): return "make Agent / Bot \(b.name ?? "?")"
+        case .botNew(let b): return "make agent \(b.name ?? "?")"
         case .botSet(let b): return "change \(b.name ?? "?")"
         case .botRetire(let n): return "retire \(n)"
-        case .botAdopt(let b): return "make \(b.name ?? "?") an Agent / Bot"
+        case .botAdopt(let b): return "make \(b.name ?? "?") an agent"
         case .botToken(let n): return "a new token for \(n)"
         case .workerAdd(let q): return "add \(q.name ?? q.fromBot ?? "a worker") to \(q.workspace ?? "?")"
         case .workerEnd(let w, let n): return "end \(n) in \(w)"
@@ -915,7 +915,7 @@ public enum WebAction: Equatable, Sendable {
     /// runs unfenced (a Sandbox or fenced bot polls; the wizard never makes one that could not manage).
     static func inboxOnlyUnfenced(_ b: BotRequest) throws {
         if b.deliver == "inbox", let i = b.isolation, i != "unfenced" {
-            throw Invalid("deliver: inbox reaches only a bot that runs unfenced — a bot in a Sandbox or fenced on this Mac polls")
+            throw Invalid("deliver: inbox reaches only an agent that runs unfenced — an agent in a Sandbox or fenced on this Mac polls")
         }
     }
 
@@ -1356,8 +1356,8 @@ public enum WebAction: Equatable, Sendable {
             guard let s = try string(key, max: 16) else { return nil }
             if s == "elsewhere" {
                 let plain = agent.flatMap { $0.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil ? $0 : nil }
-                let rest = verb == "set" ? "" : " --agent \(plain ?? "AGENT")"
-                throw Invalid("\(key): a bot elsewhere gets its token in a terminal on this Mac: doz bot \(verb) \(name)\(rest) --isolation elsewhere --to-file F")
+                let rest = verb == "set" ? "" : " --program \(plain ?? "PROGRAM")"
+                throw Invalid("\(key): an agent elsewhere gets its token in a terminal on this Mac: doz agent \(verb) \(name)\(rest) --isolation elsewhere --to-file F")
             }
             guard ["sandbox", "vm", "fenced", "unfenced"].contains(s) else { throw Invalid("\(key): sandbox, fenced or unfenced") }
             return IsolationWord.stored(s)

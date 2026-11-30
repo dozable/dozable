@@ -18,6 +18,10 @@ bridge  running  port 8770  health ok  Fenced  owner team
 - **Its folder.** It runs from a folder of its owner: one of the workspace's folders, or its own folder under your
   projects folder. A service of this Mac's may run from any folder of yours, but never from Dozable's store,
   `~/.claude` or `~/Library`.
+- **Its program.** A relative program (`./serve.sh`, `bin/server`) is found from the folder the service starts in,
+  never from wherever you typed the command; a bare name (`node`) is found on your PATH. `--cwd SUB` starts it in a
+  folder inside its folder (a monorepo's `web/`); its fence is still its folder's. A service whose first start fails
+  (no such program, or it exits at once) is not added: the refusal shows its last lines, and nothing is left behind.
 - **Fenced** by default. It can read and write its folder and listen on its port, and nothing else of yours.
   `--no-fence` runs it as you, with your files and your logins. You confirm that at the terminal (or with `--yes`),
   and the table shows "No fence".
@@ -28,14 +32,21 @@ bridge  running  port 8770  health ok  Fenced  owner team
 - **Its health.** `--health http:/PATH` (an answer of 2xx or 3xx), `tcp` (the port accepts a connection) or
   `command:CMD` (exits 0) is checked every 15 seconds. Three failures in a row restart it. A service with no port is
   allowed: without `--health`, its health is its process.
-- **Its port.** A port that another service or another program already holds is refused, and the refusal says
-  which one: "port 8770 is taken on this Mac by node (pid 812)". A workspace's agents reach its services' ports as
+- **Its port.** A port that another service or another program already listens on is refused, and the refusal says
+  which one: "port 8770 is taken on this Mac by node (pid 812)". A server you just stopped does not hold its port:
+  connections it left closing are not a listener. A workspace's agents reach its services' ports as
   `host.dozable.internal:PORT` from the next time they start.
 - **Its secrets are files.** Dozable never stores, logs or shows a secret's value:
   - `--secret-file F` opens the service's fence to that one file, and the program reads it itself;
   - `--env-file VAR=F` puts the file's content into the program's environment as `VAR`, read again at each start.
 
   The file must be yours, 0600 and outside the service's folder.
+
+## What it printed
+
+`doz service logs NAME` shows the last lines its program printed (`-n 100` for more), and `--follow` keeps printing
+what it prints next (Ctrl-C ends it). After it ended, it shows its last screen. `doz service show NAME` points at it.
+When a service dies, the line it is said to have ended with skips a runtime's closing banner such as `Node.js v22.11.0`.
 
 ## Stopping on purpose
 

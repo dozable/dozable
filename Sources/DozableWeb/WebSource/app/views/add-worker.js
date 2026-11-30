@@ -33,7 +33,7 @@ function botChoices(aw) {
   return aw.bots.filter((b) => !b.retiredAt && b.isolation !== 'elsewhere' && b.keeper !== 'elsewhere').map((b) => {
     const other = b.running && b.running !== aw.workspace ? ['manages', b.running, 'doz workspace stop ' + b.running]
       : b.worksIn && b.worksIn !== aw.workspace ? ['works in', b.worksIn, 'doz worker end ' + b.worksIn + ' ' + b.name] : null;
-    return { bot: b, why: other ? b.name + ' already ' + other[0] + ' ' + other[1] + ', which is running. For now a bot runs in one live workspace at a time — ' + other[2] + ' first.' : null };
+    return { bot: b, why: other ? b.name + ' already ' + other[0] + ' ' + other[1] + ', which is running. For now an agent runs in one live workspace at a time — ' + other[2] + ' first.' : null };
   });
 }
 /// The running sandboxes of this workspace a worker may join: an adopted agent's or another worker's — never the manager's.
@@ -144,7 +144,7 @@ function build(aw, crumb, head) {
   aw.account = h('span', { class: 'aw-readonly', 'data-aw-account': '' }, '…');
   const nameRow = h('div', { class: 'aw-row' },
     h('label', { class: 'field aw-field', 'data-aw-field': 'name' }, h('span', null, 'Name'), nameIn, slot(aw, 'name')),
-    h('div', { class: 'field aw-field' }, h('span', null, 'Account'), aw.account, h('small', { class: 'muted' }, 'Shown, not chosen: its bot’s, else this Mac’s default.')));
+    h('div', { class: 'field aw-field' }, h('span', null, 'Account'), aw.account, h('small', { class: 'muted' }, 'Shown, not chosen: its agent’s, else this Mac’s default.')));
   // The task.
   const task = h('textarea', { 'data-aw-task': '', rows: '4', spellcheck: 'true', placeholder: 'What it is to do — its START says it in full.', 'aria-label': 'Its one task' });
   aw.taskSize = h('small', { class: 'muted aw-size', 'data-aw-task-size': '' });
@@ -163,7 +163,7 @@ function build(aw, crumb, head) {
   const roomsField = h('div', { class: 'field aw-field', 'data-aw-field': 'rooms' }, h('span', null, 'Rooms'), rooms, slot(aw, 'rooms'));
   // Who: anonymous (recommended) or from a bot.
   const choices = botChoices(aw);
-  const botSel = h('select', { 'data-aw-bot': '', 'aria-label': 'The bot' }, h('option', { value: '' }, choices.length ? 'Choose a bot…' : 'No bot runs here'),
+  const botSel = h('select', { 'data-aw-bot': '', 'aria-label': 'The agent' }, h('option', { value: '' }, choices.length ? 'Choose an agent…' : 'No agent runs here'),
     ...choices.map((c) => h('option', { value: c.bot.name, disabled: c.why ? true : null, title: c.why || null, 'data-why': c.why || null }, c.bot.name + (c.why ? ' — live elsewhere' : ''))));
   aw.botWhy = h('small', { class: 'muted', 'data-aw-bot-why': '', hidden: true });
   botSel.addEventListener('change', () => { f.bot = botSel.value; f.who = f.bot ? 'bot' : f.who; whoBot.checked = !!f.bot || whoBot.checked; changed(aw); });
@@ -173,7 +173,7 @@ function build(aw, crumb, head) {
   whoBot.addEventListener('change', () => { f.who = 'bot'; changed(aw); });
   const whoField = h('div', { class: 'field aw-field', 'data-aw-field': 'who' }, h('span', null, 'Who'),
     h('label', { class: 'aw-radio' }, whoAnon, h('span', null, h('b', null, 'A new worker, anonymous'), ' — a name like bot1, settings from this workspace; it leaves chat when it ends (recommended)')),
-    h('label', { class: 'aw-radio' }, whoBot, h('span', null, h('b', null, 'From a bot'), ' — its identity, account and instructions; no grants as a worker; its token is kept when it ends'), botSel),
+    h('label', { class: 'aw-radio' }, whoBot, h('span', null, h('b', null, 'From an agent'), ' — its identity, account and instructions; no grants as a worker; its token is kept when it ends'), botSel),
     aw.botWhy, slot(aw, 'who'));
   // In: a place of its own, or a new session in a running sandbox of the workspace.
   const places = sharedPlaces(d);
@@ -274,7 +274,7 @@ function blocked(aw) {
   const f = aw.f, p = aw.plan;
   if (aw.busy) return 'Adding…';
   if (!f.task.trim()) return 'Its task first.';
-  if (f.who === 'bot' && !f.bot) return 'Choose the bot first.';
+  if (f.who === 'bot' && !f.bot) return 'Choose the agent first.';
   if (!fits(request(aw))) return 'Too long for this page — copy the command and run it in a terminal on this Mac.';
   if (f.place === 'own' && f.column === 'unfenced' && !f.unfencedTicked) return 'Tick “' + UNFENCED_TICK + '” to add it unfenced.';
   if (aw.asking || !p) return 'Checking…';

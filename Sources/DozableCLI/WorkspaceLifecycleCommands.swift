@@ -352,7 +352,7 @@ struct WorkspaceArchive: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "archive", abstract: "Put it away: finished, its rooms read-only, its anonymous workers retired.",
         discussion: """
         Finish's steps, then its rooms archived as you (read-only, their history kept) and each anonymous worker retired (its \
-        token refused from now on); a bot keeps its token and its place in the rooms. Nothing on disk goes unless \
+        token refused from now on); an agent keeps its token and its place in the rooms. Nothing on disk goes unless \
         --remove-sandboxes: then each sandbox Dozable made for it is removed, its disk saved as an image first (doz image ls; \
         --no-keep-templates to skip). Asks for its name to be typed (--yes skips). doz workspace restore W brings it back, finished.
         """)
@@ -379,7 +379,7 @@ struct WorkspaceDelete: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "delete", abstract: "Delete a finished or archived workspace's record, brief and log. Cannot be undone.",
         discussion: """
         Refused unless it is finished or archived (doz workspace finish W first) and while anything of it runs. Its rooms \
-        stay — archived, with their history (the chat server cannot delete a room); its bots and their tokens, saved disks, \
+        stay — archived, with their history (the chat server cannot delete a room); its agents and their tokens, saved disks, \
         and its adopted sandboxes and sessions (loose again) are kept; its anonymous workers are retired. Nothing on disk goes \
         unless asked: --remove-sandboxes removes the sandboxes Dozable made for it, --bin-folders moves to the Bin only the \
         folders it made (--new-folder's, a space file's scratch folders) — never a folder you gave it, one another workspace \

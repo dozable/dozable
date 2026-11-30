@@ -223,6 +223,8 @@ public final class HostServer: @unchecked Sendable {
         Task.detached {
             await server.core.adoptMacSessions()
             await server.core.foldConsents()
+            // 791n: a move into Dozable this daemon did not finish continues from its record.
+            await server.core.resumeAgentMoves()
             // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
             await server.core.noteLeftInOldLogin()
         }
@@ -436,6 +438,8 @@ public final class HostServer: @unchecked Sendable {
             return true
         }
         guard first else { return }
+        // 792 (K-F1): from now on a kept agent that ends is the system's shutdown, not a death.
+        await core.markStopping()
         let fd = lock.withLock { () -> Int32 in let f = listenFD; listenFD = -1; return f }
         if fd >= 0 { Darwin.shutdown(fd, SHUT_RDWR); close(fd) }
         unlink(store.socket.path)

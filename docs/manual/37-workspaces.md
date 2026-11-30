@@ -54,7 +54,7 @@ doz workspace new app --preset blank --brief "Fix the build" --folder ~/code/app
   makes it the main folder. It is offered, never forced: with no folder the manager works there anyway.
 - `--from-project` fills in the network preset from the project file in the main folder (it needs a `--folder`); the
   file is only read, never written. A `--network` that differs from it is refused.
-- `--manager BOT` makes one of your Agents / Bots its manager (see [The manager](#the-manager) below). Nothing is
+- `--manager AGENT` makes one of your Agents its manager (see [The manager](#the-manager) below). Nothing is
   started yet.
 - `--worker-isolation fenced|sandbox` (`vm` is the same) is where its new workers run unless `doz worker add` says otherwise (fenced by default;
   never unfenced by default — a worker is unfenced only when you name it).
@@ -214,8 +214,8 @@ workspace (`working`) and `doz workspace show --json` what each agent's program 
 
 ### The New workspace wizard
 
-**New workspace** on Home (or the **+** beside **Workspaces** in the sidebar, or **⋯ › New workspace with this bot**
-on an Agent / Bot) opens over the page, `#/new-workspace`. It always opens fresh, on a gallery of templates.
+**New workspace** on Home (or the **+** beside **Workspaces** in the sidebar, or **⋯ › New workspace with this agent**
+on an agent) opens over the page, `#/new-workspace`. It always opens fresh, on a gallery of templates.
 
 **The gallery.** Five templates — **One agent**, **One agent in a Sandbox**, **Build & review**, **Fix-it team** and
 **Remotion video** — each a card with a drawing of the workspace it makes, and a sixth card, **Custom**. **⤢** on a
@@ -227,8 +227,8 @@ in one line; and **Use this template**. Escape, **✕** or a click outside close
 - **Name** — already filled in: the next free `workspaceN`.
 - **A new empty folder `~/doz-workspaces/NAME`** — ticked. Untick it to choose a folder of your own: the agents work
   there, and nothing is written into it.
-- **The manager** — only when the template has one: your bots that can manage it, each with where it runs, or **A new
-  bot, bossN**, made when you create the workspace.
+- **The manager** — only when the template has one: your agents that can manage it, each with where it runs, or **A new
+  agent, bossN**, made when you create the workspace.
 - **Create and start.**
 
 The template's files, `NAME.workspace.yaml` and `DESCRIPTION.md`, are written to `~/doz-workspaces/NAME/` (your
@@ -241,9 +241,9 @@ workspace as chosen so far, with **⤢** for the full view.
 1. **Name.** The name, and a new empty folder filled in. **+ Add a description** is optional: it is posted in the room as
    your first message when the workspace starts. With none, the manager asks in the room what to work on. When the main
    folder holds a `doz_project.yaml`, it is read (never written) to preselect the network.
-2. **Manager.** Only the bots that can manage it now, each with a chip saying where it runs — a fact of the bot, never
-   asked again. The others are folded under **N more bots cannot manage it now**, each with its reason and its one fix
-   (for example **Reach it by poll**). **No manager — I drive** makes none. **+ New bot** makes one inline — **Bot name**,
+2. **Manager.** Only the agents that can manage it now, each with a chip saying where it runs — a fact of the agent, never
+   asked again. The others are folded under **N more agents cannot manage it now**, each with its reason and its one fix
+   (for example **Reach it by poll**). **No manager — I drive** makes none. **+ New agent** makes one inline — **Agent name**,
    the program, and **Runs in**: **Sandbox**, **Fenced on this Mac** or **Unfenced — acts as you** — made when you
    create the workspace.
 3. **Workers.** Where new workers run — **Fenced on this Mac** (the default) or **Sandbox** — and what they may reach:
@@ -261,7 +261,7 @@ description too long for the page (over 15 KiB) is made with `--prompt-file` ins
 or starts a workspace; another computer sees the command to run in a terminal on the Mac.
 
 **The same in a terminal.** `doz workspace templates` lists the templates. `doz workspace new [NAME] --template ID
-[--manager BOT] [--folder DIR]` makes one; with no `NAME` it takes the next free `workspaceN`. `--brief` and
+[--manager AGENT] [--folder DIR]` makes one; with no `NAME` it takes the next free `workspaceN`. `--brief` and
 `--prompt-file` are optional. `--room-name R` names the room that is made, and `--invite NAME` (repeatable) says who is
 invited. `--worker-isolation sandbox` (`vm` is the same) puts new workers in Sandboxes. The presets `swift-tests`,
 `mac-admin` and `research` are retired; `blank` and `remotion-video` remain for `--preset`.
@@ -322,8 +322,8 @@ buttons disabled and the command to copy.
 
 A workspace's **Agents** tab (`#/w/NAME/agents`) lists every agent — in a Sandbox, fenced or unfenced on this Mac, or
 elsewhere — side by side, and each opens its screen in the workspace (`#/w/NAME/agent/AGENT`): its sandbox's or session's
-page with the workspace around it ([The dashboard](06-the-dashboard.md#a-workspaces-page)). An agent of a workspace may be an Agent / Bot — a lasting identity in chat (see
-[Agents / Bots](38-agents-and-bots.md)); a bot in a workspace is released from it before it can be retired. A sandbox you rename (`doz rename`) stays in its workspace under its new name; one you delete
+page with the workspace around it ([The dashboard](06-the-dashboard.md#a-workspaces-page)). An agent of a workspace may be one you keep — a lasting identity in chat (see
+[Agents](38-agents-and-bots.md)); an agent in a workspace is released from it before it can be retired. A sandbox you rename (`doz rename`) stays in its workspace under its new name; one you delete
 (`doz rm`) leaves it.
 
 ## Starting and stopping the work
@@ -335,8 +335,8 @@ doz workspace manager stop demo    # the manager alone; its workers run on
 ```
 
 `start` first runs **the set-up check**: the brief is there; with chat on, the room exists; every folder and every
-adopted agent's sandbox or session is still there; and, when it has a manager, its bot is ready (chat on, its token kept
-by Dozable, reached the way its manager can be, its agent program known and installed, no other session or sandbox of
+adopted agent's sandbox or session is still there; and, when it has a manager, its agent is ready (chat on, its token kept
+by Dozable, reached the way its manager can be, its program known and installed, no other session or sandbox of
 the workspace's name). When anything is missing, `start` refuses, lists **every** gap with the command that fixes it,
 and posts and starts nothing:
 
@@ -346,7 +346,7 @@ demo is not fully set up yet:
   - folder ~/code/old is gone — doz workspace edit demo --remove-folder ~/code/old
 ```
 
-Then the bot is invited to the room, **your brief is posted as your first message** in it (with its references), and
+Then the agent is invited to the room, **your brief is posted as your first message** in it (with its references), and
 the manager is started. The brief is posted once: a start after a stop never posts it again. Without a manager, `start`
 posts the brief and you drive — and the workers declared with `--worker` still start, each with its task, as they do
 with one.
@@ -376,7 +376,7 @@ doz workspace wake demo         # back in the same sandboxes and conversations
 doz workspace finish demo       # the work is done: everything stops; says what it removed and kept (asks first)
 doz workspace down demo         # the same as finish
 doz workspace run demo "Fix the failing test"   # a new run: its goal posted, its agents started (below)
-doz workspace archive demo      # put away: its rooms read-only, its workers (not bots) retired (type its name)
+doz workspace archive demo      # put away: its rooms read-only, its workers (not agents you keep) retired (type its name)
 doz workspace restore demo      # archived → finished, its rooms writable again
 doz workspace delete demo       # its record gone; finished or archived only (type its name)
 ```
@@ -427,13 +427,13 @@ and removes their kept memory — each memory copied into the store's archive an
 `"purged": ["agent/NAME", …]`. Its `kept` still lists what is untouched and released
 as well, for scripts written before those fields. `doz workspace state W --json` then says `"phase": "finished"` (the
 phases: `setting-up`, `running`, `asleep`, `stopped`, `finished`, `archived`). **Archive** finishes it, makes its rooms read-only (their
-history stays readable) and retires its workers that are not bots — their tokens are refused from then on; a bot keeps its token
+history stays readable) and retires its workers that are not agents you keep — their tokens are refused from then on; an agent keeps its token
 and its place in the rooms. `restore` opens the rooms again and leaves it finished; a retired worker stays ended.
 
 **Delete** works only on a finished or archived workspace (`doz workspace finish demo` first), and never while any of its
 agents still runs. It removes the workspace's record, brief and log, forgets its sessions on this Mac, and lets its
 adopted sandboxes and sessions go loose again. Its rooms stay, archived with their history — the chat server cannot delete a
-room — and so do its bots and their tokens, its saved disks and every folder. It cannot be undone.
+room — and so do its agents and their tokens, its saved disks and every folder. It cannot be undone.
 
 **Nothing on disk goes unless you say so.** `--remove-sandboxes` (archive, delete) also removes the sandboxes Dozable made for
 this workspace — never one you adopted, or one a worker shares — saving each one's disk as an image first (`doz image ls`;
@@ -443,7 +443,7 @@ another workspace or sandbox uses, naming it.
 
 ## The manager
 
-A manager is one of your Agents / Bots playing the manager's role in a workspace: it reads the brief and talks in the
+A manager is one of your Agents playing the manager's role in a workspace: it reads the brief and talks in the
 room with you.
 
 ```bash
@@ -456,8 +456,8 @@ Where it runs:
 
 - **fenced** on this Mac — the default. Its session is named after the workspace (`@mac/demo`). It can talk in the room,
   but cannot start or stop agents yet: it asks you.
-- **sandbox** (`vm` is the same) — in a Sandbox named after the workspace (`--manager-isolation sandbox`, or when the bot's own default is a Sandbox).
-- **unfenced** on this Mac — **only when you name it** (`--manager-isolation unfenced`), even when the bot's default is
+- **sandbox** (`vm` is the same) — in a Sandbox named after the workspace (`--manager-isolation sandbox`, or when the agent's own default is a Sandbox).
+- **unfenced** on this Mac — **only when you name it** (`--manager-isolation unfenced`), even when the agent's default is
   unfenced. An unfenced manager **acts as you**: `doz` is on its PATH and what it does is done as you. `show`, `ls` and
   `--json` (`actsAsYou`) say so wherever it appears.
 
@@ -466,10 +466,10 @@ The manager starts with a short first prompt telling it to read its START file: 
 command line, a record, a log or `--json`: a fenced or Sandbox manager holds only a placeholder Dozable's proxy swaps; an
 unfenced one reads its token from a file only you can read, in your temporary folder, deleted when it stops.
 
-A fenced or Sandbox manager collects its messages itself, so its bot must be reached by polling (`doz bot set mira --deliver
-poll`); a manager is never reached by a webhook. A bot elsewhere runs on its own machine and is never started by
-Dozable. **For now a bot runs in one live workspace at a time**, as a manager or a worker: starting a second workspace
-with the same bot is refused — stop the first one, or end it as a worker there. A manager is not removed, replaced or released while it runs: stop it first.
+A fenced or Sandbox manager collects its messages itself, so its agent must be reached by polling (`doz agent set mira --deliver
+poll`); a manager is never reached by a webhook. An agent elsewhere runs on its own machine and is never started by
+Dozable. **For now an agent runs in one live workspace at a time**, as a manager or a worker: starting a second workspace
+with the same agent is refused — stop the first one, or end it as a worker there. A manager is not removed, replaced or released while it runs: stop it first.
 
 ## Workers
 
@@ -480,7 +480,7 @@ for, and any folders it works on (usually projects). Work starts only once it is
 ```bash
 doz worker add demo --task "list the files"                 # bot1, the run's: fenced on this Mac, gone when the run ends
 doz worker add demo helper --task "work on the project"     # helper, a lasting identity of the workspace
-doz worker add demo --from-bot otto --task "review the PR"  # one of your Agents / Bots as a worker
+doz worker add demo --from-agent otto --task "review the PR"  # one of your Agents as a worker
 doz worker add demo carl --isolation sandbox --cpus 2 --memory 2G --task "build it"   # in a Sandbox of its own
 doz worker ls demo                                          # every agent: where it runs, what isolates it, its state, its task
 doz worker end demo bot1                                    # its session ends; the run's leaves chat, a lasting one is kept
@@ -499,10 +499,10 @@ nothing is made. To have workers from the start, declare them when you make it: 
 - **Its name — and how long it lasts.** Give it one (`doz worker add demo helper …`) and it is a **lasting** identity of
   the workspace: when its session ends it is kept, with its memory, and comes back as itself. Leave it out and it is the
   first free `bot1`, `bot2`, …: it belongs to the **run**, and goes when its session ends or its run finishes. A worker
-  declared at `new` belongs to the run too. `--from-bot otto` makes it that Agent / Bot: its name, token, skills and
+  declared at `new` belongs to the run too. `--from-agent otto` makes it that agent: its name, token, skills and
   instructions.
 - **Where it runs** — the narrowest place unless you say otherwise: **fenced** on this Mac (the default; its session is
-  `demo-bot1`), **sandbox** (a Sandbox of its own, `demo-carl`, when you say so or the workspace's or the bot's default is
+  `demo-bot1`), **sandbox** (a Sandbox of its own, `demo-carl`, when you say so or the workspace's or the agent's default is
   a Sandbox; `vm` is the same), **in a running sandbox of the workspace** (`--sandbox X`: it is its own participant there, but it **shares X** —
   workers there can read each other's placeholders), or **unfenced** — acting as you — only when you name it
   (`--isolation unfenced`).
@@ -518,7 +518,7 @@ nothing is made. To have workers from the start, declare them when you make it: 
 - **Ending one.** `doz worker end demo bot1` ends its session (or stops its own Sandbox, keeping its disk). A worker of
   the run leaves every room and its token is refused from then on; its messages keep its name, and its name is free
   again. A lasting one stays an identity of the workspace and a member of its rooms, with its memory; its token is
-  refused, and `doz worker add demo helper --task …` brings it back as itself with a new one. A bot's token is kept and it
+  refused, and `doz worker add demo helper --task …` brings it back as itself with a new one. An agent's token is kept and it
   stays in the room. `--rm` deletes its session's record or its Sandbox too.
 
 `doz workspace manager stop` stops only the manager; workers go on until you end them. `doz workspace stop` stops every
@@ -531,7 +531,7 @@ in chat and its memory — and, while it runs, a **session**: its program in a p
 
 | | An identity of the workspace (lasting) | An identity of the run |
 |---|---|---|
-| Which | a worker added with a name, a bot, the manager, an adopted agent | a worker added with no name (`bot1`), one declared at `new` |
+| Which | a worker added with a name, an agent, the manager, an adopted agent | a worker added with no name (`bot1`), one declared at `new` |
 | `doz worker end` | its session ends; it is kept, with its memory | it goes with its session |
 | `doz workspace down` (finish) | kept, with its memory; its token refused until its next start | it goes with the run |
 | `down --purge` | retired: its memory removed, its token refused for good | — |
@@ -559,12 +559,12 @@ Nothing is added and no daemon is started (with none running, whether its place 
 A task over 1 KiB goes in a file: the command reads it with `--task="$(cat task.txt)"`.
 
 **In the dashboard.** On a workspace's **Agents** tab (or the side panel's **+ Worker**, or an agent's ⋯), **Add a worker**
-opens its page (`#/w/NAME/agents/new`): the agent program (Claude Code or Codex), its name (the next `botN` shown), the
+opens its page (`#/w/NAME/agents/new`): the program (Claude Code or Codex), its name (the next `botN` shown), the
 account it would use (shown, not chosen), its one task, the rooms (the main one always), who it is (anonymous, or one of
-your Agents / Bots that is not live in another workspace) and where — a place of its own, or a new session in a running
+your Agents that is not live in another workspace) and where — a place of its own, or a new session in a running
 sandbox of the workspace — and **where it runs**: a table of Sandbox, fenced, unfenced and cloud (later) side by side —
 what each reaches of your files, network and keys, what controls it, what it costs, whether it has the Mac's tools,
-sleeps with its programs kept or asks for approvals. Fenced is chosen for you unless the workspace's or the bot's default
+sleeps with its programs kept or asks for approvals. Fenced is chosen for you unless the workspace's or the agent's default
 is Sandbox; **unfenced is never chosen for you**, and adding one needs the tick "It acts as you: your files, Keychain and
 network". Each field is checked as you type — the same check as `--dry-run` — and a refusal shows beside its field;
 **Show the command** is the command `--dry-run` prints. **Add and start** adds it; it then appears in the room and on the
@@ -598,10 +598,10 @@ What an agent may do in Dozable — start a worker, sleep the workspace, reach a
   `trusted-manager`. An agent's role in a workspace is the one the workspace gives it — its manager is `manager`, its workers
   and adopted agents `worker` — shown "worker (from the workspace)"; nothing is written for it.
 - A **grant** gives a role, or one permission's answer, in exactly one scope — `--everywhere`, `--in W`, or one room
-  `--room W/R` — optionally `--until` a date. A grant is for an agent or a bot, never for a place: `doz grant desk …`,
+  `--room W/R` — optionally `--until` a date. A grant is for an agent, never for a place: `doz grant desk …`,
   where `desk` is one of the workspace's places, is refused (exit 2) — grant the agents in it.
-- A **ceiling** is the most an agent may ever get: this Mac's (`--mac`), a workspace's (`--in W`), a bot's (`--bot B` —
-  [Agents / Bots](38-agents-and-bots.md)), and above them all Dozable's own, which nothing can grant: another workspace,
+- A **ceiling** is the most an agent may ever get: this Mac's (`--mac`), a workspace's (`--in W`), an agent's (`--bot B` —
+  [Agents](38-agents-and-bots.md)), and above them all Dozable's own, which nothing can grant: another workspace,
   Dozable's settings, a new account, key or token, the ceilings themselves.
 
 ```bash
@@ -629,7 +629,7 @@ bot2 · folder.read · in myapp-tests
 
 1. **Any never wins** — any ceiling's, or your explicit never in any scope that applies.
 2. A **permission grant**, the most specific scope first: a room beats its workspace, which beats everywhere (and within one
-   scope, the agent beats its bot, which beats a role).
+   scope, the agent beats the agent you keep it is, which beats a role).
 3. The **roles** in the most specific scope that has any, combined to the more permissive answer.
 4. **Nothing says anything**: ask. `sudo` and `isolation.unfenced` fail closed: never.
 5. The strictest **ceiling caps** it: an ask ceiling turns allow into ask.
@@ -641,7 +641,9 @@ yet — an agent reaches only the journal and the work description" for every ot
 as you"). Asks come later; until then, an answer of ask is
 a refusal for an agent. Opening a run needs `run.open` (`run` and `reopen`) and finishing one `run.finish`, both off for
 an agent until you grant them (`doz grant mira run.open=allow --in demo`); an older grant of `workspace.finish` (its
-old name) still answers for both in this release, a never on it included. The owner role is yours and is never granted; `admin` is given everywhere only; deciders are made
+old name) still answers for both in this release, a never on it included. The owner role is yours and is never granted; `admin` is given within a workspace (`--in W`), and the trusted role everywhere is `superadmin` — an `admin` given
+everywhere by an earlier version reads as `superadmin` (the file is not rewritten; `doz permissions show` says so, and
+`doz permissions revoke NAME admin` or `… superadmin` takes it back); deciders are made
 in chat, by you only. Every change is recorded, by you, in the store's `grants/log.jsonl` (and a workspace's grant in its
 log).
 
@@ -667,5 +669,5 @@ Each workspace is a folder in the store, `workspaces/NAME/`: `workspace.json` (t
 `log.jsonl` (what happened). They are readable by you alone. The log never holds the brief's text or a folder's path.
 
 Exit codes are as everywhere: 2 not found · 3 not fully set up (or still setting up, for a worker), or its manager is
-running · 4 already exists (or already in a workspace, a name taken, or the bot runs in another live workspace) · 6 the
+running · 4 already exists (or already in a workspace, a name taken, or the agent runs in another live workspace) · 6 the
 daemon or chat is not available · 64 usage · 65 an invalid file or value. `doz help exit-codes` lists them all.

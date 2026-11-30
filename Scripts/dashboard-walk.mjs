@@ -1,17 +1,17 @@
 // dashboard-walk.mjs — the dashboard's shell walked in a real headless Chrome (`make dashboard-walk`).
 //
 // Against `doz ui` on a SCRATCH store it checks what a machine can of the sidebar, Home, This Mac, Loose agents and
-// Agents / Bots:
+// Agents:
 //   · Home with no workspace: the definition of a workspace, and how many sandboxes are in none;
 //   · then `demo` (one sandbox adopted) and a bot: Home's row reads "setting up" and "you";
-//   · the sidebar's parts in order — Home, Needs you (hidden), Chat (hidden: chat is off), Agents / Bots, Workspaces,
+//   · the sidebar's parts in order — Home, Needs you (hidden), Chat (hidden: chat is off), Agents, Workspaces,
 //     This Mac — and `demo` unfolding to its agent, which links to its screen in the workspace;
 //   · every old address lands on its canonical one and its view, with something on the page, no page error and no
 //     "could not be read"; every link of This Mac opens its page;
 //   · On this Mac, Remove: three ended sessions, one running and an ended one filed in `demo` — Remove… on each ended tile
 //     only (not the running one or the workspace's), Remove on one, then Remove all ended… (its dialog names the two left)
 //     → no ended tile is left to remove; the leak sweep after;
-//   · Loose agents and Agents / Bots list exactly what `doz workspace ls --loose --json` and `doz bot ls --json` do;
+//   · Loose agents and Agents list exactly what `doz workspace ls --loose --json` and `doz agent ls --json` do;
 //   · Your Macs (the machine picker): a second scratch store runs a `doz ui` named `mini` on an OS-chosen port; `doz ui
 //     macs add` keeps it (checked) and `air` (a closed port, --no-check); the brand button reads "Dozable · walkmac", Enter
 //     opens the menu — this Mac, mini "seen", air "never checked" — whose links are exactly each origin and / in a new tab
@@ -36,7 +36,7 @@
 //     framed and a tab's switch keeps the #/w/ address; #/sandbox/gamma says "In demo"; "Take out…" makes gamma loose
 //     again; at 390 px the table is cards. (Another computer's 403 for the three filing actions is ServeHTTPTests': the
 //     walk's dashboard has no LAN side — its fixed port is a live one.)
-//   · Agents / Bots, chat still on: far (elsewhere), tmp1 and the participant olda made with the CLI (their tokens read from
+//   · Agents, chat still on: far (elsewhere), tmp1 and the participant olda made with the CLI (their tokens read from
 //     their files, never printed). 1 the roster equals doz bot ls --json (keeper, isolation); 2 #/bots/~new makes nova
 //     (fenced by default, unfenced not preselected, elsewhere disabled with its command) and its fingerprint is the CLI's;
 //     3 an instructions edit changes the CLI's sha256; 4 a crafted bot-new elsewhere is 400 and a crafted bot-token for far
@@ -344,6 +344,8 @@ const OLD = [
   ['#/operations', '#/mac/logs/operations', 'operations'], ['#/activity', '#/mac/logs/activity', 'activity'],
   ['#/metrics', '#/mac/logs/metrics', 'metrics'], ['#/notifications', '#/mac/logs/notifications', 'notifications'],
   ['#/general', '#/chat', 'chat'], ['#/needs-you', '#/home', 'home'],
+  // 791r: the agents you keep moved from #/bots to #/agents.
+  ['#/bots', '#/agents', 'bots'], ['#/bots/~new', '#/agents/~new', 'bot'], ['#/bots/mira', '#/agents/mira', 'bot'], ['#/bots/mira/identity', '#/agents/mira/identity', 'bot'],
   // Unchanged.
   // (An off sandbox's page writes its own address without the tab: `~home` is kept only while it runs.)
   ['#/sandbox/beta', '#/sandbox/beta', 'sandbox'], ['#/sandbox/beta/~home', '#/sandbox/beta', 'sandbox'], ['#/chat', '#/chat', 'chat'],
@@ -371,7 +373,7 @@ async function walkOldAddresses() {
 async function walkSidebar() {
   const parts = await evaluate(`[...document.querySelectorAll('#nav [data-nav-part]')].map((e) => e.dataset.navPart + (e.hidden ? ':hidden' : ''))`);
   check(JSON.stringify(parts) === JSON.stringify(['home', 'needs:hidden', 'chat:hidden', 'bots', 'workspaces', 'thismac']),
-    'the sidebar: Home, Needs you (hidden), Chat (hidden — chat is off), Agents / Bots, Workspaces, This Mac — ' + parts.join(', '));
+    'the sidebar: Home, Needs you (hidden), Chat (hidden — chat is off), Agents, Workspaces, This Mac — ' + parts.join(', '));
   check(await evaluate(`/Dozable/.test(${text('.side-brand')})`), 'the brand row says Dozable');
   // Every page from before is one click under This Mac.
   const mac = await evaluate(`[...document.querySelectorAll('#nav a[data-view][data-nav-mac]')].map((a) => a.dataset.view)`);
@@ -402,12 +404,12 @@ async function walkLists() {
   await waitFor(`document.querySelectorAll('[data-loose]').length === ${loose.length}`, 8000);
   const shown = (await evaluate(`[...document.querySelectorAll('[data-loose]')].map((e) => e.dataset.loose)`)).sort();
   check(JSON.stringify(shown) === JSON.stringify(loose), `Loose agents lists what doz workspace ls --loose --json does (${loose.join(', ')})`);
-  const bots = (dozJSON(['bot', 'ls']) || { bots: [] }).bots.map((b) => b.name).sort();
-  await goHash('#/bots');
+  const bots = (dozJSON(['agent', 'ls']) || { bots: [] }).bots.map((b) => b.name).sort();
+  await goHash('#/agents');
   await waitFor(`state.view === 'bots' && !!document.querySelector('[data-bots-page]')`);
   await waitFor(`document.querySelectorAll('[data-bot]').length === ${bots.length}`, 8000);
   const shownBots = (await evaluate(`[...document.querySelectorAll('[data-bot]')].map((e) => e.dataset.bot)`)).sort();
-  check(JSON.stringify(shownBots) === JSON.stringify(bots) && bots.length > 0, `Agents / Bots lists what doz bot ls --json does (${bots.join(', ')})`);
+  check(JSON.stringify(shownBots) === JSON.stringify(bots) && bots.length > 0, `Agents lists what doz agent ls --json does (${bots.join(', ')})`);
 }
 
 // ── Your Macs: the machine picker against a second scratch dashboard (`mini`) ─────────────────────────────────────────
@@ -987,7 +989,7 @@ async function walkNewWorkspace() {
     && !!document.querySelector('[data-wsn-head-pic] [data-wz-pic-drawn]') && !!document.querySelector('select[data-wsn-manager]')
     && /Create and start/.test(${text('[data-wsn-create]')})`, 15000),
     'wizard 3 Build & review: one screen — its drawing in the header, Name ' + await evaluate(`state.wsn && state.wsn.name`) + ', a new empty folder, the manager, Create and start');
-  check(await evaluate(`[...document.querySelectorAll('select[data-wsn-manager] option')].map((o) => o.value).includes('mira') && /A new bot, boss[0-9]+/.test(document.querySelector('select[data-wsn-manager]').textContent)`),
+  check(await evaluate(`[...document.querySelectorAll('select[data-wsn-manager] option')].map((o) => o.value).includes('mira') && /A new agent, boss[0-9]+/.test(document.querySelector('select[data-wsn-manager]').textContent)`),
     'wizard 3 …the manager list: the bots that can manage (mira) and a new bot made at Create');
   await wizShot('02-template-confirm');
   await evaluate(`document.querySelector('[data-wsn-head-pic] [data-wz-expand]')?.click()`);
@@ -1050,7 +1052,7 @@ async function walkNewWorkspace() {
   await evaluate(`document.querySelector('[data-wsn-template="custom"]')?.click()`);
   await wizStep(0);
   await wizType('[data-wsn-name]', 'halfdone');
-  await goHash('#/bots');
+  await goHash('#/agents');
   await waitFor(`!state.modal && state.view === 'bots'`, 8000);
   check(await openWizardFromHome() && await evaluate(`state.wsn.screen === 'gallery' && state.wsn.name !== 'halfdone'`), 'wizard 6 …left half-done through an address, New workspace is fresh');
   // 7. Custom with a new bot made inline: never leaving the wizard, made only at Create; Sandbox workers; an invite redraws.
@@ -1061,8 +1063,8 @@ async function walkNewWorkspace() {
   for (let i = 0; i < 2; i++) {
     await evaluate(`document.querySelector('[data-wsn-new-bot]')?.click()`);
     check(await waitFor(`!!document.querySelector('[data-wsn-bot-form]') && location.hash === '#/new-workspace' && state.modal === 'new-workspace'`, 5000)
-      && await evaluate(`/Bot name/.test(${text('[data-wsn-bot-form]')}) && !document.querySelector('[data-wsn-bot-runs="unfenced"]').classList.contains('is-on')`),
-      `wizard 7 + New bot (${i + 1}) opens inline — "Bot name", unfenced not preselected, still the wizard's address`);
+      && await evaluate(`/Agent name/.test(${text('[data-wsn-bot-form]')}) && !document.querySelector('[data-wsn-bot-runs="unfenced"]').classList.contains('is-on')`),
+      `wizard 7 + New agent (${i + 1}) opens inline — "Agent name", unfenced not preselected, still the wizard's address`);
     if (i === 0) {
       await wizShot('05b-custom-2-new-bot-inline');
       await evaluate(`[...document.querySelectorAll('[data-wsn-bot-form] button')].find((b) => b.textContent === 'Cancel').click()`);
@@ -1072,7 +1074,7 @@ async function walkNewWorkspace() {
   await setField('[data-wsn-bot-name]', 'boss9');
   await evaluate(`document.querySelector('[data-wsn-bot-make]')?.click()`);
   check(await waitFor(`state.wsn.manager === 'boss9' && !!document.querySelector('[data-wsn-bot="boss9"]')?.checked && !document.querySelector('[data-wsn-bot-form]')`, 8000)
-    && !(dozJSON(['bot', 'ls']) || { bots: [] }).bots.some((b) => b.name === 'boss9'), 'wizard 7 Make the bot: boss9 chosen, not made yet (doz bot ls)');
+    && !(dozJSON(['bot', 'ls']) || { bots: [] }).bots.some((b) => b.name === 'boss9'), 'wizard 7 Make the agent: boss9 chosen, not made yet (doz bot ls)');
   await wizNext(2);
   await evaluate(`document.querySelector('[data-wsn-wiso="vm"]')?.click()`);
   await waitFor(`state.wsn.workerIsolation === 'vm'`, 5000);
@@ -1100,12 +1102,12 @@ async function walkNewWorkspace() {
   check(await evaluate(`!document.querySelector('select[data-wsn-manager]')`), 'wizard 8 …One agent has no manager field');
   await wizClose();
   // 9. The router: a modal over page X, then location.replace(X) — the page is drawn again, never left stale.
-  await goHash('#/bots');
+  await goHash('#/agents');
   await waitFor(`state.view === 'bots' && !state.modal`, 8000);
   await evaluate(`document.getElementById('view').firstElementChild.dataset.walkStale = '1'`);
   await goHash('#/new-workspace');
   await waitFor(`state.modal === 'new-workspace'`, 8000);
-  await evaluate(`location.replace('#/bots')`);
+  await evaluate(`location.replace('#/agents')`);
   check(await waitFor(`!state.modal && state.view === 'bots' && !!document.getElementById('view').firstElementChild && !document.querySelector('#view [data-walk-stale]')`, 8000),
     'wizard 9 a modal over a page, left by location.replace of that page: the page is routed again (never the stale one)');
   // 10. A phone: the gallery stacks, the view stacks, no sideways scroll; Custom's stepper is "Step N of 5".
@@ -1160,7 +1162,7 @@ async function walkTemplateCreate() {
   check(pageErrors.length === errorsBefore, 'template: no page error' + (pageErrors.length > errorsBefore ? ': ' + pageErrors.slice(errorsBefore).join(' | ') : ''));
 }
 
-// ── Agents / Bots (chat on): the roster, a new bot from the page, an edit, elsewhere only in a terminal, a new token,
+// ── Agents (chat on): the roster, a new bot from the page, an edit, elsewhere only in a terminal, a new token,
 // adopting a participant, retiring, adding a bot to a room — and after every row the leak sweep ────────────────────────
 const knownTokens = [];
 const swept = { dom: 0, api: 0, console: 0, errors: 0, storage: 0, cache: 0, indexeddb: 0, files: 0, ps: 0 };
@@ -1221,7 +1223,7 @@ async function setField(sel, value, ev = 'input') {
 const craft = (body) => evaluate(`(async () => { const r = await fetch('/api/v1/actions', { method: 'POST', credentials: 'same-origin',
   headers: { 'Content-Type': 'application/json', 'X-Doz-CSRF': state.csrf }, body: ${JSON.stringify(JSON.stringify(body))} });
   return { status: r.status, body: await r.text() }; })()`);
-const botShow = (n) => dozJSON(['bot', 'show', n]) || {};
+const botShow = (n) => dozJSON(['agent', 'show', n]) || {};
 async function walkBots() {
   const errorsBefore = pageErrors.length;
   // Made in a terminal: a bot elsewhere (its token to a file), tmp1 to retire, and olda, a plain participant to adopt.
@@ -1235,30 +1237,30 @@ async function walkBots() {
   await waitFor(`typeof state === 'object' && !!state.csrf`, 30000);
 
   // 1. The roster against doz bot ls --json, the new columns included.
-  const cli = (dozJSON(['bot', 'ls']) || { bots: [] }).bots;
-  await goHash('#/bots');
+  const cli = (dozJSON(['agent', 'ls']) || { bots: [] }).bots;
+  await goHash('#/agents');
   await waitFor(`state.view === 'bots' && document.querySelectorAll('[data-bot]').length === ${cli.length}`, 10000);
   const rows = await evaluate(`[...document.querySelectorAll('[data-bot]')].map((r) => ({ name: r.dataset.bot, keeper: r.querySelector('[data-bot-keeper]').dataset.botKeeper,
     iso: r.querySelector('[data-iso]').dataset.iso, acts: !!r.querySelector('.acts-as-you') }))`);
-  check(JSON.stringify(rows.map((r) => r.name).sort()) === JSON.stringify(cli.map((b) => b.name).sort()), `1 the roster lists what doz bot ls --json does (${cli.map((b) => b.name).join(', ')})`);
+  check(JSON.stringify(rows.map((r) => r.name).sort()) === JSON.stringify(cli.map((b) => b.name).sort()), `1 the roster lists what doz agent ls --json does (${cli.map((b) => b.name).join(', ')})`);
   check(cli.every((b) => { const r = rows.find((x) => x.name === b.name); return r && r.keeper === b.tokenKeeper && r.iso === b.isolation && r.acts === (b.isolation === 'unfenced'); }),
     '1 …each row\'s key keeper and isolation as the CLI says ("acts as you" on the unfenced one)');
   await leakSweep('row 1 (the roster)');
 
   // 2. #/bots/~new makes nova: fenced (the default), reached by poll (782: inbox is offered only to a bot that runs
   // unfenced), instructions; its fingerprint as the CLI says.
-  await goHash('#/bots/~new');
-  check(await waitFor(`state.view === 'bot' && !!document.querySelector('[data-bot-form="~new"]')`, 10000), '2 #/bots/~new → the new bot\'s form');
+  await goHash('#/agents/~new');
+  check(await waitFor(`state.view === 'bot' && !!document.querySelector('[data-bot-form="~new"]')`, 10000), '2 #/agents/~new → the new agent\'s form');
   check(await evaluate(`document.querySelector('[data-bf-choice="isolation:fenced"]').checked && !document.querySelector('[data-bf-choice="isolation:unfenced"]').checked`),
     '2 …fenced by default; unfenced never preselected');
   check(await evaluate(`document.querySelector('[data-bf-choice="isolation:elsewhere"]').disabled
-    && /doz bot new .* --isolation elsewhere --to-file/.test(document.querySelector('[data-bot-form] .bf-elsewhere')?.dataset.cmd || '')`), '2 …elsewhere disabled, with its command');
+    && /doz agent new .* --program .* --isolation elsewhere --to-file/.test(document.querySelector('[data-bot-form] .bf-elsewhere')?.dataset.cmd || '')`), '2 …elsewhere disabled, with its command');
   await setField('[data-bot-form] input[data-bf="name"]', 'nova');
   check(await evaluate(`document.querySelector('[data-bf-choice="deliver:inbox"]').disabled && document.querySelector('[data-bf-choice="deliver:poll"]').checked`),
     '2 inbox is not offered to a fenced bot; poll is chosen');
   await setField('[data-bot-form] textarea[data-bf="instructions"]', 'Answer in one line.\nAsk before anything costly.\n');
   await evaluate(`document.querySelector('[data-bot-make]').click()`);
-  check(await waitFor(`location.hash === '#/bots/nova' && !!document.querySelector('[data-bot-page="nova"] [data-bot-fp]')`, 30000), '2 Make → #/bots/nova' + ((await soft(`document.querySelector('[data-bf-error]')?.textContent || ''`)) || '').replace(/^(.+)$/, ' (the form says: $1)'));
+  check(await waitFor(`location.hash === '#/agents/nova' && !!document.querySelector('[data-bot-page="nova"] [data-bot-fp]')`, 30000), '2 Make → #/agents/nova' + ((await soft(`document.querySelector('[data-bf-error]')?.textContent || ''`)) || '').replace(/^(.+)$/, ' (the form says: $1)'));
   const nova = botShow('nova');
   check(nova.isolation?.default === 'fenced' && nova.deliver === 'poll' && nova.instructions?.bytes > 0 && nova.token?.keeper === 'dozable', '2 …doz bot show nova: fenced, poll, instructions, held');
   check(await evaluate(`document.querySelector('[data-bot-fp]').dataset.botFp`) === nova.token?.fingerprint && /held by Dozable · fp /.test(await evaluate(text('[data-bot-key]'))),
@@ -1267,7 +1269,7 @@ async function walkBots() {
 
   // 3. Its instructions edited: the CLI's sha256 changes; the page says they apply from its next session.
   const sha = nova.instructions?.sha256;
-  await goHash('#/bots/nova/instructions');
+  await goHash('#/agents/nova/instructions');
   await waitFor(`!!document.querySelector('[data-bot-form="nova/instructions"] textarea')`, 10000);
   check(/applies from its next session/.test(await evaluate(text('[data-bot-form]'))), '3 the instructions tab says a change applies from its next session');
   await setField('[data-bot-form] textarea[data-bf="instructions"]', 'Answer in two lines.\n');
@@ -1278,7 +1280,7 @@ async function walkBots() {
 
   // 4. Elsewhere is the terminal's: disabled with its command; a crafted bot-new elsewhere 400; a crafted new token for far
   // refused by the daemon (heldOnly), its fingerprint unchanged.
-  await goHash('#/bots/nova/runs');
+  await goHash('#/agents/nova/runs');
   await waitFor(`!!document.querySelector('[data-bot-form="nova/runs"]')`, 10000);
   check(await evaluate(`document.querySelector('[data-bf-choice="isolation:elsewhere"]').disabled && /--isolation elsewhere --to-file/.test(document.querySelector('.bf-elsewhere')?.dataset.cmd || '')`),
     '4 How it runs: elsewhere disabled, with the command');
@@ -1288,14 +1290,14 @@ async function walkBots() {
   const rot = await craft({ action: 'bot-token', name: 'far', confirm: 'far' });
   const opId = (() => { try { return JSON.parse(rot.body).id; } catch (_) { return null; } })();
   check(rot.status === 202 && !!opId, '4 a crafted bot-token for far is taken as an operation (202)');
-  check(await waitFor(`(() => { const o = state.ops.get(${JSON.stringify(opId)}); return !!o && o.state === 'failed' && /a bot elsewhere gets its token in a terminal on this Mac/.test(o.text); })()`, 20000),
-    '4 …and refused by the daemon: a bot elsewhere gets its token in a terminal');
+  check(await waitFor(`(() => { const o = state.ops.get(${JSON.stringify(opId)}); return !!o && o.state === 'failed' && /an agent elsewhere gets its token in a terminal on this Mac/.test(o.text); })()`, 20000),
+    '4 …and refused by the daemon: an agent elsewhere gets its token in a terminal');
   check(botShow('far').token?.fingerprint === farFp, '4 …far\'s fingerprint unchanged');
   await leakSweep('row 4 (elsewhere)');
 
   // 5. A new token for nova, with the tick: its fingerprint changes; nothing shown.
   const fp0 = botShow('nova').token?.fingerprint;
-  await goHash('#/bots/nova');
+  await goHash('#/agents/nova');
   await waitFor(`!!document.querySelector('[data-bot-page="nova"]')`, 10000);
   await menuPick('More for nova', 'New token…');
   check(await waitFor(`/the old one is refused from now on; a running nova stops working until started again/i.test(${DIALOG}?.textContent || '')`, 8000), '5 New token… says the old one is refused and a running nova stops');
@@ -1307,18 +1309,18 @@ async function walkBots() {
   await leakSweep('row 5 (a new token)');
 
   // 6. Adopt olda from the page: Q9's words, the tick; chat who marks it a bot; its old token is refused (401).
-  await goHash('#/bots');
+  await goHash('#/agents');
   await waitFor(`!!document.querySelector('[data-bots-adopt]')`, 10000);
   await evaluate(`document.querySelector('[data-bots-adopt]').click()`);
   await waitFor(`!!${DIALOG}?.querySelector('select[name=who]')`, 8000);
   await setField('dialog.dlg[open] select[name=who]', 'olda', 'change');
   await waitFor(`!!${SUBMIT} && !${SUBMIT}.disabled`, 8000);
   await evaluate(`${SUBMIT}.click()`);                // the chooser closes and the adopt dialog opens at once
-  check(await waitFor(`/olda becomes a bot\\. Its token is replaced: Dozable never had the old one\\. An agent still using the old token stops working the moment this runs\\./.test(${DIALOG}?.textContent || '')`, 8000),
+  check(await waitFor(`/olda becomes an agent\\. Its token is replaced: Dozable never had the old one\\. An agent still using the old token stops working the moment this runs\\./.test(${DIALOG}?.textContent || '')`, 8000),
     '6 the adopt dialog says the token is replaced, in Q9\'s words');
   await setField('dialog.dlg[open] select[name=agent]', 'codex', 'change');
   await tick();
-  check(await submitDialog(), '6 …ticked: olda is a bot');
+  check(await submitDialog(), '6 …ticked: olda is an agent');
   const who = dozJSON(['chat', 'who']);
   const oldaRow = (Array.isArray(who) ? who : who?.participants || []).find((r) => r.name === 'olda');
   check(oldaRow?.bot === true, '6 doz chat who marks olda a bot');
@@ -1328,14 +1330,14 @@ async function walkBots() {
 
   // 7. Retire tmp1: it leaves the roster, its screen says retired, "Show retired" lists only the retired; retiring a bot in a
   // workspace (otto manages demo3) is refused with the release command, the dialog open.
-  await goHash('#/bots/tmp1');
+  await goHash('#/agents/tmp1');
   await waitFor(`!!document.querySelector('[data-bot-page="tmp1"]')`, 10000);
   await menuPick('More for tmp1', 'Retire…');
   await tick();
   check(await submitDialog(), '7 Retire… tmp1, ticked');
-  check(await waitFor(`!!document.querySelector('[data-bot-retired]')`, 15000) || (await goHash('#/bots/tmp1'), await waitFor(`!!document.querySelector('[data-bot-retired]')`, 10000)),
+  check(await waitFor(`!!document.querySelector('[data-bot-retired]')`, 15000) || (await goHash('#/agents/tmp1'), await waitFor(`!!document.querySelector('[data-bot-retired]')`, 10000)),
     '7 tmp1\'s screen reads retired');
-  await goHash('#/bots');
+  await goHash('#/agents');
   check(await waitFor(`!document.querySelector('[data-bot="tmp1"]') && !!document.querySelector('[data-bot="nova"]')`, 10000), '7 tmp1 leaves the roster');
   await evaluate(`document.querySelector('[data-bots-retired]').click()`);
   const retired = (dozJSON(['bot', 'ls', '--retired']) || { bots: [] }).bots.map((b) => b.name).sort();
@@ -1343,7 +1345,7 @@ async function walkBots() {
     && JSON.stringify([...document.querySelectorAll('[data-bot]')].map((r) => r.dataset.bot).sort()) === ${JSON.stringify(JSON.stringify(retired))}`, 10000),
     `7 Show retired lists only the retired (${retired.join(', ')})`);
   await evaluate(`document.querySelector('[data-bots-retired]').click()`);
-  await goHash('#/bots/otto');
+  await goHash('#/agents/otto');
   await waitFor(`!!document.querySelector('[data-bot-page="otto"]')`, 10000);
   await menuPick('More for otto', 'Retire…');
   await tick();
@@ -1423,7 +1425,7 @@ async function walkAddWorker() {
   await goHash('#/w/demo2/agents/new');
   await waitFor(`state.view === 'addworker' && ${AW_PLANNED}`, 15000);
   const before = JSON.stringify(workerLs('demo2'));
-  const greyed = wr.status === 0 && await waitFor(`(() => { const o = document.querySelector('[data-aw-bot] option[value="wally"]'); return !!o && o.disabled && /wally already works in wiz1, which is running\. For now a bot runs in one live workspace at a time/.test(o.dataset.why || ''); })()`, 8000);
+  const greyed = wr.status === 0 && await waitFor(`(() => { const o = document.querySelector('[data-aw-bot] option[value="wally"]'); return !!o && o.disabled && /wally already works in wiz1, which is running\. For now an agent runs in one live workspace at a time/.test(o.dataset.why || ''); })()`, 8000);
   const seen = greyed ? '' : ` — bot new ${wb.status}, worker add ${wr.status} ${(wr.stderr || '').trim().split('\n').pop() || ''}, doz bot ls: worksIn ${wally?.worksIn ?? '?'}, `
     + `the page: ${await evaluate(`(() => { const o = document.querySelector('[data-aw-bot] option[value="wally"]'); return o ? 'disabled ' + o.disabled + ', why ' + (o.dataset.why || '-') : 'no option (bots read: ' + (state.bots?.bots || []).map((b) => b.name + ':' + (b.worksIn || '-')).join(' ') + ')'; })()`)}`;
   check(greyed, 'add 3 a bot live in another workspace (wally works in wiz1) is greyed with the sentence' + seen);
@@ -1482,9 +1484,9 @@ async function walkAddWorker() {
     await goHash('#/guide/isolation/' + id);
     check(await waitFor(`!!document.querySelector('[data-iso-card=${JSON.stringify(id)}].is-current') && document.querySelectorAll('.iso-card.is-current').length === 1`, 8000), `add 7 #/guide/isolation/${id} highlights its card`);
   }
-  await goHash('#/bots');
+  await goHash('#/agents');
   await waitFor(`!!document.querySelector('[data-bot="mira"] a[data-iso-guide="fenced"]')`, 10000);
-  check(await evaluate(`document.querySelector('[data-bot="mira"] a[data-iso-guide]').getAttribute('href') === '#/guide/isolation/fenced'`), 'add 7 Agents / Bots\' chips lead to the guide too');
+  check(await evaluate(`document.querySelector('[data-bot="mira"] a[data-iso-guide]').getAttribute('href') === '#/guide/isolation/fenced'`), 'add 7 Agents\' chips lead to the guide too');
   // 8. Another computer: 403 for worker-add, worker-end and the plan route — ServeHTTPTests' (this dashboard has no LAN side).
   check(true, 'add 8 another computer\'s 403 for the three is ServeHTTPTests.testWorkersAreThisMacsBrowserOnlyWhateverTheServeSettings\'');
   // 9. At 390 px the guide's cards stack, and the page has no sideways scroll.
@@ -3939,7 +3941,7 @@ try {
   doz(['daemon', 'stop']);
   for (let i = 0; i < 100 && existsSync(STORE + '/daemon.pid'); i++) await sleep(100);
   check(!existsSync(STORE + '/daemon.pid'), 'the daemon is stopped');
-  for (const h of ['#/mac/sandboxes', '#/home', '#/mac/loose', '#/bots', '#/bots/nova', '#/w/demo/agents', '#/w/demo2', '#/w/demo2/room']) { await goHash(h); await waitFor(SHOWN, 8000); }
+  for (const h of ['#/mac/sandboxes', '#/home', '#/mac/loose', '#/agents', '#/agents/nova', '#/w/demo/agents', '#/w/demo2', '#/w/demo2/room']) { await goHash(h); await waitFor(SHOWN, 8000); }
   check(await waitFor(`state.view === 'workspace' && /Walk it again/.test(${text('[data-ws-brief="demo2"]')})`, 10000), 'with the daemon stopped, #/w/demo2 still reads (from the store)');
   // The wide views with the daemon stopped: each tab reads from the store, none starts it.
   for (const [h, sel] of [['#/w/wide/network', '[data-ws-network="wide"]'], ['#/w/wide/folders', '[data-ws-folders="wide"]'], ['#/w/wide/activity', '[data-ws-activity="wide"]'],
@@ -3974,7 +3976,7 @@ try {
   const stoppedRuns = dozJSON(['workspace', 'runs', 'rmw']);
   check(!!stoppedRuns && stoppedRuns.runs.length === 1 && !existsSync(STORE + '/daemon.pid'), 'rooms 5 …and doz workspace runs --json answers; neither starts the daemon');
   await sleep(4000);
-  check(!existsSync(STORE + '/daemon.pid'), 'with the daemon stopped, opening Home, Sandboxes, Loose agents, Agents / Bots, a workspace\'s agents, its page and Add a worker starts none');
+  check(!existsSync(STORE + '/daemon.pid'), 'with the daemon stopped, opening Home, Sandboxes, Loose agents, Agents, a workspace\'s agents, its page and Add a worker starts none');
   check(await evaluate(`!!document.querySelector('[data-ws="demo"]')`) || (await goHash('#/home'), await waitFor(`!!document.querySelector('[data-ws="demo"]')`, 8000)),
     'Home still lists demo with no daemon (answered from the store)');
 

@@ -67,3 +67,6 @@ room, or for an agent in no workspace This Mac's page and `doz daemon status`) s
 Every five minutes Dozable checks that its login is live, that network names resolve and that the model's API answers
 (any answer counts). When the login is live but the network is not, it says **network trouble** (in `doz daemon status`,
 `doz doctor` and the health feed) and restarts nothing. It never restarts an agent because the agent is quiet.
+
+A conversation you run in a terminal is not Dozable's to bring back: move it in first, with
+`doz agent new NAME --from claude:ID --no-fence --keep` ([Continue an agent you already run](49-continue-an-agent-you-already-run.md)).

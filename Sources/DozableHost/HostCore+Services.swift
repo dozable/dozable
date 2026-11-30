@@ -44,7 +44,8 @@ extension HostCore {
         return ServiceRow(name: s.name, owner: s.owner, state: state, pid: pid, port: s.port, health: s.health, healthState: health,
                           folder: s.folder, isolation: s.isolation, command: s.command,
                           environment: s.envFiles.map { $0.map(\.variable) }, tailnet: s.tailnet.map { "https port \($0)" + (s.tailnetSet == true ? " (set)" : "") },
-                          launchd: s.launchd, pausedUntil: s.pausedUntil, keep: rec?.keep.map { MacKeepRow($0).words() }, session: s.session)
+                          launchd: s.launchd, pausedUntil: s.pausedUntil, keep: rec?.keep.map { MacKeepRow($0).words() }, session: s.session,
+                          cwd: s.cwd)
     }
 
     /// `launchctl print`'s `pid = N` (nil: not running).
@@ -140,7 +141,19 @@ extension HostCore {
                 if iso == "unfenced", q.confirmed != true {
                     throw HostError(.invalid, "\(q.name) with No fence acts as you, with your files and your logins — confirm it (the terminal asks; --yes)")
                 }
-                s = ServiceRecord(name: q.name, owner: owner, command: cmd, folder: folder, isolation: iso)
+                // 792 (SV-F3, SV-F1): the folder it starts in (inside its folder), and its program from there.
+                let runIn: String
+                switch ServicePolicy.startFolder(q.cwd, folder: folder) {
+                case .success(let f): runIn = f
+                case .failure(let e): throw e
+                }
+                var argv = cmd
+                switch ServicePolicy.resolveProgram(argv[0], runIn: runIn) {
+                case .success(let p): argv[0] = p
+                case .failure(let e): throw e
+                }
+                s = ServiceRecord(name: q.name, owner: owner, command: argv, folder: folder, isolation: iso)
+                s.cwd = runIn == folder ? nil : runIn
                 s.lives = q.lives
                 if let p = q.port {
                     let holder = PortHolder.holder(p)
@@ -184,7 +197,22 @@ extension HostCore {
         if owner != "mac" { try? workspaces.append(owner, WorkspaceLogEntry(by: "doz", action: "service-added", reason: s.name)) }
         defer { workspaceGate.unlock("services") }
         if s.managedElsewhere || q.start == false { return ServiceDone(service: await serviceRow(s)) }
-        return try await serviceStart(s)
+        // 792 (SV-F1): a service whose first start fails is not added — nothing is left behind (its record, its session).
+        do {
+            let done = try await serviceStart(s)
+            if let code = await macExitedAtOnce(s.session) {
+                let last = await mac.keepFinalScreen(s.session) ?? mac.endedScreen(s.session)
+                let lines = last.map { Self.lastLines($0.text) } ?? []
+                throw HostError(.failed, "\(s.name) exited at once (\(code.map { "exit \($0)" } ?? "exit code unknown"))"
+                                + (lines.isEmpty ? "" : " — its last lines:\n" + lines.map { "  " + $0 }.joined(separator: "\n")))
+            }
+            return done
+        } catch {
+            _ = try? await serviceRemove(ServiceStore.read(store).services[s.name] ?? s)
+            note(MacPlace.name, "service \(s.name) not added: its start failed")
+            let e = HostError.from(error)
+            throw HostError(e.code, e.message + " — \(s.name) was not added")
+        }
     }
 
     func serviceStart(_ s: ServiceRecord) async throws -> ServiceDone {
@@ -215,10 +243,13 @@ extension HostCore {
         var r = HostRequest(.openSession, name: MacPlace.name)
         r.session = s.session
         r.argv = s.command
-        r.folder = s.folder
+        // 792 (SV-F3): it starts in its start folder; Fenced, its service folder stays readable (the start folder is its
+        // working folder, with the fence's git protections).
+        r.folder = s.cwd ?? s.folder
         r.environment = env.isEmpty ? nil : env
         if s.isolation != "unfenced" {
-            var f = MacFenceRequest(read: s.secretFiles, localPorts: s.port.map { [$0] })
+            let reads = (s.secretFiles ?? []) + (s.cwd != nil ? [s.folder] : [])
+            var f = MacFenceRequest(read: reads.isEmpty ? nil : reads, localPorts: s.port.map { [$0] })
             f.keychain = false
             r.macFence = f
         }

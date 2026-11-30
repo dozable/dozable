@@ -15,8 +15,8 @@ for it. A notice is never a person or an agent speaking, never a question, and n
 | `health` | an agent's program on this Mac exited with an error (a kept one's says "restarting in N s"), or a kept agent stopped restarting ([Keep an agent running](45-keep-an-agent-running.md)) | the manager |
 | `resources` | the disk Dozable keeps its store on has less than 10 GiB free (a warning), or less than 2 GiB (critical) | the manager |
 
-- **The manager** is the one identity that holds the manager role in the workspace: its manager agent, or an Agent / Bot
-  you gave the role (`doz grant BOT manager --in W`). With **no manager, or more than one**, notices for the manager go
+- **The manager** is the one identity that holds the manager role in the workspace: its manager agent, or an agent
+  you gave the role (`doz grant AGENT manager --in W`). With **no manager, or more than one**, notices for the manager go
   to **you** instead, and the routes say why (`fallback`).
 - **A critical notice** also goes to your **Needs you** (the workspace's Home tab), for a day; and when it is for an
   agent, into its session while it is idle (below). A journal entry is never critical.

@@ -100,17 +100,19 @@ public struct AgentRelayBody: Decodable, Sendable {
     var conversation: String?
     var folder: String?
     var fresh: Bool?
+    /// 792: `answer`'s answer (trust, bypass, continue).
+    var answer: String?
 
     static let fields: [String: Set<String>] = [
         "journal-add": ["kind", "text", "data", "refs", "supersedes", "attach", "attachRef", "workspace"],
         "propose": ["addendum", "run", "workspace"],
         "decide": ["decision", "workspace"],
         "addendum": ["addendum", "run", "workspace"],
-        "health-act": ["action", "session", "agent", "conversation", "folder", "fresh", "workspace"],
+        "health-act": ["action", "session", "agent", "conversation", "folder", "fresh", "workspace", "answer"],
     ]
 
     /// 791m: what `health-act` does.
-    public static let healthActions = ["restart", "end", "keep", "unkeep", "find-conversation"]
+    public static let healthActions = ["restart", "end", "keep", "unkeep", "find-conversation", "answer"]
 }
 
 public enum AgentRelay {
@@ -227,6 +229,9 @@ public enum AgentRelay {
             case "find-conversation":
                 out = HostRequest(.sessionFindConversation, name: MacPlace.name)
                 out.folder = body?.folder
+            case "answer":
+                out = HostRequest(.sessionAnswer, name: MacPlace.name)
+                out.answer = body?.answer
             default:
                 out = HostRequest(.sessionKeep, name: MacPlace.name)
                 out.keep = action == "keep"

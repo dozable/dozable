@@ -38,7 +38,7 @@ folders:
   scratch: {}                               # owned: made for each run, removed at down
 
 agents:
-  mira: { external: { bot: mira }, role: manager }
+  mira: { external: { agent: mira }, role: manager }
   writer:
     kind: claude-code
     isolation: fenced
@@ -66,7 +66,7 @@ same commands. Without `-f`, the one `*.workspace.yaml` (or `*.space.yaml`) in t
 `--profile NAME` (repeatable) includes the things the file marks `profiles: [NAME]`.
 
 Looking never starts the daemon and changes nothing. With no daemon running, what only a running daemon knows — whether a
-session or a bot runs now, the chat server's rooms — is marked "not known", and nothing is refused for it.
+session or an agent runs now, the chat server's rooms — is marked "not known", and nothing is refused for it.
 
 ## What is read
 
@@ -259,7 +259,7 @@ discarded. A setting inherited from a defaults file is named as such: inheriting
 - **The owner** must be you, as the chat server knows you.
 - **A workspace made without a space file** is not taken over: `up` refuses a name already used by one (exit 4).
 
-Not in this version, and said so in the plan: owned services (refused), a manager that is not an Agent / Bot (refused),
+Not in this version, and said so in the plan: owned services (refused), a manager that is not an agent you keep (refused),
 secrets for an agent Dozable starts (refused), a preset other than `standard` or `bypass` (refused), and `model`,
 Remote Control, chat delivery, `resume: summary` and folder trust (noted, not applied).
 

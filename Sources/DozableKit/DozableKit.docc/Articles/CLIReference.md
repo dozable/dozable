@@ -214,6 +214,7 @@ doz builder start [--yes]      # container system start --enable-kernel-install 
 | `sessions consent @mac SESSION --start-at-login` · `sessions consent ls` · `sessions consent revoke @mac SESSION`; `bot consent WORKSPACE/AGENT --start-at-login` · `bot consent ls` · `bot consent revoke WORKSPACE/AGENT` | Standing consent: a kept agent with No fence whose command bypasses its permissions starts by itself — at login, after a lost login — only with it. Given only at a terminal on this Mac, the agent's name typed (refused off a terminal or over ssh; never `--yes`, an environment value or a space file), or with the Start at login switch in this Mac's own browser. It covers every start Dozable makes by itself — the keeper's restart after a death too (without one it is not restarted: "stopped: restarting it needs your consent (…)") —; your own start still confirms. It is for the command's program, permission mode, model, folder and fence — a change to any voids it; its conversation id, `--resume` and display name are not part of it. Without one the agent waits: `sessions @mac` says "start at login needs your consent" (`--json`: `keep.waiting` `consent`, `consentNeeded`, `consent`). Kept in `<store>/consents.json`. |
 | `run @mac --keep …` · `sessions keep @mac SESSION` · `sessions unkeep @mac SESSION` | Keep an agent on this Mac running: Dozable restarts its program when it exits or dies — quitting it (`/exit`) included — and never when it is quiet. After 2 s, then 10 s, 60 s and 300 s for quick deaths in a row (a run of 10 minutes starts the count again); a sixth quick death stops it ("stopped restarting after 5 restarts in N min"), and `sessions restart` starts it again. `sessions end` ends it with no restart ("it stays kept"); `unkeep` stops keeping it. A kept agent keeps the daemon running, and turns on the login item's rule (`daemon login-item on`). `--keep` with `-e` is refused: a restart never has an `-e` value. A command that can't start (the same non-zero exit twice, each within 5 s of its start) stops at once: "stopped: it can't start …", with its last line (`keep.lastLine`). An agent in no workspace that stops, or waits for your consent, and each restart with what it lost, are in `daemon status --json` `needsYou`. A workspace's agent too (or `workspace edit W --keep-agent NAME`). `sessions @mac` shows `kept · restarted 2× (last 09:02, after exit 137)`; `--json`: `keep` {state — `kept`, `restarting`, `stopped-restarting`, `waiting`, `ended-by-you` —, total, lastExit, lastExitAt, lastRestartAt, lastRestartBy, nextAt, stoppedWhy}. An older daemon refuses a keep (version) rather than not keeping. |
 | `sessions status @mac SESSION [--json]` | A session on this Mac as a manager looks after it (read-only): state (`running`, `restarting`, `stopped-restarting`, `waiting`, `exited`, `ended-by-you`, `ended`, `gone`, `old-login`), kept, restarts and last exit, its last line, what its last restart lost, its conversation id and display name, what it waits for and why, and the fix with the exact command — the manager's, or the owner's (consent, a login, an account). `--json`: `AgentStatus`. A workspace's agents: `worker status W NAME`, `worker ls W --health`. |
+| `sessions answer @mac SESSION trust\|bypass\|continue [--json]` | Answer only the question a Claude Code agent's screen shows — its folder's trust, bypass permissions, or its first-run security notes; any other is refused and nothing is typed. You, a trusted agent, or a manager with `agent.health` over it; never automatic; recorded in Done for you. `--json`: `SessionAnswered`. |
 | `sessions find-conversation @mac [SESSION] [--folder DIR] [--limit N] [--json]` | Re-discovery: the Claude conversations of an agent's folder (and `DIR`), newest first, each with its name, first and last lines, and whether another Claude holds it now; Claude's files are only read. `--json`: `ClaudeConversations.Listing`. Resume one with `sessions restart @mac SESSION --conversation ID [--folder NEW]` (a moved folder: its conversation is copied, never moved, for the new folder). |
 | `daemon done-for-you [--undo ID] [--limit N] [--json]` | What agents did as you (kept an agent, granted a role, confirmed an unfenced start), newest first, who did it; `--undo ID` undoes one with exactly one action (unkeep, or the role taken back). This Mac only. |
 | `sessions resume @mac SESSION` · `sessions @mac --quarantine SESSION` | A fenced session that changed a git config in a way it may not (a hook path, an fsmonitor, a pager, an unknown key) is stopped at once and the change taken out: `--quarantine` shows what was taken out; `resume` continues it (refused while such a change is there again). |
@@ -324,7 +325,7 @@ doz account keepalive on|always|off               # off by default: runs the Mac
 doz try grok                                     # try an agent: a new empty folder, Locked + its model, attached; on exit sleep/delete/keep
 doz try --ui grok                                # the same in the dashboard's Quick try (#/try/grok; doz ui started in the background if needed)
 doz try grok --dry-run --json                    # the plan (also --dry-run on new, create, up)
-doz search grok                                  # supported? exit 0 supported · 8 limited · 6 coming · 2 unknown
+doz search grok                                  # supported? exit 0 supported · 8 limited · 6 coming · 2 unknown (= doz agent available grok)
 doz models --gateway openrouter sonnet           # a gateway's models (read on this Mac once a day; --refresh now); --provider X: its checked default
 doz try opencode --provider opencode-zen         # OpenCode 2 on OpenCode Zen's free models: no key, no account (doz models --provider opencode-zen: each with its data terms)
 doz guide try-fabric                             # how to use its agent or tool: this sandbox's facts, the first steps, tips (--json)
@@ -872,12 +873,12 @@ doz chat status [--json]                        # on, ready, its ports (as the r
 doz chat add NAME [--kind KIND] [--webhook [--webhook-entry E] | --inbox [--session S]] [--to-file F | --from-stdin]   # a participant and its token (shown once)
 doz chat add A B C --to-dir DIR [--kind KIND] [--webhook | --inbox]   # several at once, all or nothing; each token in DIR/NAME.token (0600)
 doz chat set NAME --deliver inbox|poll|webhook [--webhook-entry E] [--kind KIND] [--session S]   # how it is reached; token, rooms, history kept
-doz chat set NAME --role decider|none           # the decider role (asks): only the owner gives it; a bot's name too; not you
+doz chat set NAME --role decider|none           # the decider role (asks): only the owner gives it; an agent's name too; not you
 doz chat remove NAME                            # it leaves every room; its token is refused at once
 doz chat remove A B C [--yes]                   # several at once, all or nothing (asked once)
-doz chat who [--json]                           # name, kind, token, how it is reached, rooms, presence; a bot's KIND ends "· bot" (--json: bot: true), a decider's "· decider" (--json: roles)
+doz chat who [--json]                           # name, kind, token, how it is reached, rooms, presence; a kept agent's KIND ends "· kept" (--json: bot: true), a decider's "· decider" (--json: roles)
 doz chat token NAME --new | --from-stdin [--to-file F]   # replace a participant's token
-doz chat webhook set E [--from-file F]          # a webhook bot's entry: address, then Authorization value (login keychain)
+doz chat webhook set E [--from-file F]          # a webhook agent's entry: address, then Authorization value (login keychain)
 doz chat webhook status [E] | remove E
 doz chat import PATH [--dry-run] [--add-missing] [--replace]   # another chat's history (chat off first)
 doz chat rooms | room NAME @MEMBER… | send ROOM TEXT | read ROOM [--last N] [--follow] [--with-log]   # as you, on your own socket
@@ -907,38 +908,56 @@ You take part through your own socket in the store (no token for you exists); ev
 the page port (`chat.page_port`, `/agent/…`) or the line port (`chat.line_port`). `chat.remote_listen` and
 `chat.remote_agents` open both ports on this Mac's Tailscale address to the machines named — as agents with a token
 only. The dashboard's Chat page acts as you; another browser of `doz ui --lan` gets chat only as `serve.chat`
-(off | read | write, off by default) allows. An Agent / Bot is changed with `doz bot`, never `doz chat`: `chat remove`,
-`chat token` and `chat set` on a bot point to `doz bot retire`, `doz bot token --new` and `doz bot set --deliver`, and
-`chat add` refuses a bot's name or a retired one. Exit codes: 0 ok · 1 failed · 2 no such participant or room · 4 already
+(off | read | write, off by default) allows. An agent is changed with `doz agent`, never `doz chat`: `chat remove`,
+`chat token` and `chat set` on an agent point to `doz agent retire`, `doz agent token --new` and `doz agent set --deliver`, and
+`chat add` refuses an agent's name or a retired one. Exit codes: 0 ok · 1 failed · 2 no such participant or room · 4 already
 exists · 6 chat is off or not ready · 64 usage.
 
-### Agents / Bots
+### Agents
 
-An Agent / Bot is a lasting identity in chat: its agent program, its model and account, where it runs and how the chat
-server reaches it, with a token of its own.
+An agent is a lasting identity in chat: its program, its model and account, where it runs and how the chat server
+reaches it, with a token of its own. `doz bot` is the earlier name of `doz agent`; it keeps working, with the same
+subcommands, exit codes and `--json`.
 
 ```bash
-doz bot new NAME --agent A [--model M] [--isolation vm|fenced|unfenced|elsewhere] [--deliver inbox|poll|webhook] [--webhook-entry E] [--session S] [--skills a,b] [--instructions-file F|-] [--account A] [--avatar V] [--to-file F]
-doz bot ls [--retired] [--json]                 # NAME  AGENT · MODEL  ISOLATION  REACHED  MANAGES
-doz bot show NAME [--instructions] [--json]     # its record, where its token is, its rooms (while chat runs), its instructions' size; --instructions: their text
-doz bot set NAME [--model M] [--account A] [--avatar V] [--skills a,b] [--instructions-file F] [--isolation I] [--deliver D [--webhook-entry E | --session S]] [--to-file F]
-doz bot retire NAME [--yes]                     # it leaves chat, its token is refused, its name stays with its old messages
-doz bot adopt NAME --agent A [flags] [--yes]    # an existing participant becomes a bot: its token is replaced
-doz bot token NAME [--new [--to-file F]]        # where its token is; --new replaces it
+doz agent new NAME --program P [--model M] [--isolation vm|fenced|unfenced|elsewhere] [--deliver inbox|poll|webhook] [--webhook-entry E] [--session S] [--skills a,b] [--instructions-file F|-] [--account A] [--avatar V] [--to-file F]
+doz agent new NAME --from claude:ID|claude:self --no-fence [--where mac] [--keep] [--role R] [--session S] [--dry-run] [--now] [--timeout 60s] [--quiet-wait] [--wait|--no-wait] [--yes] [-- COMMAND]
+doz agent new NAME --cancel                       # a move still waiting for its turn to end, cancelled
+doz agent ls [--retired] [--json]                 # NAME  AGENT · MODEL  ISOLATION  REACHED  MANAGES (doz agent alone does the same)
+doz agent show NAME [--instructions] [--json]     # its record, where its token is, its rooms (while chat runs), its instructions' size; --instructions: their text
+doz agent set NAME [--model M] [--account A] [--avatar V] [--skills a,b] [--instructions-file F] [--isolation I] [--deliver D [--webhook-entry E | --session S]] [--to-file F]
+doz agent retire NAME [--yes]                     # it leaves chat, its token is refused, its name stays with its old messages
+doz agent adopt NAME --program P [flags] [--yes]  # an existing participant becomes an agent you keep: its token is replaced
+doz agent token NAME [--new [--to-file F]]        # where its token is; --new replaces it
+doz agent available [THING] [doz search's options]   # the programs an agent can run: the same listing and exit codes as doz search
 ```
 
-`--isolation` is `fenced` unless given; `unfenced` only when named, and it shows as "acts as you" wherever it shows. A bot
-that runs on this Mac (vm, fenced, unfenced) has its token kept in your login keychain — one item per bot — and never
-shown: `--to-file` is for a bot elsewhere, whose token is shown once on a terminal or written to a new file only you can
-read, and never kept. No option takes a token; no `--json` carries one. Moving a bot to or from elsewhere replaces its
-token. `--deliver` is `poll` unless given (`inbox` for a Claude Code bot; `webhook` needs `doz chat webhook set NAME`
-next). With chat off, a new bot takes part once chat is on. A held bot's change is refused where the login keychain is
-locked. `retire` and `adopt` ask first; `--yes` is required with `--json` or with no terminal. A retired name is never
-taken again (`bot new`, `bot adopt`, `chat add`). `ls` and `show` answer from the store without starting the daemon. Exit
-codes: 0 ok · 2 not found · 4 already exists, or a retired name · 6 the daemon or the keychain unavailable · 64 usage
-(a missing `--yes` included). When a bot running in a started workspace gets new instructions, a new model or a new account, the
-daemon says so as you in that workspace's main room ("mira's instructions changed; they apply from mira's next session") —
-its running session keeps what it started with.
+`--from VENDOR:ID` makes (or binds) the agent from a conversation a program already holds — a Claude Code you started in a
+terminal — and moves it into Dozable on this Mac: the same conversation, Remote Control session, name, folder, flags (but
+`--resume ID`) and environment (but the terminal's own variables). It waits for the turn to end (a countdown, `--timeout`,
+default `agent.move_timeout`; cancelled with nothing done at zero; `--now` refuses instead), ends the terminal's copy with
+a hang-up (SIGTERM next; never SIGKILL — if it does not end, nothing starts), starts it as `@mac/NAME` and checks the
+conversation. `--no-fence` is required; only `claude:` is supported, every other vendor is refused saying why. The plan is
+shown and confirmed first (`--dry-run` shows it only; `--json` prints `AgentFromPlan`); the move is the daemon's — with no
+terminal the command returns once accepted (`--no-wait`), and `doz agent show NAME` (`--json`: `move`) follows it. Exit
+codes: 0 done or accepted · 2 no such conversation · 3 two holders, not idle with `--now`, the plan changed, cancelled · 4
+the name is taken or retired · 5 not confirmed · 6 not possible here (the vendor, the place, the fence) · 64 usage.
+
+`--program` is also `--agent`, its earlier name. `--isolation` is `fenced` unless given; `unfenced` only when named, and it
+shows as "acts as you" wherever it shows. An agent that runs on this Mac (vm, fenced, unfenced) has its token kept in your
+login keychain — one item per agent — and never shown: `--to-file` is for an agent elsewhere, whose token is shown once on
+a terminal or written to a new file only you can read, and never kept. No option takes a token; no `--json` carries one.
+Moving an agent to or from elsewhere replaces its token. `--deliver` is `poll` unless given (`inbox` for a Claude Code
+agent; `webhook` needs `doz chat webhook set NAME` next). With chat off, a new agent takes part once chat is on. A held
+agent's change is refused where the login keychain is locked. `retire` and `adopt` ask first; `--yes` is required with
+`--json` or with no terminal. A retired name is never taken again (`agent new`, `agent adopt`, `chat add`). `ls` and `show`
+answer from the store without starting the daemon; `doz agent show NAME` for a program rather than an agent you keep
+(`doz agent show claude-code`) says so and points to `doz agent available NAME --details` (exit 2). Exit codes: 0 ok · 2
+not found · 4 already exists, or a retired name · 6 the daemon or the keychain unavailable · 64 usage (a missing `--yes`
+included). `doz agent ls --json` prints the agents you keep (`{"bots": [...]}`); before 0.60.11 the hidden `doz agent ls`
+printed `doz search`'s listing. When an agent running in a started workspace gets new instructions, a new model or a new
+account, the daemon says so as you in that workspace's main room ("mira's instructions changed; they apply from mira's
+next session") — its running session keeps what it started with.
 
 ### Permissions: what agents may do
 
@@ -949,7 +968,7 @@ reach. One list of permissions (`workspace.read`, `agent.start`, `agent.stop`, `
 `bot.manage`, `grant.give`, `spend`, `sudo`), each answered `allow`, `ask` or `never`. A role bundles answers (`manager`,
 `worker`, `member`, `decider`, `admin`, and the presets `cautious-manager` and `trusted-manager`); an agent's role in a
 workspace is the one the workspace's record gives it ("worker (from the workspace)") — nothing is written for it. A grant
-gives a role, or one permission's answer, in exactly one scope. A ceiling — this Mac's, a bot's, a workspace's, and
+gives a role, or one permission's answer, in exactly one scope. A ceiling — this Mac's, an agent's, a workspace's, and
 Dozable's own above them all (another workspace, Dozable's settings, a new account, key or token, the ceilings
 themselves) — is the most an agent may ever get.
 
@@ -961,20 +980,20 @@ doz permissions ceiling (--mac | --in W | --bot B) [PERM=ask|never …] [--clear
 doz why AGENT PERM [--in W] [--room R] [--json]   # the five steps, and what decided (also: doz permissions why)
 doz grant SUBJECT …                               # = doz permissions grant (doz grant give …)
 doz grant ls | why | revoke …                     # = doz permissions show | why | revoke
-doz bot ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions ceiling --bot NAME
+doz agent ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions ceiling --bot NAME
 ```
 
-SUBJECT is an agent of the workspace or a bot by its name, `bot:NAME`, `agent:W/NAME`, or `role:ROLE` (every agent with
+SUBJECT is an agent of the workspace or one you keep by its name, `bot:NAME`, `agent:W/NAME`, or `role:ROLE` (every agent with
 that role in the scope). How an answer is found: (1) any never wins — a ceiling's, or your explicit never in any scope that
-applies; (2) a permission grant, the most specific scope first (room > workspace > everywhere; within one, the agent > its
-bot > a role); (3) the roles in the most specific scope that has any, combined to the more permissive answer; (4) nothing
+applies; (2) a permission grant, the most specific scope first (room > workspace > everywhere; within one, the agent > the
+agent you keep it is > a role); (3) the roles in the most specific scope that has any, combined to the more permissive answer; (4) nothing
 says anything: ask (`sudo` and `isolation.unfenced` fail closed: never; an unknown permission: ask); (5) the strictest
 ceiling caps it (an ask ceiling turns allow into ask). A grant `--until` a date ends then and stays listed "ended DATE".
 Refused: an unknown permission (with the list), the `owner` role (yours, never an agent's), `admin` anywhere but
 `--everywhere`, `chat.decide` (deciders are made in chat, by you only), a role the workspace's record gives (change the
 workspace), two scopes at once, a `--until` in the past. Every change is one line of `<store>/grants/log.jsonl` by `you`
 (and of the workspace's log for a workspace's grant); the everywhere grants and this Mac's ceiling are
-`<store>/grants/grants.json`, a workspace's in its `workspace.json`, a bot's ceiling in `bots.json`.
+`<store>/grants/grants.json`, a workspace's in its `workspace.json`, an agent's ceiling in `bots.json`.
 
 **Permissions constrain agents, never you**: nothing you run is ever checked against them. They are enforced where an agent
 reaches Dozable — the run journal and the work description, through dozchat with its own chat token; `show`'s ENFORCED
@@ -993,10 +1012,10 @@ for, and any folders it works on (usually projects). Work starts only once it is
 ```bash
 doz workspace new [NAME] [--brief TEXT|- | --prompt-file F|-] [--preset blank|remotion-video] [--worker TASK]… [--ref PATH|URL]…
                   [--new-folder] [--folder DIR[:ro|:rw]]… [--room EXISTING | --no-room | --room-name R] [--invite NAME]…
-                  [--from-project] [--adopt AGENT]… [--manager BOT [--manager-isolation fenced|sandbox|unfenced]]
+                  [--from-project] [--adopt AGENT]… [--manager AGENT [--manager-isolation fenced|sandbox|unfenced]]
                   [--worker-isolation fenced|sandbox] [--network locked|standard|open] [--site HOST]… [--dry-run] [--start]
                   [--request-id ID]                # no NAME: the next free workspaceN; the description optional; vm = sandbox
-doz workspace new [NAME] --template ID [--manager BOT] [--folder DIR] [--yes]   # from a workspace template: its files in ~/doz-workspaces/NAME, set up and started
+doz workspace new [NAME] --template ID [--manager AGENT] [--folder DIR] [--yes]   # from a workspace template: its files in ~/doz-workspaces/NAME, set up and started
 doz workspace templates [ID] [--files] [--json]  # the workspace templates doz carries (solo, solo-sandbox, build-review, fix-it, video)
 doz workspace create NAME …                     # an alias of new: the same flags, the same answer
 doz workspace ls [--loose] [--json]             # NAME  STATE  AGENTS  ROOM ("idle · you · manager mira (fenced)"), then the loose agents
@@ -1030,7 +1049,7 @@ doz workspace delete W [--remove-sandboxes [--no-keep-templates]] [--bin-folders
 doz workspace adopt W SANDBOX|@mac/SESSION [--as NAME] [--no-token] [--request-id ID]   # as a worker; its sessions get its chat token
 doz workspace release W AGENT                   # loose again
 doz workspace edit W [--prompt-file F] [--add-ref X]… [--remove-ref X]… [--add-folder DIR[:ro]]… [--remove-folder DIR]… [--make-room]
-                  [--manager BOT [--manager-isolation fenced|vm|unfenced] | --no-manager] [--if-brief SHA256]
+                  [--manager AGENT [--manager-isolation fenced|vm|unfenced] | --no-manager] [--if-brief SHA256]
                   [--keep-agent NAME]… [--no-keep-agent NAME]…   # an agent on this Mac kept running (restarted when it dies), or no longer
 doz workspace edit W --space-file F|- --if-match SHA256   # save over the space file it was made from, only if it is still the one you read; never applied (up applies it)
 doz workspace edit W --addendum TEXT [--run RUN]  # add TEXT to the work description directly — no proposal, no Ask
@@ -1059,7 +1078,8 @@ doz service add NAME --in W|--mac --folder DIR [--port N] [--health http:/PATH|t
                                                  # a port another program or service holds is refused, naming it
 doz service add NAME --in W|--mac --launchd LABEL [--port N]   # a program launchd already runs: shown as managed elsewhere, never started or stopped
 doz service ls [--in W] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
-doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value)
+doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value), where it starts
+doz service logs NAME [-n N] [--follow]          # what it printed: the last lines on its screen; --follow keeps printing what is new
 doz service start|stop NAME                      # a person's start (the restart count starts again) or stop (never a crash: not restarted until started)
 doz service pause NAME --for 10m                 # a deploy window: nothing restarts it meanwhile; after it, started if it is not running
 doz service rm NAME                              # stopped, its tailnet mapping cleared, forgotten
@@ -1083,7 +1103,7 @@ doz schedule rm NAME                             # forgotten
 
 `doc W` (`workspace-doc`) answers for every workspace and starts no daemon: a workspace made with `new` or the dashboard's
 wizard has its document generated from its record (`from: record`, `x-dozable.lifetime: standing`) — its brief, folders (the main
-one marked), agents (a manager or a worker from a bot as `external: {bot}`, an adopted session as `external: {session}`,
+one marked), agents (a manager or a worker from an agent as `external: {bot}`, an adopted session as `external: {session}`,
 an adopted sandbox as `external: {sandbox}`, a worker as an owned agent whose task is its `prompt`), rooms
 (owned, or linked by their full name) and defaults; one made from a space file has the file as its last `up` merged it,
 with what was added or adopted since (`from: space-file`) and its lifetime as written — `runs` when it says none. It never
@@ -1107,7 +1127,7 @@ sha256 (`workspace-up-plan`, at most 256 KiB) and never opens a file. Every prob
 message and a hint; an error exits 2 and nothing is done. `plan` and `up --dry-run` answer in-process with no daemon
 (`factsKnown` false: what only a running daemon knows is "not known") and change nothing. Exit codes: 0 up could run ·
 2 a problem in the file or an external thing missing · 3 chat off or the workspace archived · 4 a workspace of that name
-made without a space file, or a bot live elsewhere · 7 not in this version (an owned service, a preset other than standard
+made without a space file, or an agent live elsewhere · 7 not in this version (an owned service, a preset other than standard
 or bypass, secrets for an owned agent) · 64 usage.
 
 `state W` (`workspace-state`, a workspace made from a space file) lists each agent, chat member, service, sandbox, folder and
@@ -1147,12 +1167,12 @@ one made without a file), `lastAt` (when its log's last line was written; absent
 its `activity` (`working`, `idle`, `blocked` or `error`) while it runs — `working` and `activity` from what the daemon
 already knows, absent when answered with no daemon; the text is unchanged. Exit
 codes: 0 ok · 2 not found · 3 archived, not fully set up, its manager running, or its brief changed since `--if-brief` ·
-4 already exists, already in a workspace, or the bot already runs in another live workspace · 6 the daemon or chat
+4 already exists, already in a workspace, or the agent already runs in another live workspace · 6 the daemon or chat
 unavailable · 64 usage.
 
 **Making one: the dry run.** `--dry-run` shows what `new` would make — a few lines (its brief, folders, room, manager,
 new workers' isolation, network) — every refusal at once ("It cannot be made yet:"), what `doz workspace start` would
-still need once it is made ("Before it can start:", each with its fix: the brief, the room, a folder, the manager's bot),
+still need once it is made ("Before it can start:", each with its fix: the brief, the room, a folder, the manager's agent),
 and the commands that make it: `doz workspace new … --prompt-file - <<'DOZ_BRIEF_…'` with the brief as a heredoc (the
 delimiter never appears in the text; with `--start` also `doz workspace start NAME`). Nothing is written, no room is
 made, the keychain is not read (a locked one shows only at the start) and no daemon is started: with none running, chat
@@ -1209,41 +1229,42 @@ opened it", exit 3). The log names each action in words (`doz workspace log W`);
 log of the workspace the room belongs to among its messages, by time — an entry naming a room only in that room, the rest
 in the main room; never posted (with `--follow`, the first page only; not with `--json`).
 
-**The manager.** `--manager BOT` records one Agent / Bot as the workspace's manager — nothing is posted or started.
+**The manager.** `--manager AGENT` records one agent as the workspace's manager — nothing is posted or started.
 Its isolation is **fenced** on this Mac by default, **vm** (a micro VM named after the workspace) when you say so or the
-bot's default is vm, and **unfenced** only when named with `--manager-isolation unfenced`: it then acts as you, and
-`show`, `ls` and `--json` (`actsAsYou: true`) say so. A bot elsewhere is refused (it runs on its own machine), and so is a
+agent's default is vm, and **unfenced** only when named with `--manager-isolation unfenced`: it then acts as you, and
+`show`, `ls` and `--json` (`actsAsYou: true`) say so. An agent elsewhere is refused (it runs on its own machine), and so is a
 retired one. `edit --manager` replaces it and `--no-manager` removes it, neither while it runs.
 
 `doz workspace start W` runs **the set-up check** first and refuses, listing every gap with its fix, until the brief is
 there, the room exists (with chat on — a manager needs chat), every folder and adopted agent's place is there, and its
-manager's bot is ready: its token held by Dozable and readable, reached by polling (a fenced or VM manager is refused
-for inbox — `doz bot set BOT --deliver poll` — and any manager for webhook), its agent program Claude Code or Codex (on
-this Mac's PATH unless it runs in a VM), and no other session or sandbox of its name. Then the bot is invited to the
+manager's agent is ready: its token held by Dozable and readable, reached by polling (a fenced or VM manager is refused
+for inbox — `doz agent set AGENT --deliver poll` — and any manager for webhook), its program Claude Code or Codex (on
+this Mac's PATH unless it runs in a VM), and no other session or sandbox of its name. Then the agent is invited to the
 main room, the brief (and its references) is posted as **your first message** — once: a start after a stop never posts
 it again — and the manager is started with a first prompt telling it to read its START file (who it is, its room, how
 to use `dozchat`, its skills and instructions, the brief). Its token never appears in an argument, a record, a log or
 `--json`: a fenced or VM manager holds a placeholder the proxy swaps (`CHAT_TOKEN`, and a file named by
 `CHAT_TOKEN_FILE`); an unfenced one reads a 0600 file in a 0700 folder under your temp folder, deleted at stop. For now
-a bot runs in one live workspace at a time: starting a second is refused ("mira already manages launch-video, which is
+an agent runs in one live workspace at a time: starting a second is refused ("mira already manages launch-video, which is
 running…"). `doz workspace manager stop W` ends the manager alone and keeps its conversation; the next start resumes it
 (`doz workspace stop W` stops every agent). With no
-manager, `start` posts the brief and you drive. `doz bot ls` shows what each bot manages ("demo (running)").
+manager, `start` posts the brief and you drive. `doz agent ls` shows what each agent manages ("demo (running)").
 
 **Workers.** A worker is an agent brought up in a started workspace to do one task.
 
 ```bash
 doz worker add W [NAME] --task "…" [--agent claude-code|codex] [--isolation fenced|vm|unfenced] [--sandbox X] [--session S]
-               [--cpus N --memory M] [--from-bot BOT] [--room LABEL]… [--allow-tool T]… [--keep] [--dry-run] [--request-id ID]
+               [--cpus N --memory M] [--from-agent AGENT] [--room LABEL]… [--allow-tool T]… [--keep] [--dry-run] [--request-id ID]
                # --keep: its program on this Mac is restarted when it dies, never when it is quiet (not with --isolation sandbox)
 doz worker ls W [--all] [--json]                # NAME  ROLE  LIFETIME  BOT  PLACE  ISOLATION  CONTROL  NETWORK  STATE  TASK — every agent
 doz worker ls W --health [--json]               # each agent's health, problems first: state, kept, restarts, its conversation, the fix (read-only)
+doz worker answer W NAME trust|bypass|continue  # answer only the question its Claude screen shows (its folder, bypass, its security notes) — never automatic
 doz worker status W NAME [--json]               # one agent's health: state, kept, restarts and last exit, its last line, what was lost, its conversation id and display name, what it waits for and why, the fix — the manager's or the owner's, with the exact command
 doz worker end W NAME [--rm]                    # its session (or its own sandbox) ends; the run's identity leaves chat, a lasting one is kept
 doz worker reset W NAME [--yes]                 # a lasting identity's kept memory cleared (refused while its session runs)
 ```
 
-**Identities and sessions.** Every agent is an identity (who it is: name, role, kind, its participant or bot, its token by
+**Identities and sessions.** Every agent is an identity (who it is: name, role, kind, its participant or the agent you keep it is, its token by
 reference, its memory, who owns it) and, while it runs, a session (its program in a place). `add W NAME` makes a
 **lasting** identity of the workspace (`lifetime: workspace`): `end` ends its session and keeps it — a member of its
 rooms, with its memory, its token revoked — and `add W NAME` again brings it back as itself (its id, its participant with a
@@ -1261,14 +1282,14 @@ role, kind, lifetime, bot, place, memory: {present, files, bytes, path}, token: 
 archived or starting, and without chat ("a worker needs chat — doz chat on"). It joins the main room (and each room named
 with `--room`, by its label) and is started with a first prompt telling it to read its START file: who it is and its task,
 its room, who directs it (the manager when one runs, else you), how to use `dozchat`, its skills (`chat-worker`,
-`chat-room-member`, a bot's own), a bot's instructions, what it can do where it runs, and the task in full; it says in the
+`chat-room-member`, an agent's own), an agent's instructions, what it can do where it runs, and the task in full; it says in the
 room that it is up. Dozable posts nothing there. With no NAME it is the run's — the first free `botN`, a participant that
-polls, gone at its end — and `--from-bot BOT` makes it that bot (its name, token, skills and instructions; `--agent` and
-another NAME are refused). A NAME that is a bot's, a participant's or a live worker's is refused.
+polls, gone at its end — and `--from-agent AGENT` makes it that agent (`--from-bot` is its earlier name) (its name, token, skills and instructions; `--agent` and
+another NAME are refused). A NAME that is an agent's, a participant's or a live worker's is refused.
 
 It runs in the narrowest place unless you say otherwise: **fenced** on this Mac by default, as the session `W-NAME`
 (`--session S` names it); **vm** — a sandbox of its own, `W-NAME`, made with the workspace's main folder, `--cpus` and
-`--memory` — when you say so or the workspace's or the bot's default is vm; **in a sandbox of the workspace** that runs
+`--memory` — when you say so or the workspace's or the agent's default is vm; **in a sandbox of the workspace** that runs
 (`--sandbox X`: an adopted agent's or another worker's, never the manager's; its page port must already be open to it —
 `doz net allow X host:PORT` — and it holds at most four secrets), where it is a participant of its own but shares X:
 workers there can read each other's placeholders; **unfenced** only with `--isolation unfenced` — it then acts as you, and
@@ -1278,14 +1299,14 @@ clipboard. A fenced Claude Code worker may use only `dozchat` without asking; `-
 Code only). Refused together: `--cpus`/`--memory` without vm, `--sandbox` with `--isolation`, `--cpus` or `--session`.
 
 Its token never appears in an argument, a record, a log or `--json`: an anonymous worker's is made by the daemon and held
-only as a launch secret of its place (a bot's stays in its own keychain item); a fenced or VM worker holds a placeholder
+only as a launch secret of its place (an agent's stays in its own keychain item); a fenced or VM worker holds a placeholder
 (`CHAT_TOKEN`, and a file named by `CHAT_TOKEN_FILE`; in a shared sandbox its own pair, `CHAT_TOKEN_<NAME>`, given to its
-session as `CHAT_TOKEN`); an unfenced one reads a 0600 file in a 0700 folder under your temp folder. For now a bot runs in
-one live workspace at a time, as a manager or a worker: `add --from-bot` and `workspace start` refuse the other
-("otto already works in wk, which is running…"). `doz bot ls` says "works in: W".
+session as `CHAT_TOKEN`); an unfenced one reads a 0600 file in a 0700 folder under your temp folder. For now an agent runs in
+one live workspace at a time, as a manager or a worker: `add --from-agent` and `workspace start` refuse the other
+("otto already works in wk, which is running…"). `doz agent ls` says "works in: W".
 
 `end` ends its session — or stops its own sandbox, its disk kept — and, for an anonymous worker, removes it from chat: its
-token is refused from then on and its old messages keep its name. A bot's token is kept and it stays in the room. Its
+token is refused from then on and its old messages keep its name. An agent's token is kept and it stays in the room. Its
 session's record (or its sandbox) is kept unless `--rm`, which also deletes the place of a worker already ended; in a
 shared sandbox only its session ends. Its name is free again. `ls` shows every agent — the manager, the adopted ones and
 the workers (`--all`: the ended ones too) — with what isolates it: fenced `proxy · placeholders · guard`, vm
@@ -1320,11 +1341,11 @@ untouched. Wake brings each back in place: the same sandbox (one shut down boots
 the same conversation on this Mac (a program with none starts fresh; an anonymous unfenced worker gets a new token); the
 manager as `start` brings it, the brief never posted again. Finish stops everything and keeps the rooms writable and every
 token; no worker can be added until `doz workspace run` opens the next run. Archive does finish's steps, makes its rooms read-only as you
-(their history kept) and retires its anonymous workers (their tokens refused from then on); a bot keeps its token and its
+(their history kept) and retires its anonymous workers (their tokens refused from then on); an agent keeps its token and its
 rooms. Restore opens the rooms the archive closed and leaves it finished; retired workers stay ended. Delete is refused
 unless it is finished or archived, and while anything of it runs ("finish it first — doz workspace finish W"); it removes
 the record, brief and log, forgets its sessions' records, releases adopted sandboxes and sessions loose and retires its
-anonymous workers; its rooms stay, archived with their history (the chat server cannot delete a room), and so do its bots,
+anonymous workers; its rooms stay, archived with their history (the chat server cannot delete a room), and so do its agents,
 their tokens, templates and every folder.
 
 **Nothing on disk without its flag.** `--remove-sandboxes` (archive, delete) removes only the sandboxes Dozable made for this
@@ -1337,7 +1358,7 @@ agent reached its target (what did is kept; run it again) · 2 not found · 3 no
 up, busy, still running) or changed since you looked · 5 not confirmed · 6 chat off (archive and restore make their rooms'
 change as you) or the daemon unavailable · 64 usage, or a folder the Bin refuses.
 Exit codes: 0 ok · 2 not found · 3 setting up, finished, starting, a sandbox stopped, or ended already · 4 a name taken,
-or the bot live in another workspace · 6 the daemon or chat unavailable · 64 usage.
+or the agent live in another workspace · 6 the daemon or chat unavailable · 64 usage.
 
 **Adding one: the dry run.** `add … --dry-run` runs the add's own checks and shows what it would do — the worker's name
 (the first free `botN` when none is given), its agent program and account (by name: `mac` is this Mac's own login; an

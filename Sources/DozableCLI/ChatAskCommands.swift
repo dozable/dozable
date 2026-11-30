@@ -60,7 +60,7 @@ struct ChatAskCommand: AsyncParsableCommand {
         discussion: """
             The question is the rest of the line. Options: --option ID=LABEL (or ID=LABEL::DESCRIPTION), once for each; \
             without one the answer is in words. Every ask can be declined, and it expires (24 hours unless --expires) to \
-            decline. Deciders: --decider NAME, once for each (a person, or an Agent / Bot you gave the decider role with \
+            decline. Deciders: --decider NAME, once for each (a person, or an agent you gave the decider role with \
             doz chat set NAME --role decider); none named: the room's people. --questions FILE (or -) holds a JSON array of \
             questions for an ask of several; the question is then its title. --wait waits for the outcome: exit 0 decided, \
             10 declined, 11 expired, 12 withdrawn, 1 refused.
