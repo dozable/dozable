@@ -183,4 +183,14 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertNotNil(StartConsent.keeperRefusal(StartConsent.File(), subject: "@mac/a", argv: ["claude"], workdir: "/tmp", fenced: false,
                                                    command: "doz", effective: eff), "bypass from its settings needs a consent too")
     }
+
+    /// 795 (D-F9): Dozable's own 401 for a locked login keychain is said as that, not "its login has expired" — Claude Code
+    /// prints "Please run /login" beside it.
+    func testALockedKeychainIsNotAnExpiredLogin() {
+        let locked = ClaudeScreenSignals.read("API Error: 401 {\"error\":\"doz could not read this Mac's Claude login (Claude Code-credentials): the login keychain is locked: open Keychain Access and unlock it, or log out and in\"} · Please run /login\n")
+        XCTAssertEqual(locked.accountTrouble, ClaudeLogin.keychainLockedWords)
+        let other = ClaudeScreenSignals.read("API Error: 401 doz could not read this Mac's Claude login (Claude Code-credentials) — doz doctor says why · Please run /login\n")
+        XCTAssertEqual(other.accountTrouble, "this Mac's Claude login could not be read — doz doctor says why")
+        XCTAssertEqual(ClaudeScreenSignals.read("Please run /login\n").accountTrouble, "its login has expired — sign in again on the Mac (claude, then /login)")
+    }
 }

@@ -194,6 +194,8 @@ public final class LoginWatcher: @unchecked Sendable {
     private var _store: ClaudeLoginStore?
     private var _state: State = .unknown
     private var warnedUnreadable = false
+    /// 795 (D-F9): the last read found the login keychain locked (cleared by a read that gets the token).
+    private var lastReadLocked = false
     private var subscribers: [String: any CredentialTarget] = [:]
     private var _reads = 0
     /// 695: the runs made for one expiry — how many, the last one's time, and whether that expiry is done with.
@@ -332,6 +334,7 @@ public final class LoginWatcher: @unchecked Sendable {
         case .token(let t, let store):
             do {                                    // (a block: the same lines as before the file was a store)
                 warnedUnreadable = false
+                lastReadLocked = false
                 if store != beforeStore, store == .file || beforeStore == .file {
                     events.append((nil, "\(account): this Mac's Claude login is read from \(store.label(configDir: configDir))"
                                    + (store == .file ? " (the Keychain's is older or not there — a login made over ssh)" : "")))
@@ -358,8 +361,10 @@ public final class LoginWatcher: @unchecked Sendable {
             if token == nil { _state = .unreadable }
         case .absent:
             token = nil
+            lastReadLocked = false
             _state = .signedOut
         case .locked, .failed:
+            lastReadLocked = r == .locked
             if !warnedUnreadable {
                 events.append((nil, "\(account): could not read \(service) (\(r == .locked ? "the keychain is locked" : "security failed")) — keeping the last token"))
             }
@@ -408,8 +413,10 @@ public final class LoginWatcher: @unchecked Sendable {
                                      + (name.hasPrefix(MacPlace.name + " ") ? "doz run @mac --account ACCOUNT …" : "doz account use \(name) ACCOUNT"))
         case .unreadable, .unknown:
             if token == nil {
+                // 795 (D-F9): a locked login keychain is said as such (what doctor says), never as an expired login.
                 sb.setCredential(b, secret: nil, expiresAt: nil, environment: [:],
-                                 notice: "doz could not read this Mac's Claude login (\(service)) — doz doctor says why")
+                                 notice: lastReadLocked ? "doz could not read this Mac's Claude login (\(service)): " + ClaudeLogin.keychainLockedWords
+                                                        : "doz could not read this Mac's Claude login (\(service)) — doz doctor says why")
             }
         }
     }

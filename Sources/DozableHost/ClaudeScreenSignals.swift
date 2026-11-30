@@ -82,7 +82,11 @@ public enum ClaudeScreenSignals {
             r.loginExpiresInDays = Int(digits)
         }
         // Account trouble: an error on screen, never a switch.
+        // 795 (D-F9): first, what Dozable's own 401 says when it could not read the Mac's login — a locked login keychain is
+        // said as such (Claude Code also prints "please run /login" beside it, which would read as an expired login).
         let troubles: [(String, String)] = [
+            ("the login keychain is locked", ClaudeLogin.keychainLockedWords),
+            ("could not read this mac's claude login", "this Mac's Claude login could not be read — doz doctor says why"),
             ("please run /login", "its login has expired — sign in again on the Mac (claude, then /login)"),
             ("session has expired", "its login has expired — sign in again on the Mac (claude, then /login)"),
             ("session expired.", "its login has expired — sign in again on the Mac (claude, then /login)"),

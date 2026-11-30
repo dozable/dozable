@@ -145,8 +145,14 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
-Not when its command asks for Remote Control (`--remote-control`), which needs that traffic; the same holds for Claude
-Code in a sandbox whose network goes through Dozable.
+Not when its command asks for Remote Control (`--remote-control`), which needs that traffic. Remote Control or not, it is
+also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
+marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
+holds for Claude Code in a sandbox whose network goes through Dozable.
+
+**A locked login keychain is said as such.** When an agent's requests fail because Dozable cannot read this Mac's Claude
+login while the login keychain is locked, its error, its Needs you and its room's notice say "the login keychain is
+locked: open Keychain Access and unlock it, or log out and in" — not that its login has expired.
 
 Your own temporary folder, `/tmp`, `~/Library/Caches` and `~/Library/Developer` are not writable from inside — the
 exceptions are the few folders Apple's build tools insist on making in your temporary folder whatever they are told

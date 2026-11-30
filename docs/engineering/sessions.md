@@ -445,8 +445,12 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   Unix socket a fence may listen on (chat.md, "A fenced session is found by the session Dozable holds"). A fenced Claude
   Code (`AgentHousekeeping.isClaude`) is started with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (Dozable's own value,
   set after the allowlist — the daemon's `CLAUDE_CODE_*` are still never carried and `-e` still refuses the name) unless
-  its argv asks for `--remote-control`, which Claude Code turns off with that switch; a proxied sandbox's Claude Code
-  session the same (`Sandbox.openSession`). `AgentHousekeepingTests`. `private` (default; flag `--agent-config` >
+  its argv asks for `--remote-control`, which Claude Code turns off with that switch; and (795) ALWAYS with
+  `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` — the first switch does not cover the official plugin
+  marketplace's registration, which a fresh agent folder does by cloning it from github.com (Claude Code's env-vars page
+  says so); it leaves Remote Control on. Applied in `MacSessions.open`, so every fenced open and reopen (`sessions
+  restart`, the keeper, a login) gets both; a proxied sandbox's Claude Code session the same (`Sandbox.openSession`).
+  `AgentHousekeepingTests`. `private` (default; flag `--agent-config` >
   `recipes.V.P.mac_config` > `mac.agent_config` > the recipe's `default`): `CLAUDE_CONFIG_DIR=<session>/agent`, re-seeded
   at EVERY open through `MacFenceHostFS` — cleared but its transcripts (`projects/<folder>/*.jsonl`, regular files),
   the person's instructions/skills/agents/commands/output styles as LINKS (daemon-owned: the profile write-, rename- and

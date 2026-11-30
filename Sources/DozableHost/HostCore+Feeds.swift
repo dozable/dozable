@@ -467,12 +467,16 @@ enum FeedNetworkWatch {
         let host = String(r.host.prefix(120))
         var why = r.credential.map { $0.hasPrefix("unavailable: ") ? String($0.dropFirst("unavailable: ".count)) : $0 } ?? ""
         why = String(why.split(whereSeparator: \.isNewline).first ?? "").prefix(600).description
-        let text = "\(agent)'s login for \(host) needs signing in again" + (why.isEmpty ? "." : ": \(why)")
+        // 795 (D-F9): a locked login keychain is no login to sign in again — said as what it is (the 401's own words).
+        let locked = why.contains(ClaudeLogin.keychainLockedWords)
+        let text = locked ? "\(agent) cannot use this Mac's login for \(host): " + ClaudeLogin.keychainLockedWords
+                          : "\(agent)'s login for \(host) needs signing in again" + (why.isEmpty ? "." : ": \(why)")
+        let title = locked ? "\(agent): the login keychain is locked" : "\(agent)'s login needs signing in again"
         return ChatNotice(kind: "account.expired", severity: "warning", subject: ChatNoticeSubject(type: "identity", name: agent),
                           source: ChatNoticeSource(name: "this Mac", log: "accounts"), text: text,
                           action: ChatNoticeAction(label: "Check", command: "doz", args: ["account", "ls"]),
                           dedupe: "account.unavailable:\(agent):\(host)",
-                          title: String("\(agent)'s login needs signing in again".prefix(ChatNotice.maximumTitle)))
+                          title: String(title.prefix(ChatNotice.maximumTitle)))
     }
 }
 

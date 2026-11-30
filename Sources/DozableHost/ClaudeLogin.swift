@@ -231,6 +231,9 @@ public struct ClaudeLoginToken: Sendable, Equatable {
 /// family (the reason a copied `.credentials.json` was rejected in an earlier project).
 public enum ClaudeLogin {
     public static let baseService = "Claude Code-credentials"
+    /// 795 (D-F9): what is said when the login could not be read because the login keychain is locked (the read's `locked`,
+    /// which doctor reports too) — in the agent's 401 and its Needs you, never "its login has expired".
+    public static let keychainLockedWords = "the login keychain is locked: open Keychain Access and unlock it, or log out and in"
     /// Where Claude Code keeps a Console API key (not a subscription): never read by doz.
     public static let apiKeyService = "Claude Code"
     /// The legacy `CredentialRow.source` of `key set --claude-login`.
