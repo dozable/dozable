@@ -84,7 +84,7 @@ public enum ChatCommandLine {
         let f: Flags
         do {
             f = try parse(args, values: ["config", "bind", "data-dir", "secrets-file", "line-port", "page-port", "claude-sessions",
-                                          "token-hashes", "owner-socket", "webhooks-fd", "control-fd", "daemon-socket"], bools: ["supervised"])
+                                          "token-hashes", "owner-socket", "webhooks-fd", "control-fd", "daemon-socket", "held-sessions"], bools: ["supervised"])
         } catch { return bad("\(error) (doz chat serve -h lists the settings)") }
         guard let config = f.values["config"], !config.isEmpty else { return bad("--config FILE is required") }
         var o = ChatServeOptions(configPath: absolute(config), release: release)
@@ -114,6 +114,13 @@ public enum ChatCommandLine {
             guard o.supervised, o.tokenHashesFile != nil else { return bad("--daemon-socket is the daemon's: only with --supervised and --token-hashes") }
             guard v.hasPrefix("/") else { return bad("--daemon-socket: an absolute path") }
             o.relay = ChatDaemonRelay.relay(socket: v)
+        }
+        // 794: the daemon's file of the Claude Code sessions it holds in a fence (inbox delivery and presence) — the daemon's
+        // flag only.
+        if let v = f.values["held-sessions"] {
+            guard o.supervised, o.tokenHashesFile != nil else { return bad("--held-sessions is the daemon's: only with --supervised and --token-hashes") }
+            guard v.hasPrefix("/") else { return bad("--held-sessions: an absolute path") }
+            o.heldSessions = v
         }
         for flag in ["line-port", "page-port"] {
             guard let v = f.values[flag] else { continue }

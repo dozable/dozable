@@ -2402,8 +2402,10 @@ public actor Sandbox {
         // 651: a program started right after a wake gets the guest fixes and this build's deckhold — the wake's
         // background steps finish first.
         await afterWakeSettled()
-        let (env, cwd, runAs) = Self.sessionContext(imageSpec: spec.imageSpec, environment: guestEnvironment(environment, placeholders: true),
+        var (env, cwd, runAs) = Self.sessionContext(imageSpec: spec.imageSpec, environment: guestEnvironment(environment, placeholders: true),
                                                     workingDirectory: workingDirectory, user: user)
+        // 794: in a proxied sandbox, Claude Code's own background traffic is switched off at its source (`AgentHousekeeping`).
+        if spec.isProxied { env = AgentHousekeeping.quiet(env, argv: argv) }
         guard phase == .running else { throw SandboxError.notRunning(phase) }
         let r = try await execInContainer(GuestCommand.serve(name: name, size: size, argv: argv, scrollbackBytes: scrollbackBytes),
                                           environment: env, workingDirectory: cwd, privileged: false, timeout: 30, user: runAs)

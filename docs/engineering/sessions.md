@@ -440,7 +440,13 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   argv[0], or past a leading `env NAME=VALUE …` (713; any `env` option → not recognised), and EVERY place that asks
   which program a session runs asks there (the plan, the login, the facts prompt, a restart's resume, the capabilities,
   the default name). Every fenced session gets `CLAUDE_CODE_TMPDIR` = its `tmp/` whatever its program (a script may
-  start claude; without it Claude Code exits at start on `/tmp/claude-<uid>`). `private` (default; flag `--agent-config` >
+  start claude; without it Claude Code exits at start on `/tmp/claude-<uid>`), and (794) `XDG_RUNTIME_DIR` = its short
+  runtime folder (`MacFence.runtime`, `<user temp>/dc-<8 hex>`), where Claude Code makes its messaging socket — the one
+  Unix socket a fence may listen on (chat.md, "A fenced session is found by the session Dozable holds"). A fenced Claude
+  Code (`AgentHousekeeping.isClaude`) is started with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (Dozable's own value,
+  set after the allowlist — the daemon's `CLAUDE_CODE_*` are still never carried and `-e` still refuses the name) unless
+  its argv asks for `--remote-control`, which Claude Code turns off with that switch; a proxied sandbox's Claude Code
+  session the same (`Sandbox.openSession`). `AgentHousekeepingTests`. `private` (default; flag `--agent-config` >
   `recipes.V.P.mac_config` > `mac.agent_config` > the recipe's `default`): `CLAUDE_CONFIG_DIR=<session>/agent`, re-seeded
   at EVERY open through `MacFenceHostFS` — cleared but its transcripts (`projects/<folder>/*.jsonl`, regular files),
   the person's instructions/skills/agents/commands/output styles as LINKS (daemon-owned: the profile write-, rename- and

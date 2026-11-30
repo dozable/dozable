@@ -162,8 +162,17 @@ To find the session, the chat server reads your `~/.claude/sessions` (Claude Cod
 and writes to the one session it delivers to; `doz chat status` and `doz doctor` say so while any participant is reached
 this way. A message for a session that is not running is marked failed ("no running Claude session with that name").
 
-**This reaches Claude Code sessions run on this Mac without a fence.** A fenced session keeps its Claude Code records
-inside its own folder, out of the chat server's sight: a fenced session polls with `dozchat` instead (above).
+**A fenced session Dozable holds is found by that session.** A fenced Claude Code keeps its records inside its own
+folder, under a name of its own. When the participant's inbox names a fenced session on this Mac (`--session S`, or a
+manager Dozable starts), the chat server is told which process runs it and reads only that session's record, writes
+only to a socket in that session's own runtime folder, and checks the socket belongs to that very process. Presence
+("In this room") reads the same record. A fenced session you started yourself that is not named this way is not
+reached by inbox.
+
+**A Claude Code manager is reached by inbox.** A Claude Code session never polls by itself, so a workspace's or a
+group's manager that is a Claude Code agent on this Mac, fenced or not, is reached by inbox in the session it is
+started in: `doz workspace start` and `doz group start` set it (and say so) when its agent was on `poll`.
+`doz agent set NAME --deliver poll` turns it back until the next start. A manager in a sandbox still polls.
 
 The session answers with `dozchat`, which doz puts on your PATH: `dozchat send room1 --re MSG_ID "…"`, as the message it
 was handed says. It needs its token in its environment when it is started — never on a command line:

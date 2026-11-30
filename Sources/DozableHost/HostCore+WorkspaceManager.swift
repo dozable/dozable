@@ -338,9 +338,10 @@ extension HostCore {
             return WorkspaceStarted(name: n, kickedOff: kickedOff, manager: bot, isolation: iso.rawValue, session: place, alreadyRunning: true,
                                     notes: notes, workspace: await startDone(n, rec))
         }
-        // 4–5. Its token and its session.
+        // 4–5. Its token and its session — a Claude Code manager reached by inbox in it first (794).
         let launched: (fingerprint: String, notes: [String])
         do {
+            notes += try await managerInbox(bot, isolation: iso, place: place, workspace: n)
             launched = try await workspaceLaunchManager(rec, bot: bot, isolation: iso, place: place, restart: info.exists)
         } catch {
             let e = HostError.from(error)
@@ -361,8 +362,8 @@ extension HostCore {
         // 7. The kick-off. A manager reached by inbox: once its Claude Code has recorded itself (bounded), so the brief is
         // handed to it, not failed.
         if kickoffDue {
-            if iso == .unfenced, let b = try? bots.read().bot(bot), b.deliver == "inbox",
-               !(await managerSessionRecorded(place)) {
+            if iso != .vm, let b = try? bots.read().bot(bot), b.deliver == "inbox",
+               !(iso == .fenced ? await managerHeldSessionRecorded(place) : await managerSessionRecorded(place)) {
                 notes.append("\(bot)'s Claude Code had not recorded its session yet — the brief may be marked not delivered to it (it is in its START)")
             }
             do { try await kickOff() } catch {
@@ -401,7 +402,7 @@ extension HostCore {
         let start = startText.map { Data($0.utf8) } ?? Data(ManagerKickoff.startText(bot: bot, workspace: rec.name, room: rec.mainRoom?.chatRoom ?? rec.name, isolation: iso,
                                                   skills: b.skills, instructions: instructions,
                                                   brief: WorkDescription.goal(brief: workspaceBriefText(rec) ?? "", addenda: rec.addenda),
-                                                  refs: rec.brief.refs, inbox: iso == .unfenced && b.deliver == "inbox",
+                                                  refs: rec.brief.refs, inbox: iso != .vm && b.deliver == "inbox",
                                                   skillFiles: AgentSkillFiles.paths(AgentSkillFiles.manager, isolation: iso)).utf8)
         var notes: [String] = []
         let fingerprint: String
@@ -796,6 +797,65 @@ extension HostCore {
             return ["\(b.name)'s inbox now names the session \(place)"]
         } catch {
             return ["\(b.name)'s inbox still names \(b.session ?? "another session"): \(HostError.from(error).message)"]
+        }
+    }
+
+    // MARK: 794 (B1) — a Claude Code manager reads its room by inbox
+
+    /// A Claude Code manager Dozable starts on this Mac — a workspace's or a group's, fenced or not — is reached by INBOX,
+    /// bound to the session it starts. Why: a Claude Code session never polls by itself (it acts on what it is handed; a
+    /// "collect with dozchat receive" in its START is read once), so one left on `poll` never reads its room. One on `poll`
+    /// is moved to `inbox` naming `place` (its token, rooms and history kept; said, and logged in the workspace's or the
+    /// group's log); one on `inbox` naming another session is pointed at `place`. Left alone: a webhook bot (the set-up check
+    /// says it), another program (no inbox there), a manager in a Sandbox (Claude Code's records are inside the VM — it
+    /// stays on `poll`). Refused: a fenced session whose runtime folder is too deep for Claude Code's socket path
+    /// (`MacFence.claudeSocketFits`; this Mac's temporary folder is short, so only in theory) — it would never be reached.
+    func managerInbox(_ bot: String, isolation iso: ManagerIsolation, place: String, workspace w: String? = nil, group g: String? = nil) async throws -> [String] {
+        // The test's stub agent stands in for the program and polls (`dozchat listen`): never moved under it.
+        guard iso != .vm, !TestSafety.stubAgent(), let b = try bots.read().bot(bot), b.kind == "claude-session", let chat = botChat,
+              b.deliver == "poll" || (b.deliver == "inbox" && b.session != place) else { return [] }
+        if iso == .fenced, !buildFlavor.isHelper, let places = try? mac.fencePlaces(),
+           !MacFence.claudeSocketFits(runtime: MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: MacFence.sessionFolder(places, session: place))) {
+            throw HostError(.invalid, "\(bot) is a Claude Code session: it reads its room only by inbox, and fenced its messaging socket's path "
+                            + "would be longer than Claude Code allows (103 bytes) under this Mac's temporary folder — run it with No fence")
+        }
+        let was = b.deliver
+        await botGate.lock("bots")
+        defer { botGate.unlock("bots") }
+        do {
+            try await chat.set(b.name, deliver: "inbox", entry: nil, session: place)
+            var file = try bots.read()
+            if let i = file.index(b.name) { file.bots[i].deliver = "inbox"; file.bots[i].session = place; try bots.write(file) }
+        } catch {
+            throw HostError(HostError.from(error).code, "\(bot) reads its room only by inbox, and its delivery could not be set: \(HostError.from(error).message)")
+        }
+        let why = was == "poll" ? "a Claude Code session never polls: it is now reached by inbox in its session \(place)"
+                                : "its inbox now names the session \(place)"
+        if let w { try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "manager-inbox", agent: bot, place: "mac:" + place, reason: why)) }
+        if let g { try? groups.append(g, GroupLogEntry(by: "doz", action: "manager-inbox", agent: bot, reason: why)) }
+        note(nil, "agent \(bot): \(why)")
+        await bindInboxes(session: place)
+        return ["\(bot): \(why) (doz agent set \(bot) --deliver poll undoes it until the next start)"]
+    }
+
+    /// 794: a FENCED manager's Claude Code has recorded itself in its own folder with a messaging socket (bounded) — the
+    /// chat server then hands it the brief. The record by the pid this daemon holds, never by a name.
+    func managerHeldSessionRecorded(_ place: String, timeout: Duration = .seconds(20)) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while true {
+            // No fenced Claude Code session of that name on this Mac (a launcher that is not this daemon's, the test's stub
+            // agent): nothing to wait for.
+            guard let rec = mac.records().sessions[place], rec.fence != nil, MacPlace.isClaude(rec.argv) else { return true }
+            await writeHeldInboxes()
+            if let f = mac.records().sessions[place]?.fence, case .info(let line) = await mac.state(place),
+               let pid = SessionInfo.parseList(line).first?.pid,
+               let d = try? MacFenceHostFS.readRegular(f.sessionFolder + "/agent/sessions/\(pid).json", maximum: 64 << 10),
+               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let sock = o["messagingSocketPath"] as? String, !sock.isEmpty {
+                return true
+            }
+            if clock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(250))
         }
     }
 

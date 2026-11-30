@@ -195,6 +195,55 @@ final class AgentRelayTests: XCTestCase {
         XCTAssertEqual(rec.addenda.first?.by, "mira")
     }
 
+    /// 794 B4: the group manager reads each member's journal with its own token (G4) — made as `--as G/NAME`, decided by the
+    /// gate with the seat's role; a workspace that is not a member, a write, or anyone else keeps the refusal.
+    func testTheGroupManagerReadsItsMembersJournalsOnly() async throws {
+        try makeWorkspace()
+        try WorkspaceStore(store: store).create(record("other", agents: []), brief: Data(), log: [WorkspaceLogEntry(action: "created")])
+        var g = GroupRecord(name: "studio", manager: GroupManager(bot: "conductor", isolation: "fenced"))
+        g.members = [GroupMember(workspace: "demo")]
+        try GroupStore(store: store).write(g)
+        // Pure: the seat's routes only, a named member only.
+        let groups = [g]
+        XCTAssertTrue(try AgentRelay.groupSeat(participant: "conductor", route: "journal", workspace: "demo", groups: groups)! == ("studio", "demo"))
+        XCTAssertTrue(try AgentRelay.groupSeat(participant: "conductor", route: "journal-wait", workspace: "demo", groups: groups)! == ("studio", "demo"))
+        XCTAssertNil(try AgentRelay.groupSeat(participant: "conductor", route: "journal-add", workspace: "demo", groups: groups), "never a write")
+        XCTAssertNil(try AgentRelay.groupSeat(participant: "conductor", route: "propose", workspace: "demo", groups: groups))
+        XCTAssertNil(try AgentRelay.groupSeat(participant: "stranger", route: "journal", workspace: "demo", groups: groups))
+        XCTAssertThrowsError(try AgentRelay.groupSeat(participant: "conductor", route: "journal", workspace: "other", groups: groups)) {
+            XCTAssertEqual(HostError.from($0).code, .notPermitted)
+            XCTAssertTrue(HostError.from($0).message.contains("demo"), HostError.from($0).message)
+        }
+        XCTAssertThrowsError(try AgentRelay.groupSeat(participant: "conductor", route: "journal", workspace: nil, groups: groups)) {
+            XCTAssertEqual(HostError.from($0).code, .invalidValue, "name the member")
+        }
+        let r = try AgentRelay.request(AgentRelayRequest(participant: "conductor", route: "journal"), workspace: "demo", name: "conductor", body: nil, home: "studio")
+        XCTAssertEqual(r.actAs, "studio/conductor"); XCTAssertEqual(r.workspaceRequest?.name, "demo")
+        // The daemon end to end.
+        let c = HostCore(store: store, readOnly: false, version: "test")
+        func call(_ who: String, _ route: String, _ query: [String: String]? = nil, body: [String: JSONValue]? = nil) async -> AgentRelayAnswer {
+            await c.agentRelay(AgentRelayRequest(participant: who, route: route, query: query, body: body.map { .object($0) }))
+        }
+        var a = await call("conductor", "journal", ["workspace": "demo"])
+        XCTAssertTrue(a.ok, a.error?.message ?? "")
+        XCTAssertEqual(try a.result?.decode(WorkspaceJournal.self).entries.count, 0)
+        a = await call("conductor", "journal-wait", ["workspace": "demo", "kind": "outcome", "timeout": "0"])
+        XCTAssertEqual(a.error?.code, "timed-out", "a wait is a read too")
+        a = await call("conductor", "journal", ["workspace": "other"])
+        XCTAssertEqual(a.error?.code, "not-permitted", "not a member")
+        a = await call("conductor", "journal")
+        XCTAssertEqual(a.httpStatus, 422, "the member named")
+        a = await call("conductor", "journal-add", body: ["kind": .string("note"), "text": .string("hi"), "workspace": .string("demo")])
+        XCTAssertEqual(a.error?.code, "not-permitted", "the seat reads; it never writes the journal")
+        a = await call("stranger", "journal", ["workspace": "demo"])
+        XCTAssertEqual(a.error?.code, "not-permitted")
+        // A seat taken away (no longer a member): refused again.
+        g.members = []
+        try GroupStore(store: store).write(g)
+        a = await call("conductor", "journal", ["workspace": "demo"])
+        XCTAssertEqual(a.error?.code, "not-permitted")
+    }
+
     // MARK: the opening message, CHAT_URL
 
     func testEveryRunOpensWithTheBriefThenTheLessonsThenItsGoal() {

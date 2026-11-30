@@ -445,6 +445,9 @@ public actor MacSessions {
             // sandbox-exec between the holder (unfenced: its socket is in the closed socket folder) and the program.
             env["HOME"] = f.places.home
             MacFenceEnvironment.add(&env, fence: f, proxyPassword: proxy?.password, ca: proxy?.ca ?? false)
+            // 794: a fenced Claude Code's own background traffic (reports, flags, plugin fetches) is switched off at its
+            // source, unless it asks for Remote Control (`AgentHousekeeping`).
+            env = AgentHousekeeping.quiet(env, argv: argv)
             let profile = MacFenceProfile.render(f)
             let state = fenceState(name)
             try MacFenceHostFS.ensureDirectory(state)
@@ -624,6 +627,7 @@ public actor MacSessions {
         // A fenced one: its own folder (by the host's file rules — the program could write there) and its state.
         if let f = records().sessions[s]?.fence {
             try? MacFenceHostFS.remove(f.sessionFolder)
+            if let places = try? fencePlaces() { try? MacFenceHostFS.remove(MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: f.sessionFolder)) }
             try? MacFenceHostFS.remove(fenceState(s))
         }
         record(s, nil)

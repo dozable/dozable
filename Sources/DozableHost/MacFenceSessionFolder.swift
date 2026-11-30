@@ -105,6 +105,11 @@ public enum MacFenceSessionFolder {
             try MacFenceHostFS.ensureDirectory(d)
         }
         out.notes += try MacFenceHostFS.clearContents(f.tmp)
+        // 794: its runtime folder (XDG_RUNTIME_DIR, Claude Code's inbox socket): made 0700, emptied at each open.
+        if let k = MacFenceHostFS.kind(f.runtime), k != S_IFDIR { try MacFenceHostFS.remove(f.runtime) }
+        try MacFenceHostFS.ensureDirectory(f.runtime)
+        chmod(f.runtime, 0o700)
+        out.notes += try MacFenceHostFS.clearContents(f.runtime)
         if f.grants.widens(previous) {
             out.notes += try MacFenceHostFS.clearContents(f.cache)
             out.notes += try MacFenceHostFS.clearContents(f.derived)

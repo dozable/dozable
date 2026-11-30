@@ -141,6 +141,26 @@ public enum AgentRelay {
         throw HostError(.invalidValue, "\(participant) is an agent of several workspaces (\(found.map(\.0).sorted().joined(separator: ", "))) — name the workspace with dozchat … --in W")
     }
 
+    /// The routes a group manager's seat takes through the relay: reading a member's journal (792/793 G4) — nothing else.
+    public static let groupSeatRoutes: Set<String> = ["journal", "journal-wait"]
+
+    /// 794 (B4): a participant that is no workspace's identity, but the group manager of a group with member `workspace`,
+    /// reads that member's journal with its seat — the request is made as `--as G/NAME` (the gate decides with the seat's
+    /// `group-manager` role). nil: not a group manager, or not a route of the seat (the identity's refusal stands). A
+    /// workspace not named, or one that is no member of its group, is refused here, naming the members.
+    public static func groupSeat(participant: String, route: String, workspace: String?, groups: [GroupRecord]) throws -> (group: String, workspace: String)? {
+        guard groupSeatRoutes.contains(route), let g = groups.first(where: { $0.manager?.bot == participant }) else { return nil }
+        let members = g.memberNames.sorted()
+        let list = members.isEmpty ? "it has none yet" : members.joined(separator: ", ")
+        guard let w = workspace else {
+            throw HostError(.invalidValue, "\(participant) is the group manager of \(g.name): name the member whose journal to read with dozchat journal … --in W (its members: \(list))")
+        }
+        guard members.contains(w) else {
+            throw HostError(.notPermitted, "\(participant) is the group manager of \(g.name): it reads the journal of its members only (\(list)) — \(w) is not one")
+        }
+        return (g.name, w)
+    }
+
     /// The workspace the call names (its query's or body's `workspace`), checked; nil: none named.
     static func namedWorkspace(_ r: AgentRelayRequest, _ body: AgentRelayBody?) throws -> String? {
         guard let w = r.query?["workspace"] ?? body?.workspace, !w.isEmpty else { return nil }
@@ -165,7 +185,8 @@ public enum AgentRelay {
 
     /// The operation the call is, made as the identity would make it with `--as W/NAME` — the request the gate decides and the
     /// daemon serves. `attach` here are the paths as the agent's place sees them (mapped by the daemon before this).
-    public static func request(_ r: AgentRelayRequest, workspace w: String, name: String, body: AgentRelayBody?) throws -> HostRequest {
+    /// `home`: who the request is made as (`--as HOME/NAME`) when it is not `w` — a group manager's seat (`G`).
+    public static func request(_ r: AgentRelayRequest, workspace w: String, name: String, body: AgentRelayBody?, home: String? = nil) throws -> HostRequest {
         var wr = WorkspaceRequest(name: w)
         let op: HostOp
         let q = r.query ?? [:]
@@ -245,7 +266,7 @@ public enum AgentRelay {
         }
         var out = HostRequest(op)
         out.workspaceRequest = wr
-        out.actAs = w + "/" + name
+        out.actAs = (home ?? w) + "/" + name
         return out
     }
 

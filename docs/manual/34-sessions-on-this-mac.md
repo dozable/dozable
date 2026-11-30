@@ -138,6 +138,16 @@ Each fenced session has a folder of its own, `~/Library/Application Support/Doza
   taken from yours; nothing else of your git config), the certificate the proxy uses, its shell's start-up file.
 - **`ssh/known_hosts`** — a copy of yours, made again at every start; host keys it learns stay here.
 
+It also has a short **runtime folder** of its own in your temporary folder (`dc-…`, its `XDG_RUNTIME_DIR`), emptied at
+every start and removed when the session is forgotten. Claude Code makes its messaging socket there, and that one
+folder is the only place a fenced program may listen on a socket of its own: it is how a room's messages reach a fenced
+Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
+
+**A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
+Not when its command asks for Remote Control (`--remote-control`), which needs that traffic; the same holds for Claude
+Code in a sandbox whose network goes through Dozable.
+
 Your own temporary folder, `/tmp`, `~/Library/Caches` and `~/Library/Developer` are not writable from inside — the
 exceptions are the few folders Apple's build tools insist on making in your temporary folder whatever they are told
 (`swift build` and `xcodebuild` fail without them).

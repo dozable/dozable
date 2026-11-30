@@ -18,7 +18,24 @@ extension HostCore {
             }
             var body = try AgentRelay.body(a)
             let named = try AgentRelay.namedWorkspace(a, body)
-            let (w, name) = try AgentRelay.identity(participant: a.participant, workspace: named, records: workspaces.records())
+            let w: String, name: String
+            do {
+                (w, name) = try AgentRelay.identity(participant: a.participant, workspace: named, records: workspaces.records())
+            } catch let refusal as HostError where refusal.code == .notPermitted {
+                // 794 (B4): a group manager reads its members' journals with its seat — made as `--as G/NAME`, decided by
+                // the ONE gate with the seat's role. Anyone else keeps the identity's refusal.
+                guard let seat = try AgentRelay.groupSeat(participant: a.participant, route: a.route, workspace: named, groups: groups.records()) else {
+                    throw refusal
+                }
+                let inner = try AgentRelay.request(a, workspace: seat.workspace, name: a.participant, body: body, home: seat.group)
+                if case .refused(let e, let d) = PermissionGate.check(inner, caller: .agent(workspace: seat.group, name: a.participant),
+                                                                     reader: { GrantFactsReader(store: self.store) }) {
+                    return .failure(e, permission: d?.perm)
+                }
+                note(nil, "workspace \(seat.workspace): \(a.participant) (the group manager of \(seat.group)) — \(a.route) through chat")
+                if a.route == "journal-wait" { return try await relayWait(inner, seconds: try AgentRelay.waitSeconds(a)) }
+                return Self.relayAnswer(await handle(inner))
+            }
             // Evidence: the paths as the agent's place sees them, as this Mac's.
             if a.route == "journal-add", (body?.attach ?? []) + (body?.attachRef ?? []) != [] {
                 guard let agent = try workspaces.read(w)?.agents.first(where: { $0.name == name && $0.endedAt == nil }) else {

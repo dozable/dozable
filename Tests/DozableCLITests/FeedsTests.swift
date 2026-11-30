@@ -138,6 +138,49 @@ final class FeedNetworkWatchTests: XCTestCase {
         var open = denied; open.open = true
         XCTAssertNil(FeedNetworkWatch.reason(open))
     }
+
+    /// 794 C: a Claude Code agent's own reporting hosts never reach the room (exact names, for that program only); any other
+    /// refusal — GitHub included — is counted as before.
+    func testOnlyTheProgramsOwnHousekeepingHostsAreKeptOutOfTheRoom() {
+        func refused(_ h: String) -> ConnectionRecord { ConnectionRecord(kind: .connect, host: h, port: 443, verdict: .denied, rule: "default deny") }
+        let claude = AgentHousekeeping.claudeCode
+        XCTAssertTrue(FeedNetworkWatch.isHousekeeping(refused("http-intake.logs.us5.datadoghq.com"), program: claude))
+        XCTAssertTrue(FeedNetworkWatch.isHousekeeping(refused("HTTP-INTAKE.logs.us5.datadoghq.com."), program: claude))
+        XCTAssertTrue(FeedNetworkWatch.isHousekeeping(refused("browser-intake-us5-datadoghq.com"), program: claude))
+        XCTAssertTrue(FeedNetworkWatch.isHousekeeping(refused("statsig.anthropic.com"), program: claude))
+        for other in ["github.com", "raw.githubusercontent.com", "evil.datadoghq.com", "datadoghq.com", "example.org", "api.anthropic.com",
+                      "http-intake.logs.us5.datadoghq.com.example.org"] {
+            XCTAssertFalse(FeedNetworkWatch.isHousekeeping(refused(other), program: claude), other)
+        }
+        // Another program, or one not known: nothing is hidden.
+        XCTAssertFalse(FeedNetworkWatch.isHousekeeping(refused("http-intake.logs.us5.datadoghq.com"), program: nil))
+        XCTAssertFalse(FeedNetworkWatch.isHousekeeping(refused("http-intake.logs.us5.datadoghq.com"), program: "codex"))
+    }
+}
+
+/// 794 C: the switch that stops a Claude Code agent's own background traffic at its source.
+final class AgentHousekeepingTests: XCTestCase {
+    func testAClaudeCodeAgentIsQuietUnlessItAsksForRemoteControl() {
+        let v = AgentHousekeeping.quietVariable
+        XCTAssertEqual(v, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+        XCTAssertEqual(AgentHousekeeping.quiet(["A": "1"], argv: ["claude", "--model", "x"])[v], "1")
+        XCTAssertEqual(AgentHousekeeping.quiet([:], argv: ["/Users/x/.local/bin/claude"])[v], "1")
+        XCTAssertEqual(AgentHousekeeping.quiet([:], argv: ["env", "A=1", "claude"])[v], "1")
+        // Remote Control needs Claude Code's nonessential traffic: left alone.
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["claude", "--remote-control"])[v])
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["claude", "--remote-control=phone"])[v])
+        // Another program: untouched; a value already there: kept.
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["codex"])[v])
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["/bin/zsh", "-l"])[v])
+        XCTAssertEqual(AgentHousekeeping.quiet([v: "0"], argv: ["claude"])[v], "0")
+        XCTAssertEqual(AgentHousekeeping.quiet(["A": "1"], argv: ["codex"]), ["A": "1"])
+    }
+
+    /// It is Dozable's own value, set after the allowlist: a person still cannot pass any CLAUDE_CODE_* with -e.
+    func testThePersonStillCannotPassItWithE() {
+        XCTAssertNotNil(MacSessionsEnvironment.refusal(AgentHousekeeping.quietVariable))
+        XCTAssertThrowsError(try MacSessionsEnvironment.build(host: [:], path: "/usr/bin", extra: [AgentHousekeeping.quietVariable: "1"]))
+    }
 }
 
 /// The acceptance row P20.13 points here: "FeedSessionDelivery: template only, idle and no unsent input, atomic, one per

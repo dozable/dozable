@@ -51,7 +51,9 @@ final class MacFenceNetworkTests: XCTestCase {
 
     func testTheProfilesNetworkRules() throws {
         var f = try w.fence()
-        XCTAssertFalse(MacFenceProfile.render(f).contains("network-"), "no proxy: no network at all")
+        let sockRule = "(allow network-bind network-inbound (local unix-socket (subpath \"\(f.claudeSockets)\")))"
+        XCTAssertEqual(MacFenceProfile.render(f).split(separator: "\n").filter { $0.contains("network-") }.map(String.init), [sockRule],
+                       "no proxy: no network at all — only its own Claude Code inbox socket (794)")
         f.proxyPort = 41234
         f.localPorts = [3000, 8765]
         let p = MacFenceProfile.render(f)
@@ -62,7 +64,8 @@ final class MacFenceNetworkTests: XCTestCase {
             "(allow network-outbound (remote tcp \"localhost:3000\"))",
             "(allow network-bind network-inbound (local tcp \"localhost:8765\"))",
             "(allow network-outbound (remote tcp \"localhost:8765\"))",
-        ], "the proxy's port and its own ports — nothing else (no DNS, no other bind)")
+            sockRule,
+        ], "the proxy's port and its own ports — nothing else (no DNS, no other bind but its inbox socket)")
         XCTAssertTrue(p.contains("com.apple.trustd"))
         f.trust = false
         let locked = MacFenceProfile.render(f)

@@ -32,6 +32,8 @@ public struct ChatPaths: Sendable, Equatable {
     public var serverLog: String { path("server.log") }
     public var supervisor: String { path("supervisor.json") }
     public var data: String { path("data") }
+    /// 794: the Claude Code sessions the daemon holds in a fence, for inbox delivery (`ChatHeldSessions`; the daemon's).
+    public var held: String { path("held-sessions.json") }
 
     /// A Unix socket's path must fit in sockaddr_un (103 bytes and its NUL): a store deeper than that cannot have chat.
     public var socketFits: Bool { socket.utf8.count <= ChatOwnerSocket.maximumPathBytes }
