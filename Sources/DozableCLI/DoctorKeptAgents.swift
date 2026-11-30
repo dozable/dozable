@@ -59,7 +59,7 @@ extension Doctor {
         if !f.bypassQuestion.isEmpty {
             out.append(DoctorCheck(check: "bypass question", status: .warn,
                                    detail: f.bypassQuestion.joined(separator: ", ") + (f.bypassQuestion.count == 1 ? " is" : " are")
-                                       + " kept Fenced and bypasses its permissions by its Claude settings: its fenced home is fresh at each start, so Claude asks you to accept bypass permissions every time and the agent waits until you answer in it (Dozable never does)"))
+                                       + " kept Fenced and bypasses its permissions by its Claude settings: its fenced home is fresh at each start, so Claude asks you to accept bypass permissions every time and the agent waits until you answer in it, or with \(CommandName.current) sessions answer @mac " + (f.bypassQuestion.first ?? "S") + " bypass"))
         }
         if f.remoteControl {
             switch f.claudeLoginGood {

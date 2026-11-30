@@ -135,4 +135,16 @@ final class ClaudeFolderTrustTests: XCTestCase {
         let t = ClaudeScreenSignals.read("Do you trust the files in this folder?\n\n❯ 1. Yes, proceed\n  2. No, exit\n")
         XCTAssertNoThrow(try ClaudeAnswer.keys("trust", t))
     }
+
+    /// 792: with pre-trust off a question waits — its mark names both answers: in the agent, or the answer verb.
+    func testTheMarkNamesTheAnswerVerb() {
+        var r = ClaudeScreenSignals.Read(); r.trustPrompt = true
+        let marks = HostCore.claudeMarks(r, ClaudeWatchState(openedAt: Date()), now: Date(), session: "cwg")
+        XCTAssertTrue(marks.contains("asks whether to trust its folder — answer it in the agent, or doz sessions answer @mac cwg trust"), "\(marks)")
+        var b = ClaudeScreenSignals.Read(); b.bypassQuestion = true; b.securityNotes = true
+        let more = HostCore.claudeMarks(b, ClaudeWatchState(openedAt: Date()), now: Date(), session: "gm")
+        XCTAssertTrue(more.contains { $0.hasSuffix("or doz sessions answer @mac gm bypass") })
+        XCTAssertTrue(more.contains { $0.hasSuffix("or doz sessions answer @mac gm continue") })
+        XCTAssertFalse((marks + more).contains { $0.contains("Dozable never does") })
+    }
 }
