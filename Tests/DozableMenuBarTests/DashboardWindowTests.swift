@@ -359,3 +359,34 @@ final class SingleInstanceTests: XCTestCase {
         XCTAssertNil(SingleInstance.replacing([:]))
     }
 }
+
+/// 791 (W-F4): a navigation's end and the load the window waits for — the "Opening the dashboard…" page replaced by the
+/// real load (-999), the one-use link's redirect (the awaited load cancelled, the next one finishing), a real failure.
+final class DashboardLoadOutcomeTests: XCTestCase {
+    let cancelled = DashboardLoadOutcome.Failure(domain: NSURLErrorDomain, code: NSURLErrorCancelled, words: "cancelled")
+    let interrupted = DashboardLoadOutcome.Failure(domain: "WebKitErrorDomain", code: 102, words: "Frame load interrupted")
+    let refused = DashboardLoadOutcome.Failure(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost, words: "Could not connect to the server.")
+
+    func testAReplacedLoadIsNeverAFailure() {
+        // The opening page, cancelled by the real load: not the awaited one — nothing.
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: false, failure: cancelled), .ignore)
+        // …nor its finish, had it finished.
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: false, failure: nil), .ignore)
+        // Then the real one finishes: loaded.
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: true, followingNext: false, failure: nil), .loaded)
+    }
+
+    func testTheAwaitedLoadReplacedFollowsTheNextOne() {
+        // The link's redirect cancels the awaited navigation: the next one to end answers.
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: true, followingNext: false, failure: cancelled), .followNext)
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: true, followingNext: false, failure: interrupted), .followNext)
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: true, failure: cancelled), .followNext)
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: true, failure: nil), .loaded)
+    }
+
+    func testARealFailureIsSaid() {
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: true, followingNext: false, failure: refused), .failed("Could not connect to the server."))
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: true, failure: refused), .failed("Could not connect to the server."))
+        XCTAssertEqual(DashboardLoadOutcome.decide(isAwaited: false, followingNext: false, failure: refused), .ignore, "another load's failure is not this one's")
+    }
+}

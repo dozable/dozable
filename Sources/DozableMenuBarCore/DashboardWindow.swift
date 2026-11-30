@@ -109,6 +109,39 @@ public enum DashboardRouting {
 }
 
 /// The sign-in: what the window does after it looked at its session (`GET /api/v1/session` from the page).
+/// 791 (W-F4): what a navigation's end means for the load the window waits for. The window's "Opening the dashboard…"
+/// page, a load the next one replaced, and the one-use link's own redirect all END a navigation — never the page failing:
+/// only the navigation `load` started (or, once that one was replaced, the next one to end) answers, and a cancelled
+/// navigation (NSURLErrorCancelled -999, WebKit's frame load interrupted 102) is never a failure.
+public enum DashboardLoadOutcome: Equatable, Sendable {
+    /// Not the awaited load (the opening page, an earlier load): nothing changes.
+    case ignore
+    /// The awaited load was replaced (cancelled): the next navigation to end answers instead.
+    case followNext
+    case loaded
+    case failed(String)
+
+    public struct Failure: Equatable, Sendable {
+        public var domain: String
+        public var code: Int
+        public var words: String
+        public init(domain: String, code: Int, words: String) { self.domain = domain; self.code = code; self.words = words }
+        /// Cancelled, or interrupted by another load: never the page failing.
+        public var isReplaced: Bool {
+            (domain == NSURLErrorDomain && code == NSURLErrorCancelled) || (domain == "WebKitErrorDomain" && code == 102)
+        }
+    }
+
+    /// `isAwaited`: this navigation is the one `load` started; `followingNext`: that one was replaced, so the next to end
+    /// answers. `failure`: nil when it finished.
+    public static func decide(isAwaited: Bool, followingNext: Bool, failure: Failure?) -> DashboardLoadOutcome {
+        guard isAwaited || followingNext else { return .ignore }
+        guard let failure else { return .loaded }
+        if failure.isReplaced { return .followNext }
+        return .failed(failure.words)
+    }
+}
+
 public enum DashboardSignIn {
     public enum Look: Equatable, Sendable {
         /// 200: signed in.

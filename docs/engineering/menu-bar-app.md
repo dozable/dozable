@@ -76,6 +76,10 @@ dependencies of both targets.
   within seconds; a terminal counts only while attached; `doz ui status` says what it waits for — web.md). One copy at a time (W-F1, `SingleInstance`): a second launch
   (`open -n`) activates the running copy and exits; Restart to Update opens the new copy with `DOZ_MENUBAR_REPLACING` =
   its own pid, and the new one waits up to 15 s for it to quit (never two). `DashboardWindowTests`,
+  A load is answered only by the navigation it started (W-F4, `DashboardLoadOutcome`): the "Opening the dashboard…"
+  page replaced by the real load, and the one-use link's own redirect, end a navigation with -999 (or WebKit's 102),
+  which is never the page failing; an awaited load that is replaced is answered by the next navigation to end, and
+  any load gives up after 25 s. `DashboardLoadOutcomeTests`,
   `make test-cli-app` 7b and 7c (w1–w5: a stand-in killed with no page → it stops; a page keeps it until closed; Open in
   Browser's; a relaunch adopts; one started by hand never stopped), `WebAppOwnerTests`. The window itself — sign-in, layout, links, size — is a person's look.
 - **Open in Browser** (and Open Dashboard with an older doz) runs `doz ui --detach --open -q` with BOTH outputs to

@@ -21,6 +21,14 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
     /// The window's page is the dashboard's, signed in.
     private var signedIn = false
     private var pendingLoad: CheckedContinuation<String?, Never>?
+    /// 791 (W-F4): the navigation `loadOnly` started — only it (or, once it was replaced, the next to end) answers
+    /// `pendingLoad` (`DashboardLoadOutcome`).
+    private var awaitedNavigation: WKNavigation?
+    private var followingNext = false
+    /// Counts the loads (the deadline of one never answers a later one).
+    private var loadNumber = 0
+    /// The longest a load is waited for, whatever navigations replace it.
+    static let loadDeadline: TimeInterval = 25
 
     /// Each flavour's own persistent store (cookies, the page's storage): never one shared by the release and dev apps.
     static let releaseStore = UUID(uuidString: "6F115DE0-6AC7-4955-985A-6B952AAE0B2B")!
@@ -92,8 +100,7 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
 
     /// Unload the page (the dashboard counts one page fewer). The cookie stays: the next open is signed in.
     func leavePage() {
-        pendingLoad?.resume(returning: "the window closed")
-        pendingLoad = nil
+        answerLoad("the window closed")
         webView?.load(URLRequest(url: URL(string: "about:blank")!))
         signedIn = false
     }
@@ -161,8 +168,7 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
         let wv = ensureWindow()
         bringForward()
         signedIn = false
-        pendingLoad?.resume(returning: "replaced")
-        pendingLoad = nil
+        answerLoad("replaced")
         wv.loadHTMLString(Self.problemPage(words, name: flavour.name), baseURL: nil)
         return words
     }
@@ -182,7 +188,42 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
         pendingLoad = nil
         return await withCheckedContinuation { c in
             pendingLoad = c
-            wv.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+            followingNext = false
+            loadNumber += 1
+            let number = loadNumber
+            // This load replaces whatever was loading (the "Opening…" page): its end (-999) is not this one's.
+            awaitedNavigation = wv.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.loadDeadline) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.pendingLoad != nil, self.loadNumber == number else { return }
+                    self.answerLoad("it did not load within \(Int(Self.loadDeadline)) seconds")
+                }
+            }
+        }
+    }
+
+    private func answerLoad(_ result: String?) {
+        let c = pendingLoad
+        pendingLoad = nil
+        awaitedNavigation = nil
+        followingNext = false
+        c?.resume(returning: result)
+    }
+
+    /// 791 (W-F4): a navigation ended (`error` nil: it finished) — answered only when it is the awaited one.
+    private func navigationEnded(_ navigation: WKNavigation?, error: Error?) {
+        guard pendingLoad != nil else { return }
+        let failure = (error as NSError?).map {
+            DashboardLoadOutcome.Failure(domain: $0.domain, code: $0.code, words: $0.localizedDescription)
+        }
+        let awaited = navigation != nil && navigation === awaitedNavigation
+        switch DashboardLoadOutcome.decide(isAwaited: awaited, followingNext: followingNext, failure: failure) {
+        case .ignore: break
+        case .followNext:
+            awaitedNavigation = nil
+            followingNext = true
+        case .loaded: answerLoad(nil)
+        case .failed(let words): answerLoad(words)
         }
     }
 
@@ -217,20 +258,17 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView else { return }
-        pendingLoad?.resume(returning: nil)
-        pendingLoad = nil
+        navigationEnded(navigation, error: nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard webView === self.webView else { return }
-        pendingLoad?.resume(returning: error.localizedDescription)
-        pendingLoad = nil
+        navigationEnded(navigation, error: error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard webView === self.webView else { return }
-        pendingLoad?.resume(returning: error.localizedDescription)
-        pendingLoad = nil
+        navigationEnded(navigation, error: error)
     }
 
     /// The page's process ended (memory pressure, a crash): load the page again while the window is open.
