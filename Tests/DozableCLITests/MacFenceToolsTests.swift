@@ -150,7 +150,9 @@ final class MacFenceToolsProfileTests: XCTestCase {
         XCTAssertTrue(agent.contains("TemporaryItems/NSIRD_(xcodebuild|"))
         // dozable issue 40: `swift test` / `swift run` are swift-package under another name — their folders too.
         XCTAssertTrue(agent.contains("|swift-test|") && agent.contains("|swift-run|"), "swift test's NSIRD_swift-test_ folder")
-        XCTAssertFalse(agent.contains("(subpath \"\(w.places.userTemp)"))
+        // 794: its own runtime folder (`dc-…`) is the one subpath under the user temp — never the folder itself.
+        let underTemp = agent.components(separatedBy: "(subpath \"\(w.places.userTemp)").dropFirst().map { String($0.prefix { $0 != "\"" }) }
+        XCTAssertTrue(underTemp.allSatisfy { $0.hasPrefix("dc-") && $0.count >= 11 }, "\(underTemp)")
     }
 
     func testXcodeReads_butNotItsBuilds() throws {

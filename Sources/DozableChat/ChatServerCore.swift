@@ -152,6 +152,9 @@ public final class ChatServerCore: @unchecked Sendable {
     /// Where Claude Code keeps its session records (`<pid>.json`, `<pid>.<hash>.key`): read only — for presence, and to
     /// find a running session's inbox socket. A value handed in; by default `$HOME/.claude/sessions`, as the reference.
     let sessionsDir: String
+    /// 794: the daemon's file of the Claude Code sessions it holds in a fence (`ChatHeldSessions`); nil: none. Set once
+    /// before the server starts.
+    public var heldSessionsFile: String?
 
     /// What sends a webhook call (a test may hand in its own), the pause before each try (the reference's schedule:
     /// at once, 5 s later, 20 s after that) and each try's deadline. Set before the server starts.

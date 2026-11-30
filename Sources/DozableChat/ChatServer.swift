@@ -32,6 +32,9 @@ public struct ChatServeOptions: Sendable {
     /// Where Claude Code's session records are read (to find a session's inbox socket); nil is `$HOME/.claude/sessions`,
     /// as the reference.
     public var claudeSessions: String?
+    /// 794: the daemon's file of the Claude Code sessions it holds in a fence (`--held-sessions`, `ChatHeldSessions`): read at
+    /// each lookup. Only with `supervised` and `tokenHashesFile`.
+    public var heldSessions: String?
     /// The release this server reports (Dozable's version).
     public var release: String
     /// This Mac's interfaces (a test may hand its own).
@@ -181,6 +184,7 @@ public enum ChatServer {
         let core = ChatServerCore(config: config, secrets: secrets, release: releaseNumber(o.release), log: log, sessionsDir: o.claudeSessions)
         core.load()
         core.agentRelay = o.relay
+        core.heldSessionsFile = o.heldSessions
         if !config.testOwnedAddresses.isEmpty {
             log("chat: FOR TESTS: test_owned_addresses is set, so only \(config.testOwnedAddresses.joined(separator: ", ")) count as the owner's own machines")
         }

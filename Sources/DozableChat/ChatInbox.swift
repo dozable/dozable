@@ -19,6 +19,52 @@ import Foundation
 struct ChatClaudeSession: Sendable, Equatable {
     var socket: String
     var token: String
+    /// 794: a session Dozable holds in a fence — the pid the daemon says holds it; the socket's peer must be that process.
+    var peerPID: Int32? = nil
+}
+
+/// 794: the Claude Code sessions the daemon holds in a FENCE, by participant (`held-sessions.json`, the daemon's — written
+/// only by it, in the store's chat folder, which no fence can read or write). A fenced session's Claude Code keeps its
+/// records under the session's own folder, under a name of its own, so an inbox finds it by the session Dozable holds:
+/// `<sessions>/<pid>.json` for the pid the daemon knows, its socket only under `sockets` (the session's own temp folder),
+/// and the socket's peer that very pid (LOCAL_PEERPID) — a record the fenced program wrote can never point delivery at
+/// another process's socket.
+///
+/// `{"version": 1, "held": {"NAME": {"session": "S", "sessions": "/abs", "pid": N, "sockets": "/abs"}}}`
+public struct ChatHeldSession: Codable, Sendable, Equatable {
+    /// The session's name on this Mac (said in presence).
+    public var session: String
+    /// Its Claude Code's session-records folder.
+    public var sessions: String
+    /// Its Claude Code's pid, as the daemon knows it.
+    public var pid: Int32
+    /// The only folder its messaging socket may be in.
+    public var sockets: String
+
+    public init(session: String, sessions: String, pid: Int32, sockets: String) {
+        self.session = session; self.sessions = sessions; self.pid = pid; self.sockets = sockets
+    }
+
+    var valid: Bool { pid > 0 && sessions.hasPrefix("/") && sockets.hasPrefix("/") && !sockets.contains("/../") && !sessions.contains("/../") }
+
+    /// Whether `path` is a socket path inside `sockets` (no `..`, no empty component).
+    public func socketAllowed(_ path: String) -> Bool {
+        let root = sockets.hasSuffix("/") ? String(sockets.dropLast()) : sockets
+        guard path.hasPrefix(root + "/") else { return false }
+        let rest = path.dropFirst(root.count + 1)
+        return !rest.isEmpty && !rest.split(separator: "/", omittingEmptySubsequences: false).contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+}
+
+public struct ChatHeldSessions: Codable, Sendable, Equatable {
+    public var version = 1
+    public var held: [String: ChatHeldSession] = [:]
+    public init(held: [String: ChatHeldSession] = [:]) { self.held = held }
+
+    public static func read(_ file: String) -> ChatHeldSessions? {
+        guard let d = FileManager.default.contents(atPath: file), let v = try? JSONDecoder().decode(ChatHeldSessions.self, from: d), v.version == 1 else { return nil }
+        return v
+    }
 }
 
 /// The message last handed to a participant's Claude session, for `/react` with no message named.
@@ -54,11 +100,53 @@ extension ChatServerCore {
         return !name.isEmpty && r.field("name")?.stringValue == name
     }
 
-    /// The status of participant `p`'s running Claude Code session (its id, else its name).
-    func sessionStatusAt(_ p: ChatParticipant) -> (running: Bool, status: String, at: Double) { sessionStatusAt(p.session, id: p.sessionID) }
+    /// 794: the fenced session the daemon holds for participant `name` (nil: none — the person's sessions folder decides).
+    func heldSession(_ name: String) -> ChatHeldSession? {
+        guard let f = heldSessionsFile, let h = ChatHeldSessions.read(f)?.held[name], h.valid else { return nil }
+        return h
+    }
+
+    /// A held session's record, when its pid runs: `<sessions>/<pid>.json`, nothing else of the folder.
+    func heldRecord(_ h: ChatHeldSession) -> JValue? {
+        guard kill(h.pid, 0) == 0,
+              let d = FileManager.default.contents(atPath: (h.sessions as NSString).appendingPathComponent("\(h.pid).json")),
+              let v = try? ChatJSON.parse(d), v.isObject else { return nil }
+        return v
+    }
+
+    /// The status of participant `p`'s running Claude Code session: the one Dozable holds for it in a fence (794), else
+    /// by its id, else its name, in the person's folder.
+    func sessionStatusAt(_ p: ChatParticipant) -> (running: Bool, status: String, at: Double) {
+        if let h = heldSession(p.name) {
+            guard let r = heldRecord(h) else { return (false, "", 0) }
+            let ms = (try? r.field("statusUpdatedAt")?.goInt("statusUpdatedAt")) ?? nil
+            return (true, r.field("status")?.stringValue ?? "", Double(ms ?? 0) / 1000)
+        }
+        return sessionStatusAt(p.session, id: p.sessionID)
+    }
     func sessionStatus(_ p: ChatParticipant) -> (running: Bool, status: String) { let s = sessionStatusAt(p); return (s.running, s.status) }
-    /// The inbox of participant `p`'s running Claude Code session (its id, else its name).
-    func claudeSession(_ p: ChatParticipant) -> ChatClaudeSession? { claudeSession(p.session, id: p.sessionID) }
+    /// The inbox of participant `p`'s running Claude Code session: the one Dozable holds for it in a fence (794), else by
+    /// its id, else its name, in the person's folder.
+    func claudeSession(_ p: ChatParticipant) -> ChatClaudeSession? {
+        if let h = heldSession(p.name) { return heldClaudeSession(h) }
+        return claudeSession(p.session, id: p.sessionID)
+    }
+
+    /// A held session's inbox: the socket its record names — only inside its own socket folder — its key file's token, and
+    /// the pid the socket's peer must be.
+    func heldClaudeSession(_ h: ChatHeldSession) -> ChatClaudeSession? {
+        guard let r = heldRecord(h), let sock = r.field("messagingSocketPath")?.stringValue, h.socketAllowed(sock) else { return nil }
+        var token = ""
+        let prefix = "\(h.pid)."
+        let keys = ((try? FileManager.default.contentsOfDirectory(atPath: h.sessions)) ?? []).filter { $0.hasPrefix(prefix) && $0.hasSuffix(".key") }
+        for k in keys.sorted() {
+            if let d = FileManager.default.contents(atPath: (h.sessions as NSString).appendingPathComponent(k)),
+               let v = try? ChatJSON.parse(d), v.isObject, let t = v.field("peerToken")?.stringValue {
+                token = t
+            }
+        }
+        return ChatClaudeSession(socket: sock, token: token, peerPID: h.pid)
+    }
 
     /// Whether a running Claude Code session has this name (or, given, this conversation id), its status, and when that
     /// status was set (seconds).
@@ -219,13 +307,14 @@ extension ChatServerCore {
             "msgV": .int(Int64(ChatProtocol.msgV)), "msg_id": .string(msgID), "type": .string("user"),
             "message": .map(["role": .string("user"), "content": .string(text)]), "priority": .string("next"), "from": .string("switchboard"),
         ])) + [0x0A]
-        try UnixLine.send(out, to: s.socket, seconds: 5)
+        try UnixLine.send(out, to: s.socket, seconds: 5, peerPID: s.peerPID)
     }
 }
 
 /// One client connection to a Unix socket: connect (with a deadline), write everything (with a deadline), close.
 enum UnixLine {
-    static func send(_ bytes: [UInt8], to path: String, seconds: Int) throws {
+    /// `peerPID`: the process that must be listening (LOCAL_PEERPID), checked before a byte is written (794).
+    static func send(_ bytes: [UInt8], to path: String, seconds: Int, peerPID: Int32? = nil) throws {
         func fail(_ what: String, _ e: Int32) -> ChatStoreError {
             var t = String(cString: strerror(e))
             if let f = t.first { t = f.lowercased() + t.dropFirst() }
@@ -256,6 +345,13 @@ enum UnixLine {
             if err != 0 { throw fail("connect", err) }
         }
         _ = fcntl(fd, F_SETFL, flags & ~O_NONBLOCK)
+        if let want = peerPID {
+            var pid: pid_t = 0
+            var plen = socklen_t(MemoryLayout<pid_t>.size)
+            guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &plen) == 0, pid == want else {
+                throw ChatStoreError(description: "inbox socket: \(path) is not held by the session's own process (pid \(want))")
+            }
+        }
         var tv = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var off = 0

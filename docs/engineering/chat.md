@@ -354,11 +354,22 @@ and only then: with none, the server is started without it and reads nothing out
 the files a running server is compared with, so adding the first inbox participant (or removing the last) restarts it.
 `supervisor.json`'s `claudeSessions` names it; `doz chat status` and `doz doctor` say it as a standing line while it is
 handed ("delivers into Claude Code sessions on this Mac: reads ~/.claude/sessions"; `--json`: `claudeSessions`).
-- **Only an unfenced session is a target.** A fenced session's Claude Code keeps its config — and so its session records —
-  under the session's own folder (`CLAUDE_CONFIG_DIR` = `<session>/agent`, `MacAgentConfig`), not in the person's
-  `~/.claude/sessions`, and whether its messaging socket can exist and be reached from outside the fence is not known; the
-  server reads only the person's folder. A fenced session polls with dozchat; a message for an inbox participant whose
-  session is not running unfenced is `failed` "no running Claude session with that name", and presence says `not running`.
+- **A fenced session is found by the session Dozable holds** (794). A fenced session's Claude Code keeps its config — and so
+  its session records — under the session's own folder (`CLAUDE_CONFIG_DIR` = `<session>/agent`, `MacAgentConfig`) under a
+  name of its own. The daemon writes `<store>/chat/held-sessions.json` (`ChatHeldSessions`, `writeHeldInboxes`: at a
+  session's open, at each conversation learnt, at a `chat-set`) naming, for every inbox participant whose session is a
+  fenced one with a private agent folder, the session, its records folder, the pid of its Claude Code (the holder's
+  child: the daemon's own knowledge, never a record's) and the one folder its socket may be in; the supervisor hands
+  the server `--held-sessions FILE` beside `--claude-sessions` (the daemon's flag only). For such a participant the server
+  reads ONLY `<sessions>/<pid>.json` (and its key file), accepts a `messagingSocketPath` only inside that folder (no `..`),
+  and after connecting checks the peer is that pid (LOCAL_PEERPID) before a byte is written — a record the fenced program
+  wrote can never point delivery at another process's socket. Presence reads the same record ("its session S on this Mac
+  is not running Claude Code" when it is not). The socket: Claude Code makes it at `$XDG_RUNTIME_DIR/cc-socks/<pid>.sock`
+  (only while that path is at most 103 bytes — else `/tmp/cc-socks-<uid>`, closed to a fence); a fenced session's
+  `XDG_RUNTIME_DIR` is its own short runtime folder, `<user temp>/dc-<8 hex of its session folder>` (`MacFence.runtime`:
+  0700, made and emptied at each open, removed at forget), which its profile lets it write and — the one Unix socket rule
+  — bind and accept in `cc-socks` (`(allow network-bind network-inbound (local unix-socket (subpath …)))`), never connect
+  out. A fenced session NOT named by an inbox participant is not a target; a VM's Claude Code polls.
 - **Answering.** The participant keeps its own token (made, or `--from-stdin`, like any): it sends with the agent calls
   (`dozchat send ROOM --re MSG_ID "…"`, as the text written into its inbox says; or the Python client). `add --inbox`
   prints what the session needs in its environment when it is started: `CHAT_TOKEN_FILE=<the --to-file file>`, and
@@ -369,7 +380,9 @@ handed ("delivers into Claude Code sessions on this Mac: reads ~/.claude/session
   and the history stay. Inbox is refused for a kind that is not `claude-session` (`--kind claude-session` in the same call
   changes it); webhook takes its own name as the entry by default (`default` refused). The server restarts (under a
   second); what still waits for it (queued) is handed over the new way at that start; what `failed` stays failed.
-- **Tests never reach a real session.** The folder is a seam: `ChatSupervisor(claudeSessions:)` in unit tests;
+- **Tests never reach a real session.** The held file is the daemon's (a test writes its own scratch one,
+  `ChatSessionsAndFilesTests.testAHeldFencedSessionIsFoundByThePidTheDaemonHolds`, `testAHeldSessionsSocketMustBeItsOwn`).
+  The folder is a seam: `ChatSupervisor(claudeSessions:)` in unit tests;
   `DOZ_TEST_CLAUDE_SESSIONS` (an absolute scratch folder, set by the Makefile for every test target, read only in a test
   run) for a daemon; `TestSafety.claudeSessionsViolation` stops a guarded run that would still hand the server anything
   under the real `~/.claude`. Each "session" is a record and key the test writes in its scratch folder and a socket it

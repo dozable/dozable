@@ -921,7 +921,7 @@ public final class ChatSupervisor: @unchecked Sendable {
         if !files.webhooks.isEmpty { args += ["--webhooks-fd", "3"] }
         // The sessions folder only while a participant is delivered to by inbox: otherwise the server reads nothing outside
         // its data folder.
-        if let s = files.sessions { args += ["--claude-sessions", s] }
+        if let s = files.sessions { args += ["--claude-sessions", s, "--held-sessions", paths.held] }
         var env = ["PATH": "/usr/bin:/bin"]
         for k in ["HOME", "LANG", "TMPDIR"] { if let v = environment[k] { env[k] = v } }
         for (k, v) in testEnvironment { env[k] = v }

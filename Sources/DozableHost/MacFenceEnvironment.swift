@@ -117,6 +117,9 @@ public enum MacFenceEnvironment {
         // EVERY fenced session gets each agent's temp variable, whatever its program — a script or a wrapper that starts
         // claude is not recognised as the agent, and its claude would stop the same way.
         for v in agentTempVariables.values { env[v] = f.tmp }
+        // 794: a short runtime folder of its own — where Claude Code makes its messaging socket (inbox delivery), and any
+        // other program its runtime sockets (`MacFence.runtimeFolder`).
+        env["XDG_RUNTIME_DIR"] = f.runtime
         for (k, v) in f.placeholders { env[k] = v }
         // 692: a launch secret's file (FILEVAR → the 0600 file holding its placeholder).
         for (k, v) in f.secretFiles { env[k] = v }

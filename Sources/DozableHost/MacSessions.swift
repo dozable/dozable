@@ -627,6 +627,7 @@ public actor MacSessions {
         // A fenced one: its own folder (by the host's file rules — the program could write there) and its state.
         if let f = records().sessions[s]?.fence {
             try? MacFenceHostFS.remove(f.sessionFolder)
+            if let places = try? fencePlaces() { try? MacFenceHostFS.remove(MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: f.sessionFolder)) }
             try? MacFenceHostFS.remove(fenceState(s))
         }
         record(s, nil)
