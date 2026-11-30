@@ -355,6 +355,13 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(intoFile == 64 && !fileText.contains("cap="), "app 7b: ui link --to-app into a FILE is refused, nothing written (exit \(intoFile))")
     r = h.run(["ui", "link", "--to-app", "--json"], timeout: 30)
     check(r.code == 64 && !r.out.contains("cap="), "app 7b: --to-app with --json is refused (\(r.code))")
+    // W-F2: the app's quit hands its dashboard to `doz ui stop --when-unused` — with no page open it stops by itself.
+    r = h.run(["ui", "stop", "--when-unused"], timeout: 30)
+    let stoppedByItself = h.waitFor(30) {
+        ((try? JSONSerialization.jsonObject(with: h.run(["ui", "status", "--json"], timeout: 15).outData)) as? [String: Any])?["running"] as? Bool == false
+    }
+    check(r.code == 0 && r.out.contains("no page is open") && stoppedByItself,
+          "app 7b: ui stop --when-unused with no page open → it stops by itself within its grace (\(r.out.prefix(100)))")
     r = h.run(["ui", "stop"], timeout: 30)
     check(r.code == 0, "app 7: doz ui stop")
     h.run(["daemon", "stop"], timeout: 120)

@@ -157,6 +157,12 @@ public enum WebControl {
             _ = UnixSocket.writeAll(fd, Data("shown \(server.openPages)\n".utf8))
             return
         }
+        // 791 (W-F2): stop once nothing is open — `stopping-when-unused PAGES`.
+        if command == "stop-when-unused" {
+            server.stopWhenUnused = true
+            _ = UnixSocket.writeAll(fd, Data("stopping-when-unused \(server.openPages)\n".utf8))
+            return
+        }
         guard ["link", "rotate", "status", "restart"].contains(command) else { return }
         if command == "restart" {
             guard let restarter else { _ = UnixSocket.writeAll(fd, Data("refused this doz ui cannot restart itself\n".utf8)); return }
@@ -214,6 +220,13 @@ public enum WebControl {
     public static func requestShow(_ store: DozableStore, page: String) -> Int? {
         guard showPage("show " + page) != nil, let line = ask(store, "show " + page), line.hasPrefix("shown ") else { return nil }
         return Int(line.dropFirst(6))
+    }
+
+    /// 791 (W-F2): ask the running UI to stop once nothing is open; the pages open now, or nil when no UI runs (or an
+    /// older one that does not know the line).
+    public static func requestStopWhenUnused(_ store: DozableStore) -> Int? {
+        guard let line = ask(store, "stop-when-unused"), line.hasPrefix("stopping-when-unused ") else { return nil }
+        return Int(line.dropFirst("stopping-when-unused ".count))
     }
 
     /// Ask the store's running UI for a new link; nil when no UI runs for this store.

@@ -56,7 +56,7 @@ final class WebHostWatchTests: XCTestCase {
         let up = w.saw(overview(host(true, pid: 11, version: "0.12.0-rc.4")))
         XCTAssertEqual(up.map(\.state), ["running"])
         XCTAssertEqual(up.first?.previousVersion, "0.12.0-rc.3")
-        XCTAssertEqual(up.first?.text, "daemon started (pid 11, doz 0.12.0-rc.4) — was doz 0.12.0-rc.3")
+        XCTAssertEqual(up.first?.text, "Dozable started (pid 11, doz 0.12.0-rc.4) — was doz 0.12.0-rc.3")
         // The same build again: no "was".
         _ = w.probed(WebHostProbe(running: false))
         XCTAssertNil(w.saw(overview(host(true, pid: 12, version: "0.12.0-rc.4"))).first?.previousVersion)
@@ -70,7 +70,7 @@ final class WebHostWatchTests: XCTestCase {
         XCTAssertEqual(died?.state, "died")
         XCTAssertEqual(died?.sandboxes, ["a"])
         XCTAssertNil(died?.reason)
-        XCTAssertEqual(died?.text, "daemon died — 1 sandbox was running, now shut down: a")
+        XCTAssertEqual(died?.text, "Dozable stopped unexpectedly — 1 sandbox was running, now shut down: a")
         // The overview then starts a host to recover (the CLI's rule): `a` shows "died with host".
         let next = w.saw(overview(host(true, pid: 20, version: "v"), died: ["a"]))
         XCTAssertEqual(next.map(\.state), ["running"], "the death is not told again")
@@ -83,7 +83,7 @@ final class WebHostWatchTests: XCTestCase {
         let c = w.probed(WebHostProbe(running: false, stalePID: true))
         XCTAssertEqual(c?.state, "died")
         XCTAssertEqual(c?.sandboxes, [])
-        XCTAssertEqual(c?.text, "daemon died — no sandbox was running")
+        XCTAssertEqual(c?.text, "Dozable stopped unexpectedly — no sandbox was running")
     }
 
     func testANewHostBetweenTwoLooksIsStillTold() {

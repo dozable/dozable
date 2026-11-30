@@ -40,8 +40,9 @@ public struct DozCommand: Equatable, Sendable {
     /// A one-use link for the window, written into this app's pipe only (`--to-app` refuses a terminal or a file). Its
     /// output is a key: it is never logged (the log line names the command words and the exit only).
     public static let uiLinkToApp = DozCommand(["ui", "link", "--to-app"], timeout: 15, label: "ui link --to-app")
-    /// Stop the dashboard this app started for its window (at quit, when no other page is open).
-    public static let uiStop = DozCommand(["ui", "stop", "-q"], timeout: 20, output: .discard, label: "ui stop")
+    /// At quit: the dashboard this app started for its window stops once no page is open (at once when none is; W-F2).
+    public static let uiStopWhenUnused = DozCommand(["ui", "stop", "--when-unused", "-q"], timeout: 20, output: .discard,
+                                                    label: "ui stop --when-unused")
     /// Install the copy of this app that came with doz over the running one, and open the new one.
     public static let updateApp = DozCommand(["app", "install", "--open", "--json"], timeout: 60, label: "app install")
     /// Start at Login, told to doz once the app's job is loaded: doz then removes its own login item (never two).

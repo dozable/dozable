@@ -194,3 +194,35 @@ public struct MenuJobGate: Equatable, Sendable {
 
     public var isBusy: Bool { current != nil }
 }
+
+/// 791 (W-F1): one copy of the app at a time. A second launch (`open -n`, a second click) activates the first and exits —
+/// two menus would share one dashboard, and one's quit would stop it under the other. "Restart to Update" opens the new
+/// copy on purpose with `replacingKey` set to the old copy's pid: the new one waits for the old one to quit, then runs.
+public enum SingleInstance {
+    /// The environment variable "Restart to Update" gives the copy it opens: the pid of the copy it replaces.
+    public static let replacingKey = "DOZ_MENUBAR_REPLACING"
+    /// How long a replacing copy waits for the old one to quit before it gives up (and exits, never two).
+    public static let replaceWait: TimeInterval = 15
+
+    public enum Step: Equatable, Sendable {
+        /// No other copy: run.
+        case run
+        /// The copy this one replaces still runs: wait for it to quit, then run.
+        case waitFor(Int32)
+        /// Another copy runs: bring it forward and exit.
+        case activateAndExit(Int32)
+    }
+
+    /// `others`: the pids of the other running copies of this app (this bundle identifier); `replacing`: `replacingKey`'s.
+    public static func decide(others: [Int32], replacing: Int32?) -> Step {
+        if let r = replacing, others.contains(r) {
+            if let first = others.first(where: { $0 != r }) { return .activateAndExit(first) }
+            return .waitFor(r)
+        }
+        return others.first.map { .activateAndExit($0) } ?? .run
+    }
+
+    public static func replacing(_ env: [String: String]) -> Int32? {
+        env[replacingKey].flatMap { Int32($0) }.flatMap { $0 > 1 ? $0 : nil }
+    }
+}

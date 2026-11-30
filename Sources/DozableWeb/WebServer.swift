@@ -307,6 +307,15 @@ public final class DozableWebServer: @unchecked Sendable {
     /// 594 W19: pages connected now (their event streams).
     public var openPages: Int { hub.count }
 
+    /// 791 (W-F2): stop once nothing is open (`doz ui stop --when-unused` — the menu bar app's dashboard at its quit
+    /// with a page still open elsewhere): `doz ui`'s idle loop stops it after `isIdle` has held a few seconds.
+    private let unusedLock = NSLock()
+    private var _stopWhenUnused = false
+    public var stopWhenUnused: Bool {
+        get { unusedLock.withLock { _stopWhenUnused } }
+        set { unusedLock.withLock { _stopWhenUnused = newValue } }
+    }
+
     /// 714: nothing is open or under way — no page, file-watch or chat stream, no terminal, no operation running or
     /// waiting. Only then may a dashboard whose program was replaced restart itself unasked.
     public var isIdle: Bool {

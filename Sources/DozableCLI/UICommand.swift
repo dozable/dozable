@@ -316,9 +316,18 @@ struct UIStop: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "stop",
         abstract: "Stop the running UI of this store (a detached one, or one in another terminal); its open pages say it stopped.")
     @OptionGroup var g: GlobalOptions
+    @Flag(name: .customLong("when-unused"), help: "Stop it once no page has been open for a few seconds, instead of now.") var whenUnused = false
 
     func run() async throws {
         let store = g.dozableStore
+        if whenUnused {
+            guard let pages = WebControl.requestStopWhenUnused(store) else {
+                if !g.quiet { Out.stdout("no doz ui is running for \(store.root.path)\n") }
+                return
+            }
+            if !g.quiet { Out.stdout(pages == 0 ? "doz ui stops in a few seconds (no page is open)\n" : "doz ui stops once its \(pages == 1 ? "open page closes" : "\(pages) open pages close")\n") }
+            return
+        }
         // 715: the person's word — a published dashboard is not started again by the daemon until doz ui starts it.
         PublishedDashboard.markStopped(store)
         guard let pid = WebControl.lockHolder(store) else {
@@ -338,6 +347,9 @@ struct UIStop: AsyncParsableCommand {
 
 /// The body of `doz ui start` (and `serve`).
 struct UIRunner {
+    /// 791 (W-F2): how long nothing is open before a dashboard asked to stop when unused stops.
+    static let unusedGrace: Double = 10
+
     let o: UIStartOptions
     var g: GlobalOptions { o.g }
     var delivery: LinkDelivery { o.delivery }
@@ -585,6 +597,23 @@ struct UIRunner {
                     guard UIRunner.programReplaced(identity, stable: stable), server.isIdle, restarter.check() == nil else { continue }
                     if !json { Out.stderr("doz ui: a new doz was installed at \(stable) and no page is open — restarting from it\n") }
                     restarter.restart()
+                    return
+                }
+            }
+        }
+        // 791 (W-F2): asked to stop once unused (`doz ui stop --when-unused`): it stops when nothing has been open for
+        // `unusedGrace` seconds — a page reloading or reconnecting in between keeps it.
+        Task.detached {
+            var idleFor = 0.0
+            let tick = 2.0
+            while true {
+                try? await Task.sleep(for: .seconds(tick))
+                if fds.restarting || stopping.started { return }
+                guard server.stopWhenUnused, server.isIdle else { idleFor = 0; continue }
+                idleFor += tick
+                if idleFor >= UIRunner.unusedGrace {
+                    if !json { Out.stderr("doz ui: nothing is open — stopping, as asked\n") }
+                    stop()
                     return
                 }
             }

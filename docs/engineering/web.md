@@ -375,7 +375,8 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
   `<use>` of the served sprite, which a page without its server cannot fetch. A rotated link turns
   it into "This page was signed out". The DAEMON stopping stays a banner (the page still works).
 - **One UI per store, one tab**: `ui.sock` answers `link`, `rotate` and `status` (origin +
-  open pages — no key). `doz ui` while one runs opens a tab only per `ui.open_browser` (auto: when no
+  open pages — no key), and (791) `stop-when-unused` → `stopping-when-unused PAGES` (`doz ui stop --when-unused`: it
+  stops itself once nothing has been open for 10 s — the menu bar app's quit). `doz ui` while one runs opens a tab only per `ui.open_browser` (auto: when no
   page is open) / `--open` / `--no-open`. A restarted UI binds the last port and loads
   `<store>/ui.sessions` (0600: SHA-256 of each cookie + its CSRF token, for that port only) so an open
   page reconnects silently; it then waits ≤ 2.5 s for a page before opening a tab, and tells it

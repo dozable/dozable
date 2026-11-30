@@ -165,22 +165,17 @@ public final class SnapshotSource: @unchecked Sendable {
         return (u, nil)
     }
 
-    /// At quit: the dashboard this app started (`origin`, the one it started) is stopped when no page of it is open — the
-    /// app's own window has closed first. One someone started by hand (another origin, or one the app found running) is
-    /// never stopped. Answers whether it stopped it.
+    /// At quit: the dashboard this app started (`origin`, the one it started) is handed to its own idle stop
+    /// (`doz ui stop --when-unused`) — it stops once no page of it is open, at once when none is (the app's window has
+    /// closed first). One someone started by hand (another origin, or one the app found running) is never stopped.
+    /// Answers whether it was handed over.
     @discardableResult
-    public func stopDashboardIfOurs(origin: String, wait: TimeInterval = 3, poll: TimeInterval = 0.25) -> Bool {
+    public func stopDashboardIfOurs(origin: String) -> Bool {
         guard let doz = locator.locate() else { return false }
-        let end = Date().addingTimeInterval(wait)
-        while true {
-            let r = runner.run(.uiStatus, doz: doz)
-            guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running else { return false }
-            guard st.origin.flatMap(DashboardRouting.dashboardOrigin) == origin else { return false }
-            if (st.pages ?? 1) == 0 { break }
-            if Date() >= end { return false }
-            Thread.sleep(forTimeInterval: poll)
-        }
-        return runner.run(.uiStop, doz: doz).ok
+        let r = runner.run(.uiStatus, doz: doz)
+        guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running,
+              st.origin.flatMap(DashboardRouting.dashboardOrigin) == origin else { return false }
+        return runner.run(.uiStopWhenUnused, doz: doz).ok
     }
 
     /// Start at Login's clicks, step by step (`--run-action login-on|login-off` prints the steps).

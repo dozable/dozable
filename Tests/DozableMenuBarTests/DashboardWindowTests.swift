@@ -164,26 +164,26 @@ final class DashboardWindowTests: XCTestCase {
         XCTAssertEqual(src3.dashboardLink(origin: origin).error, "doz gave no sign-in link (exit 64)")
     }
 
-    func testAtQuitTheAppsDashboardStopsOnlyWhenNoOtherPageIsOpen() throws {
+    func testAtQuitTheAppsDashboardIsHandedToItsIdleStopAndOneStartedByHandIsNever() throws {
+        XCTAssertEqual(DozCommand.uiStopWhenUnused.arguments, ["ui", "stop", "--when-unused", "-q"])
         let (src, r, cleanup) = try source()
         defer { cleanup() }
         r.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":1}"#)
-        r.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":0}"#)
-        r.queue(.uiStop, "")
-        XCTAssertTrue(src.stopDashboardIfOurs(origin: origin, wait: 1, poll: 0.01))
-        XCTAssertEqual(r.labels, ["ui status", "ui status", "ui stop"])
+        r.queue(.uiStopWhenUnused, "")
+        XCTAssertTrue(src.stopDashboardIfOurs(origin: origin), "a page open elsewhere: it stops once that page closes")
+        XCTAssertEqual(r.labels, ["ui status", "ui stop --when-unused"])
 
         let (src2, r2, cleanup2) = try source()
         defer { cleanup2() }
-        r2.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":1}"#)
-        XCTAssertFalse(src2.stopDashboardIfOurs(origin: origin, wait: 0.05, poll: 0.01), "another page is open: left running")
-        XCTAssertFalse(r2.labels.contains("ui stop"))
+        r2.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:9999","pages":0}"#)
+        XCTAssertFalse(src2.stopDashboardIfOurs(origin: origin), "another dashboard (started by hand): never stopped")
+        XCTAssertEqual(r2.labels, ["ui status"])
 
         let (src3, r3, cleanup3) = try source()
         defer { cleanup3() }
-        r3.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:9999","pages":0}"#)
-        XCTAssertFalse(src3.stopDashboardIfOurs(origin: origin, wait: 0.05, poll: 0.01), "another dashboard (started by hand): never stopped")
-        XCTAssertFalse(r3.labels.contains("ui stop"))
+        r3.queue(.uiStatus, #"{"running":false}"#)
+        XCTAssertFalse(src3.stopDashboardIfOurs(origin: origin))
+        XCTAssertEqual(r3.labels, ["ui status"])
     }
 
     // MARK: 791.B3 — the gate
@@ -251,4 +251,23 @@ final class SequenceRunner: CommandRunning, @unchecked Sendable {
     }
 
     var labels: [String] { lock.lock(); defer { lock.unlock() }; return calls }
+}
+
+/// 791 (W-F1): one copy of the app at a time; Restart to Update's new copy waits for the old one.
+final class SingleInstanceTests: XCTestCase {
+    func testASecondLaunchActivatesTheFirstAndExits() {
+        XCTAssertEqual(SingleInstance.decide(others: [], replacing: nil), .run)
+        XCTAssertEqual(SingleInstance.decide(others: [501], replacing: nil), .activateAndExit(501))
+        XCTAssertEqual(SingleInstance.decide(others: [501], replacing: 777), .activateAndExit(501), "a stale replacing pid is not a pass")
+    }
+
+    func testRestartToUpdatesCopyWaitsForTheOneItReplaces() {
+        XCTAssertEqual(SingleInstance.decide(others: [600], replacing: 600), .waitFor(600))
+        XCTAssertEqual(SingleInstance.decide(others: [], replacing: 600), .run, "the old one has gone already")
+        XCTAssertEqual(SingleInstance.decide(others: [600, 601], replacing: 600), .activateAndExit(601), "never a third copy")
+        XCTAssertEqual(SingleInstance.replacing([SingleInstance.replacingKey: "600"]), 600)
+        XCTAssertNil(SingleInstance.replacing([SingleInstance.replacingKey: "1"]))
+        XCTAssertNil(SingleInstance.replacing([SingleInstance.replacingKey: "x"]))
+        XCTAssertNil(SingleInstance.replacing([:]))
+    }
 }

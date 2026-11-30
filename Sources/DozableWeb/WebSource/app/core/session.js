@@ -293,6 +293,12 @@ export function setLive(kind, text) {
   $('live-text').textContent = text;
   paintFootLine();
 }
+/// The foot's words for Dozable when it is not running (`renderHostFoot`'s `stopped`, `died`, `last seen …`).
+function hostWords(t) {
+  if (t === 'stopped') return 'Dozable is stopped';
+  if (t === 'died') return 'Dozable stopped unexpectedly';
+  return 'Dozable: ' + t;
+}
 /// 647: the sidebar's foot is ONE line — a dot for doz ui and one for the host, then the version, or what is wrong; the
 /// rows (`#live`, `#host-live`, `#version`) are its hover card. Read from the rows, which the page paints as before.
 export function paintFootLine() {
@@ -304,8 +310,9 @@ export function paintFootLine() {
   const hostDown = /\b(warn|bad)\b/.test(host.className);
   const mismatch = $('foot-mismatch') && !$('foot-mismatch').hidden;
   sum.textContent = !ui.classList.contains('on') ? 'doz ui ' + $('live-text').textContent
-    : hostDown ? 'daemon ' + $('host-text').textContent
-    : mismatch ? 'daemon is another build'
+    // 791 (W-F3): "daemon" is never on screen — Dozable is what runs (784's words).
+    : hostDown ? hostWords($('host-text').textContent)
+    : mismatch ? 'Dozable runs another build'
     : ($('version').textContent || 'doz ui live') + (state.update && state.update.kind === 'available' ? ' · update' : '');
   sum.classList.toggle('bad', ui.classList.contains('bad') || /\bbad\b/.test(host.className));
   sum.classList.toggle('warn', !sum.classList.contains('bad') && mismatch);

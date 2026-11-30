@@ -166,12 +166,12 @@ public struct WebHostChange: Codable, Equatable, Sendable {
         switch state {
         case "running":
             let was = previousVersion.map { " — was doz \($0)" } ?? ""
-            return "daemon started (pid \(pid.map(String.init) ?? "?"), doz \(version ?? "?"))\(was)"
+            return "Dozable started (pid \(pid.map(String.init) ?? "?"), doz \(version ?? "?"))\(was)"
         case "stopped":
             let why = reason.map { " (\($0))" } ?? ""
-            return "daemon stopped\(why)" + (n == 0 ? "" : " — \(n) sandbox\(n == 1 ? "" : "es") hibernated\(list)")
+            return "Dozable stopped\(why)" + (n == 0 ? "" : " — \(n) sandbox\(n == 1 ? "" : "es") hibernated\(list)")
         default:
-            return "daemon died" + (n == 0 ? " — no sandbox was running" : " — \(n) sandbox\(n == 1 ? " was" : "es were") running, now shut down\(list)")
+            return "Dozable stopped unexpectedly" + (n == 0 ? " — no sandbox was running" : " — \(n) sandbox\(n == 1 ? " was" : "es were") running, now shut down\(list)")
         }
     }
 }
