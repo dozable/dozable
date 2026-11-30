@@ -393,12 +393,12 @@ extension HostCore {
 
     /// The manager's launch: its token, its START, its session or sandbox. Answers the token's fingerprint.
     func workspaceLaunchManager(_ rec: WorkspaceRecord, bot: String, isolation iso: ManagerIsolation, place: String,
-                                restart: Bool) async throws -> (fingerprint: String, notes: [String]) {
+                                restart: Bool, startText: String? = nil) async throws -> (fingerprint: String, notes: [String]) {
         guard let b = try bots.read().bot(bot) else { throw HostError(.notFound, "there is no agent \(bot) you keep (doz agent ls)") }
         let pagePort = ChatSettingsView.read().pagePort
         let workdir = try managerFolder(rec)
         let instructions = bots.readInstructions(bot)
-        let start = Data(ManagerKickoff.startText(bot: bot, workspace: rec.name, room: rec.mainRoom?.chatRoom ?? rec.name, isolation: iso,
+        let start = startText.map { Data($0.utf8) } ?? Data(ManagerKickoff.startText(bot: bot, workspace: rec.name, room: rec.mainRoom?.chatRoom ?? rec.name, isolation: iso,
                                                   skills: b.skills, instructions: instructions,
                                                   brief: WorkDescription.goal(brief: workspaceBriefText(rec) ?? "", addenda: rec.addenda),
                                                   refs: rec.brief.refs, inbox: iso == .unfenced && b.deliver == "inbox",

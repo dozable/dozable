@@ -115,8 +115,11 @@ public struct GroupRecord: Codable, Equatable, Sendable {
     public var room: String?
     /// The group's own folder (a group service may run from it); nil: `<projects_dir>/<G>`.
     public var folder: String?
+    /// Its shared defaults (`defaults.yaml` beside the record, a space defaults file): its hash, size and when set; nil:
+    /// none. The lowest layer of every member's plan, applied at the member's next up (the CLI reads it).
+    public var defaults: WorkspaceBrief?
     public var unknown = UnknownFields()
-    static let known: Set<String> = ["version", "name", "createdAt", "owner", "manager", "members", "seats", "room", "folder"]
+    static let known: Set<String> = ["version", "name", "createdAt", "owner", "manager", "members", "seats", "room", "folder", "defaults"]
 
     public init(name: String, createdAt: Date = Date(), manager: GroupManager? = nil) {
         version = Self.currentVersion; self.name = name; self.createdAt = createdAt; owner = "you"; self.manager = manager
@@ -134,6 +137,7 @@ public struct GroupRecord: Codable, Equatable, Sendable {
         seats = try c.decodeIfPresent([GroupSeat].self, forKey: "seats") ?? []
         room = try c.decodeIfPresent(String.self, forKey: "room")
         folder = try c.decodeIfPresent(String.self, forKey: "folder")
+        defaults = try c.decodeIfPresent(WorkspaceBrief.self, forKey: "defaults")
         unknown = try UnknownFields(c, known: Self.known)
     }
 
@@ -149,6 +153,7 @@ public struct GroupRecord: Codable, Equatable, Sendable {
         try c.encode(seats, forKey: "seats")
         try c.encodeIfPresent(room, forKey: "room")
         try c.encodeIfPresent(folder, forKey: "folder")
+        try c.encodeIfPresent(defaults, forKey: "defaults")
     }
 
     public var memberNames: [String] { members.map(\.workspace) }
@@ -178,6 +183,9 @@ public struct GroupStore: Sendable {
     public let store: DozableStore
     public let root: String
     public static let maximumRecordBytes = 1 << 20
+    /// The group's shared defaults, beside its record (written by the daemon as bytes, read and parsed by the CLI only).
+    public static let defaultsFile = "defaults.yaml"
+    public static let maximumDefaultsBytes = 256 << 10
 
     public init(store: DozableStore) {
         self.store = store

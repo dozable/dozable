@@ -216,7 +216,7 @@ public struct GrantDecision: Equatable, Sendable, Codable {
                 winner = "your grant ✎ \(perm)=\(a.rawValue) (\(g.subjectValue?.display ?? g.subject), \(g.scopeValue?.display ?? g.scope))"
                 steps.append(Step(n: 2, label: "2 permission grants", found: "\(perm)=\(a.rawValue) ✎ (\(g.subjectValue?.display ?? g.subject), \(g.scopeValue?.display ?? g.scope))", decided: true))
             } else {
-                steps.append(Step(n: 2, label: "2 permission grants", found: "none (room, workspace, everywhere)", decided: false))
+                steps.append(Step(n: 2, label: "2 permission grants", found: "none (room, workspace, group, everywhere)", decided: false))
             }
         } else {
             steps.append(Step(n: 2, label: "2 permission grants", found: "—", decided: false))

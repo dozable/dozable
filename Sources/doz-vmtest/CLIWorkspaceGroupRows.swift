@@ -52,6 +52,16 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
     let brief = root.appendingPathComponent("gr-brief.md").path
     try? "The group's work.\n".write(toFile: brief, atomically: true, encoding: .utf8)
 
+    // The daemon with the stub agent in the group manager's place (GR12: no claude), a scratch fence home — set before any
+    // agent is made (the memory keychain is the daemon's own).
+    h.run(["daemon", "stop"], timeout: 60)
+    _ = h.waitFor(20) { !h.hostRunning }
+    let fenceHome = URL(fileURLWithPath: folders.path + "/fence-home")
+    try? fm.createDirectory(at: fenceHome, withIntermediateDirectories: true)
+    h.env["DOZ_TEST_FENCE_HOME"] = fenceHome.path
+    h.env["DOZ_TEST_MAC_PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    h.env[StubAgent.variable] = "1"
+    defer { h.run(["sessions", "end", "@mac", "studio", "--yes"], timeout: 30); h.env[StubAgent.variable] = nil }
     var r = h.run(["chat", "on", "--name", "ada"], timeout: 60)
     check(r.code == 0, "GR0 chat on (\(r.code) \(r.err.prefix(160)))")
     for b in ["gm", "isodiag", "ana", "ed"] {
@@ -67,7 +77,7 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
     let before = ["engine": sha("engine"), "town": sha("town"), "switch": sha("switch")]
 
     // GR1 (G1)
-    r = h.run(["group", "new", "studio", "--manager", "gm", "engine", "town", "switch"], timeout: 90)
+    r = h.run(["group", "new", "studio", "--manager", "gm", "--folder", folder("studio-own"), "engine", "town", "switch"], timeout: 90)
     check(r.code == 0, "GR1 group new studio --manager gm engine town switch (\(r.code) \(r.err.prefix(200)))")
     check(r.out.contains("gm · Fenced · no superadmin"), "GR1 …gm Fenced, no superadmin, in words (\(r.out.prefix(300)))")
     check(!r.out.lowercased().contains("unfenced") && !r.out.lowercased().contains("bot"), "GR1 …no \"unfenced\", no \"bot\" on screen")
@@ -161,6 +171,33 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
     check(r.code == 0 && r.out.contains("owner the group studio"), "GR9 schedule add tick --group studio --to gm (\(r.code) \(r.out.prefix(200)) \(r.err.prefix(200)))")
     let ls = h.run(["group", "show", "studio"]).out
     check(ls.contains("service web") && ls.contains("schedule tick → gm"), "GR9 group show lists its service and schedule")
+
+    // GR12 — the group manager running: start (kept, in the group room), bound when it runs, stop (unkept); an earlier
+    // record of its session's name never blocks it; a refused lifecycle write says who may. The daemon again with the stub
+    // agent in the manager's place (no claude), a scratch fence home.
+    func session(_ s: String) -> SessionRow? { h.sessions("@mac").first { $0.name == s } }
+    // An earlier session named like the manager's, of another mode, ended: it must not block the start.
+    r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "studio", "--folder", folder("clash"), "--", "/bin/sleep", "600"], timeout: 60)
+    check(r.code == 0, "GR12 an unfenced session named studio (\(r.code) \(r.err.prefix(160)))")
+    h.run(["sessions", "end", "@mac", "studio", "--yes"], timeout: 30)
+    r = h.run(["group", "start", "studio"], timeout: 120)
+    started.insert("studio")
+    check(r.code == 0 && r.out.contains("was replaced"), "GR12 group start studio: the earlier record replaced, said (\(r.code) \(r.out.suffix(300)) \(r.err.prefix(300)))")
+    check(h.waitFor(20) { session("studio").map { !$0.ended } ?? false }, "GR12 …gm runs in the session studio on this Mac")
+    check(session("studio")?.keep != nil, "GR12 …kept")
+    check(h.run(["group", "show", "studio"]).out.contains("· running"), "GR12 group show: gm running")
+    check(roomsOf("gm").contains("studio"), "GR12 …gm in the group room")
+    let pid1 = session("studio")?.pid
+    r = h.run(["group", "start", "studio"], timeout: 60)
+    check(r.code == 0 && r.out.contains("running already: bound") && session("studio")?.pid == pid1, "GR12 start again: bound, nothing started (same pid)")
+    r = h.run(["--as", "studio/gm", "workspace", "stop", "switch"], timeout: 60)
+    check(r.code == 9 && r.err.contains("by you, a superadmin") && r.err.contains("doz permissions grant gm agent.stop=allow --in switch"),
+          "GR12 a lifecycle write as studio/gm: refused, saying who may and the grant (\(r.code) \(r.out.suffix(200)) \(r.err.suffix(400)))")
+    r = h.run(["group", "stop", "studio"], timeout: 90)
+    check(r.code == 0 && h.waitFor(20) { session("studio")?.ended ?? true }, "GR12 group stop studio: ended (\(r.code) \(r.err.prefix(200)))")
+    check(session("studio")?.keep == nil && h.run(["group", "show", "studio"]).out.contains("· stopped"), "GR12 …not kept, shown stopped (never a crash)")
+    r = h.run(["group", "add", "studio", "town"], timeout: 60)
+    check(r.out.contains("doz group start studio"), "GR12 group add says how to run the manager, starting nothing")
 
     // GR10
     h.run(["daemon", "stop"], timeout: 60)

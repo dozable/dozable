@@ -36,6 +36,39 @@ studio — a workspace group
   ([Continue an agent you already run](49-continue-an-agent-you-already-run.md)) can be the group manager. Naming it
   changes nothing of it: its session, its conversation and its Remote Control stay as they are.
 
+## Running the group manager
+
+```
+doz group start studio      # gm runs: a kept session on this Mac, in the group's own folder, in its group room and seats
+doz group stop studio       # a person's stop, never a crash: not kept until the next start (its conversation kept)
+```
+
+- `doz group new` and `doz group add` never start anything; they say the command that does.
+- `start` runs the group manager as its agent says: Fenced unless you chose otherwise, and No fence only when confirmed.
+  It gets its chat token and the chat address as a workspace's manager does, and it is **kept**: restarted when it
+  dies and at login, never for being quiet ([Keep an agent running](45-keep-an-agent-running.md)).
+- A group manager already running, such as an agent made from a conversation you already run, is **bound** to its
+  session by `start`. Nothing is started and nothing of it changes.
+- An earlier session record with the same name (another mode, or one gone for good) never blocks the start. It is
+  replaced, and the start says so.
+- `doz group show` and the group's page say how it is: running, stopped, needs you (it stopped restarting, or waits
+  for you), or not started. `--folder DIR` on `doz group new` sets the group's own folder (the default is the projects
+  folder's `NAME`).
+
+## What the group manager may do in a member
+
+Its seat lets it read: `doz workspace show W` is its view of a member (with `--as`, the hidden preview, you can see
+what it sees). `doz workspace state W` stays yours, as do every change of a member's lifecycle. A refused change says
+who may: you, a superadmin (a trusted agent), or an agent holding that workspace's lifecycle grant, with the command
+that gives that one permission. To let it start and stop agents in a member, give it the scoped helper role:
+
+```
+doz permissions grant gm admin --in switch
+```
+
+It posts in a room with its own chat token only while it
+runs: nothing posts for it.
+
 ## Permissions for every member
 
 `doz permissions grant NAME ROLE --group G` gives a role (or one permission's answer) in every member of the group. A

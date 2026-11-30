@@ -235,6 +235,7 @@ final class WorkspaceGroupTests: BotTestCase {
         let e = try XCTUnwrap(PermissionGate.refusal(asGM(.workerAdd, "engine"), store: store))
         XCTAssertEqual(e.code, .notPermitted)
         XCTAssertTrue(e.message.contains("worker.start"), e.message)
+        XCTAssertTrue(e.message.contains("Who may: you, a superadmin (a trusted agent), or an agent granted it — doz permissions grant gm worker.start=allow --in engine"), e.message)
         XCTAssertNotNil(PermissionGate.refusal(asGM(.workspaceShow, "elsewhere"), store: store))
         // A member with no manager reports to the group manager: it holds the manager role there.
         XCTAssertEqual(reader.decide(gm, perm: "worker.start", workspace: "town").answer, .allow)
@@ -242,6 +243,14 @@ final class WorkspaceGroupTests: BotTestCase {
         XCTAssertEqual(reader.decide(gm, perm: "workspace.delete", workspace: "town").answer, .never)
         // Not the manager of that group: no seat.
         XCTAssertNotNil(PermissionGate.refusal(asGM(.workspaceShow, "town", as: "studio/isodiag"), store: store))
+        // A lifecycle change's plan: refused, saying who may and the grant.
+        var lp = HostRequest(.workspaceLifecyclePlan)
+        var lw = WorkspaceRequest(name: "switch")
+        lw.verb = "stop"
+        lp.workspaceRequest = lw
+        lp.actAs = "studio/gm"
+        let le = try XCTUnwrap(PermissionGate.refusal(lp, store: store))
+        XCTAssertEqual(le.message, "gm may not stop switch: a workspace's lifecycle is changed by you, a superadmin (a trusted agent), or an agent holding switch's lifecycle grant — doz permissions grant gm agent.stop=allow --in switch")
         // Group operations are never an agent's.
         var g = HostRequest(.groupAdd)
         g.group = GroupRequest(name: "studio")
@@ -478,5 +487,37 @@ final class WorkspaceGroupTests: BotTestCase {
         let s = try XCTUnwrap(ServiceStore.read(store).services["web"])
         XCTAssertEqual(s.owner, "group:studio")
         XCTAssertEqual(s.cwd.map(WorkspaceStore.resolved), WorkspaceStore.resolved(sub.path))
+    }
+
+    // MARK: start and stop (the refusals; the run itself is make test-cli-group GR12)
+
+    func testStartRefusesWhatItCannotRunAndNewStartsNothing() async throws {
+        let c = await gcore()
+        let d = try await studio(c)
+        XCTAssertTrue(d.notes?.contains("nothing was started — to run gm: doz group start studio") == true, "\(d.notes ?? [])")
+        XCTAssertEqual(d.manager?.state, "not started")
+        XCTAssertTrue(d.text.contains("to run it: doz group start studio"), d.text)
+        _ = try detail(await group(c, .groupNew, "bare"))
+        let none = await group(c, .groupStart, "bare")
+        XCTAssertEqual(none.error?.code, .invalidPhase)
+        try await newBot(c, "far", isolation: "elsewhere")
+        _ = try detail(await group(c, .groupNew, "remote") { $0.manager = "far" })
+        let far = await group(c, .groupStart, "remote")
+        XCTAssertTrue(far.error?.message.contains("runs elsewhere") == true, far.error?.message ?? "")
+        let stop = try detail(await group(c, .groupStop, "studio"))
+        XCTAssertEqual(stop.notes, ["gm has no session on this Mac: nothing to stop"])
+        XCTAssertEqual(c.groupManagerSession(try XCTUnwrap(try GroupStore(store: store).read("studio")), nil), "studio")
+    }
+
+    func testTheGroupDefaultsAreKeptBesideTheGroupAsBytes() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let d = try detail(await group(c, .groupEdit, "studio") { $0.defaultsText = "doz: space-defaults/3.2\ndefaults:\n  model: haiku\n" })
+        XCTAssertEqual(d.defaults?.bytes, 49)
+        let path = GroupStore(store: store).folder("studio") + "/defaults.yaml"
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), "doz: space-defaults/3.2\ndefaults:\n  model: haiku\n")
+        let cleared = try detail(await group(c, .groupEdit, "studio") { $0.clearDefaults = true })
+        XCTAssertNil(cleared.defaults)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     }
 }

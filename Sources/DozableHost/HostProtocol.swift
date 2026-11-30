@@ -487,6 +487,12 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// it. The daemon's (`HostCore+Groups`); Dozable's own (never an agent's token).
     case groupNew = "group-new", groupList = "group-ls", groupShow = "group-show", groupAdd = "group-add", groupRemove = "group-remove"
     case groupDelete = "group-rm"
+    /// `group-edit` (`GroupRequest`: `defaultsText` or `clearDefaults`): the group's shared defaults kept beside it as bytes.
+    case groupEdit = "group-edit"
+    /// `group-start` / `group-stop` (`GroupRequest`: the name): the group manager run as a KEPT session on this Mac (its
+    /// agent's isolation; one already running is bound, nothing started) / ended as a person's stop (never a crash) and
+    /// unkept until the next start.
+    case groupStart = "group-start", groupStop = "group-stop"
 
     /// Operations that only read — answered from the store in-process when no host is running.
     public var isReadOnly: Bool {

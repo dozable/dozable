@@ -1267,7 +1267,7 @@ everywhere grant reaches it —, and every HostOp outside the action table), thi
 
 **The decision** (`GrantDecision.decide`, pure, no I/O — `why`, `show`, the gate and the Can do rows print the same words):
 (1) any never wins — a lid's, or an explicit never grant for the agent, its bot or a role it holds, in any applicable scope;
-(2) a permission grant: the most specific scope (room > workspace > everywhere), within it agent > bot > role (several of
+(2) a permission grant: the most specific scope (room > workspace > group > everywhere), within it agent > bot > role (several of
 one rank: the more permissive); (3) the roles in the most specific scope that has any, combined to the more permissive
 answer (all silent: on to 4); (4) the default: ask — `sudo` and `isolation.unfenced` never, an unknown permission ask; (5) the
 strictest lid caps it (an ask ceiling turns allow into ask). The mockups' `doz why bot2 folder.read --in myapp-tests`

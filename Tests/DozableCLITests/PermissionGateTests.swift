@@ -102,7 +102,7 @@ final class PermissionGateTests: XCTestCase {
         // ask: a worker adding a worker — refused for now, saying so.
         let ask = PermissionGate.refusal(asAgent(.workerAdd), store: store)
         XCTAssertEqual(ask?.code, .notPermitted)
-        XCTAssertEqual(ask?.message, "worker.start for bot1 in demo would ask; Asks come later. See: doz why bot1 worker.start --in demo")
+        XCTAssertEqual(ask?.message, "worker.start for bot1 in demo would ask; Asks come later. See: doz why bot1 worker.start --in demo. Who may: you, a superadmin (a trusted agent), or an agent granted it — doz permissions grant bot1 worker.start=allow --in demo")
         // allow for the manager.
         XCTAssertNil(PermissionGate.refusal(asAgent(.workerAdd, "demo/mira"), store: store))
         // never, with its reason: unfenced, by the role; Dozable's own.

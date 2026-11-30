@@ -259,6 +259,9 @@ group/ls
 group/show
 group/add
 group/remove
+group/edit
+group/start
+group/stop
 group/rm
 service
 service/add

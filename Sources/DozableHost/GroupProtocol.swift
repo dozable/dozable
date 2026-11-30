@@ -13,6 +13,14 @@ public struct GroupRequest: Codable, Equatable, Sendable {
     public var confirmed: Bool?
     /// `group-rm` of a group with members: take the references away (the members are untouched).
     public var releaseMembers: Bool?
+    /// `group-new --folder DIR`: the group's own folder (an existing folder of yours, never the store); nil:
+    /// `<projects_dir>/<G>`, made at the manager's first start.
+    public var folder: String?
+    /// `group-edit --defaults F`: the defaults file's text (the CLI checked it parses as a space defaults file); the daemon
+    /// keeps the bytes beside the group and never parses them.
+    public var defaultsText: String?
+    /// `group-edit --clear-defaults`.
+    public var clearDefaults: Bool?
     public init(name: String? = nil) { version = HostProtocol.groupsVersion; self.name = name }
 }
 
@@ -33,6 +41,8 @@ public struct GroupManagerRow: Codable, Equatable, Sendable {
     public var session: String?
     /// Its session runs now (nil: not looked, or it has none).
     public var running: Bool?
+    /// `running`, `stopped`, `needs you` (it stopped restarting, or waits for you), `not started` (nil: not looked).
+    public var state: String?
 }
 
 /// One member as `group show` and the group's page list it.
@@ -66,6 +76,8 @@ public struct GroupDetail: Codable, Equatable, Sendable {
     public var roomMembers: [String]?
     /// The group's own folder (a group service may run from it).
     public var folder: String
+    /// Its shared defaults (nil: none).
+    public var defaults: WorkspaceBrief?
     public var services: [ServiceRow]
     public var schedules: [ScheduleRow]
     public var notes: [String]?
@@ -81,13 +93,15 @@ extension GroupDetail {
     public var text: String {
         var t = "\(name) — a workspace group\n"
         if let m = manager {
-            t += "  group manager: \(m.name) · \(m.isolationWords) · \(m.roleWords)" + (m.running == true ? " · running" : m.running == false ? " · not running" : "") + "\n"
+            t += "  group manager: \(m.name) · \(m.isolationWords) · \(m.roleWords)" + (m.state.map { " · " + $0 } ?? "") + "\n"
             if let s = m.session { t += "    runs in its own session on this Mac: \(s)\n" }
         } else {
             t += "  group manager: none — doz group new \(name) --manager AGENT\n"
         }
+        if let m = manager, m.state == "not started" || m.state == "stopped" { t += "    to run it: doz group start \(name)\n" }
         t += "  group room: " + (room.map { r in "#\(r)" + (roomMembers.map { " (" + $0.joined(separator: ", ") + ")" } ?? "") } ?? "none (chat was off)") + "\n"
         t += "  folder: \(DisplayPath.tilde(folder))\n"
+        if let d = defaults { t += "  shared defaults: \(d.bytes) bytes, the lowest layer of each member's plan at its next up (sha256 \(d.sha256.prefix(12)))\n" }
         if members.isEmpty { t += "  members: none — doz group add \(name) W…\n" }
         for m in members {
             t += "  · \(m.workspace): watched by \(m.watcherWords) · \(m.seatWords) · \(m.agents) agent\(m.agents == 1 ? "" : "s") (\(m.running) running)"

@@ -76,6 +76,12 @@ public enum PermissionGate {
         case .dozableOwn:
             let d = GrantDecision.dozableOwn(name: name, op: op, workspace: home)
             record(op, d, "refused: Dozable's own")
+            // A lifecycle change's plan is the first step of `doz workspace stop|sleep|…`: say who may make that change.
+            if r.op == .workspaceLifecyclePlan, let w = r.workspaceRequest?.name, let verb = r.workspaceRequest?.verb,
+               let perm = lifecyclePermission[verb] {
+                return .refused(HostError(.notPermitted, "\(name) may not \(verb) \(w): a workspace's lifecycle is changed by you, a superadmin "
+                    + "(a trusted agent), or an agent holding \(w)'s lifecycle grant — doz permissions grant \(name) \(perm)=allow --in \(w)"), d)
+            }
             return .refused(HostError(.notPermitted, "\(op) is Dozable's own: never for an agent (\(name) in \(home))"), d)
         case .needs(let perms, let target):
             let w: String?
@@ -89,6 +95,10 @@ public enum PermissionGate {
         }
     }
 
+    /// The permission each lifecycle verb's change needs (as `ActionClasses` classifies the change itself).
+    static let lifecyclePermission: [String: String] = ["stop": "agent.stop", "sleep": "workspace.sleep", "wake": "workspace.sleep",
+        "finish": "run.finish", "reopen": "run.open", "archive": "workspace.archive", "restore": "workspace.archive", "delete": "workspace.delete"]
+
     /// The strictest answer of `perms` for `who` in workspace `w`: allow passes; ask and never are refused, naming the
     /// permission and what decided.
     static func decide(_ perms: [String], workspace w: String?, name: String, home: String, who: GrantWho, facts: GrantFactsReader, now: Date,
@@ -100,16 +110,18 @@ public enum PermissionGate {
             }
             let (perm, d) = worst!
             let see = "See: doz why \(name) \(perm) --in \(w ?? home)"
+            // Who may, and how: you, a trusted agent, or an agent you grant it to.
+            let whoMay = " Who may: you, a superadmin (a trusted agent), or an agent granted it — doz permissions grant \(name) \(perm)=allow --in \(w ?? home)"
             switch d.answer {
             case .allow:
                 record(perm, d, nil)
                 return .pass
             case .ask:
                 record(perm, d, "refused: Asks come later")
-                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) would ask; Asks come later. \(see)"), d)
+                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) would ask; Asks come later. \(see).\(whoMay)"), d)
             case .never:
                 record(perm, d, "refused: " + d.winner)
-                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) is never: \(d.winner). \(see)"), d)
+                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) is never: \(d.winner). \(see).\(whoMay)"), d)
             }
     }
 

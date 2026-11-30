@@ -135,7 +135,7 @@ func cliWorkspacePermissionRows(_ h: CLIHarness, root: URL, store: DozableStore,
     let lines = r.out.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     check(r.code == 0 && lines.count >= 7 && Array(lines[1...5]) == [
         "1 any never               none (no ceiling, no never in any scope)",
-        "2 permission grants        none (room, workspace, everywhere)",
+        "2 permission grants        none (room, workspace, group, everywhere)",
         "3 roles here               worker (myapp-tests): ask",
         "4 —",
         "5 bot2's ceiling           none set: no cap",
@@ -183,7 +183,7 @@ func cliWorkspacePermissionRows(_ h: CLIHarness, root: URL, store: DozableStore,
     r = h.run(["grant", "otto", "net.allow=allow", "--in", "myapp-tests"], timeout: 60)
     check(why(["otto", "net.allow", "--in", "myapp-tests"])?.answer == .allow, "P8 otto net.allow in myapp-tests: allow (\(r.code))")
     d = why(["otto", "net.allow", "--in", "permb"])
-    check(d?.answer == .ask && d?.steps.first { $0.n == 2 }?.found == "none (room, workspace, everywhere)", "P8 …in permb: ask, no grant there")
+    check(d?.answer == .ask && d?.steps.first { $0.n == 2 }?.found == "none (room, workspace, group, everywhere)", "P8 …in permb: ask, no grant there")
 
     // P9. what is enforced (771): the journal and the work description, through dozchat; nothing else yet.
     r = h.run(["permissions", "show"], timeout: 60)

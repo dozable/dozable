@@ -59,6 +59,20 @@ struct SpaceResolver {
     /// What `~` stands for (`TestSafety.spaceHome`: the real home; a guarded run's `DOZ_TEST_HOME`).
     var home = TestSafety.spaceHome()
     var environment = ProcessInfo.processInfo.environment
+    /// 792 (G10): a workspace group's shared defaults for the space named NAME — the LOWEST layer of its plan, below every
+    /// `extends:` file (nearer wins), shown as "the group G's defaults". nil: none (the resolver alone, a test).
+    var groupLayer: (String) -> (path: String, text: String, group: String)? = { _ in nil }
+
+    /// The store's: the group the space's workspace is a member of, and the defaults file `doz group edit --defaults` keeps
+    /// beside it (`<store>/groups/G/defaults.yaml`) — read here, in the CLI; the daemon never parses it.
+    static func groupLayerFrom(_ store: DozableStore) -> (String) -> (path: String, text: String, group: String)? {
+        { name in
+            guard WorkspaceName.isValid(name), let g = GroupStore(store: store).groupOf(name) else { return nil }
+            let path = GroupStore(store: store).folder(g) + "/" + GroupStore.defaultsFile
+            guard let d = try? MacFenceHostFS.readRegular(path, maximum: SpaceResolver.maximumFileBytes) else { return nil }
+            return (path, String(decoding: d, as: UTF8.self), g)
+        }
+    }
     var read: (String) -> String? = { p in
         guard let d = FileManager.default.contents(atPath: p), d.count <= SpaceResolver.maximumFileBytes else { return nil }
         return String(data: d, encoding: .utf8)
@@ -172,8 +186,14 @@ struct SpaceResolver {
         if r.problems.contains(where: \.isError) { r.broken = true; return r }
         if let w = Self.ignoredWarning(file) { r.problems.append(w) }
 
-        // The layers, lowest first: the defaults, the file, the override; the .env.
-        var files: [(path: String, text: String, kind: String)] = defaults.map { ($0.path, $0.text, "defaults") }
+        // The layers, lowest first: the group's defaults, the defaults, the file, the override; the .env.
+        var files: [(path: String, text: String, kind: String)] = []
+        var groupNames: [String: String] = [:]
+        if let space = Self.parse(text, name: name).0.flatMap({ SpaceDoc.string(SpaceDoc.member($0, "space")) }), let gl = groupLayer(space) {
+            files.append((gl.path, gl.text, "defaults"))
+            groupNames[gl.path] = "the group \(gl.group)'s defaults"
+        }
+        files += defaults.map { ($0.path, $0.text, "defaults") }
         files.append((file, text, "space"))
         let over = Self.overridePath(file)
         if FileManager.default.fileExists(atPath: over) {
@@ -185,7 +205,7 @@ struct SpaceResolver {
             files.append((over, t, "override"))
         }
         for f in files {
-            let n = (f.path as NSString).lastPathComponent
+            let n = groupNames[f.path] ?? (f.path as NSString).lastPathComponent
             let (doc, lines, problems) = Self.parse(f.text, name: n, override: f.kind == "override")
             r.problems += problems
             let src = SpaceSource(path: f.path, name: n, kind: f.kind, sha256: Self.sha256(f.text))

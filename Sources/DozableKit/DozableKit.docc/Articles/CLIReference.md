@@ -1002,7 +1002,7 @@ description" for every other (or "promise — acts as you" for an unfenced agent
 the daemon unavailable · 64 usage. The daemon checks an agent's request at its door; the hidden `--as W/AGENT` makes a
 command's requests as that agent would (a preview and test path on your own socket — it only narrows): one its permissions
 do not allow is refused with exit 9, not permitted ("worker.start for mira in demo would ask; Asks come later" — Asks come
-later; or "… is never: " and what decided).
+later; or "… is never: " and what decided), then who may — you, a superadmin, or an agent granted it, with the grant command.
 
 ### Workspaces
 
@@ -1082,13 +1082,17 @@ holds the `manager` role there too, and notices for "manager" reach it). The gro
 group manager, each member's manager and you.
 
 ```
-doz group new G [--manager AGENT] [--yes] [W …]   # the group, its manager and first members; a No-fence manager acts as you: confirmed, or --yes
+doz group new G [--manager AGENT] [--folder DIR] [--yes] [W …]   # the group, its manager and first members; a No-fence manager acts as you: confirmed, or --yes
 doz group ls [--json]                             # each group: its manager, members and room
 doz group show G [--json]                         # its manager (how it runs, and its role apart: "no superadmin"), each member and who watches it
                                                   # ("isodiag (its manager)", "gm (the group manager — town has no manager)"), the seats, the room,
                                                   # its services and schedules
 doz group add G W …                               # members added: the group manager invited to each main room (a seat)
 doz group remove G W …                            # members taken out: the seat goes, nothing else of the workspace changes
+doz group start G [--yes]                         # the group manager run: a kept session on this Mac in the group's folder (bound, not
+                                                  # started, when it already runs); group new/add never start anything
+doz group stop G                                  # a person's stop, never a crash: not kept until the next start
+doz group edit G --defaults FILE | --clear-defaults   # shared defaults: the lowest layer of each member's plan at its next up
 doz group rm G [--release-members]                # the group gone (its room stays, with its history); its members are untouched
 doz permissions grant NAME ROLE --group G         # a grant in every member; one in a workspace or a room overrides it
 doz service add NAME --group G --folder DIR -- COMMAND …   # the group's own service: Fenced unless named, from the group's own

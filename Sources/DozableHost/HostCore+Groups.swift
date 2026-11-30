@@ -35,6 +35,9 @@ extension HostCore {
         case .groupAdd: return try JSONValue(encoding: try await groupAdd(q))
         case .groupRemove: return try JSONValue(encoding: try await groupRemove(q))
         case .groupDelete: return try JSONValue(encoding: try await groupDelete(q))
+        case .groupEdit: return try JSONValue(encoding: try await groupEdit(q))
+        case .groupStart: return try JSONValue(encoding: try await groupStart(q, who: acting(r)))
+        case .groupStop: return try JSONValue(encoding: try await groupStop(q))
         default: throw HostError(.invalid, "not a group operation: \(r.op.rawValue)")
         }
     }
@@ -58,9 +61,15 @@ extension HostCore {
             var role = trusted ? "superadmin (trusted)" : "no superadmin"
             if m.actsAsYou { role += " — its role is recorded and shown, never enforced: it runs as you" }
             var running: Bool?
-            if let s = m.session { running = mac.records().sessions[s] != nil ? await mac.isRunning(s) : false }
+            var state = "not started"
+            if let s = m.session, let rec = mac.records().sessions[s] {
+                let up = await mac.isRunning(s)
+                running = up
+                if let k = rec.keep, k.stoppedAt != nil || k.waiting != nil { state = "needs you" }
+                else { state = up ? "running" : "stopped" }
+            } else if m.session != nil { running = false; state = "stopped" }
             manager = GroupManagerRow(name: m.bot, isolation: m.isolation, isolationWords: GroupManager.isolationWords(m.isolation),
-                                      actsAsYou: m.actsAsYou, trusted: trusted, roleWords: role, session: m.session, running: running)
+                                      actsAsYou: m.actsAsYou, trusted: trusted, roleWords: role, session: m.session, running: running, state: state)
         }
         var rows: [GroupMemberRow] = []
         for member in g.members {
@@ -95,7 +104,7 @@ extension HostCore {
         for s in ServiceStore.read(store).services.values.filter({ $0.owner == owner }).sorted(by: { $0.name < $1.name }) { services.append(await serviceRow(s)) }
         let schedules = ScheduleStore.read(store).schedules.values.filter { $0.owner == owner }.sorted { $0.name < $1.name }.map { SchedulePolicy.row($0) }
         return GroupDetail(name: g.name, createdAt: g.createdAt, manager: manager, members: rows, room: g.room, roomMembers: roomMembers,
-                           folder: groupFolder(g), services: services, schedules: schedules, notes: nil)
+                           folder: groupFolder(g), defaults: g.defaults, services: services, schedules: schedules, notes: nil)
     }
 
     /// The Agent holds `superadmin`, everywhere and current.
@@ -114,6 +123,15 @@ extension HostCore {
             throw HostError(groups.exists(n) ? .exists : .invalid, why)
         }
         var g = GroupRecord(name: n)
+        if let f = q.folder {
+            var isDir: ObjCBool = false
+            guard f.hasPrefix("/"), FileManager.default.fileExists(atPath: f, isDirectory: &isDir), isDir.boolValue else {
+                throw HostError(.invalid, "--folder \(f): not a folder on this Mac (an absolute path to an existing folder)")
+            }
+            let real = WorkspaceStore.resolved(f), st = WorkspaceStore.resolved(store.root.path)
+            if real == st || real.hasPrefix(st + "/") { throw HostError(.invalid, "--folder \(DisplayPath.tilde(f)): never the store") }
+            g.folder = real
+        }
         if let m = q.manager {
             guard let b = bots.readOrEmpty().bot(m), !b.retired else { throw HostError(.notFound, "there is no agent \(m) (doz agent ls) — make it first: doz agent new \(m)") }
             if let other = groups.managedBy(m).first {
@@ -154,6 +172,7 @@ extension HostCore {
         }
         notes += await groupReconcile(n)
         var d = await groupDetail(try groupRecord(n))
+        if let m = d.manager, m.state != "running" { notes.append("nothing was started — to run \(m.name): doz group start \(n)") }
         d.notes = notes.isEmpty ? nil : notes
         TimelineSignal.poke(store.root.path, .workspace)
         return d
@@ -176,6 +195,9 @@ extension HostCore {
             try? workspaces.append(w, WorkspaceLogEntry(by: "you", action: "group-joined", reason: n))
         }
         var notes = await groupReconcile(n)
+        if let m = g.manager, !(await mac.isRunning(groupManagerSession(g, try? bots.read().bot(m.bot)))) {
+            notes.append("nothing was started — to run \(m.bot): doz group start \(n)")
+        }
         if added.isEmpty { notes.insert("nothing to add: \(adding.joined(separator: ", ")) \(adding.count == 1 ? "is" : "are") in \(n) already", at: 0) }
         var d = await groupDetail(try groupRecord(n))
         d.notes = notes.isEmpty ? nil : notes
@@ -229,6 +251,166 @@ extension HostCore {
         out.notes = ["the group \(n) is gone; its members are untouched"] + notes
         TimelineSignal.poke(store.root.path, .workspace)
         return out
+    }
+
+    /// The group's shared defaults: kept beside it as the bytes the CLI sent (checked there), 0600, written atomically;
+    /// nothing of a member changes now — each takes them at its next up.
+    func groupEdit(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group edit G --defaults FILE") }
+        var g = try groupRecord(n)
+        var notes: [String] = []
+        if q.clearDefaults == true {
+            try? MacFenceHostFS.remove(groups.folder(n) + "/" + GroupStore.defaultsFile)
+            g.defaults = nil
+            try groups.write(g)
+            try? groups.append(n, GroupLogEntry(action: "defaults-cleared"))
+            notes.append("its members take no shared defaults from their next up")
+        } else if let t = q.defaultsText {
+            let d = Data(t.utf8)
+            guard d.count <= GroupStore.maximumDefaultsBytes else { throw HostError(.invalid, "the defaults file is over 256 KiB") }
+            try MacFenceHostFS.writeAtomically(d, dir: groups.folder(n), name: GroupStore.defaultsFile)
+            g.defaults = WorkspaceBrief(refs: [], sha256: WorkspaceStore.sha256(d), bytes: d.count, updatedAt: Date())
+            try groups.write(g)
+            try? groups.append(n, GroupLogEntry(action: "defaults-set", reason: String(WorkspaceStore.sha256(d).prefix(12))))
+            notes.append("the lowest layer of each member's plan from its next up — a member's own value wins; nothing restarts now")
+        } else {
+            throw HostError(.usage, "what? --defaults FILE or --clear-defaults")
+        }
+        var out = await groupDetail(try groupRecord(n))
+        out.notes = notes
+        return out
+    }
+
+    // MARK: the group manager running
+
+    /// The group manager's session on this Mac: its agent's bound session (one made from a conversation you ran), else the
+    /// group's recorded one, else the group's name (one namespace with the workspaces, so it never is a manager's).
+    nonisolated func groupManagerSession(_ g: GroupRecord, _ b: BotRecord?) -> String {
+        b?.session ?? g.manager?.session ?? ManagerLaunch.sessionName(workspace: g.name)
+    }
+
+    /// What the group manager is told at its start: the group, its members and its seats.
+    nonisolated func groupStartText(_ g: GroupRecord, bot: String) -> String {
+        var s = "You are \(bot), the group manager of the workspace group \(g.name).\n"
+        s += "Your group room in chat: \(g.room ?? "none yet")\n\n"
+        s += "A workspace group is several workspaces run side by side. You belong to none of them: you hold a seat in each — you are in its main room and read it (Dozable posts its agents' health there), you may read the workspace and its run journal and post in its room, and you ask before you start or end anything there. A member with no manager of its own reports to you.\n\n"
+        s += "## Its members\n\n"
+        for w in g.memberNames {
+            let rec = try? workspaces.read(w)
+            s += "- \(w): room #\(rec?.mainRoom?.chatRoom ?? w)" + (rec?.manager.map { ", its manager \($0.bot ?? $0.name)" } ?? ", no manager: it reports to you") + "\n"
+        }
+        s += "\nRead your rooms with dozchat, and say in the group room what needs the owner.\n"
+        return s
+    }
+
+    func groupStart(_ q: GroupRequest, who: Acting) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group start G") }
+        var g = try groupRecord(n)
+        guard let m = g.manager else { throw HostError(.invalidPhase, "\(n) has no group manager — doz group new \(n) --manager AGENT") }
+        guard let b = try bots.read().bot(m.bot), !b.retired else { throw HostError(.notFound, "there is no agent \(m.bot) you keep (doz agent ls)") }
+        let place = groupManagerSession(g, b)
+        var notes: [String] = []
+        // Already running (an agent made from a conversation you already run, or started before): bound, nothing started.
+        if mac.records().sessions[place] != nil, await mac.isRunning(place) {
+            if g.manager?.session != place { g.manager?.session = place; try groups.write(g) }
+            try? groups.append(n, GroupLogEntry(by: who.words, action: "manager-bound", agent: m.bot, reason: place))
+            notes.append("\(m.bot) is running already: bound to its session \(place) on this Mac, nothing started")
+            notes += await groupReconcile(n)
+            var d = await groupDetail(try groupRecord(n))
+            d.notes = notes
+            return d
+        }
+        let iso: ManagerIsolation
+        switch b.isolation.default {
+        case "fenced": iso = .fenced
+        case "unfenced":
+            guard m.confirmedActsAsYou == true || q.confirmed == true else {
+                throw HostError(.usage, "\(m.bot) runs with No fence: it acts as you — confirm it at a terminal, or --yes")
+            }
+            iso = .unfenced
+        case "elsewhere": throw HostError(.invalid, "\(m.bot) runs elsewhere: Dozable does not start it (it holds its own token)")
+        default: throw HostError(.notImplemented, "a group manager in a Sandbox is not started by Dozable yet: make it Fenced or No fence (doz agent set \(m.bot) --isolation fenced)")
+        }
+        if iso == .unfenced, let why = ActingFor.keepRefusal(who, agent: m.bot, fenced: false, bypass: false, agentsActAsYou: agentsActAsYou) {
+            throw HostError(.notPermitted, why)
+        }
+        if let no = stubVMRefusal(m.bot, isolation: iso) { throw no }
+        // A record of that name that is not this manager's (another mode, or one gone or ended for good) never blocks the
+        // start: replaced, and said.
+        var restart = false
+        if let rec = mac.records().sessions[place] {
+            let mode = (rec.fence != nil) == (iso == .fenced)
+            let ours = rec.fence?.secrets?.contains { $0.bot == m.bot } ?? (iso == .unfenced)
+            if mode && ours { restart = true } else {
+                await mac.forget(place)
+                try? groups.append(n, GroupLogEntry(by: "doz", action: "session-replaced", agent: m.bot, reason: place))
+                notes.append("an earlier session record named \(place) (not \(m.bot)'s as it runs now) was replaced")
+            }
+        }
+        // Its folder: the group's own; its room: the group room.
+        let folder = groupFolder(g)
+        var rec = WorkspaceRecord(name: n, createdAt: g.createdAt, brief: WorkspaceBrief(sha256: "", bytes: 0, updatedAt: g.createdAt),
+                                  folders: g.folder.map { [WorkspaceFolder(path: $0, main: true)] } ?? [])
+        if let r = g.room { rec.rooms = [WorkspaceRoom(label: r, chatRoom: r, main: true)] }
+        _ = folder
+        let launched: (fingerprint: String, notes: [String])
+        do {
+            launched = try await workspaceLaunchManager(rec, bot: m.bot, isolation: iso, place: place, restart: restart,
+                                                        startText: groupStartText(g, bot: m.bot))
+        } catch where restart {
+            // The old record could not be reopened: replaced, then started fresh.
+            await mac.forget(place)
+            try? groups.append(n, GroupLogEntry(by: "doz", action: "session-replaced", agent: m.bot, reason: place))
+            notes.append("the earlier session \(place) could not be resumed (\(HostError.from(error).message)): started fresh")
+            launched = try await workspaceLaunchManager(rec, bot: m.bot, isolation: iso, place: place, restart: false,
+                                                        startText: groupStartText(g, bot: m.bot))
+        }
+        notes += launched.notes
+        // Kept: restarted on death and at login like any kept agent (keeping is consenting — by whoever started it).
+        let running = await mac.isRunning(place)
+        await mac.updateRecord(place) { r in
+            var k = r.keep ?? MacKeep(since: Date())
+            k.stoppedAt = nil; k.stoppedWhy = nil; k.restarts = []; k.askID = nil; k.askRoom = nil
+            k.upSince = running ? (r.openedAt ?? Date()) : nil
+            r.keep = k
+        }
+        await recordKeep(place, by: who)
+        syncLoginItemForKeepers()
+        g = try groupRecord(n)
+        g.manager?.session = place
+        try groups.write(g)
+        try? groups.append(n, GroupLogEntry(by: who.words, action: "manager-started", agent: m.bot, reason: "\(iso.rawValue) \(place) fp \(launched.fingerprint)"))
+        note(nil, "group \(n): manager \(m.bot) started (\(iso.rawValue), \(place)), kept")
+        notes += await groupReconcile(n)
+        var d = await groupDetail(try groupRecord(n))
+        d.notes = notes.isEmpty ? nil : notes
+        return d
+    }
+
+    func groupStop(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group stop G") }
+        let g = try groupRecord(n)
+        guard let m = g.manager else { throw HostError(.invalidPhase, "\(n) has no group manager") }
+        let place = groupManagerSession(g, try? bots.read().bot(m.bot))
+        var notes: [String] = []
+        if mac.records().sessions[place] != nil {
+            // Unkept first (a person's stop is never a crash), then ended — its conversation kept for the next start.
+            await mac.updateRecord(place) { $0.keep = nil }
+            keeperPending.remove(place)
+            syncLoginItemForKeepers()
+            if await mac.isRunning(place) {
+                try await stopManager(.fenced, place)
+                notes.append("\(m.bot) stopped (not kept until doz group start \(n))")
+            } else {
+                notes.append("\(m.bot) was not running (no longer kept)")
+            }
+        } else {
+            notes.append("\(m.bot) has no session on this Mac: nothing to stop")
+        }
+        try? groups.append(n, GroupLogEntry(action: "manager-stopped", agent: m.bot, reason: place))
+        var d = await groupDetail(try groupRecord(n))
+        d.notes = notes
+        return d
     }
 
     // MARK: seats

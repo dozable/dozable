@@ -27,6 +27,7 @@ enum SpaceDashboardPlan {
         var resolver = SpaceResolver()
         resolver.environment = [:]
         resolver.read = underRules
+        resolver.groupLayer = SpaceResolver.groupLayerFrom(DozableStore(root: URL(fileURLWithPath: store)))
         var r = resolver.resolve(path)
         // A ${VAR} the .env does not set: the terminal may; this page cannot know — a warning, never a refusal of its own.
         for i in r.problems.indices where r.problems[i].message.hasPrefix("${") && r.problems[i].message.contains(" is not set") {

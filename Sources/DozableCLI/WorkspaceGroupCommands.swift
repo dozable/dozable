@@ -17,7 +17,7 @@ struct WorkspaceGroupCommand: AsyncParsableCommand {
             group manager, each member's manager and you. A grant for every member: doz permissions grant NAME ROLE --group G. \
             A group's own services and schedules: doz service add NAME --group G, doz schedule add NAME --group G --to MANAGER.
             """,
-        subcommands: [GroupNew.self, GroupList.self, GroupShow.self, GroupAdd.self, GroupRemove.self, GroupDelete.self])
+        subcommands: [GroupNew.self, GroupList.self, GroupShow.self, GroupAdd.self, GroupRemove.self, GroupEdit.self, GroupStart.self, GroupStop.self, GroupDelete.self])
 }
 
 func groupRequest(_ op: HostOp, _ q: GroupRequest) -> HostRequest {
@@ -44,10 +44,12 @@ struct GroupNew: AsyncParsableCommand {
     @Argument(help: "The group's name (1–40 of a-z 0-9 -; never a workspace's name).") var name: String
     @Option(help: "The group manager: an agent (doz agent ls).") var manager: String?
     @Flag(help: "Confirm a No-fence group manager without asking.") var yes = false
+    @Option(help: "The group's own folder (the manager starts there; a group service may run from it). Default: the projects folder's NAME.") var folder: String?
     @Argument(help: "Its first members: workspaces.") var members: [String] = []
     func run() async throws {
         var q = GroupRequest(name: name)
         q.manager = manager
+        q.folder = folder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
         q.members = members.isEmpty ? nil : members
         if yes { q.confirmed = true }
         var r = groupRequest(.groupNew, q)
@@ -126,4 +128,60 @@ struct GroupDelete: AsyncParsableCommand {
         if releaseMembers { q.releaseMembers = true }
         printGroup(try decode(try call(groupRequest(.groupDelete, q), g), GroupDetail.self, g), g)
     }
+}
+
+struct GroupEdit: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "edit",
+        abstract: "Set a group's shared defaults: a space defaults file, the lowest layer of each member's plan from its next up.",
+        discussion: """
+            A member's own value (its space file, its extends: files) wins over the group's. Nothing restarts: each member \
+            takes them at its next doz workspace up, whose plan shows them as "the group G's defaults". --clear-defaults \
+            takes them away.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Option(help: "A space defaults file (YAML).") var defaults: String?
+    @Flag(name: .customLong("clear-defaults"), help: "Take the shared defaults away.") var clearDefaults = false
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        if clearDefaults { q.clearDefaults = true }
+        else if let f = defaults {
+            let path = (f as NSString).expandingTildeInPath
+            guard let d = FileManager.default.contents(atPath: path), d.count <= GroupStore.maximumDefaultsBytes, let t = String(data: d, encoding: .utf8) else {
+                throw fail(HostError(.invalid, "cannot read \(f) (a UTF-8 file of at most 256 KiB)"), g)
+            }
+            let (doc, _, problems) = SpaceResolver.parse(t, name: (path as NSString).lastPathComponent)
+            if doc == nil || problems.contains(where: \.isError) {
+                throw fail(HostError(.invalid, "\(f) is not a space defaults file: " + (problems.first.map { "line \($0.line): \($0.message)" } ?? "it does not parse")), g)
+            }
+            q.defaultsText = t
+        } else { throw fail(HostError(.usage, "what? --defaults FILE or --clear-defaults"), g) }
+        printGroup(try decode(try call(groupRequest(.groupEdit, q), g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupStart: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "start",
+        abstract: "Run the group manager: a kept session on this Mac in the group's own folder, in its group room and its seats.",
+        discussion: """
+            It runs as its agent says (Fenced unless you chose otherwise; No fence acts as you: confirmed, or --yes), with its \
+            chat token and the chat address, and is kept: restarted when it dies and at login, never for being quiet. One \
+            already running (an agent made from a conversation you already run) is bound to its session: nothing is started.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Flag(help: "Confirm a No-fence group manager without asking.") var yes = false
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        if yes { q.confirmed = true }
+        printGroup(try decode(try call(groupRequest(.groupStart, q), g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupStop: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "stop",
+        abstract: "Stop the group manager: a person's stop, never a crash — not kept until doz group start (its conversation kept).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws { printGroup(try decode(try call(groupRequest(.groupStop, GroupRequest(name: name)), g), GroupDetail.self, g), g) }
 }

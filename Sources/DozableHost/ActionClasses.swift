@@ -197,7 +197,7 @@ public enum ActionClasses {
              // 791n: moving a conversation ends a process of yours and starts one acting as you.
              .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel,
              // 792: a group's record and its manager's seats are yours (a seat is a room membership made as you).
-             .groupNew, .groupList, .groupShow, .groupAdd, .groupRemove, .groupDelete:
+             .groupNew, .groupList, .groupShow, .groupAdd, .groupRemove, .groupDelete, .groupEdit, .groupStart, .groupStop:
             return .dozableOwn
         }
     }

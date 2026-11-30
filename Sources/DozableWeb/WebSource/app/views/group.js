@@ -16,11 +16,12 @@ import { callout } from '../components/callout.js';
 import { cmdLine } from '../components/cmd-line.js';
 
 /// The manager in words: how it runs and its role apart; No fence is said every time (it acts as you).
-function managerLine(m) {
+function managerLine(m, d) {
   if (!m) return h('p', { class: 'grp-manager is-none', 'data-grp-manager': '' }, 'No group manager yet.');
   return h('p', { class: 'grp-manager' + (m.actsAsYou ? ' is-acts-as-you' : ''), 'data-grp-manager': m.name },
     h('b', null, m.name), ' · ', h('span', { 'data-grp-isolation': m.isolation }, m.isolationWords), ' · ', h('span', { 'data-grp-role': '' }, m.roleWords),
-    m.running === true ? ' · running' : m.running === false ? ' · not running' : null);
+    m.state ? h('span', { 'data-grp-state': m.state }, ' · ' + m.state) : null,
+    m.state === 'not started' || m.state === 'stopped' ? h('span', { class: 'muted' }, ' — ', cmdLine('doz group start ' + d.name)) : null);
 }
 
 /// The stack: the group manager on no floor, a floor per member (its own manager, else "reports to" the group manager),
@@ -54,7 +55,7 @@ export async function viewGroup() {
     h('td', null, s.when), h('td', null, s.state)));
   return h('div', { class: 'grp-page', 'data-grp-page': d.name },
     h('div', { class: 'head' }, h('h1', null, d.name), h('span', { class: 'muted' }, ' a workspace group')),
-    managerLine(d.manager),
+    managerLine(d.manager, d),
     d.manager && d.manager.actsAsYou ? callout('warn', { compact: true, title: d.manager.name + ' acts as you',
       body: 'It runs with No fence: it uses your files and your logins. Its role is recorded and shown, never enforced.' }) : null,
     stack(d),

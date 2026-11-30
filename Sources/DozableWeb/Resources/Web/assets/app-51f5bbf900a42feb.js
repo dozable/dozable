@@ -85,7 +85,7 @@ import { viewBots } from './app/views/bots-d02def2a48a7e529.js';
 import { viewBot } from './app/views/bot-dbc1c728622c03db.js';
 import { viewHome } from './app/views/home-06b73882c95e04f3.js';
 import { viewWorkspaces } from './app/views/workspaces-812edf1e361cd8a1.js';
-import { viewGroup } from './app/views/group-544f985029bb74c6.js';
+import { viewGroup } from './app/views/group-554c84be76da4ad6.js';
 import { viewLoose } from './app/views/loose-01139a0b214938d7.js';
 import { viewMacs } from './app/views/macs-26e3ffea0db6a1cb.js';
 import { viewOverview } from './app/views/overview-bbb9150722390dcb.js';

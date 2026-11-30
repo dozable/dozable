@@ -4,7 +4,7 @@ import XCTest
 
 /// The ONE decision (`GrantDecision.decide`), table-driven over the design's examples: the mockups' five lines verbatim,
 /// refinements (a)–(f) one case each, each of the four ceilings (an ask ceiling turning allow into ask), agent > bot > role,
-/// room > workspace > everywhere, `--until`, an unknown permission, what fails closed, the isolation ceiling, the admin role.
+/// room > workspace > group > everywhere, `--until`, an unknown permission, what fails closed, the isolation ceiling, the admin role.
 final class GrantDecisionTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_900_000_000)
 
@@ -28,7 +28,7 @@ final class GrantDecisionTests: XCTestCase {
         XCTAssertEqual(Array(d.lines.prefix(7)), [
             "bot2 · folder.read ~/src/SharedKit · in myapp-tests",
             "1 any never               none (no ceiling, no never in any scope)",
-            "2 permission grants        none (room, workspace, everywhere)",
+            "2 permission grants        none (room, workspace, group, everywhere)",
             "3 roles here               worker (myapp-tests): ask",
             "4 —",
             "5 bot2's ceiling           none set: no cap",
@@ -133,7 +133,7 @@ final class GrantDecisionTests: XCTestCase {
         XCTAssertEqual(GrantDecision.decide(q("workspace.read", in: nil), GrantFacts(now: now)).answer, .never, "outside every workspace")
     }
 
-    /// Within one scope agent > bot > role; across scopes room > workspace > everywhere.
+    /// Within one scope agent > bot > role; across scopes room > workspace > group > everywhere.
     func testSpecificity() {
         let w = GrantScope.workspace("myapp-tests")
         var f = GrantFacts(grants: [grant(.role("worker"), "net.allow=allow", w), grant(.bot("b"), "net.allow=ask", w)], now: now)
