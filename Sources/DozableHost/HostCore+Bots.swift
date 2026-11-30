@@ -242,7 +242,7 @@ extension HostCore {
     /// A held bot's token needs the login keychain: refused where it is locked, nothing written (no memory fallback).
     func botCheckKeychain() throws {
         if let why = HostServer.keychainLocked {
-            throw HostError(.unavailable, "the login keychain is locked here (\(why)) — run it in the Mac's own session")
+            throw HostError(.unavailable, HostSessionKind.daemonLockedWords(why))
         }
     }
 

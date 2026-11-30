@@ -42,6 +42,13 @@ public enum HostSessionKind {
 
     /// Why this process cannot read the login keychain (nil: it can). TEST SEAM (guarded runs only):
     /// `DOZ_TEST_KEYCHAIN_LOCKED=1` says `ssh`, whatever the session is.
+    /// 792 (AD-F2): the refusal a daemon gives when its OWN session cannot read the login keychain — it names the daemon
+    /// (the person's terminal may well be at the Mac) and the way out.
+    public static func daemonLockedWords(_ why: String) -> String {
+        let how = why == "ssh" ? "the daemon was started over ssh" : "the daemon was started outside your login session (\(why))"
+        return "\(how), so its login keychain is locked — restart it from the Mac's own session (a terminal on the Mac: \(CommandName.current) daemon restart, or the menu bar's Restart Dozable)"
+    }
+
     public static func lockedReason(environment env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         if env["DOZ_TEST_KEYCHAIN_LOCKED"] == "1", TestSafety.guarded(env) { return "ssh" }
         // A guarded run never looks at the real Mac's login, so its session is no reason to warn.

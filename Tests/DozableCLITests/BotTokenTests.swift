@@ -213,7 +213,7 @@ final class BotTokenTests: BotTestCase {
         HostServer.keychainLocked = "ssh"
         let m = await ask(c, .botNew, "mira") { $0.agent = "claude-code" }
         XCTAssertEqual(m.error?.code, .unavailable)
-        XCTAssertTrue(m.error?.message.contains("the login keychain is locked here") == true)
+        XCTAssertTrue(m.error?.message.hasPrefix("the daemon was started over ssh, so its login keychain is locked") == true, m.error?.message ?? "")
         XCTAssertNil(fileBytes())
         XCTAssertNil(item("mira"))
         XCTAssertFalse(chat.dir.has("mira"))
