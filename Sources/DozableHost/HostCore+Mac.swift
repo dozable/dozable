@@ -834,9 +834,9 @@ extension HostCore {
             var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
             s.bypassed = o.bypassed ? true : nil
             s.fenced = true
-            if !inboxNotes.isEmpty { s.fenceNotes = (s.fenceNotes ?? []) + inboxNotes }
             s.fenceLine = f.line()
-            s.fenceNotes = notes.isEmpty ? nil : notes
+            let allNotes = notes + inboxNotes
+            s.fenceNotes = allNotes.isEmpty ? nil : allNotes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
             if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
             return s
