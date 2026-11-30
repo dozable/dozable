@@ -34,7 +34,7 @@ function phase(s) { return ['running', 'booting', 'paused', 'asleep', 'hibernate
 /// What an agent runs and in which session: "Claude Code · bot mira · session claude-2".
 function runsLine(a) {
   const bot = a.bot && state.bots ? state.bots.bots.find((b) => b.name === a.bot) : null;
-  return [bot ? programName(bot.agent) : null, a.bot ? 'bot ' + a.bot : null, a.session ? 'session ' + a.session : null].filter(Boolean).join(' · ');
+  return [bot ? programName(bot.agent) : null, a.bot ? 'agent ' + a.bot : null, a.session ? 'session ' + a.session : null].filter(Boolean).join(' · ');
 }
 
 /// What it uses and what isolates it: the control line (a worker's), a VM's CPUs and RAM from the sandbox list when read.
@@ -174,7 +174,7 @@ export async function viewWsAgent() {
   if (a.kind === 'elsewhere') {
     card = callout('info', { title: 'Elsewhere — not run by Dozable', attrs: { 'data-agent-card': 'elsewhere' },
       body: [a.name + ' is a participant in the workspace’s rooms with its own token only; it runs on another computer, so there is no terminal here. ',
-        a.bot ? 'Its Agent / Bot: ' + a.bot + '.' : ''] });
+        a.bot ? 'Its agent: ' + a.bot + '.' : ''] });
   } else if (a.state === 'not started') {
     card = callout('info', { title: a.name + ' is not started', attrs: { 'data-agent-card': 'not-started' },
       body: [d0(f) ? 'The work starts once ' + f.workspace + ' is fully set up; its start starts its manager.' : 'Its manager starts with the workspace.',

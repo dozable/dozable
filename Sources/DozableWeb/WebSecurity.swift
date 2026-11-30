@@ -213,7 +213,7 @@ public enum WebRejection: String, Error, Equatable, Sendable {
         case .macScreen: "that opens a window on the Mac's own screen — from another computer, type the path instead (or use a browser terminal)"
         case .macOnly: "The dashboard is restarted only in this Mac's own browser, or with doz ui restart in a terminal on the Mac"
         case .macOnlyFiling: "An agent is put in or taken out of a workspace only in this Mac's own browser, or with doz workspace adopt, new or release in a terminal on the Mac"
-        case .macOnlyBots: "Agents / Bots are changed only in this Mac's own browser, or with doz bot … in a terminal on the Mac"
+        case .macOnlyBots: "Agents are changed only in this Mac's own browser, or with doz agent … in a terminal on the Mac"
         case .macOnlyStart: "A workspace is started only in this Mac's own browser, or with doz workspace start in a terminal on the Mac"
         case .macOnlyWorkers: "Workers are added and ended only in this Mac's own browser, or with doz worker … in a terminal on the Mac"
         case .macOnlySessions: "Ended sessions on this Mac are removed only in this Mac's own browser, or with doz sessions @mac --forget-ended in a terminal on the Mac"

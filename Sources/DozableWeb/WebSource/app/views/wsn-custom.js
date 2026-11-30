@@ -124,7 +124,7 @@ function stepManager(w) {
   if (w.newBot) list.unshift(card({ name: w.newBot.name }, w.newBot.isolation, (PROGRAM_WORDS[w.newBot.agent] || w.newBot.agent) + ' · made when you create the workspace'));
   const none = radio('', () => { w.manager = null; });
   const folded = unable.length ? h('details', { class: 'wz-unable', 'data-wsn-unable': String(unable.length) },
-    h('summary', null, unable.length + ' more bot' + (unable.length === 1 ? '' : 's') + ' cannot manage it now'),
+    h('summary', null, unable.length + ' more agent' + (unable.length === 1 ? '' : 's') + ' cannot manage it now'),
     h('ul', null, ...unable.map((b) => {
       const f = fits.get(b.name);
       return h('li', { 'data-wsn-unable-bot': b.name }, avatar(b), h('b', null, b.name), h('span', { class: 'muted' }, f.why),
@@ -139,7 +139,7 @@ function stepManager(w) {
         choiceCard({ class: 'wiz-choice' }, none, h('span', { class: 'wz-cc' }, h('span', { class: 'wz-cc-title' }, 'No manager — I drive'),
           h('span', { class: 'wz-cc-desc' }, 'You add workers from the workspace’s page.')))),
       w.botForm ? newBotForm(w) : (w.newBot ? null : (() => {
-        const b = btn('New bot', () => { w.botForm = { name: nextFree('boss', bots().map((x) => x.name)), agent: 'claude-code', isolation: 'fenced' }; render(false); }, { icon: 'plus' });
+        const b = btn('New agent', () => { w.botForm = { name: nextFree('boss', bots().map((x) => x.name)), agent: 'claude-code', isolation: 'fenced' }; render(false); }, { icon: 'plus' });
         b.dataset.wsnNewBot = '';
         return h('div', { class: 'wz-acts' }, b);
       })()),
@@ -171,7 +171,7 @@ function newBotForm(w) {
   program.addEventListener('change', () => { f.agent = program.value; });
   const problem = () => !BOT_NAME.test(f.name) ? 'A lower-case letter, then lower-case letters, digits and -'
     : botOf(f.name) ? f.name + ' is taken' : null;
-  const make = h('button', { type: 'button', class: 'btn primary', 'data-wsn-bot-make': '' }, 'Make the bot');
+  const make = h('button', { type: 'button', class: 'btn primary', 'data-wsn-bot-make': '' }, 'Make the agent');
   const paint = () => { const p = problem(); check.textContent = p || ''; check.classList.toggle('is-bad', !!p); make.disabled = !!p; };
   name.addEventListener('input', () => { f.name = name.value.trim(); paint(); });
   paint();
@@ -190,11 +190,11 @@ function newBotForm(w) {
   });
   return h('div', { class: 'wz-newbot', 'data-wsn-bot-form': '' },
     h('div', { class: 'wz-newbot-row' },
-      h('label', { class: 'field' }, h('span', null, 'Bot name'), name, check),
+      h('label', { class: 'field' }, h('span', null, 'Agent name'), name, check),
       h('label', { class: 'field' }, h('span', null, 'Program'), program)),
     h('div', { class: 'field' }, h('span', null, 'Runs in'), seg,
       f.isolation === 'unfenced' ? h('small', { class: 'wz-warn' }, icon('triangle-alert'), 'It acts as you on this Mac — your files, keys and network.') : null),
-    h('div', { class: 'wz-acts' }, make, btn('Cancel', () => { w.botForm = null; render(false); }, { quiet: true }), h('small', { class: 'muted' }, 'Kept in Agents / Bots.')));
+    h('div', { class: 'wz-acts' }, make, btn('Cancel', () => { w.botForm = null; render(false); }, { quiet: true }), h('small', { class: 'muted' }, 'Kept in Agents.')));
 }
 
 // ── 3 · Workers ──────────────────────────────────────────────────────────────────────────────────────────────────────

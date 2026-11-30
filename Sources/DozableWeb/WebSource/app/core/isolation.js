@@ -40,13 +40,13 @@ export const ISOLATIONS = [
   },
   {
     id: 'elsewhere', chip: 'elsewhere', title: 'elsewhere', place: 'another machine',
-    what: 'An agent on another machine (over Tailscale, say) or a webhook bot. It joins the rooms with its own token and is never you. It is not isolated by Dozable: Dozable does not hold, start or watch it.',
-    for: 'A bot you already run.',
+    what: 'An agent on another machine (over Tailscale, say) or a webhook agent. It joins the rooms with its own token and is never you. It is not isolated by Dozable: Dozable does not hold, start or watch it.',
+    for: 'An agent you already run.',
     notFor: 'A worker Dozable starts — that is one of the three above.',
     figure: ['this Mac', 'another', 'token', ''],
     control: 'not run by Dozable · token only',
     rows: null,
-    commands: [['doz bot new NAME --agent codex --isolation elsewhere --to-file ~/NAME.token', 'its token, once, in a file for that machine']],
+    commands: [['doz agent new NAME --program codex --isolation elsewhere --to-file ~/NAME.token', 'its token, once, in a file for that machine']],
   },
 ];
 

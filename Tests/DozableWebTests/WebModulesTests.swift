@@ -325,6 +325,13 @@ final class WebModulesTests: XCTestCase {
         XCTAssertEqual(js("parse('#/w/d/home')"), "null", "Home has one address")
         // The Workspaces page: its address, served, and drawn from the listing alone (no workspace's own read, no message).
         XCTAssertEqual(js("[parse('#/workspaces').view, hashFor('workspaces'), canonical('#/workspaces')]"), ##"["workspaces","#/workspaces","#/workspaces"]"##)
+        // 791r: the agents you keep are #/agents…; #/bots… (every earlier link) leads there, tab and all.
+        XCTAssertEqual(js("[parse('#/agents').view, parse('#/agents/~new').param, parse('#/agents/mira').param, parse('#/agents/mira/runs').tab, hashFor('bots'), botHash('mira'), botHash('mira', 'roles')]"),
+                       ##"["bots","~new","mira","runs","#/agents","#/agents/mira","#/agents/mira/roles"]"##)
+        XCTAssertEqual(js("[canonical('#/bots'), canonical('#/bots/~new'), canonical('#/bots/mira'), canonical('#/bots/mira/identity'), canonical('#/agents/mira')]"),
+                       ##"["#/agents","#/agents/~new","#/agents/mira","#/agents/mira/identity","#/agents/mira"]"##)
+        XCTAssertEqual(js("[parse('#/bots'), parse('#/bots/mira')]"), "[null,null]", "the old addresses are only redirects")
+        XCTAssertEqual(js("parse('#/w/d/agents').view"), "\"workspace\"", "a workspace's Agents tab is not the roster")
         for m in ["views/workspaces", "components/ws-next"] { XCTAssertTrue(a.assets.keys.contains { $0.hasPrefix("/assets/app/\(m)-") }, "\(m) is served") }
         let wsl = try read("app/views/workspaces.js")
         XCTAssertTrue(wsl.contains("loadWorkspaces(0)") && !wsl.contains("loadWorkspace(") && !wsl.contains("api("), "one listing read")
@@ -431,11 +438,11 @@ final class WebModulesTests: XCTestCase {
         XCTAssertTrue(wiz.contains("api('workspace-plan'"), "the plan route")
         XCTAssertTrue(wiz.contains("api('templates')"), "the templates route")
         XCTAssertTrue(wiz.contains("new AbortController()"), "the latest plan wins")
-        XCTAssertFalse(wiz.contains("location.replace('#/bots") || wiz.contains("'#/bots/~new'"), "nothing leaves the wizard")
+        XCTAssertFalse(wiz.contains("location.replace('#/agents") || wiz.contains("'#/agents/~new'") || wiz.contains("'#/bots"), "nothing leaves the wizard")
         XCTAssertFalse(wiz.lowercased().contains("micro vm"), "Sandbox, never micro VM")
         XCTAssertFalse(wiz.contains("'Brief'") || wiz.contains("References"), "description, never brief")
         XCTAssertTrue(wiz.contains("loadRenderer()"), "drawn with the dashboard's own renderer")
-        XCTAssertTrue(try read("app/components/bot-form.js").contains("field('Bot name'"), "the owner's label")
+        XCTAssertTrue(try read("app/components/bot-form.js").contains("field('Agent name'"), "the owner's label, in 791r's word")
     }
 
     /// A made workspace whose agent already waits on you (it exited in error) is never said "started".

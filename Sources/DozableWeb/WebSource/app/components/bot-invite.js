@@ -47,10 +47,10 @@ export async function addBotToRoom(room) {
   if (!s) { chatOffNote(); return; }
   const members = new Set((s.rooms && s.rooms[room]) || []);
   const bots = (b ? b.bots : []).filter((x) => !members.has(x.name) && x.inChat);
-  if (!bots.length) { toast('Every Agent / Bot is in #' + room + ' already'); return; }
+  if (!bots.length) { toast('Every agent is in #' + room + ' already'); return; }
   const list = h('p', { class: 'muted' }, 'or type /invite @NAME in the room.');
-  dialog('Add an Agent / Bot to #' + room, VOICE,
-    [{ name: 'bot', label: 'The Agent / Bot', type: 'select', options: bots.map((x) => [x.name, x.name + (x.manages.length ? ' · manages ' + x.manages.join(', ') : '')]) },
+  dialog('Add an agent to #' + room, VOICE,
+    [{ name: 'bot', label: 'The agent', type: 'select', options: bots.map((x) => [x.name, x.name + (x.manages.length ? ' · manages ' + x.manages.join(', ') : '')]) },
      { name: 'or', type: 'custom', el: list, get: () => null }],
     'Add', async (v) => inviteBot(room, v.bot), { icon: 'users' });
 }

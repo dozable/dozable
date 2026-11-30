@@ -462,9 +462,9 @@ final class WebOperations: @unchecked Sendable {
         let seen = try? v.decode(BotChangeSeen.self)
         let name = seen?.bot.name ?? {
             switch a {
-            case .botNew(let b), .botSet(let b), .botAdopt(let b): return b.name ?? "the bot"
+            case .botNew(let b), .botSet(let b), .botAdopt(let b): return b.name ?? "the agent"
             case .botRetire(let n), .botToken(let n): return n
-            default: return "the bot"
+            default: return "the agent"
             }
         }()
         let fp = seen?.bot.token.fingerprint.flatMap(WebBotDetail.fingerprint).map { " · fp \($0)" } ?? ""
@@ -473,15 +473,15 @@ final class WebOperations: @unchecked Sendable {
         let running = seen?.bot.notes?.first { $0.hasPrefix("\(name) runs in ") }.map { " — " + $0 } ?? ""
         var line: String
         switch a {
-        case .botNew: line = "made the Agent / Bot \(name) — \(key)"
+        case .botNew: line = "made the agent \(name) — \(key)"
         case .botSet: line = "changed \(name)" + running
         case .botRetire: line = "retired \(name): it left chat and its token is refused; its old messages keep its name"
-        case .botAdopt: line = "\(name) is an Agent / Bot now; its token is replaced — \(key)"
+        case .botAdopt: line = "\(name) is an agent now; its token is replaced — \(key)"
         case .botToken: line = "a new token for \(name) — \(key); the old one is refused from now on"
         default: line = "changed \(name)"
         }
         if seen?.cameWithToken == true {
-            line += " — a new token was made but is never shown here; make another in a terminal: doz bot token \(name) --new --to-file F"
+            line += " — a new token was made but is never shown here; make another in a terminal: doz agent token \(name) --new --to-file F"
         }
         return line
     }

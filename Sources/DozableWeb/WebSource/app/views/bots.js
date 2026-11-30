@@ -48,23 +48,23 @@ export async function viewBots() {
       on: { change: (ev) => { state.botsRetired = ev.target.checked; refresh(false); } } }),
     h('span', null, 'Show retired'));
   return h('div', { class: 'bots-page', 'data-bots-page': retired ? 'retired' : 'active' },
-    h('div', { class: 'head' }, h('h1', null, 'Agents / Bots'),
+    h('div', { class: 'head' }, h('h1', null, 'Agents'),
       h('div', { class: 'head-acts' },
-        remote ? null : h('button', { type: 'button', class: 'btn quiet', 'data-bots-adopt': '', on: { click: adoptChooser } }, icon('bot'), 'Make a chat participant a bot…'),
-        h('a', { href: '#/bots/~new', class: 'btn primary' + (remote ? ' is-disabled' : ''), 'aria-disabled': remote ? 'true' : null, title: remote || null,
-          'data-bots-new': '', on: remote ? { click: (ev) => ev.preventDefault() } : null }, icon('plus'), 'New agent / bot'))),
+        remote ? null : h('button', { type: 'button', class: 'btn quiet', 'data-bots-adopt': '', on: { click: adoptChooser } }, icon('bot'), 'Make a chat participant an agent…'),
+        h('a', { href: '#/agents/~new', class: 'btn primary' + (remote ? ' is-disabled' : ''), 'aria-disabled': remote ? 'true' : null, title: remote || null,
+          'data-bots-new': '', on: remote ? { click: (ev) => ev.preventDefault() } : null }, icon('plus'), 'New agent'))),
     h('p', { class: 'sub' }, 'The agents you keep: each is defined once — its agent program, how it runs and how the chat server reaches it — and plays a role in workspaces (a manager, a worker), or joins a room as a voice.'),
-    remote ? callout('info', { compact: true, body: ['Read only in this browser: ' + remote.toLowerCase() + ' — or in a terminal on the Mac: ', cmdLine('doz bot new NAME --agent claude-code')] }) : null,
+    remote ? callout('info', { compact: true, body: ['Read only in this browser: ' + remote.toLowerCase() + ' — or in a terminal on the Mac: ', cmdLine('doz agent new NAME --program claude-code')] }) : null,
     showRetired,
-    panel(table(['Agent / Bot', 'Agent program · model', 'Runs', 'Reached by', 'Managing / working in', 'Key', 'Status', ''], rows),
-      retired ? 'No retired Agents / Bots.' : 'No Agents / Bots yet — “New agent / bot” makes one.'),
+    panel(table(['Agent', 'Program · model', 'Runs', 'Reached by', 'Managing / working in', 'Key', 'Status', ''], rows),
+      retired ? 'No retired agents.' : 'No agents yet — “New agent” makes one.'),
     h('div', { class: 'bot-notes' },
-      callout('info', { compact: true, title: 'One identity, many workspaces', body: 'Each workspace runs its own session of the bot, with its own conversation; the name, avatar and chat identity are shared.' }),
-      callout('info', { compact: true, title: 'Retire, don’t delete', body: 'A retired bot’s name stays on its messages and is never used again; its token is refused.' }),
+      callout('info', { compact: true, title: 'One identity, many workspaces', body: 'Each workspace runs its own session of the agent, with its own conversation; the name, avatar and chat identity are shared.' }),
+      callout('info', { compact: true, title: 'Retire, don’t delete', body: 'A retired agent’s name stays on its messages and is never used again; its token is refused.' }),
       // The command goes in the body (where .cmd-line wraps), never in `actions`: that column is sized to its content,
       // and a long unbroken command there took the whole width and left the text one letter wide.
-      callout('info', { compact: true, title: 'Its key is never shown', body: ['Dozable keeps a bot’s token in your login keychain and shows its fingerprint only. A bot on another machine gets its token in a terminal on this Mac:',
-        cmdLine('doz bot new far --agent codex --isolation elsewhere --to-file ~/far.token')] })));
+      callout('info', { compact: true, title: 'Its key is never shown', body: ['Dozable keeps an agent’s token in your login keychain and shows its fingerprint only. An agent on another machine gets its token in a terminal on this Mac:',
+        cmdLine('doz agent new far --program codex --isolation elsewhere --to-file ~/far.token')] })));
 }
 
 /// "Make a chat participant a bot…": the participants in chat that are not bots (nor people), then the adopt dialog.
@@ -73,7 +73,7 @@ async function adoptChooser() {
   if (!s) { toast('Chat is off — the participants are read from it (doz chat on)', true); return; }
   const bots = new Set((b ? b.bots : []).map((x) => x.name));
   const list = (s.participants || []).filter((p) => p.kind !== 'human' && !bots.has(p.name)).map((p) => p.name).sort();
-  if (!list.length) { toast('Every participant in chat is a bot or a person already'); return; }
-  dialog('Make a chat participant a bot', 'Which participant? It keeps its kind, rooms and history; its token is replaced.',
+  if (!list.length) { toast('Every participant in chat is an agent or a person already'); return; }
+  dialog('Make a chat participant an agent', 'Which participant? It keeps its kind, rooms and history; its token is replaced.',
     [{ name: 'who', label: 'The participant', type: 'select', options: list }], 'Next', async (v) => { setTimeout(() => adoptDialog(v.who), 0); }, { icon: 'bot' });
 }

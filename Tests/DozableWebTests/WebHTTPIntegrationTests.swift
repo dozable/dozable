@@ -1037,7 +1037,7 @@ final class FakeData: DozableWebData, @unchecked Sendable {
     }
     /// mira: an inbox bot whose session on this Mac is `build`, with a note naming it; its instructions' text.
     func bot(_ name: String) async throws -> BotDetail {
-        guard name == "mira" else { throw HostError(.notFound, "\(name) is not a bot (doz bot ls)") }
+        guard name == "mira" else { throw HostError(.notFound, "there is no agent \(name) you keep (doz agent ls)") }
         let t = Date(timeIntervalSince1970: 0)
         let rec = BotRecord(name: "mira", createdAt: t, agent: "claude-code", isolation: BotIsolation(default: "unfenced"), kind: "claude-session",
                             deliver: "inbox", session: "build", instructions: BotInstructions(sha256: String(repeating: "c", count: 64), bytes: 10, updatedAt: t),

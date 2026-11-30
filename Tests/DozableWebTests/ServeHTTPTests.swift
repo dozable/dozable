@@ -1090,7 +1090,7 @@ final class ServeHTTPTests: XCTestCase {
             let r = try macJSON(devCookie, devCSRF, "/api/v1/actions", body, remote: true)
             XCTAssertEqual(r.status, 403, r.text)
             XCTAssertTrue(r.text.contains("\"mac-only\""), r.text)
-            XCTAssertTrue(r.text.contains("Agents / Bots are changed only in this Mac's own browser"), r.text)
+            XCTAssertTrue(r.text.contains("Agents are changed only in this Mac's own browser"), r.text)
         }
         // Over https, through the proxy: the same.
         let viaProxy = ["Host": "doz.home.example", "X-Forwarded-Proto": "https", "X-Forwarded-For": "192.168.86.48"]

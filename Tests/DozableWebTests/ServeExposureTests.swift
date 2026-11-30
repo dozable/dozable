@@ -250,7 +250,7 @@ final class ServeExposureTests: XCTestCase {
         XCTAssertEqual(WebRejection.macOnlyBots.code, WebRejection.macOnly.code)
         XCTAssertEqual(WebRejection.macOnlyBots.status, 403)
         XCTAssertEqual(WebRejection.macOnlyBots.message,
-                       "Agents / Bots are changed only in this Mac's own browser, or with doz bot … in a terminal on the Mac")
+                       "Agents are changed only in this Mac's own browser, or with doz agent … in a terminal on the Mac")
         let token = try WebAction.decode(Data(#"{"action":"bot-token","name":"mira","confirm":"mira"}"#.utf8))
         XCTAssertTrue(token.isBot)
         XCTAssertFalse(token.isWorkspace || token.isFiling || token.isMacSession, "decided by its own family, never a serve setting")

@@ -16,7 +16,7 @@ export const addCommand = (w) => 'doz worker add ' + w + ' --task "…"';
 
 /// Confirm, then end `name` in `workspace`; `onDone` after it ended.
 export function endWorkerDialog(workspace, name, onDone) {
-  const d = dialog('End ' + name, name + '’s session (or its own sandbox) ends; its record and disk are kept. An anonymous worker leaves the room and its token is refused from now on; a bot’s token is kept.',
+  const d = dialog('End ' + name, name + '’s session (or its own sandbox) ends; its record and disk are kept. An anonymous worker leaves the room and its token is refused from now on; an agent’s token is kept.',
     [], 'End', async () => {
       const end = await waitForOp(await actOrThrow({ action: 'worker-end', workspace, name, confirm: name }), 120);
       if (!end) throw new Error('No answer yet — Operations shows how it ends.');

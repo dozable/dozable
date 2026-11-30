@@ -35,7 +35,7 @@ final class WebWorkspacesTests: XCTestCase {
             (.workspaceLog("demo", nil), .workspaceLog, "doz workspace log demo"),
             (.workspaceLog("demo", Date(timeIntervalSince1970: 1_800_000_000.5)), .workspaceLog, "doz workspace log demo --since …"),
             (.loose, .workspaceList, "doz workspace ls --loose"),
-            (.bots, .botList, "doz bot ls"),
+            (.bots, .botList, "doz agent ls"),
         ]
         for (route, op, cli) in want {
             let r = try XCTUnwrap(WebWorkspaceReads.request(for: route), cli)
