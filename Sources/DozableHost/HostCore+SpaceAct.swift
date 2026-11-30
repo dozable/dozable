@@ -352,6 +352,13 @@ extension HostCore {
             _ = try await serviceAdd(q)
             return []
 
+        case "schedule":
+            // 791f: the workspace's schedule — added, or (its own already) changed to what the file says now.
+            guard var q = st.schedule else { return [] }
+            q.workspace = n
+            try await scheduleUpsert(q)
+            return []
+
         case "worker-add":
             guard var q = st.worker else { return [] }
             q.workspace = n

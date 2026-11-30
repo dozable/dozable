@@ -37,7 +37,7 @@ import { networkTab } from './ws-network-1454c8fd93668507.js';
 import { foldersTab } from './ws-folders-35eb364c11a97bfd.js';
 import { activityTab } from './ws-activity-da35b0f47b00323f.js';
 import { runsTab } from './ws-runs-2f7fa5efd7de7fa5.js';
-import { homeDispose, homeTab } from './ws-home-20971c6fbb998a54.js';
+import { homeDispose, homeTab } from './ws-home-d8179a285f545fb4.js';
 
 /// The permissions tab's name — ONE constant (the owner's choice; every place that names the tab reads it).
 export const PERMISSIONS_TAB = 'Permissions';

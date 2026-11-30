@@ -216,6 +216,17 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     case serviceStop = "service-stop"
     case servicePause = "service-pause"
     case serviceRemove = "service-rm"
+    /// 791f: schedules — a prompt the daemon types into an agent on a timer, for a workspace or this Mac (`schedule`: a
+    /// `ScheduleSpec`). `schedule-add` records it — `ScheduleDone`; `schedule-ls` lists them (`ScheduleList`; read-only,
+    /// in-process with no daemon); `schedule-edit` (its prompt, times, quiet hours, zone or agent: used at the next send),
+    /// `-pause`, `-resume`, `-rm` and `-run-now` (a send due now: typed when the agent is idle) — each `ScheduleDone`.
+    case scheduleAdd = "schedule-add"
+    case scheduleList = "schedule-ls"
+    case scheduleEdit = "schedule-edit"
+    case schedulePause = "schedule-pause"
+    case scheduleResume = "schedule-resume"
+    case scheduleRemove = "schedule-rm"
+    case scheduleRunNow = "schedule-run-now"
     /// 791m: an agent's health (`statusQuery`): a workspace's agents, one of them, or a loose session on this Mac —
     /// `AgentStatusList`. Read-only, in-process with no daemon.
     case agentStatus = "agent-status"
@@ -462,7 +473,8 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
         case .ping, .ls, .inspect, .pointList, .imageList, .keyList, .accountList, .imageTree, .prepareStatus, .sessionScreen, .sessionLive, .terminalLayout, .bootLog, .buildLog, .resources,
              .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
-             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou: true
+             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou,
+             .scheduleList: true
         case .netPolicy: false        // decided per request (a change needs the host)
         default: false
         }
@@ -781,6 +793,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var needsYouID: String?
     /// 791e: the service of a `service-*` request.
     public var service: ServiceSpec?
+    /// 791f: the schedule of a `schedule-*` request.
+    public var schedule: ScheduleSpec?
     /// 791m: `agent-status`'s question.
     public var statusQuery: AgentStatusQuery?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
@@ -2334,6 +2348,8 @@ public struct WorkspaceDetail: Codable, Equatable, Sendable {
     public var createdAt: Date
     /// 791e: its services (`doz service ls --in W`): name, state, port, health, the folder each runs from. nil: none.
     public var services: [ServiceRow]? = nil
+    /// 791f: its schedules (`doz schedule ls --in W`): to whom, when, quiet hours and zone, the last outcome, the next. nil: none.
+    public var schedules: [ScheduleRow]? = nil
     public var brief: WorkspaceBrief
     /// The brief's text (`show --brief`, and the answer to new).
     public var briefText: String?

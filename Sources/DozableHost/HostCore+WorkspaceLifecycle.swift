@@ -343,6 +343,8 @@ extension HostCore {
         // 791e: its services — a finish removes those that live with the run, a delete all of them (they are held by the
         // daemon, not by its agents: a stop or a sleep leaves them running).
         await servicesAfterLifecycle(n, verb)
+        // 791f: its schedules, the same way (held by the daemon for the workspace, never by its agents).
+        await schedulesAfterLifecycle(n, verb)
         return changed
     }
 

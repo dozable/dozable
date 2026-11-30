@@ -127,6 +127,11 @@ func cliHostSuite(binary: String) async {
         return
     }
     // 791e: `CLI_HOST_ONLY=services` runs the service rows alone (a quicker loop while working on them).
+    // 791f: `CLI_HOST_ONLY=schedules` runs the schedule rows alone.
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "schedules" {
+        cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
@@ -457,6 +462,8 @@ func cliHostSuite(binary: String) async {
     // S1–S10 (791e): services — held by the daemon, kept, a person's stop and a deploy window, managed elsewhere, the tailnet.
     cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
     cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
+    // SC1–SC8 (791f): schedules — typed when idle, collapsed while it works, quiet hours, kept by the store, a fake claude.
+    cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
 
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that
     // would run any other) and a scratch credentials file (DOZ_TEST_CLAUDE_CREDENTIALS_FILE). Never the real `claude -p`.

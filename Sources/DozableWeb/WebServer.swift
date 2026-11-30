@@ -1013,6 +1013,8 @@ public final class DozableWebServer: @unchecked Sendable {
             if request.action.isMacKeep, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
             // 791e: a service started, stopped or paused: this Mac's own browser only (kept running with nobody there).
             if request.action.isService, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
+            // 791f: a schedule paused, resumed or sent now: this Mac's own browser only (it types into an agent).
+            if request.action.isSchedule, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
             // 790b: a standing consent: this Mac's own browser only (it lets an agent with No fence start by itself, as you).
             if request.action.isMacConsent, let r = WebExposure.decideMacConsentAction(ctx.principal) { throw r }
             // An Agent / Bot changed: this Mac's own browser only, whatever the serve settings (a token made, replaced or revoked).

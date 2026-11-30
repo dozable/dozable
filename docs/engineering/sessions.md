@@ -10,6 +10,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableHost/BootLogs.swift`, `BuildLogs.swift`; `Sources/DozableWeb/WebBootLogs.swift` | each sandbox's kept boots (`<sandbox>/boots/`), the recorder, the one renderer; 617: each image's last build log (`<store>/build-logs/`); the web's Boot log and build log projections |
 | `Guest/deckhold/deckhold.c` (`ps_*`), `Sources/DozableKit/ProgramStatus.swift`; `Sources/DozableHost/SessionStatus.swift`, `HostCore+Status.swift`; `Sources/DozableWeb/WebSource/app/components/agent-status.js`; `Sources/doz-vmtest/StatusSuite.swift` | 612: what the agent is doing (OSC 7501) — deckhold's consumer (answers the query, keeps the records, WATCH/STATUS), the parsed record, the daemon's model + watchers + events, the page's chips and notices; `make test-vm-status`, `make deckhold-status-check` |
 | `Sources/DozableHost/MacKeep.swift`, `HostCore+Keep.swift`; `Sources/DozableCLI/SessionKeepCommands.swift`; `Sources/DozableWeb/WebSource/app/components/keep-running.js`; `Tests/DozableCLITests/KeepPolicyTests.swift`; `Sources/doz-vmtest/CLIHostKeepRows.swift` | 790a: kept agents — the record (`MacKeep`), the pure policy (`KeepPolicy`), the keeper (the exit hook, the backstop tick, the restart, "stopped restarting" and its Ask, the workspaces' policies, the login item), `doz sessions keep|unkeep`, the dashboard's chip, line and Keep running switch; `make test-cli-host` KR1–KR9 |
+| `Sources/DozableHost/Schedules.swift`, `HostCore+Schedules.swift`; `Sources/DozableCLI/ScheduleCommands.swift`; `Sources/DozableWeb/WebSource/app/components/ws-schedules.js`; `Tests/DozableCLITests/ScheduleTests.swift`; `Sources/doz-vmtest/CLIHostScheduleRows.swift` | 791f: schedules — the record and the pure policy (due times, quiet hours, a tick's outcome), the daemon's tick and typing, `doz schedule`, the Schedules table; `make test-cli-host` SC1–SC8 |
 | `Guest/deckhold/deckhold.c` (`send_grid`), `Sources/DozableKit/ScreenGrid.swift`; `Sources/DozableHost/HostCore+Grids.swift`; `Sources/DozableWeb/WebGrids.swift`; `Sources/doz-vmtest/GridsSuite.swift` | 648: painted thumbnails — deckhold's GRID (the screen as cells, from libghostty-vt's render state), its decoder and the contract (`ScreenGrid`, inert text), the daemon op `session-grids`, `POST /api/v1/grids`; `make deckhold-grid-check`, `make test-cli-grids` |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
@@ -745,3 +746,46 @@ No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules
 
 Tests: `ServicePolicyTests`, `make test-cli-host` S1–S10 (`CLI_HOST_ONLY=services` runs them alone),
 `WorkspaceLifecycleHostTests.testHomeAndAnAgentsOwnFoldersAreInItsFence`, `.testAnOwnedServiceIsPlanned`.
+
+## Schedules (791f)
+
+`doz schedule` (`ScheduleCommands.swift`) → `schedule-add|ls|edit|pause|resume|rm|run-now` (`HostCore+Schedules.swift`) on
+`<store>/schedules/schedules.json` (`Schedules.swift`: `ScheduleRecord`, `ScheduleStore`, `SchedulePolicy`; 0600 in a
+0700 folder, fields only added). A schedule is the workspace's (`--in W`, `--to` one of its agents) or this Mac's
+(`--mac`, `--to` a session on this Mac) — never a session's: every daemon of the store reads the file, so it outlives the
+agent's restart, the session that added it, the login hand-over and an upgrade, and nothing expires it. Rules:
+
+- **One tick** (`runSchedules`, 15 s; `DOZ_TEST_SCHEDULE_TICK` in a guarded run, which also lets `--every` be seconds).
+  `SchedulePolicy.step` decides, pure: the agent is looked at only when a send is to be made (`wantsLook`), then the
+  daemon types. It never wakes a sandbox, starts an agent or types anything but the schedule's own prompt.
+- **Idle is 790c's screen rule** (`scheduleJudge`): a Claude Code screen is idle only with an empty prompt box, no
+  spinner and no question (`ClaudeScreenSignals`), whatever its status says; another program by its OSC 7501 status and
+  nothing unsent on its cursor's line. Typed as `doz sessions send` does (`SessionInput.pieces`: the text, a bracketed
+  paste when it has several lines, then Enter on its own write).
+- **Collapsed, never a queue.** A send due while the agent is not idle waits (`waitingSince`). At the next due time,
+  if it still waits, it is recorded `skipped-busy` and the new one waits instead (`waitingSkipped` counts them); when
+  the agent goes idle the one waiting is typed once — `collapsed` when it replaced others, else `delivered` (late, said).
+- **Quiet hours** in the schedule's zone (`zone`, nil: this Mac's at the time): a due send in them is `skipped-quiet`,
+  and so is one still waiting when they begin. `run-now` (a person's) is not held by them, nor by a pause; the screen
+  rule still holds it.
+- **Daylight saving.** `every` is elapsed time from `anchor`. `at` is wall-clock in the zone: `:MM` once per real hour
+  (the repeated hour of a fall-back is an hour of elapsed time, so not a doubled run), `HH:MM` once a day — a time the
+  clock skips runs just after the gap (`nextTimePreservingSmallerComponents`), one it repeats only on its first pass
+  (`repeated`). A time missed while the daemon was away is sent once, never once per missed time.
+- **Down is skipped and said, never queued** (`agent-down`: the agent stopped, ended, its workspace gone, its sandbox not
+  running): each in the daemon's log and its workspace's log (`schedule-<outcome>`); the first of a stretch in this Mac's
+  Needs you (`schedule.skipped`, held while `downSaid`; a workspace's: its room's health feed). The next delivery clears it.
+- **The prompt** is its text or a `--prompt-file` read at each send (absolute, a regular file of yours, ≤ 64 KiB, never in
+  the store, `~/.claude` or `~/Library`; unreadable: `prompt-missing`) — so an edit is used next, nothing restarted. A space
+  file's `prompt_file:` is read by the CLI (`SpaceResolver.absoluteRefs`) and arrives as `prompt:` — the daemon opens no
+  file a space file names; one the CLI could not read is refused by the plan. `up` adds or changes the schedule
+  (`scheduleUpsert`); a finish removes those that `lives: run`, a delete all of them (`schedulesAfterLifecycle`).
+- **The dashboard**: `WorkspaceDetail.schedules`; Home's Schedules table (`components/ws-schedules.js`, the next time shown
+  in the schedule's zone); `schedule-pause`, `-resume`, `-run-now` are each exactly that HostOp with its name, this Mac's own
+  browser only (`WebAction.isSchedule`).
+- **`--quiet-hours`**, not `--quiet`: `-q/--quiet` is every command's "print no progress". The space file's key is `quiet:`.
+
+Tests: `ScheduleTests` (an injected clock: both of Sydney's changes, quiet hours across midnight, collapse, down, eight
+days), `ScheduleHostTests` (in process with a fake port: a prompt file edited, a new daemon, a pause, a delete),
+`Space32Tests` (the plan's step, a prompt file refused), `WebActionTests.testTheScheduleActions`, `make test-cli-host`
+SC1–SC8 with a fake claude (`CLI_HOST_ONLY=schedules` runs them alone).

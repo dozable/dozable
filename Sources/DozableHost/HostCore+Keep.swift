@@ -269,6 +269,8 @@ extension HostCore {
     func needsYouHolds(_ n: FeedNeedsYou, _ recs: [String: MacSessionRecord]) -> Bool {
         if n.kind == "health.network-trouble" { return healthReport?.verdict == "network-trouble" }
         guard let src = n.source, src.hasPrefix("this Mac · ") else { return true }
+        // 791f: a schedule's skipped send holds while its last send was skipped (cleared by its next delivery, or its rm).
+        if n.kind == "schedule.skipped" { return ScheduleStore.read(store).schedules[String(src.dropFirst("this Mac · schedule ".count))]?.downSaid == true }
         let s = String(src.dropFirst("this Mac · ".count))
         guard let rec = recs[s] else { return false }
         let k = rec.keep

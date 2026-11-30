@@ -217,6 +217,8 @@ public final class HostServer: @unchecked Sendable {
         // 790a: the keeper's backstop tick (kept agents whose exit the status watcher missed, a restart due).
         Task.detached { await server.core.runKeeper() }
         Task.detached { await server.core.runServices() }
+        // 791f: the schedules' tick (a prompt typed when due and the agent is idle).
+        Task.detached { await server.core.runSchedules() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
         Task.detached {
             await server.core.adoptMacSessions()

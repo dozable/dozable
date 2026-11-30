@@ -154,6 +154,8 @@ public struct SpacePlan: Codable, Equatable, Sendable {
         public var worker: WorkerRequest?
         /// 791e: a `service` step's service (the workspace's, added and started by up).
         public var service: ServiceSpec?
+        /// 791f: a `schedule` step's schedule (the workspace's, added or changed by up).
+        public var schedule: ScheduleSpec?
         /// worker-add's permission mode (`bypass`: in the worker's own argv, marked).
         public var permissionMode: String?
     }
@@ -556,6 +558,16 @@ public enum SpaceUp {
                                    down: run ? "stopped and removed at the run's finish" : "kept running with the workspace (doz service stop stops it)",
                                    op: HostOp.serviceAdd.rawValue)
             s.service = q
+            steps.append(s)
+        }
+        // 791f: each schedule, added to the workspace (or changed to what the file says now).
+        for q in i.ownedSchedules ?? [] {
+            let run = q.lives == "run" || (q.lives == nil && !i.isStanding)
+            var s = SpacePlan.Step(n: steps.count + 1, kind: "schedule", subject: "schedule \(q.name)", action: "run",
+                                   lifetime: run ? "run" : "persisted", text: SchedulePolicy.planText(q), why: nil,
+                                   down: run ? "removed at the run's finish" : "kept with the workspace (doz schedule rm removes it)",
+                                   op: HostOp.scheduleAdd.rawValue)
+            s.schedule = q
             steps.append(s)
         }
         if !i.requests.isEmpty {
