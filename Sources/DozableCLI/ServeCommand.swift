@@ -222,6 +222,8 @@ struct UIStatus: AsyncParsableCommand {
         var stopWhenUnused: Bool?
         var waiting: [String]?
         var inUse: WebInUse?
+        /// 791 (W-F2): the app it was started for (it stops once that app is gone and nothing is in use); absent: by hand.
+        var startedFor: WebStartedFor?
     }
 
     func run() async throws {
@@ -230,8 +232,10 @@ struct UIStatus: AsyncParsableCommand {
         var lan: WebServeStatus?
         if case .success(let st)? = WebServeControl.request(store.root, "status", as: WebServeStatus.self), st.state == "running" { lan = st }
         let usage = ui == nil ? nil : WebControl.requestUsage(store)
+        let owner: WebStartedFor? = ui == nil ? nil : (WebControl.requestStartedFor(store) ?? nil)
         if g.json {
             var a = Answer(running: ui != nil, origin: ui?.origin, pages: ui?.pages, lan: lan)
+            a.startedFor = owner
             if let usage {
                 a.inUse = usage
                 a.stopWhenUnused = usage.stopWhenUnused ?? false
@@ -246,6 +250,7 @@ struct UIStatus: AsyncParsableCommand {
             return
         }
         Out.stdout("doz ui is running at \(ui.origin) — \(ui.pages == 1 ? "1 page" : "\(ui.pages) pages") open\n")
+        if let owner { Out.stdout("  started for \(owner.app) (pid \(owner.pid)): it stops once the app is gone and nothing is in use\n") }
         if let usage, usage.stopWhenUnused == true {
             let why = usage.reasons
             Out.stdout(why.isEmpty ? "  asked to stop when unused: nothing is in use — it stops within a few seconds\n"

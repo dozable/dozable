@@ -334,14 +334,19 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
         actionQueue.async {
             let steps = source.openAtLoginAtLaunch()
             if !steps.isEmpty { CommandRunner.logger.notice("open at login: \(steps.joined(separator: "; "), privacy: .public)") }
+            // 791 (W-F2): a dashboard an earlier run started for the app is adopted (its watch follows this process).
+            if source.adoptDashboardAtLaunch() { CommandRunner.logger.notice("adopted the dashboard an earlier run started") }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.refresh() } }
         }
     }
 
-    /// The dashboard this app started for its window is stopped at quit — its window closed first — unless another
-    /// page of it is open. Never longer than a few seconds.
+    /// The app's own dashboard is stopped at quit — its window closed first — once no other page of it is open: the one
+    /// started for this process (W-F2: its window, Open in Browser, a workspace's Open — or adopted from an earlier run),
+    /// or with an older doz the one this run started for its window. Never longer than a few seconds. A belt: the
+    /// dashboard watches the app itself, so a kill or a crash stops it the same way.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let origin = startedDashboard else { return .terminateNow }
+        let origin = startedDashboard
+        guard origin != nil || MenuBarApp.supportsAppWatch(snapshot.dozVersion) else { return .terminateNow }
         dashboard.leavePage()
         let source = self.source
         var replied = false

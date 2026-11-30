@@ -28,6 +28,10 @@ public final class SnapshotSource: @unchecked Sendable {
     public let installedAppVersion: (@Sendable () -> String?)?
     /// Which app this is: the dev flavour refuses Start at Login and `doz app install`, whatever asks.
     public let flavour: MenuBarFlavour
+    /// 791 (W-F2): this app's process id — every dashboard it starts is started `--for-app` it (the dashboard stops once
+    /// the app is gone and no page is open), and one started for an earlier run is adopted. nil (`--run-action`, the
+    /// tests): no flag, as before.
+    public let appPid: Int32?
     private let lock = NSLock()
     private var cache: (path: String, ids: [FileIdentity], version: String?, bundled: String?)?
 
@@ -46,9 +50,15 @@ public final class SnapshotSource: @unchecked Sendable {
     }
 
     public init(locator: DozLocator, runner: CommandRunning, appVersion: String?, login: LoginContext? = nil,
-                installedAppVersion: (@Sendable () -> String?)? = nil, flavour: MenuBarFlavour = .release) {
+                installedAppVersion: (@Sendable () -> String?)? = nil, flavour: MenuBarFlavour = .release, appPid: Int32? = nil) {
         self.locator = locator; self.runner = runner; self.appVersion = appVersion; self.login = login
-        self.installedAppVersion = installedAppVersion; self.flavour = flavour
+        self.installedAppVersion = installedAppVersion; self.flavour = flavour; self.appPid = appPid
+    }
+
+    /// 791 (W-F2): `command`, started for this app when it starts a dashboard and doz knows `--for-app` (`version`).
+    func forApp(_ command: DozCommand, version: String?) -> DozCommand {
+        guard let appPid, command.startsDashboard, MenuBarApp.supportsAppWatch(version) else { return command }
+        return command.forApp(appPid)
     }
 
     /// What the dev flavour answers an action it never takes.
@@ -109,7 +119,12 @@ public final class SnapshotSource: @unchecked Sendable {
         // `doz app install` puts an app in Applications: never from the dev build, even if something asks.
         if flavour.isDev, action == .updateApp { return Self.devRefusal }
         guard let doz = locator.locate() else { return "doz is not installed" }
-        let r = runner.run(command, doz: doz)
+        // 791 (W-F2): Open in Browser and a workspace's Open start a dashboard too: for this app (the version doz said).
+        var version: String? = nil
+        if appPid != nil, command.startsDashboard {
+            version = lock.withLock { cache?.version } ?? { let v = runner.run(.version, doz: doz); return v.ok ? Self.parseVersion(v.stdout) : nil }()
+        }
+        let r = runner.run(forApp(command, version: version), doz: doz)
         if r.ok { return nil }
         let what: String
         switch action {
@@ -132,7 +147,9 @@ public final class SnapshotSource: @unchecked Sendable {
     // MARK: 791 (DASH-WINDOW) — the app's own window
 
     /// Where the dashboard runs, for the window: `doz ui status --json`; when none runs, `doz ui --detach --no-open` and
-    /// a look again (up to `wait` seconds). `started`: this call started it (the app stops it at quit — `stopDashboardIfOurs`).
+    /// a look again (up to `wait` seconds). `started`: the app's own — this call started it, or (W-F2) it was started for
+    /// an app and this app adopted it (`--for-app` against the running one). One started by hand is never the app's.
+    /// Called only with a doz of `minimumDozForWindow`, which knows `--for-app` (`minimumDozForAppWatch`).
     public func dashboardForWindow(wait: TimeInterval = 20, poll: TimeInterval = 0.25) -> (origin: String?, started: Bool, error: String?) {
         guard let doz = locator.locate() else { return (nil, false, "doz is not installed") }
         func look() -> (DashboardRouting.UIStatus?, String?) {
@@ -146,9 +163,9 @@ public final class SnapshotSource: @unchecked Sendable {
         if let problem { return (nil, false, problem) }
         if let st = first, st.running {
             guard let o = st.origin.flatMap(DashboardRouting.dashboardOrigin) else { return (nil, false, "doz ui runs at an address this window does not open") }
-            return (o, false, nil)
+            return (o, adoptIfStartedForAnApp(st, doz: doz), nil)
         }
-        let r = runner.run(.uiStartQuiet, doz: doz)
+        let r = runner.run(appPid.map { DozCommand.uiStartQuiet.forApp($0) } ?? .uiStartQuiet, doz: doz)
         if r.timedOut { return (nil, false, "the dashboard did not start within \(Int(DozCommand.uiStartQuiet.timeout)) seconds") }
         guard r.ok else { return (nil, false, "the dashboard did not start (\(Self.failure(r)))") }
         let end = Date().addingTimeInterval(wait)
@@ -169,16 +186,39 @@ public final class SnapshotSource: @unchecked Sendable {
         return (u, nil)
     }
 
-    /// At quit: the dashboard this app started (`origin`, the one it started) is handed to its own idle stop
-    /// (`doz ui stop --when-unused`) — it stops once no page of it is open, at once when none is (the app's window has
-    /// closed first). One someone started by hand (another origin, or one the app found running) is never stopped.
-    /// Answers whether it was handed over.
+    /// 791 (W-F2): a running dashboard started for an app (`startedFor` — only a doz that knows `--for-app` says it) is
+    /// this app's: one started for an earlier run is adopted (`doz ui --detach --no-open --for-app PID` against the running
+    /// one moves its watch here). Answers whether it is this app's now. Started by hand (no `startedFor`): never.
+    func adoptIfStartedForAnApp(_ st: DashboardRouting.UIStatus, doz: String) -> Bool {
+        guard let appPid, let owner = st.startedFor else { return false }
+        if owner.pid == appPid { return true }
+        return runner.run(DozCommand.uiStartQuiet.forApp(appPid), doz: doz).ok
+    }
+
+    /// 791 (W-F2): at the app's launch — a dashboard an earlier run started (for it) is adopted, so its watch follows this
+    /// process and this app stops it at quit. Answers whether one was. Nothing runs for a dashboard started by hand.
     @discardableResult
-    public func stopDashboardIfOurs(origin: String) -> Bool {
+    public func adoptDashboardAtLaunch() -> Bool {
+        guard appPid != nil, let doz = locator.locate() else { return false }
+        let r = runner.run(.uiStatus, doz: doz)
+        guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running, st.startedFor != nil else { return false }
+        return adoptIfStartedForAnApp(st, doz: doz)
+    }
+
+    /// At quit: the app's own dashboard is handed to its own idle stop (`doz ui stop --when-unused`) — it stops once no
+    /// page of it is open, at once when none is (the app's window has closed first). The app's own: started for THIS
+    /// process (`startedFor`, W-F2 — whichever way the app started it: its window, Open in Browser, a workspace's Open),
+    /// or the one at `origin` this run started (a doz that does not say `startedFor`). One someone started by hand is
+    /// never stopped. Answers whether it was handed over. (The dashboard watches the app as well: a kill or a crash, which
+    /// never reaches this, stops it the same way.)
+    @discardableResult
+    public func stopDashboardIfOurs(origin: String?) -> Bool {
         guard let doz = locator.locate() else { return false }
         let r = runner.run(.uiStatus, doz: doz)
-        guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running,
-              st.origin.flatMap(DashboardRouting.dashboardOrigin) == origin else { return false }
+        guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running else { return false }
+        let forThisApp = appPid != nil && st.startedFor?.pid == appPid
+        let startedHere = origin != nil && st.startedFor == nil && st.origin.flatMap(DashboardRouting.dashboardOrigin) == origin
+        guard forThisApp || startedHere else { return false }
         return runner.run(.uiStopWhenUnused, doz: doz).ok
     }
 

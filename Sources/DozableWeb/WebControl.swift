@@ -207,6 +207,23 @@ public enum WebControl {
             _ = UnixSocket.writeAll(fd, Data("usage \(json)\n".utf8))
             return
         }
+        // 791 (W-F2): `started-for` → `started-for {JSON}` | `started-for none` (started by hand) — the app this dashboard
+        // watches; `adopt-app PID` → `adopted {JSON}` | `refused WHY` — a relaunched app takes it over.
+        if command == "started-for" {
+            let json = server.startedFor.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "none"
+            _ = UnixSocket.writeAll(fd, Data("started-for \(json)\n".utf8))
+            return
+        }
+        if let pid = WebAppOwner.adoptLine(command) {
+            switch server.adoptApp(pid) {
+            case .adopted(let s):
+                let json = (try? JSONEncoder().encode(s)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+                _ = UnixSocket.writeAll(fd, Data("adopted \(json)\n".utf8))
+            case .refused(let why):
+                _ = UnixSocket.writeAll(fd, Data("refused \(why)\n".utf8))
+            }
+            return
+        }
         guard ["link", "rotate", "status", "restart"].contains(command) else { return }
         if command == "restart" {
             guard let restarter else { _ = UnixSocket.writeAll(fd, Data("refused this doz ui cannot restart itself\n".utf8)); return }
@@ -277,6 +294,24 @@ public enum WebControl {
     public static func requestUsage(_ store: DozableStore) -> WebInUse? {
         guard let line = ask(store, "usage"), line.hasPrefix("usage ") else { return nil }
         return try? JSONDecoder().decode(WebInUse.self, from: Data(line.dropFirst("usage ".count).utf8))
+    }
+
+    /// 791 (W-F2): the app the running UI was started for. `.none`: no UI answers (or an older one); `.some(nil)`: started by hand.
+    public static func requestStartedFor(_ store: DozableStore) -> WebStartedFor?? {
+        guard let line = ask(store, "started-for"), line.hasPrefix("started-for ") else { return .none }
+        let rest = line.dropFirst("started-for ".count)
+        if rest == "none" { return .some(nil) }
+        guard let s = try? JSONDecoder().decode(WebStartedFor.self, from: Data(rest.utf8)) else { return .none }
+        return .some(s)
+    }
+
+    /// 791 (W-F2): a relaunched app takes over the running UI (`adopt-app PID`). nil: no UI answers (or an older one).
+    public static func requestAdopt(_ store: DozableStore, pid: Int32) -> WebAppOwner.Adoption? {
+        guard let line = ask(store, "adopt-app \(pid)") else { return nil }
+        if line.hasPrefix("refused ") { return .refused(String(line.dropFirst("refused ".count))) }
+        guard line.hasPrefix("adopted "),
+              let s = try? JSONDecoder().decode(WebStartedFor.self, from: Data(line.dropFirst("adopted ".count).utf8)) else { return nil }
+        return .adopted(s)
     }
 
     /// Ask the store's running UI for a new link; nil when no UI runs for this store.

@@ -186,6 +186,90 @@ final class DashboardWindowTests: XCTestCase {
         XCTAssertEqual(r3.labels, ["ui status"])
     }
 
+    // MARK: 791 (W-F2) — the dashboard is started for the app
+
+    func testEveryWayTheAppStartsADashboardSaysForWhichApp() throws {
+        for c in [DozCommand.dashboard, .uiStartQuiet, .openWorkspaces, .openWorkspace("alpha")] {
+            XCTAssertTrue(c.startsDashboard, c.label)
+            XCTAssertEqual(c.forApp(4242).arguments, c.arguments + ["--for-app", "4242"])
+            XCTAssertEqual(c.forApp(4242).label, c.label, "the log names the words only")
+        }
+        for c in [DozCommand.uiStatus, .uiLinkToApp, .uiStopWhenUnused, .status, .start] { XCTAssertFalse(c.startsDashboard, c.label) }
+
+        // The window: none runs → started for the app.
+        let (src, r, cleanup) = try source(appPid: 4242)
+        defer { cleanup() }
+        r.queue(.uiStatus, #"{"running":false}"#)
+        r.queue(.uiStartQuiet, "")
+        r.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":0,"startedFor":{"app":"Dozable","pid":4242}}"#)
+        XCTAssertTrue(src.dashboardForWindow(wait: 1, poll: 0.01).started)
+        XCTAssertEqual(r.arguments[1], ["ui", "--detach", "--no-open", "-q", "--for-app", "4242"])
+
+        // Open in Browser and a workspace's Open (the version doz said): for the app too — an older doz is never given the flag.
+        for (version, flagged) in [("0.60.10", true), ("0.60.9", false)] {
+            let f = FakeRunner()
+            f.answer(.version, version + "\n")
+            f.answer(.status, Fixture.noDaemon)
+            f.answer(.dashboard, "")
+            f.answer(.openWorkspace("alpha"), "")
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashwin-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let doz = dir.appendingPathComponent("doz").path
+            try "#!/bin/sh\n".write(toFile: doz, atomically: true, encoding: .utf8)
+            chmod(doz, 0o755)
+            let s = SnapshotSource(locator: DozLocator(candidates: [doz]), runner: f, appVersion: "0.60.10", appPid: 4242)
+            _ = s.snapshot(workspaces: false)
+            XCTAssertNil(s.perform(.openInBrowser))
+            XCTAssertNil(s.perform(.openWorkspace, workspace: "alpha"))
+            let tail = f.arguments.suffix(2)
+            XCTAssertEqual(tail.map { $0.suffix(2) == ["--for-app", "4242"] }, [flagged, flagged], version)
+        }
+        // A one-shot run (no app pid): never.
+        XCTAssertEqual(SnapshotSource(locator: DozLocator(candidates: []), runner: FakeRunner(), appVersion: nil)
+            .forApp(.dashboard, version: "0.60.10"), .dashboard)
+    }
+
+    func testARunningDashboardStartedForAnEarlierRunIsAdoptedAndOneStartedByHandNever() throws {
+        // Started for an earlier run (pid 77): adopted — its watch moves here, and it is the app's to stop at quit.
+        let (src, r, cleanup) = try source(appPid: 4242)
+        defer { cleanup() }
+        r.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":1,"startedFor":{"app":"Dozable","pid":77}}"#)
+        r.queue(.uiStartQuiet, "")
+        XCTAssertTrue(src.dashboardForWindow(wait: 1, poll: 0.01).started)
+        XCTAssertEqual(r.arguments.last, ["ui", "--detach", "--no-open", "-q", "--for-app", "4242"])
+
+        // At launch, the same.
+        let (src2, r2, cleanup2) = try source(appPid: 4242)
+        defer { cleanup2() }
+        r2.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":0,"startedFor":{"app":"Dozable","pid":77}}"#)
+        r2.queue(.uiStartQuiet, "")
+        XCTAssertTrue(src2.adoptDashboardAtLaunch())
+        XCTAssertEqual(r2.labels, ["ui status", "ui --detach --no-open"])
+
+        // Started by hand: never adopted, never the app's — at the window, at launch, at quit.
+        let (src3, r3, cleanup3) = try source(appPid: 4242)
+        defer { cleanup3() }
+        r3.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":0}"#)
+        XCTAssertFalse(src3.dashboardForWindow(wait: 1, poll: 0.01).started)
+        XCTAssertFalse(src3.adoptDashboardAtLaunch())
+        XCTAssertFalse(src3.stopDashboardIfOurs(origin: nil))
+        XCTAssertEqual(Set(r3.labels), ["ui status"], "nothing but looks")
+
+        // At quit: started for THIS process (by Open in Browser, no window this run) → handed to its idle stop.
+        let (src4, r4, cleanup4) = try source(appPid: 4242)
+        defer { cleanup4() }
+        r4.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":1,"startedFor":{"app":"Dozable","pid":4242}}"#)
+        r4.queue(.uiStopWhenUnused, "")
+        XCTAssertTrue(src4.stopDashboardIfOurs(origin: nil))
+        XCTAssertEqual(r4.labels, ["ui status", "ui stop --when-unused"])
+        // Started for another app process (not adopted): not this one's to stop (its own watch stops it).
+        let (src5, r5, cleanup5) = try source(appPid: 4242)
+        defer { cleanup5() }
+        r5.queue(.uiStatus, #"{"running":true,"origin":"http://127.0.0.1:7681","pages":1,"startedFor":{"app":"Dozable","pid":77}}"#)
+        XCTAssertFalse(src5.stopDashboardIfOurs(origin: "http://127.0.0.1:7681"))
+    }
+
     // MARK: 791.B3 — the gate
 
     func testAClickWhileAJobRunsIsToldSoAndTheEndFreesIt() {
@@ -220,14 +304,15 @@ final class DashboardWindowTests: XCTestCase {
 
     // MARK: helpers
 
-    func source() throws -> (SnapshotSource, SequenceRunner, () -> Void) {
+    func source(appPid: Int32? = nil) throws -> (SnapshotSource, SequenceRunner, () -> Void) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashwin-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let doz = dir.appendingPathComponent("doz").path
         try "#!/bin/sh\n".write(toFile: doz, atomically: true, encoding: .utf8)
         chmod(doz, 0o755)
         let r = SequenceRunner()
-        return (SnapshotSource(locator: DozLocator(candidates: [doz]), runner: r, appVersion: "0.60.10"), r, { try? FileManager.default.removeItem(at: dir) })
+        return (SnapshotSource(locator: DozLocator(candidates: [doz]), runner: r, appVersion: "0.60.10", appPid: appPid), r,
+                { try? FileManager.default.removeItem(at: dir) })
     }
 }
 
@@ -236,6 +321,7 @@ final class SequenceRunner: CommandRunning, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [String: [CommandResult]] = [:]
     private var calls: [String] = []
+    private var argvs: [[String]] = []
 
     func queue(_ command: DozCommand, _ stdout: String, exit: Int32 = 0) {
         lock.lock(); defer { lock.unlock() }
@@ -245,12 +331,14 @@ final class SequenceRunner: CommandRunning, @unchecked Sendable {
     func run(_ command: DozCommand, doz: String) -> CommandResult {
         lock.lock(); defer { lock.unlock() }
         calls.append(command.label)
+        argvs.append(command.arguments)
         guard var list = answers[command.label], let first = list.first else { return CommandResult(exit: 1) }
         if list.count > 1 { list.removeFirst(); answers[command.label] = list }
         return first
     }
 
     var labels: [String] { lock.lock(); defer { lock.unlock() }; return calls }
+    var arguments: [[String]] { lock.lock(); defer { lock.unlock() }; return argvs }
 }
 
 /// 791 (W-F1): one copy of the app at a time; Restart to Update's new copy waits for the old one.

@@ -23,6 +23,9 @@
 //      never asked. Then the real doz: a fresh store → "No workspaces yet"; Open through the browser seam (in 7).
 //   7. Open Dashboard through the browser seam: exactly one `open http://127.0.0.1:N` line, no link or token anywhere —
 //      not in the seam's file, the app's output or its log (os_log, when `log show` can read it); `doz ui stop`.
+//  7c. The dashboard watches the app it was started for (W-F2, `--for-app` a stand-in pid): killed → it stops once no
+//      page is open; a page keeps it until closed; Open in Browser's dashboard too; a relaunch adopts; one started by
+//      hand is never stopped (CLIAppWatchChecks.swift).
 //   8. doz in a scratch prefix replaced BY RENAME (a new file and VERSION) → the next dump shows the new version, and a
 //      newer copy of the app beside it → "Update Menu Bar App (X → Y)".
 //  10. Start at Login, guarded (the recording service — never SMAppService; a FAKE launchctl standing in for launchd,
@@ -368,6 +371,8 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
           "app 7b: ui stop --when-unused with no page open → it stops by itself within its grace (\(r.out.prefix(100)))")
     r = h.run(["ui", "stop"], timeout: 30)
     check(r.code == 0, "app 7: doz ui stop")
+    // 7c (791, W-F2): the dashboard watches the app it was started for (CLIAppWatchChecks.swift).
+    cliAppWatchChecks(h: h, base: base) { args, extra in appRun(args, doz: binary, extra: extra) }
     h.run(["daemon", "stop"], timeout: 120)
     _ = h.waitFor(30) { !h.hostRunning }
 

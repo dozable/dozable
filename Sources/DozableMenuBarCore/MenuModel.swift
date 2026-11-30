@@ -29,6 +29,13 @@ public enum MenuBarApp {
     /// How many workspaces the menu lists (in the dashboard's order); the rest are on the Workspaces page.
     public static let workspaceCap = 10
 
+    /// 791 (W-F2): the oldest doz whose `doz ui` and `doz ui open` take `--for-app PID` (the dashboard watches the app).
+    public static let minimumDozForAppWatch = "0.60.10"
+    public static func supportsAppWatch(_ version: String?) -> Bool {
+        guard let version, DozVersion(version) != nil else { return false }
+        return !DozVersion.isOlder(version, than: minimumDozForAppWatch)
+    }
+
     /// The doz at `version` can sign this app's window in.
     public static func supportsWindow(_ version: String?) -> Bool {
         guard let version, DozVersion(version) != nil else { return false }

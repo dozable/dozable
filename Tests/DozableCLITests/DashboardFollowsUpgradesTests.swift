@@ -68,6 +68,17 @@ final class DashboardFollowsUpgradesTests: XCTestCase {
         XCTAssertEqual(UIRunner.restartArguments([lone, "ui", "start"], executable: lone).first, lone)
     }
 
+    /// 791 (W-F2): a restart keeps watching the app it watches NOW (an adoption moved it), and drops a watch it has not.
+    func testARestartCarriesTheAppItWatchesNow() {
+        let argv = ["doz", "ui", "start", "--launched", "--no-open", "--store", "/s", "--for-app", "77"]
+        XCTAssertEqual(UIRunner.restartArguments(argv, executable: "/nowhere/doz", forApp: 4242),
+                       ["doz", "ui", "start", "--launched", "--no-open", "--store", "/s", "--for-app", "4242", "--restarted"])
+        XCTAssertEqual(UIRunner.restartArguments(argv, executable: "/nowhere/doz"),
+                       ["doz", "ui", "start", "--launched", "--no-open", "--store", "/s", "--restarted"])
+        XCTAssertEqual(UIRunner.restartArguments(["doz", "ui", "--for-app=77"], executable: "/nowhere/doz", forApp: 5),
+                       ["doz", "ui", "start", "--for-app", "5", "--restarted"])
+    }
+
     func testDetachedDashboardsAreStartedFromTheStablePath() throws {
         let old = try keg("0.51.8")
         try link("0.51.8")

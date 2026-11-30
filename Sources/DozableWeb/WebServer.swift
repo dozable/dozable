@@ -316,6 +316,60 @@ public final class DozableWebServer: @unchecked Sendable {
         set { unusedLock.withLock { _stopWhenUnused = newValue } }
     }
 
+    /// 791 (W-F2): the app this dashboard was started for (`doz ui --for-app PID`); nil: started by hand.
+    private var _startedFor: WebStartedFor?
+    /// The owner the watch last found gone (so it asks to stop once, and a relaunch's adoption starts it over).
+    private var goneNoted: WebStartedFor?
+    public var startedFor: WebStartedFor? {
+        get { unusedLock.withLock { _startedFor } }
+        set { unusedLock.withLock { _startedFor = newValue; goneNoted = nil } }
+    }
+
+    /// 791 (W-F2): a relaunched app takes over a dashboard started for an app (`adopt-app PID`): the watch moves to it
+    /// and an earlier "stop when unused" — the old app's quit, or the watch finding it gone — is lifted (the app is back).
+    /// One started by hand is never adopted.
+    public func adoptApp(_ pid: Int32, identify: (Int32) -> WebStartedFor? = WebAppOwner.identify) -> WebAppOwner.Adoption {
+        unusedLock.withLock {
+            let a = WebAppOwner.adopt(current: _startedFor, new: identify(pid))
+            if case .adopted(let s) = a {
+                _startedFor = s
+                goneNoted = nil
+                _stopWhenUnused = false
+            }
+            return a
+        }
+    }
+
+    /// 791 (W-F2): one look at the app: gone → `stopWhenUnused` is set (once per owner). Answers the decision.
+    @discardableResult
+    public func checkApp(isRunning: (WebStartedFor) -> Bool = WebAppOwner.isRunning) -> WebAppOwner.Decision {
+        let owner = startedFor
+        let d = WebAppOwner.decide(owner, isRunning: isRunning)
+        guard d == .stopWhenUnused, let owner else { return d }
+        unusedLock.withLock {
+            guard _startedFor == owner, goneNoted != owner else { return }
+            goneNoted = owner
+            _stopWhenUnused = true
+            onAppGone?(owner)
+        }
+        return d
+    }
+
+    /// Told once when the app is found gone (`doz ui` logs it).
+    public var onAppGone: (@Sendable (WebStartedFor) -> Void)?
+
+    /// 791 (W-F2): look at the app every `tick` seconds (`checkApp`) until `cancelled` says so.
+    public func watchApp(tick: Double = 2, cancelled: @escaping @Sendable () -> Bool,
+                         isRunning: @escaping @Sendable (WebStartedFor) -> Bool = WebAppOwner.isRunning) -> Task<Void, Never> {
+        Task.detached { [self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(Int(tick * 1000)))
+                if cancelled() { return }
+                checkApp(isRunning: isRunning)
+            }
+        }
+    }
+
     /// 714: nothing is open or under way — no page, file-watch or chat stream, no terminal, no operation running or
     /// waiting. Only then may a dashboard whose program was replaced restart itself unasked.
     public var isIdle: Bool { inUse.isIdle }

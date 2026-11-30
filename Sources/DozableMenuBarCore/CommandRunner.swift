@@ -43,6 +43,17 @@ public struct DozCommand: Equatable, Sendable {
     /// At quit: the dashboard this app started for its window stops once no page is open (at once when none is; W-F2).
     public static let uiStopWhenUnused = DozCommand(["ui", "stop", "--when-unused", "-q"], timeout: 20, output: .discard,
                                                     label: "ui stop --when-unused")
+    /// 791 (W-F2): the commands that start a dashboard when none runs — the app passes `--for-app PID` to each.
+    public var startsDashboard: Bool {
+        arguments.first == "ui" && (arguments.contains("--detach") || arguments.dropFirst().first == "open")
+    }
+
+    /// 791 (W-F2): this command, for the app `pid`: the dashboard it starts watches that process (and stops once it is gone
+    /// and no page is open); a running one started for an app moves its watch to it. The log line stays the words.
+    public func forApp(_ pid: Int32) -> DozCommand {
+        DozCommand(arguments + ["--for-app", String(pid)], timeout: timeout, output: output, label: label)
+    }
+
     /// Install the copy of this app that came with doz over the running one, and open the new one.
     public static let updateApp = DozCommand(["app", "install", "--open", "--json"], timeout: 60, label: "app install")
     /// Start at Login, told to doz once the app's job is loaded: doz then removes its own login item (never two).

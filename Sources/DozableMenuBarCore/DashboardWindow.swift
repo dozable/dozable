@@ -93,7 +93,16 @@ public enum DashboardRouting {
         public var running: Bool
         public var origin: String?
         public var pages: Int?
-        public init(running: Bool, origin: String?, pages: Int? = nil) { self.running = running; self.origin = origin; self.pages = pages }
+        /// 791 (W-F2): the app the dashboard was started for (`doz ui --for-app PID`); nil: started by hand, or an older doz.
+        public var startedFor: StartedFor?
+        public struct StartedFor: Decodable, Equatable, Sendable {
+            public var app: String?
+            public var pid: Int32
+            public init(app: String? = nil, pid: Int32) { self.app = app; self.pid = pid }
+        }
+        public init(running: Bool, origin: String?, pages: Int? = nil, startedFor: StartedFor? = nil) {
+            self.running = running; self.origin = origin; self.pages = pages; self.startedFor = startedFor
+        }
     }
 
     public static func uiStatus(_ d: Data) -> UIStatus? { try? JSONDecoder().decode(UIStatus.self, from: d) }

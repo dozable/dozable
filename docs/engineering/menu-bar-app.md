@@ -60,14 +60,24 @@ dependencies of both targets.
   dashboard's origin (`DashboardRouting.staysInWindow`: same scheme, host and port; `about:`) opens in the default
   browser (http, https, mailto only); a same-origin `window.open` (the chat window) gets a window of its own on the
   same store. The window's frame is autosaved; Cmd-W, Cmd-Q, the Edit commands and Reload come from a small main menu.
-  At quit, the app's own dashboard (the same origin `ui status` names — never one someone started) is handed to its
+  **Every way the app starts a dashboard says it is for the app** (W-F2: Open Dashboard, Open in Browser, a workspace's
+  Open, Needs you ▸ Open, All Workspaces): `--for-app PID` (hidden; this process's pid, `SnapshotSource.appPid` — never
+  from `--run-action`, whose process exits at once; a doz older than `minimumDozForAppWatch` 0.60.10 is never given it).
+  The dashboard records the app (`startedFor`: name, pid, executable path — `WebAppOwner`) and looks every 2 s whether
+  that process still runs with that executable; once it is gone — a quit, a kill, a crash — it sets
+  `stopWhenUnused` itself. A relaunched app ADOPTS a dashboard started for an app (at launch, `adoptDashboardAtLaunch`,
+  and at its window): `--for-app` its own pid against the running one sends `adopt-app PID`, which moves the watch and
+  lifts an earlier stop-when-unused; one started by hand (no `startedFor`) is never adopted nor stopped.
+  At quit — a belt — the app's own dashboard (`startedFor` this pid, or with an older doz the origin this run started;
+  never one someone started) is handed to its
   own idle stop, `doz ui stop --when-unused -q` (`stopDashboardIfOurs`; W-F2): the control line `stop-when-unused` sets
   `DozableWebServer.stopWhenUnused`, and `doz ui` stops itself once `isIdle` has held `UIRunner.unusedGrace` (10 s) — at
   once when no page is open, else when the last one closes (its streams pinged meanwhile, so a closed browser is seen
   within seconds; a terminal counts only while attached; `doz ui status` says what it waits for — web.md). One copy at a time (W-F1, `SingleInstance`): a second launch
   (`open -n`) activates the running copy and exits; Restart to Update opens the new copy with `DOZ_MENUBAR_REPLACING` =
   its own pid, and the new one waits up to 15 s for it to quit (never two). `DashboardWindowTests`,
-  `make test-cli-app` 7b. The window itself — sign-in, layout, links, size — is a person's look.
+  `make test-cli-app` 7b and 7c (w1–w5: a stand-in killed with no page → it stops; a page keeps it until closed; Open in
+  Browser's; a relaunch adopts; one started by hand never stopped), `WebAppOwnerTests`. The window itself — sign-in, layout, links, size — is a person's look.
 - **Open in Browser** (and Open Dashboard with an older doz) runs `doz ui --detach --open -q` with BOTH outputs to
   `/dev/null` — never read, never logged — and never `--print-url`; doz opens the one-use link through LaunchServices
   itself.
