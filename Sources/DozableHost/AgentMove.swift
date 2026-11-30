@@ -249,13 +249,18 @@ public enum AgentMoveWords {
 /// Where moves are kept: `<store>/mac-sessions/moves/<id>.json` (temp-and-rename, 0600 in a 0700 folder).
 public struct AgentMoveStore: Sendable {
     public let folder: URL
-    public init(store: URL) { folder = store.appendingPathComponent("mac-sessions/moves") }
+    /// The store's path resolved (`/tmp` is `/private/tmp`): the files are written with no link anywhere in their path.
+    public init(store: URL) { folder = URL(fileURLWithPath: WorkspaceStore.resolved(store.path)).appendingPathComponent("mac-sessions/moves") }
 
     public func write(_ m: AgentMove) throws {
-        try MacFenceHostFS.ensureDirectory(folder.deletingLastPathComponent().path, mode: 0o700)
-        try MacFenceHostFS.ensureDirectory(folder.path, mode: 0o700)
-        let d = try HostWire.prettyEncoder.encode(m)
-        try MacFenceHostFS.writeAtomically(d, dir: folder.path, name: m.id + ".json", mode: 0o600)
+        do {
+            try MacFenceHostFS.ensureDirectory(folder.deletingLastPathComponent().path, mode: 0o700)
+            try MacFenceHostFS.ensureDirectory(folder.path, mode: 0o700)
+            let d = try HostWire.prettyEncoder.encode(m)
+            try MacFenceHostFS.writeAtomically(d, dir: folder.path, name: m.id + ".json", mode: 0o600)
+        } catch {
+            throw HostError(.failed, "the move's record could not be written in \(DisplayPath.tilde(folder.path)): \(error)")
+        }
     }
 
     public func read(_ id: String) -> AgentMove? {

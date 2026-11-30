@@ -271,10 +271,17 @@ public enum TestSafety {
         guard let root = env["DOZ_TEST_PROCESS_ROOT"], root.hasPrefix("/"), root.count > 1 else {
             return "a guarded run would read or signal process \(pid) for a move with no DOZ_TEST_PROCESS_ROOT"
         }
-        let base = root.hasSuffix("/") ? root : root + "/"
-        let real = (realpath(root, nil)).map { p -> String in defer { free(p) }; return String(cString: p) + "/" }
-        let candidates = ([executable] + argv.prefix(2).map { Optional($0) }).compactMap { $0 }
-        if candidates.contains(where: { $0.hasPrefix(base) || (real.map($0.hasPrefix) ?? false) }) { return nil }
+        // Both sides by their folder's real path (`/tmp` is `/private/tmp`); a candidate's own name is kept (it may be a link
+        // named `claude` to the harness's fake).
+        func resolved(_ p: String) -> String {
+            let dir = (p as NSString).deletingLastPathComponent
+            guard let r = realpath(dir.isEmpty ? "." : dir, nil) else { return p }
+            defer { free(r) }
+            return String(cString: r) + "/" + (p as NSString).lastPathComponent
+        }
+        let roots = Set([root, resolved(root)].map { $0.hasSuffix("/") ? $0 : $0 + "/" })
+        let candidates = ([executable] + argv.prefix(2).map { Optional($0) }).compactMap { $0 }.filter { $0.hasPrefix("/") }
+        if candidates.contains(where: { c in roots.contains { r in c.hasPrefix(r) || resolved(c).hasPrefix(r) } }) { return nil }
         return "a guarded run would read or signal process \(pid) (\(argv.first ?? "?")) for a move — not under DOZ_TEST_PROCESS_ROOT"
     }
 

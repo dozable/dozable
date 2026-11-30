@@ -24,7 +24,11 @@ import DozableHost
 func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     print("cli: an agent from a conversation you already run (doz agent new --from)")
     let fm = FileManager.default
-    let real = { (p: String) -> String in (p as NSString).resolvingSymlinksInPath }
+    let real = { (p: String) -> String in
+        guard let r = realpath(p, nil) else { return p }
+        defer { free(r) }
+        return String(cString: r)
+    }
     let bin = root.appendingPathComponent("move-bin")
     try? fm.createDirectory(at: bin, withIntermediateDirectories: true)
     let claude = bin.appendingPathComponent("claude").path
@@ -99,9 +103,9 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
     }
     r = t.run(["agent", "new", "gm", "--from", "claude:" + id, "--no-fence", "--dry-run", "--json"], timeout: 60)
     let plan = try? HostWire.decoder.decode(AgentFromPlan.self, from: r.outData)
-    check(r.code == 0 && plan?.running == true && plan?.source?.pid == Int(copy.processIdentifier) && plan?.folder == town.path
+    check(r.code == 0 && plan?.running == true && plan?.source?.pid == Int(copy.processIdentifier) && plan?.folder == real(town.path)
           && plan?.command.contains("--resume") == true && plan?.command.contains(id) == true,
-          "AF1 --dry-run: the running copy (pid \(copy.processIdentifier)), its folder, the held command with --resume ID (\(r.code) \(r.err.prefix(200)))")
+          "AF1 --dry-run: the running copy (pid \(copy.processIdentifier)), its folder, the held command with --resume ID (\(r.code) \(r.err.prefix(200)) \(plan.map { "\($0.source?.pid ?? 0) \($0.folder) \($0.command)" } ?? r.out.prefix(300).description) vs \(real(town.path)))")
     check(plan?.carried.contains("FOO") == true && plan?.dropped.contains("TERM_PROGRAM") == true && plan?.dropped.contains("SHLVL") == true
           && !r.out.contains("\"bar\""), "AF1 …FOO carried, the terminal's own TERM_PROGRAM and SHLVL dropped, no value in it")
     check(plan?.remoteSession == "session_" + id.prefix(8), "AF1 …its Remote Control session read from its record")
@@ -146,7 +150,7 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         let env = v["env"] as? [String: String] ?? [:], argv = v["argv"] as? [String] ?? []
         let was = before["argv"] as? [String] ?? []
         check(argv.filter { $0 != "--resume" && $0 != id } == was, "AF5 its argv: the same but the resume swap (\(argv))")
-        check(v["cwd"] as? String == town.path, "AF5 its folder: the same")
+        check(v["cwd"] as? String == before["cwd"] as? String && before["cwd"] != nil, "AF5 its folder: the same as the terminal copy's")
         check(env["FOO"] == "bar" && env["TERM_PROGRAM"] == nil && env["SHLVL"] == nil, "AF5 its environment: FOO carried, the terminal's own gone")
         let tokenFile = env["CHAT_TOKEN_FILE"] ?? ""
         var st = stat()
@@ -200,7 +204,7 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
     // AF8 — the resumed copy refuses a flag: the last line, the hand command, the conversation unchanged.
     let bad = folder("bad")
     if let c8 = terminalCopy(bad, ["--bad"]), let id8 = conversation(c8) {
-        let tfile = projects.appendingPathComponent(String(bad.path.unicodeScalars.map { $0.isASCII && CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }) + "/\(id8).jsonl")
+        let tfile = projects.appendingPathComponent(String(real(bad.path).unicodeScalars.map { $0.isASCII && CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }) + "/\(id8).jsonl")
         let before = try? Data(contentsOf: tfile)
         r = t.run(["agent", "new", "bd", "--from", "claude:" + id8, "--no-fence", "--yes", "--wait"], timeout: 120)
         check(r.code == 1 && (r.out + r.err).contains("unknown option '--bad'") && r.out.contains("To run it by hand: cd "),
