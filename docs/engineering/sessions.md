@@ -286,7 +286,9 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   JSON, `KeychainChunks`), names and a fingerprint in `MacSessionRecord.carriedEnvironment`; the identity is made
   (`origin` `continued`, unfenced, inbox to the session) or bound (`continuedFrom`; its token, memory, grants and ceiling
   kept); `<store>/mac-sessions/moves/<id>.json` (0600) is written and a task runs it — the request's answer comes at once.
-- **Waiting for idle** is the record's own `status` — the TURN state (`idle` on two looks a second apart); 792 (AD-F1):
+- **Waiting for idle** is the record's own `status` — the TURN state (792: `idle` on three looks a second apart, spanning
+  at least 2 s — `Timing.idleLooks`/`idleSpan`: a prompt just typed can leave the record `idle` for about a second — and
+  read once more right before the hang-up: not idle then → back to waiting, nothing signalled); 792 (AD-F1):
   `shell`/`monitor` (`ClaudeResume.backgroundStatuses`: at its prompt with a `run_in_background` task or a Monitor) is
   idle too — never the process's children (they are the plan's "it loses" list); any other word is working, none is
   "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with

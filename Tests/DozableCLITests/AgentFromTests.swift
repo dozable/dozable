@@ -285,6 +285,9 @@ final class AgentMoveStateTests: XCTestCase {
         var tty: [String] = []
         var clock = Date(timeIntervalSince1970: 1000)
         var busyLooks = 0
+        /// 792: statuses the holder's record says at each look, in turn (then `idle`).
+        var script: [String] = []
+        var looks = 0
         func with<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
     }
 
@@ -292,6 +295,7 @@ final class AgentMoveStateTests: XCTestCase {
         AgentMoveSystem(
             holders: { _ in w.with {
                 if w.busyLooks > 0, !w.holders.isEmpty { w.busyLooks -= 1; var h = w.holders; h[0].status = "busy"; return h }
+                if !w.script.isEmpty, !w.holders.isEmpty { w.looks += 1; var h = w.holders; h[0].status = w.script.removeFirst(); return h }
                 return w.holders
             } },
             alive: { pid in w.with { w.alive.contains(pid) } },
@@ -396,6 +400,37 @@ final class AgentMoveStateTests: XCTestCase {
         XCTAssertTrue(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: ["CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": conv]))
         XCTAssertFalse(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: ["CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "00000000-0000-4000-8000-000000000009"]))
         XCTAssertFalse(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: [:]), "a person's terminal")
+    }
+
+    /// 792: idle needs the record idle on looks spanning 2 s; a record that flips to busy between the looks starts the count
+    /// over, and one busy at the final re-read right before the hang-up sends it back to waiting — never a signal then.
+    func testIdleMustHoldAcrossTheLooksAndAtTheFinalReadBeforeTheHangup() async {
+        // Between the looks: idle, idle, busy (a prompt just typed), then idle again — no hang-up before three fresh looks.
+        let w = idleWorld()
+        w.script = ["idle", "idle", "busy", "idle", "idle", "idle", "idle"]
+        let m = await AgentMoveRunner(system: system(w)).run(move(w))
+        XCTAssertEqual(m.state, .done, m.steps.map(\.words).joined(separator: "\n"))
+        XCTAssertGreaterThanOrEqual(w.looks, 7, "it looked again after the busy look before acting")
+        // Just before acting: idle ×3 (2 s), then the final read says busy → back to waiting, no signal; then idle → done.
+        let w2 = idleWorld()
+        w2.script = ["idle", "idle", "idle", "busy", "busy", "idle", "idle", "idle", "idle"]
+        let m2 = await AgentMoveRunner(system: system(w2)).run(move(w2))
+        XCTAssertEqual(m2.state, .done, m2.steps.map(\.words).joined(separator: "\n"))
+        XCTAssertTrue(m2.steps.contains { $0.words.contains("began a turn just before the hang-up") })
+        XCTAssertEqual(w2.signals.map(\.1), [SIGHUP], "only the one hang-up, after it was idle again")
+        // Busy at every final read: never acts, cancelled at the deadline with nothing done.
+        let w3 = idleWorld()
+        w3.script = Array(repeating: ["idle", "idle", "idle", "busy"], count: 40).flatMap { $0 }
+        let m3 = await AgentMoveRunner(system: system(w3)).run(move(w3, timeout: 20))
+        XCTAssertEqual(m3.state, .cancelled)
+        XCTAssertTrue(w3.signals.isEmpty, "never a signal on an idle that was not idle at the final read")
+        // Looks half a second apart: three idle looks span only 1 s — not enough; it looks on (and sees the turn begin).
+        var t = AgentMoveRunner.Timing(); t.poll = 0.5
+        let w4 = idleWorld()
+        w4.script = ["idle", "idle", "idle", "idle", "busy"]
+        let m4 = await AgentMoveRunner(system: system(w4), timing: t).run(move(w4))
+        XCTAssertEqual(m4.state, .done)
+        XCTAssertGreaterThanOrEqual(w4.looks, 5, "three looks in 1 s were not taken as idle")
     }
 
     func testItGoesAheadTheMomentTheTurnEnds() async {

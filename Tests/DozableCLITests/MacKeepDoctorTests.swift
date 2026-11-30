@@ -39,7 +39,7 @@ final class MacKeepDoctorTests: XCTestCase {
         f.bypassQuestion = ["admin"]
         let r = row(Doctor.keptAgentChecks(f), "bypass question")
         XCTAssertEqual(r?.status, .warn)
-        XCTAssertTrue(r?.detail.contains("Dozable never does") == true && r?.detail.contains("admin") == true)
+        XCTAssertTrue(r?.detail.contains("answer in it, or with doz sessions answer @mac admin bypass") == true && r?.detail.contains("admin") == true, r?.detail ?? "")
     }
 
     func testNoTokenInAnyLineAndNothingLookedAtInATest() {
