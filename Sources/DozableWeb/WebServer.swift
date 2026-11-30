@@ -1152,6 +1152,13 @@ public final class DozableWebServer: @unchecked Sendable {
             // One read-only HostOp each; another computer sees the rows on this Mac only as serve.mac_sessions allows.
             let all = WebWorkspaceListing(try await data.workspaces(loose: route == .loose))
             return json(WebWorkspaceReads.forBrowser(all, macAllowed: WebGridsRequest.macAllowed(ctx.principal, settings.macSessions)))
+        case .groups:
+            let macAllowed = WebGridsRequest.macAllowed(ctx.principal, settings.macSessions)
+            let l = try await data.groups()
+            return json(GroupListing(groups: l.groups.map { WebWorkspaceReads.forBrowser($0, macAllowed: macAllowed) }))
+        case .group(let g):
+            try WebWorkspaceReads.checkName(g)
+            return json(WebWorkspaceReads.forBrowser(try await data.group(g), macAllowed: WebGridsRequest.macAllowed(ctx.principal, settings.macSessions)))
         case .workspace(let w):
             try WebWorkspaceReads.checkName(w)
             let d = WebWorkspaceDetail(try await data.workspace(w))

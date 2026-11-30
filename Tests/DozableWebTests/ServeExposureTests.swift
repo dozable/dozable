@@ -22,7 +22,7 @@ final class ServeExposureTests: XCTestCase {
             .recipes, .macSessions, .macSessionScreen("agent"), .macTerminalTicket, .macTerminalSocket,
             .macSessionNetwork("agent"), .macSessionTranscripts("agent"), .macSessionTranscript("agent", "20261113T101500Z", "x.jsonl"),
             .macSessionQuarantine("agent"), .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat(.status), .workspaces, .workspace("demo"), .workspaceBrief("demo"),
-            .workspaceLog("demo", nil), .loose, .bots, .botsRetired, .bot("mira"), .macs, .templates,
+            .workspaceLog("demo", nil), .loose, .bots, .botsRetired, .bot("mira"), .macs, .templates, .groups, .group("studio"),
         ]
         for r in all { _ = covered(r) }
         return all
@@ -39,7 +39,7 @@ final class ServeExposureTests: XCTestCase {
              .serveStatus, .serveDevices, .serveShare, .serveRevoke, .serveRename, .serveProbe, .files, .filesWatch, .filesTree, .filesTreeSet, .filesOpen, .editors, .grids,
              .dotfilesResolve, .portOpen, .recipes, .macSessions, .macSessionScreen, .macTerminalTicket, .macTerminalSocket,
              .macSessionNetwork, .macSessionTranscripts, .macSessionTranscript, .macSessionQuarantine, .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat,
-             .workspaces, .workspace, .workspaceBrief, .workspaceLog, .loose, .bots, .botsRetired, .bot, .macs, .templates:
+             .workspaces, .workspace, .workspaceBrief, .workspaceLog, .loose, .bots, .botsRetired, .bot, .macs, .templates, .groups, .group:
             return true
         }
     }

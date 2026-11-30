@@ -1101,7 +1101,8 @@ A grant on a group sits between everywhere and a workspace: `room > workspace > 
 manager the role is recorded and shown, never enforced (it uses your socket as you). Making an agent trusted
 (`superadmin`) stays yours: an agent's own token never does it; an agent that runs as you is you to Dozable, so it is
 allowed while `trust.agents_act_as_you` is on — and recorded as given by that agent for you, never as plainly yours.
-Exit codes: 0 ok · 2 not found · 4 exists (a second group, a taken name) · 6 the daemon unavailable · 64 usage.
+Exit codes: 0 ok · 2 not found · 3 it still has members, a service or a schedule · 4 exists (a second group, a group that
+exists) · 6 the daemon unavailable · 64 usage · 65 a name that can't be a group's.
 
 ### Services
 

@@ -168,6 +168,9 @@ public protocol DozableWebData: Sendable {
     func bot(_ name: String) async throws -> BotDetail
     /// Your Macs (`macs-ls` — `WebMacReads.request(for: .macs)`); in-process when no daemon runs.
     func macs() async throws -> MacListing
+    /// 792: the workspace groups (`group-ls`) and one (`group-show`) — the CLI's requests; in-process when no daemon runs.
+    func groups() async throws -> GroupListing
+    func group(_ name: String) async throws -> GroupDetail
 }
 
 extension DozableWebData {
@@ -214,6 +217,8 @@ extension DozableWebData {
     public func retiredBots() async throws -> BotListing { throw HostError(.notImplemented, "bots") }
     public func bot(_ name: String) async throws -> BotDetail { throw HostError(.notImplemented, "bots") }
     public func macs() async throws -> MacListing { throw HostError(.notImplemented, "macs") }
+    public func groups() async throws -> GroupListing { throw HostError(.notImplemented, "groups") }
+    public func group(_ name: String) async throws -> GroupDetail { throw HostError(.notImplemented, "groups") }
     public func plans(_ rs: [PlanRequest]) async -> [WebPlan?] { var out: [WebPlan?] = []; for r in rs { out.append(try? await plan(r)) }; return out }
     public func access(check: WebAccessCheck?) async throws -> AccessReport { throw HostError(.notImplemented, "access") }
     public func setAccessGitHubKey(_ k: WebAccessGitHubKey) async throws -> AccessReport { throw HostError(.notImplemented, "access") }
@@ -611,6 +616,14 @@ public final class HostWebData: DozableWebData, @unchecked Sendable {
 
     public func workspaces(loose: Bool) async throws -> WorkspaceListing {
         try await query(WebWorkspaceReads.request(for: loose ? .loose : .workspaces)!).0.decode(WorkspaceListing.self)
+    }
+
+    public func groups() async throws -> GroupListing {
+        try await query(WebWorkspaceReads.request(for: .groups)!).0.decode(GroupListing.self)
+    }
+
+    public func group(_ name: String) async throws -> GroupDetail {
+        try await query(WebWorkspaceReads.request(for: .group(name))!).0.decode(GroupDetail.self)
     }
 
     public func workspacePlan(_ w: WorkspaceRequest) async throws -> WorkspacePlan {

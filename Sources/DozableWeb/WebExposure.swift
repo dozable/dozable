@@ -174,6 +174,7 @@ public enum WebExposure {
              .grids,                    // 648: a read (POST only because it carries the pictures asked)
              .recipes,                  // 669: Settings › Recipes — states and settings, read from the store
              .workspaces, .workspace, .loose, .bots,  // reads; the rows on this Mac follow serve.mac_sessions (WebWorkspaceReads)
+             .groups, .group,           // 792: a workspace group's page — as a workspace's: this Mac's sessions follow serve.mac_sessions
              .botsRetired, .bot,        // Agents / Bots: read only everywhere; a bot's inbox session follows serve.mac_sessions (WebBotReads)
              .workspaceLog,             // the log's lines about this Mac's sessions follow serve.mac_sessions too
              .workspaceBrief,           // the brief's text: another computer only with serve.chat read or write (`decide`)

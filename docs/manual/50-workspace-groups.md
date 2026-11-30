@@ -1,0 +1,80 @@
+# Workspace groups
+
+A workspace group is several workspaces run side by side under one **group manager**. The group refers to its
+workspaces and never owns them. Adding a workspace never starts, stops or changes it, and taking one out never touches
+it. Each workspace keeps its own manager, agents, rooms and life.
+
+```
+doz agent new gm
+doz group new studio --manager gm engine town switch
+doz group show studio
+studio — a workspace group
+  group manager: gm · Fenced · no superadmin
+  group room: #studio (ada, gm, isodiag)
+  folder: ~/doz-workspaces/studio
+  · engine: watched by isodiag (its manager) · gm's seat in #engine · 3 agents (3 running)
+  · town: watched by gm (the group manager — town has no manager) · gm's seat in #town · 1 agent (1 running)
+  · switch: watched by gm (the group manager — switch has no manager) · gm's seat in #switch · 1 agent (1 running)
+```
+
+## What a group is
+
+- **Its members.** `doz group add G W …` and `doz group remove G W …`. A workspace is in one group at a time: adding
+  it to a second is refused, and the refusal names the first. A group and a workspace never share a name, because the
+  group's room is named after the group. Renaming a member keeps it in its group, and deleting one takes it out.
+- **The group manager.** An agent you keep (`doz agent ls`). It belongs to none of the member workspaces. Instead it
+  holds a **seat** in each: it is a member of the workspace's main room, so it reads that room (Dozable posts the
+  workspace's Agents feed there), and it may read the workspace and its run journal and post in its room. It asks
+  before it starts or ends anything there. It never runs with No fence, never answers an Ask and never deletes.
+- **A workspace with no manager** reports to the group manager. The seat also gives the group manager the manager's
+  role there, and a notice meant for "the manager" reaches it. `doz group show` says who watches each workspace.
+- **The group room.** A room named after the group holds the group manager, each member's manager and you.
+- **How the group manager runs.** It is Fenced unless you choose otherwise. An agent that runs with No fence acts as
+  you: making it a group manager is confirmed at the terminal (or `--yes`), and the group's page says so every time.
+  For such an agent, its role is recorded and shown, never enforced, because it uses your own socket as you.
+- **An agent you already run.** An agent made from a conversation you started yourself
+  ([Continue an agent you already run](49-continue-an-agent-you-already-run.md)) can be the group manager. Naming it
+  changes nothing of it: its session, its conversation and its Remote Control stay as they are.
+
+## Permissions for every member
+
+`doz permissions grant NAME ROLE --group G` gives a role (or one permission's answer) in every member of the group. A
+grant in one workspace, or one of its rooms, overrides it there. The order, narrowest first, is room, workspace,
+group, then everywhere. `doz why NAME PERM --in W` shows which one decided.
+
+Making an agent trusted (`superadmin`) stays yours. An agent with a token of its own is always refused, whatever it
+holds, and the refusal says who may. An agent that runs with No fence is you as far as Dozable can tell, so Dozable
+can't hold it to "by you only". When Claude Code marks the command as its own, the grant is allowed while
+`trust.agents_act_as_you` is on, and it is recorded as given by that agent for you (in the grant, its log and Done for
+you), never as plainly yours.
+
+## The group's own services and schedules
+
+```
+doz service add town-web --group studio --folder ~/work/town -- npm run serve
+doz schedule add check-in --group studio --to gm --every 3m --prompt "How are the members doing?"
+```
+
+- A group's **service** belongs to the group, not to any member, so it runs while members come and go. It runs from
+  the group's own folder or from a member's folder. Any other folder is refused, and the refusal names the group's
+  folder and its members. It is Fenced unless you say `--no-fence`, like any service ([Services](47-services.md)).
+- A group's **schedule** prompts the group manager, in its own session on this Mac, with every rule of a schedule:
+  only when it is idle, sends that come due while it works collapse to one, and quiet hours apply
+  ([Schedules](48-schedules.md)).
+- `doz service ls --group G` and `doz schedule ls --group G` list them, and `doz group show G` shows them too. A group
+  that still owns a service or a schedule is not deleted.
+
+## The group's page
+
+The dashboard's `#/g/NAME` shows the group: a drawing of it (the group manager above, a floor per member, the group's
+services and schedules below), a row per member (who watches it, the seat, its agents and open run, what needs
+looking at), the group room, and its services and schedules. The page only shows the group: you make and change one
+in a terminal on this Mac. Another computer sees this Mac's sessions there only as `serve.mac_sessions` allows.
+
+## Removing a group
+
+`doz group rm G` deletes the group. With members, add `--release-members`: it takes the references away and leaves the
+workspaces untouched. The group room stays, with its history.
+
+Exit codes: 0 ok · 2 not found · 3 the group still has members, a service or a schedule · 4 exists (a workspace in a
+second group, a group that exists) · 6 the daemon is not running · 64 usage · 65 a name that can't be a group's.
