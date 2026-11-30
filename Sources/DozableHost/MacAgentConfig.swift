@@ -105,7 +105,11 @@ public enum MacAgentConfig {
     /// placeholder Claude Code is told to accept (an API-key account), if any.
     /// `memory`: a persisted space agent's kept memory (`SpaceMemory.seedFolder`) — seeded after the clearing into this
     /// private folder only; a shared folder (the person's own) is never seeded.
-    public static func prepare(_ s: MacAgentSetup, fence f: MacFence, placeholderTail: String? = nil, memory: String? = nil) throws -> MacAgentSetup {
+    /// 792: `acceptBypass` — a kept agent whose command bypasses its permissions (kept by you, an agent running as you, or
+    /// a trusted agent: keeping is consenting): Claude's bypass screen is answered as accepted in its PRIVATE home, so it
+    /// stops asking at every start. Never in a shared (the person's own) folder.
+    public static func prepare(_ s: MacAgentSetup, fence f: MacFence, placeholderTail: String? = nil, memory: String? = nil,
+                               acceptBypass: Bool = false) throws -> MacAgentSetup {
         var s = s
         guard s.isPrivate else {
             // Shared: the person's own folder — nothing seeded, nothing written. Opened by the profile (MacFenceProfile).
@@ -128,8 +132,8 @@ public enum MacAgentConfig {
             } catch { s.notes.append("its kept memory was not brought back: \(HostError.from(error).message)") }
         }
         s = try link(s, fence: f)
-        try writeSettings(&s, home: f.places.home)
-        try writeFirstRun(s, workdir: f.workdir, placeholderTail: placeholderTail)
+        try writeSettings(&s, home: f.places.home, acceptBypass: acceptBypass)
+        try writeFirstRun(s, workdir: f.workdir, placeholderTail: placeholderTail, acceptBypass: acceptBypass)
         if first { s.notes += cloneIn(s, workdir: f.workdir) }
         return s
     }
@@ -232,7 +236,7 @@ public enum MacAgentConfig {
 
     /// The cleaned settings: the person's values of `clean_copy.keys` only (dotted), plus — under `keep` — the recipe's
     /// history keys for that file (only where absent). Written read-only; host-owned.
-    static func writeSettings(_ s: inout MacAgentSetup, home: String) throws {
+    static func writeSettings(_ s: inout MacAgentSetup, home: String, acceptBypass: Bool = false) throws {
         for c in s.config.cleanCopy {
             var person: [String: Any] = [:]
             let path = s.personHome + "/" + c.file
@@ -246,6 +250,9 @@ public enum MacAgentConfig {
             }
             var out: [String: Any] = [:]
             for k in c.keys { if let v = value(person, k) { put(&out, k, v) } }
+            // 792: a kept bypassed agent — the bypass screen's own answer in its settings (Claude Code's
+            // `skipDangerousModePermissionPrompt`, as an image's set-up writes it).
+            if acceptBypass, c.file == Self.bypassSettingsFile { out[Self.bypassSettingsKey] = true }
             if s.history == AgentHistory.keep {
                 for keep in s.historyMap?.keep ?? [] where keep.file == s.config.home + "/" + c.file {
                     for (k, v) in keep.set where value(out, k) == nil { put(&out, k, v.jsonPlain) }
@@ -259,7 +266,12 @@ public enum MacAgentConfig {
 
     /// The first-run file (written at every open, then the agent's): the recipe's keys, the person's theme, the folder
     /// trusted, and an API key's placeholder accepted (Claude Code asks once per key otherwise).
-    static func writeFirstRun(_ s: MacAgentSetup, workdir: String, placeholderTail: String?) throws {
+    /// 792: where Claude Code keeps the bypass screen's answer — its settings file's key, and the first-run file's.
+    static let bypassSettingsFile = "settings.json"
+    static let bypassSettingsKey = "skipDangerousModePermissionPrompt"
+    static let bypassFirstRunKey = "bypassPermissionsModeAccepted"
+
+    static func writeFirstRun(_ s: MacAgentSetup, workdir: String, placeholderTail: String?, acceptBypass: Bool = false) throws {
         guard let fr = s.config.firstRun else { return }
         var out: [String: Any] = [:]
         for (k, v) in fr.set { out[k] = v.jsonPlain }
@@ -271,6 +283,7 @@ public enum MacAgentConfig {
         }
         if let t = fr.trustWorkdir { out[t] = [workdir: ["hasTrustDialogAccepted": true]] }
         if let tail = placeholderTail { out["customApiKeyResponses"] = ["approved": [tail], "rejected": [String]()] }
+        if acceptBypass { out[Self.bypassFirstRunKey] = true }
         let data = try JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try MacFenceHostFS.writeAtomically(data + Data("\n".utf8), dir: s.agentDir, name: fr.file, mode: 0o600)
     }

@@ -122,10 +122,17 @@ public enum ClaudeResume {
         records(sessions: sessions, alive: alive).filter { $0.conversation == id }
     }
 
-    /// Idle from the record's own `status` (P0): only `idle` is idle; another word is working; none is can't tell.
+    /// 792 (AD-F1): the record's words for an agent whose TURN is over but which keeps background work of its own — a
+    /// `run_in_background` Bash task (a dev server), a Monitor. That work is not a turn: the agent sits at its prompt.
+    /// It is what the move's plan says it loses ("background Bash and Monitor tasks"), never a reason to wait.
+    public static let backgroundStatuses: Set<String> = ["shell", "shells", "monitor", "monitors", "background", "background-task", "background-tasks"]
+
+    /// Idle from the TURN state — the record's own `status` (P0): `idle`, or a word for background work only (above), is
+    /// idle; another word (`busy`, `waiting` for the person, …) is working; none is can't tell. Never from the process's
+    /// children: an idle agent with a live background server is idle.
     public static func idle(_ h: ConversationHolder) -> IdleVerdict {
         guard let s = h.status?.lowercased() else { return .cantTell("its Claude Code records no status — an older version") }
-        return s == "idle" ? .idle : .working(s)
+        return s == "idle" || backgroundStatuses.contains(s) ? .idle : .working(s)
     }
 
     /// The source's argv as a command Dozable can start: `claude …` as it is; Claude Code run through an interpreter — node

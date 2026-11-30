@@ -43,6 +43,7 @@ sessions/bridges
 sessions/consent
 sessions/end
 sessions/find-conversation
+sessions/answer
 sessions/keep
 sessions/ls
 sessions/restart
@@ -263,6 +264,7 @@ service
 service/add
 service/ls
 service/show
+service/logs
 service/start
 service/stop
 service/pause
@@ -291,6 +293,7 @@ worker
 worker/add
 worker/ls
 worker/status
+worker/answer
 worker/end
 worker/reset
 skill

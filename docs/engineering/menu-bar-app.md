@@ -109,12 +109,12 @@ dependencies of both targets.
 | state | header (disabled) | lines (disabled) | enabled actions |
 |---|---|---|---|
 | no doz | doz is not installed | — | How to Install doz… (the manual's install page), Quit |
-| status unreadable | Cannot read the daemon's state | why (no answer in 10 s, a failure, an answer it cannot read) | Start, Open Dashboard, Quit |
-| stopped | Daemon stopped | — | Start, Open Dashboard |
-| held (`doz daemon stop` while always on) | Daemon stopped until a doz command starts it (… or your next login, when a login item exists) | — | Start, Open Dashboard |
-| running | Daemon running · VERSION | Always on / Stops when idle · N sandboxes running | Stop… (asks when sandboxes run: they hibernate; sessions on this Mac keep running), Restart, Open Dashboard |
-| started from ssh / without a login session (`keychainLocked`) | Daemon started from ssh — it cannot read your Keychain | as running | as running — Restart is the remedy |
-| an older build runs (`executableChange`, or its version ≠ `doz --version`) | Daemon runs an older build (V) — Restart to update | as running | as running |
+| status unreadable | Cannot read Dozable's state | why (no answer in 10 s, a failure, an answer it cannot read) | Start, Open Dashboard, Quit |
+| stopped | Dozable is stopped | — | Start, Open Dashboard |
+| held (`doz daemon stop` while always on) | Dozable is stopped until a doz command starts it (… or your next login, when a login item exists) | — | Start, Open Dashboard |
+| running | Dozable is running · VERSION | Always on / Stops when idle · N sandboxes running | Stop… (asks when sandboxes run: they hibernate; sessions on this Mac keep running), Restart, Open Dashboard |
+| started from ssh / without a login session (`keychainLocked`) | Dozable was started from ssh — it cannot read your Keychain | as running | as running — Restart is the remedy |
+| an older build runs (`executableChange`, or its version ≠ `doz --version`) | Dozable runs an older build (V) — Restart to update | as running | as running |
 | doz older than `MinimumDoz` (0.50.5) | the state above | doz V is older than this app needs (0.50.5 or later) — upgrade doz | everything that works on it: status, Start/Stop/Restart, the dashboard |
 | doz older than `minimumDozForWorkspaces` (0.60.8) | the state above | — | everything above; no workspace section, `workspace ls` never run |
 | an action under way | Starting… / Stopping… / Restarting… / Opening the dashboard… / Updating the menu bar app… | — | Quit only |
@@ -205,7 +205,7 @@ opens System Settings › Login Items (`SMAppService.openSystemSettingsLoginItem
 | either service `.requiresApproval` | Start at Login — needs approval: Open System Settings… | opens System Settings › Login Items |
 | the agent `.enabled` | ✓ Start at Login | off |
 | this copy is not directly in /Applications or ~/Applications (`LoginPlace`) | Start at Login — open the copy in Applications (doz app install) (disabled) | — |
-| doz holds its own item (`loginItem.owner == doz`, installed) | ✓ Start at Login (set by doz — click to let this app hold it) | on (the hand-over) |
+| doz holds its own item (`loginItem.owner == doz`, installed) | ✓ Start at Login (set by doz) | on (the hand-over) |
 | otherwise | Start at Login | on |
 
 **Why Applications only.** Background Task Management records the bundle's path; a Homebrew keg's path changes with every
@@ -268,6 +268,14 @@ shape changes).
   argv[0], under the bundle or under the staged name: `MenuBarAppInstall.isCopy`, `ProcessArguments.startedAs`); before
   this, it was not quit and `open` only activated the old app. Never another user's process (`owner(of:)`). Without
   `--open` and with a copy running, install says the running copy must be restarted (Restart to Update, or `--open`).
+  792 (U-F2): an installed copy older than the bundled one is said — `MenuBarAppInstall.staleLine`/`staleLineNow`: once
+  per doz version after a command at a terminal (`UpdateHook.menuBarAppNotice`, recorded as `menuBarAppNoticeFor` in
+  updates.json), and every time in `doz app status` and doctor's "menu bar app" row. Never updated automatically: the
+  install quits and reopens the person's app, so it stays their command (`doz app install --open`, or the menu's Update).
+  792 (U-F1): `--open` also quits a release copy running from ANY place (`runningCopies(anywhere:)`: the program's bundle
+  `bundle(ofExecutable:)` whose Info.plist names `com.dozable.app` — never the dev flavour's), waits up to 8 s, and when
+  one is left it opens nothing (`Installed.stillRunning`) and says so with its pid — single instance would only bring the
+  old app forward (the peer's 0.60.10 upgrade: "opened it" while the old copy stayed).
   `AppInstallTests` (the pure rule; a stand-in whose file was replaced by rename found and quit), `MenuModelTests`,
   `make test-cli-app` row 9.
 

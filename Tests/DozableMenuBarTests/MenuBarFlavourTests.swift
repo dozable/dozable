@@ -91,7 +91,7 @@ final class MenuBarFlavourTests: XCTestCase {
                          appVersion: "0.52.16", login: LoginSnapshot(service: .none, stablePlace: true))
         XCTAssertEqual(s.flavour, .release)
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Daemon stopped")
+        XCTAssertEqual(items.first?.title, "Dozable is stopped")
         XCTAssertFalse(items.contains { $0.title.contains("Dozable Dev") || $0.title.contains("dev build") })
         XCTAssertEqual(items.last?.title, "Quit Dozable Menu")
         XCTAssertEqual(MenuDump(s).flavour, "release")
@@ -174,7 +174,7 @@ final class MenuBarFlavourTests: XCTestCase {
         let items = MenuModel.items(for: s)
         XCTAssertEqual(items.first?.title, "Dozable Dev", "the menu's header names the dev app")
         XCTAssertEqual(items.first?.kind, .header)
-        XCTAssertEqual(items[1].title, "Daemon stopped")
+        XCTAssertEqual(items[1].title, "Dozable is stopped")
         let login = items.first { $0.title.hasPrefix("Start at Login") }
         XCTAssertEqual(login?.title, "Start at Login — not in the dev build")
         XCTAssertEqual(login?.enabled, false)

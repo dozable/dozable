@@ -81,7 +81,7 @@ import { newSandboxWizard, viewNew } from './app/views/new-sandbox-1cf7fea06ae99
 import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-ec38f4983c3b7926.js';
 import { renderWizard, viewOnboarding, wizardStopPolling, wizGo } from './app/views/onboarding-a3b678a75f7ece4d.js';
 import { acknowledgeOps, renderOperations, renderOps, viewOperations } from './app/views/operations-427ddcb25d383ebd.js';
-import { viewBots } from './app/views/bots-1ae37cc61a265ed0.js';
+import { viewBots } from './app/views/bots-d02def2a48a7e529.js';
 import { viewBot } from './app/views/bot-dbc1c728622c03db.js';
 import { viewHome } from './app/views/home-06b73882c95e04f3.js';
 import { viewWorkspaces } from './app/views/workspaces-812edf1e361cd8a1.js';

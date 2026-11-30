@@ -487,7 +487,7 @@ public final class ChatSupervisor: @unchecked Sendable {
                 throw HostError(.notFound, "no webhook participant uses the entry \(entry) (doz chat add NAME --webhook)")
             }
             if let why = ChatWebhookAddress.refusal(url: url, header: authorization) { throw HostError(.invalid, why) }
-            if let why = self.keychainLocked() { throw HostError(.unavailable, "the login keychain is locked here (\(why)) — run it in the Mac's own session") }
+            if let why = self.keychainLocked() { throw HostError(.unavailable, HostSessionKind.daemonLockedWords(why)) }
             let e = ChatWebhookEntry(url: url, authorization: authorization, set: Self.timestamp())
             let value = try ChatWebhookEntries.encode(e)
             do { try self.keychain.write(service: ChatWebhookEntries.service(self.paths, entry: entry), account: Keychain.user, secret: value) } catch {

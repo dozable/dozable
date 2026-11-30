@@ -116,6 +116,9 @@ public actor HostCore {
     /// the keeper is handling now — one exit, one decision (`HostCore+Keep`).
     var keeperPending: Set<String> = []
     var keeperBusy: Set<String> = []
+    /// 792 (K-F1): this daemon is stopping (its SIGTERM, `doz daemon stop`, a shutdown) — a kept agent ending now is not a death.
+    var daemonStopping = false
+    func markStopping() { daemonStopping = true }
     /// 791n: the moves (`agent-from`) this daemon is running now — one task each.
     var agentMovesRunning: Set<String> = []
     /// 790b: this daemon's login as last looked at, since when, the last health look, and a hand-over under way (the keeper
@@ -916,6 +919,8 @@ public actor HostCore {
             return try JSONValue(encoding: try await doneForYouList(r))
         case .sessionFindConversation:
             throw HostError(.invalid, "only a session on this Mac has Claude conversations to find (doz sessions find-conversation @mac SESSION)")
+        case .sessionAnswer:
+            throw HostError(.invalid, "only a Claude Code agent on this Mac is answered this way (doz sessions answer @mac SESSION trust|bypass|continue) — a sandbox's image trusts its folder")
         case .sessionKeep:
             throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
         case .consentGive:

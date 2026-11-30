@@ -144,4 +144,79 @@ final class ServicePolicyTests: XCTestCase {
                                                  launchd: nil, pausedUntil: nil, keep: nil, session: "svc-bridge"))
         XCTAssertEqual(line, "bridge  running  port 8770  health ok  Fenced  owner group")
     }
+
+    /// 792 (SV-F2): a port left only in TIME_WAIT (a server that just stopped, its last connection closed by it) is not
+    /// "taken": only a LISTEN socket holds a port.
+    func testTimeWaitIsNotTaken() throws {
+        func sockaddrFor(_ port: UInt16) -> sockaddr_in {
+            var a = sockaddr_in()
+            a.sin_family = sa_family_t(AF_INET)
+            a.sin_port = port.bigEndian
+            a.sin_addr.s_addr = inet_addr("127.0.0.1")
+            return a
+        }
+        let lfd = socket(AF_INET, SOCK_STREAM, 0)
+        var addr = sockaddrFor(0)
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(lfd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        listen(lfd, 1)
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(lfd, $0, &len) } }
+        let port = UInt16(bigEndian: addr.sin_port)
+        let cfd = socket(AF_INET, SOCK_STREAM, 0)
+        var to = sockaddrFor(port)
+        XCTAssertEqual(withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(cfd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }, 0)
+        let afd = accept(lfd, nil, nil)
+        XCTAssertGreaterThanOrEqual(afd, 0)
+        // The server's side closes first: its end (on `port`) goes to TIME_WAIT; then the listener goes.
+        close(afd)
+        usleep(50_000)
+        close(cfd)
+        close(lfd)
+        usleep(50_000)
+        XCTAssertFalse(HealthProbe.tcp(Int(port), timeout: 0.5), "nothing listens")
+        XCTAssertNil(PortHolder.holder(Int(port)), "TIME_WAIT is not a holder")
+        XCTAssertNil(PortHolder.decide(accepting: false, lsofListen: ""))
+        XCTAssertEqual(PortHolder.decide(accepting: true, lsofListen: ""), "another program")
+        XCTAssertEqual(PortHolder.decide(accepting: false, lsofListen: "p812\ncnode\n"), "node (pid 812)")
+    }
+
+    /// 792 (SV-F1): a relative program is found from the folder it starts in; a bare name and an absolute path are kept.
+    func testARelativeProgramIsResolvedAgainstItsFolder() {
+        let exe: Set<String> = ["/w/app/serve.sh", "/w/app/web/bin/run"]
+        let isExe = { exe.contains($0) }
+        XCTAssertEqual(try ServicePolicy.resolveProgram("./serve.sh", runIn: "/w/app", isExecutable: isExe).get(), "/w/app/serve.sh")
+        XCTAssertEqual(try ServicePolicy.resolveProgram("bin/run", runIn: "/w/app/web", isExecutable: isExe).get(), "/w/app/web/bin/run")
+        XCTAssertEqual(try ServicePolicy.resolveProgram("node", runIn: "/w/app", isExecutable: isExe).get(), "node", "PATH's")
+        XCTAssertEqual(try ServicePolicy.resolveProgram("/usr/bin/true", runIn: "/w/app", isExecutable: isExe).get(), "/usr/bin/true")
+        XCTAssertThrowsError(try ServicePolicy.resolveProgram("./missing.sh", runIn: "/w/app", isExecutable: isExe).get())
+        XCTAssertThrowsError(try ServicePolicy.resolveProgram("../other/serve.sh", runIn: "/w/app", isExecutable: { _ in true }).get(),
+                             "never out of the folder it starts in")
+    }
+
+    /// 792 (SV-F3): --cwd is a folder inside the service's folder.
+    func testTheStartFolderIsInsideTheServiceFolder() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("svc-cwd-\(UUID().uuidString)").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: base.appendingPathComponent("web"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let b = base.path
+        XCTAssertEqual(try ServicePolicy.startFolder(nil, folder: b).get(), b)
+        XCTAssertEqual(try ServicePolicy.startFolder("web", folder: b).get(), b + "/web")
+        XCTAssertEqual(try ServicePolicy.startFolder(b + "/web", folder: b).get(), b + "/web")
+        XCTAssertThrowsError(try ServicePolicy.startFolder("..", folder: b).get())
+        XCTAssertThrowsError(try ServicePolicy.startFolder("nope", folder: b).get())
+        try FileManager.default.createSymbolicLink(atPath: b + "/out", withDestinationPath: "/tmp")
+        XCTAssertThrowsError(try ServicePolicy.startFolder("out", folder: b).get(), "a link out of its folder")
+    }
+
+    /// 792 (SV-F4): the last line skips a runtime's trailing banner; --follow prints only what is new.
+    func testTheUsefulLastLineAndWhatIsNew() {
+        XCTAssertEqual(ServicePolicy.usefulLastLine(["listening on 4330", "Error: EADDRINUSE :4330", "", "Node.js v22.11.0"]), "Error: EADDRINUSE :4330")
+        XCTAssertEqual(ServicePolicy.usefulLastLine(["Python 3.12.1"]), "Python 3.12.1", "a banner alone is still said")
+        XCTAssertEqual(ServicePolicy.usefulLastLine(["ok", "Bun v1.1.30"]), "ok")
+        XCTAssertFalse(ServicePolicy.isRuntimeBanner("Node.js v22 is required"))
+        XCTAssertEqual(ServicePolicy.newLines(previous: ["a", "b", "c"], now: ["b", "c", "d", "e"]), ["d", "e"])
+        XCTAssertEqual(ServicePolicy.newLines(previous: ["a", "b"], now: ["a", "b"]), [])
+        XCTAssertEqual(ServicePolicy.newLines(previous: ["a", "b"], now: ["a", "b", "c"]), ["c"])
+        XCTAssertEqual(ServicePolicy.newLines(previous: [], now: ["x"]), ["x"])
+    }
 }

@@ -212,7 +212,7 @@ struct BotNew: AsyncParsableCommand {
     @Flag(name: .customLong("dry-run"), help: "With --from: show what would happen; change nothing.") var dryRun = false
     @Flag(name: .long, help: "With --from: only if it is idle now — never wait.") var now = false
     @Flag(name: .long, help: "Confirm without asking (required with --json or with no terminal).") var yes = false
-    @Flag(inversion: .prefixedNo, help: "With --from: follow the move to its end (the default on a terminal), or return once it is accepted.") var wait: Bool?
+    @Flag(inversion: .prefixedNo, help: "With --from: follow the move to its end (the default on a terminal), or return once it is accepted (the default with no terminal). An agent moving itself (claude:self) always returns once accepted, --wait included: its turn must end first.") var wait: Bool?
     @Option(name: .long, help: "With --from: how long to wait for its turn to end — 60 s, 5m, 1h (default: agent.move_timeout).") var timeout: String?
     @Flag(name: .customLong("quiet-wait"), help: "With --from: wait without the countdown lines.") var quietWait = false
     @Flag(name: .long, help: "With --from: cancel a move still waiting for its turn to end.") var cancel = false

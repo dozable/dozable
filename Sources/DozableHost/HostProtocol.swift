@@ -238,6 +238,11 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// its first and last lines and its name — `ClaudeConversations.Listing`. Read-only (Claude's files are only read),
     /// in-process with no daemon.
     case sessionFindConversation = "session-find-conversation"
+    /// 792, `@mac` only: answer the question Claude Code's screen SHOWS in session `session` — `answer`: `trust` (the folder
+    /// trust question), `bypass` (accept bypass permissions) or `continue` (the first-run security notes). Only that
+    /// screen's answer, never automatically: an explicit command by you, a trusted agent, or a manager with `agent.health`
+    /// over that agent (`SessionAnswered`). Recorded in Done for you.
+    case sessionAnswer = "session-answer"
     /// 791m: what agents did as you, newest first (`DoneForYouList`); with `needsYouID`, undo that one — exactly the one
     /// HostOp it names, as you. This Mac only (the dashboard's This Mac; 403 `mac-only` for another computer).
     case doneForYou = "done-for-you"
@@ -763,6 +768,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var fresh: Bool?
     /// 791m `session-restart`: resume THIS Claude conversation (an id `session-find-conversation` listed). Additive.
     public var conversation: String?
+    /// 792 `session-answer`: `trust`, `bypass` or `continue`. Additive.
+    public var answer: String?
     /// 791m: who is acting, as the CLI knows it (a Claude Code tool shell's marker) — recorded, never trusted to widen
     /// anything: a request with no `actAs` is the owner's whatever this says. Additive.
     public var actor: RequestActor?
@@ -1619,6 +1626,19 @@ public enum DozableExitCode {
 }
 
 /// 678 B5: `session-send` — deckhold acknowledged the bytes (they are in the program's input buffer).
+/// 792: `session-answer`'s result — what the screen showed, what was answered, and whether the question went.
+public struct SessionAnswered: Codable, Equatable, Sendable {
+    public var session: String
+    public var answer: String
+    /// The question that showed (`ClaudeScreenSignals.Read.question`).
+    public var question: String
+    /// The screen no longer shows it, a moment after the answer.
+    public var cleared: Bool
+    public init(session: String, answer: String, question: String, cleared: Bool) {
+        self.session = session; self.answer = answer; self.question = question; self.cleared = cleared
+    }
+}
+
 public struct SessionSent: Codable, Equatable, Sendable {
     public var sandbox: String
     public var session: String

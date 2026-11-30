@@ -570,6 +570,9 @@ public enum SettingKey {
     /// 791m (rule 5 of the consent model): an agent that runs as you (No fence) counts as you for what a person would
     /// otherwise be asked (on, the default), or as any other agent (off). Set by a person only.
     public static let agentsActAsYou = "trust.agents_act_as_you"
+    /// 792 (owner, "pre-trust"): before a No-fence Claude Code agent starts, its folder is marked trusted in your
+    /// `~/.claude.json` (that one key; `ClaudeFolderTrust`) for whoever may start it so (rule 2). Off: never written.
+    public static let agentPreTrust = "agent.pre_trust"
     /// 791n: how long `doz agent new NAME --from …` waits for the program it moves to finish its turn (seconds).
     public static let agentMoveTimeout = "agent.move_timeout"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
@@ -1045,6 +1048,10 @@ public struct DozableSettings: Sendable {
             .init("agent", "prompt", .bool, .bool(true),
                   "Tell the agent where it runs: a short facts block appended to its system prompt (the sandbox, its /workspace share, the network, credentials) and the doz skill, written at every session start. Your own template: agent-prompt.md beside this file.",
                   applies: .nextSession),
+            // 792: pre-trust (owner, 2026-11-30). On by default.
+            .init("agent", "pre_trust", .bool, .bool(true),
+                  "Pre-trust: before a Claude Code agent with No fence starts in a folder, mark that folder trusted for Claude in your ~/.claude.json (only that folder's trust, nothing else of the file), when whoever starts it may start it so — you, an agent that runs as you, or a trusted agent. Each is recorded in Done for you. Off: Dozable never writes ~/.claude.json; such an agent waits at Claude's question for you (or an answer: doz worker answer). Fenced agents and sandboxes are never asked. Applies at the next agent start.",
+                  env: "DOZ_AGENT_PRE_TRUST", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
             .init("agent", "history", .choice(AgentHistory.values), .string(AgentHistory.keep), AgentHistory.agentSummary,

@@ -246,6 +246,7 @@ enum UpdateHook {
     static func afterCommand(_ args: [String]) async {
         guard applies(args) else { return }
         let ctx = UpdateContext.current(version: DozableCommand.version, executable: HostLauncher.executablePath)
+        menuBarAppNotice(ctx)
         guard ctx.disabledReason(manual: false) == nil else { return }
         let r = await UpdateChecker.check(ctx)
         if let p = r.problem, r.reportNow { Out.stderr("doz: \(p)\n") }
@@ -264,6 +265,17 @@ enum UpdateHook {
         }
         guard UpdateChecker.shouldNotify(e, ctx) else { return }
         Out.stderr(UpdateChecker.noticeLine(e, ctx) + "\n")
+    }
+
+    /// 792 (U-F2): after an upgrade, the first command at a terminal says once (per doz version) when the installed menu bar
+    /// app is older than the copy that came with this doz — Homebrew never touches /Applications. `doz app status` and
+    /// `doz doctor` say it every time. Updating it stays the person's command: it quits and reopens their app.
+    static func menuBarAppNotice(_ ctx: UpdateContext) {
+        var s = UpdateState.load(ctx.stateURL)
+        guard s.menuBarAppNoticeFor != ctx.current, let line = MenuBarAppInstall.staleLineNow() else { return }
+        Out.stderr("doz: \(line)\n")
+        s.menuBarAppNoticeFor = ctx.current
+        s.save(ctx.stateURL)
     }
 
     /// The store a command used (`--store S`, else the environment and settings).

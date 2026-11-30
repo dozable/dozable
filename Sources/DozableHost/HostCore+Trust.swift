@@ -96,7 +96,7 @@ extension HostCore {
         let bot = (try? workspaces.read(w))?.agents.last { $0.name == n && $0.endedAt == nil }?.bot
         let subjects = [GrantSubject.agent(w, n).stored] + (bot.map { [GrantSubject.bot($0).stored] } ?? [])
         let now = Date()
-        return grants.contains { subjects.contains($0.subject) && $0.role == "superadmin" && $0.scope == GrantScope.everywhere.stored && ($0.until.map { $0 > now } ?? true) }
+        return grants.contains { subjects.contains($0.subject) && $0.effectiveRole == "superadmin" && $0.scope == GrantScope.everywhere.stored && ($0.until.map { $0 > now } ?? true) }
     }
 
     nonisolated var agentsActAsYou: Bool { ActingFor.agentsActAsYou(mac.hostEnvironment) }

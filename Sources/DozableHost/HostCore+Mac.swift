@@ -55,12 +55,14 @@ extension HostCore {
             return try JSONValue(encoding: try await macKeep(r))
         case .sessionFindConversation:
             return try JSONValue(encoding: try macFindConversation(r))
+        case .sessionAnswer:
+            return try JSONValue(encoding: try await macAnswer(r))
         default:
             throw MacPlace.refusal(r.op.rawValue)
         }
     }
 
-    private func macSession(_ r: HostRequest, _ usage: String) throws -> String {
+    func macSession(_ r: HostRequest, _ usage: String) throws -> String {
         guard let s = r.session else { throw HostError(.invalid, "which session? \(usage)") }
         try MacPlace.validateSessionName(s)
         return s
@@ -531,6 +533,10 @@ extension HostCore {
     /// 692: `secrets` — a NEW open's `--secret` grants (none: it has none; a previous record's are revoked once its record
     /// is replaced); nil — a restart, which keeps the record's secrets (their values from memory or the keychain) with a
     /// fresh placeholder each.
+    /// 792: whether a fenced agent's private home answers Claude's bypass screen: kept (by you, an agent running as you, or
+    /// a trusted agent — keeping is consenting) and its own command bypasses its permissions. Pure.
+    nonisolated static func acceptsBypass(kept: Bool, argv: [String]) -> Bool { kept && MacPlace.bypassesPermissions(argv) }
+
     func macOpenFenced(_ r: HostRequest, request: MacFenceRequest, holder: URL, name: String, argv: [String]?, workdir: String?,
                        recordedArgv: [String]?, previous: MacFenceRecord?, size: TermSize, extra: [String: String]?,
                        claudeSessionID: String? = nil, secrets given: [LaunchSecretGrant]? = nil, botSecrets: [LaunchSecret]? = nil,
@@ -578,9 +584,17 @@ extension HostCore {
             }
             login.placeholders["GH_TOKEN"] = CredentialVault.placeholderPrefix + (0..<24).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
         }
+        // 792: keeping is consenting — a kept agent whose command bypasses its permissions has Claude's bypass screen
+        // answered in its private home (who may keep it so is rule 2's ceiling, checked before this: `keepRefusal`).
+        let keptNow: Bool
+        switch keep {
+        case .set(let k): keptNow = k != nil
+        case .preserve: keptNow = mac.records().sessions[name]?.keep.map { $0.endedByYou == nil } ?? false
+        }
+        let acceptBypass = Self.acceptsBypass(kept: keptNow, argv: argv ?? recordedArgv ?? [])
         let prep = try await mac.prepareFence(session: name, workdir: wd, request: request, fenceRead: fenceRead, previous: previous,
                                               trust: MacFenceNetwork.trust(policy), argv: argv, bridges: MacFenceBridges.resolve(request, settings: settings),
-                                              placeholders: login.placeholders, account: login.account, settings: settings)
+                                              placeholders: login.placeholders, account: login.account, acceptBypass: acceptBypass, settings: settings)
         var f = prep.fence
         f.presetName = AgentPermissions.presetName(policy.permissions ?? [], base: AgentPermissions.macBase)
         // 692: its secrets — a new open's checked against this fence (the file outside everything it could read, the
@@ -823,6 +837,8 @@ extension HostCore {
             if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
             return s
         }
+        // 792: pre-trust its folder for Claude (No fence), for whoever may start it so.
+        let preTrusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
         let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(r.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
                                    size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen)
         if o.created {
@@ -836,6 +852,7 @@ extension HostCore {
         if o.created { macScheduleLearn(o.session); if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p } }
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
+        if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
         return s
     }
@@ -1347,6 +1364,8 @@ extension HostCore {
                                         recordedArgv: rec.argv, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
                                         botSecrets: botSecrets, managerStart: managerStart, startFolder: startFolder).0
         } else {
+            // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start.
+            if let p = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r)) { notes.append(p) }
             o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
                                    holder: holder, recordedArgv: rec.argv, claudeSessionID: carriedID, carried: carried)
         }

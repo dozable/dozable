@@ -641,7 +641,9 @@ yet — an agent reaches only the journal and the work description" for every ot
 as you"). Asks come later; until then, an answer of ask is
 a refusal for an agent. Opening a run needs `run.open` (`run` and `reopen`) and finishing one `run.finish`, both off for
 an agent until you grant them (`doz grant mira run.open=allow --in demo`); an older grant of `workspace.finish` (its
-old name) still answers for both in this release, a never on it included. The owner role is yours and is never granted; `admin` is given everywhere only; deciders are made
+old name) still answers for both in this release, a never on it included. The owner role is yours and is never granted; `admin` is given within a workspace (`--in W`), and the trusted role everywhere is `superadmin` — an `admin` given
+everywhere by an earlier version reads as `superadmin` (the file is not rewritten; `doz permissions show` says so, and
+`doz permissions revoke NAME admin` or `… superadmin` takes it back); deciders are made
 in chat, by you only. Every change is recorded, by you, in the store's `grants/log.jsonl` (and a workspace's grant in its
 log).
 

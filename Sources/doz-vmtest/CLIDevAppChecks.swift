@@ -55,7 +55,7 @@ func cliDevAppChecks(devApp: String, env: [String: String], base: URL, loginLog:
     let titles = items.compactMap { $0["title"] as? String }
     let login = items.first { ($0["title"] as? String)?.hasPrefix("Start at Login") == true }
     let update = items.first { ($0["title"] as? String)?.hasPrefix("Update Menu Bar App") == true }
-    check(titles.first == "Dozable Dev" && titles.dropFirst().first == "Daemon stopped" && d["badge"] as? String == "DEV"
+    check(titles.first == "Dozable Dev" && titles.dropFirst().first == "Dozable is stopped" && d["badge"] as? String == "DEV"
           && d["flavour"] as? String == "dev",
           "app 11: the dev menu names itself first, with the DEV badge (\(titles.prefix(2)))")
     check(login?["title"] as? String == "Start at Login — not in the dev build" && login?["enabled"] as? Bool == false && login?["action"] == nil

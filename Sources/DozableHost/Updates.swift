@@ -236,6 +236,8 @@ public struct UpdateState: Codable, Equatable, Sendable {
     /// The version a terminal was last told about, and when (a new version is said at once; the same one daily).
     public var notified: String?
     public var notifiedAt: Date?
+    /// 792 (U-F2): the doz version whose "the menu bar app is older" line a terminal was shown (once per version).
+    public var menuBarAppNoticeFor: String?
 
     public init() {}
 

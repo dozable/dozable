@@ -1,7 +1,7 @@
 // views/bots — Agents / Bots (#/bots, mockup L1): the roster of the agents you keep — each defined once (`doz bot ls`): what it
 // is, how it runs ("acts as you" when unfenced), how the chat server reaches it, what it manages or works in, who keeps its
-// key (never a token) and its status. "+ New agent / bot" opens #/bots/~new; "Show retired" reads the retired ones
-// (GET /bots?retired=1). Each row's ⋯ (views/bot.js botMenuItems); "Make a chat participant a bot…" adopts one. Every change
+// key (never a token) and its status. "New agent" opens #/bots/~new; "Show retired" reads the retired ones
+// (GET /bots?retired=1). Each row's ⋯ (views/bot.js botMenuItems); "Make a chat participant an agent…" adopts one. Every change
 // is this Mac's own browser's: another computer sees the roster read only (Open and Include in a room… only).
 import { h } from '../dom/h-f853cc7eb6672c45.js';
 import { icon } from '../dom/icons-aaec6b77d82a3494.js';
@@ -67,7 +67,7 @@ export async function viewBots() {
         cmdLine('doz agent new far --program codex --isolation elsewhere --to-file ~/far.token')] })));
 }
 
-/// "Make a chat participant a bot…": the participants in chat that are not bots (nor people), then the adopt dialog.
+/// "Make a chat participant an agent…": the participants in chat that are not bots (nor people), then the adopt dialog.
 async function adoptChooser() {
   const [s, b] = await Promise.all([chatRooms(), loadBots(0).catch(() => null)]);
   if (!s) { toast('Chat is off — the participants are read from it (doz chat on)', true); return; }

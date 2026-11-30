@@ -178,19 +178,31 @@ final class GrantDecisionTests: XCTestCase {
         XCTAssertEqual(GrantDecision.decide(q("isolation.unfenced", name: "otto", home: "w", bot: "otto", in: "w"), f).answer, .allow)
     }
 
-    /// The admin role: everywhere only; capped by a bot's ceiling; its own nevers.
+    /// 792: the admin role is given in a workspace; an older everywhere admin READS as superadmin (the file is never
+    /// rewritten) — still capped by a bot's ceiling; revocable as either name.
     func testTheAdminRole() {
-        XCTAssertNotNil(RoleTable.grantRefusal("admin", scope: .workspace("w"), subject: .bot("ops")))
-        XCTAssertNil(RoleTable.grantRefusal("admin", scope: .everywhere, subject: .bot("ops")))
+        XCTAssertNil(RoleTable.grantRefusal("admin", scope: .workspace("w"), subject: .bot("ops")))
+        let refused = RoleTable.grantRefusal("admin", scope: .everywhere, subject: .bot("ops"))
+        XCTAssertTrue(refused?.message.contains("for everywhere: superadmin") == true, refused?.message ?? "")
         let g = grant(.bot("ops"), "admin", .everywhere)
+        XCTAssertEqual(g.role, "admin", "stored as written")
+        XCTAssertEqual(g.effectiveRole, "superadmin")
+        XCTAssertTrue(g.isAdminReadAsSuperadmin)
+        XCTAssertEqual(grant(.bot("ops"), "admin", .workspace("w")).effectiveRole, "admin", "a workspace's admin stays admin")
         let ops = q("agent.start", name: "ops", home: nil, bot: "ops", in: "w", roles: [])
         XCTAssertEqual(GrantDecision.decide(ops, GrantFacts(grants: [g], now: now)).answer, .allow)
         XCTAssertEqual(GrantDecision.decide(ops, GrantFacts(grants: [g], botCeiling: ["agent.start": .ask], now: now)).answer, .ask)
         var k = ops
         k.perm = "keychain.use"
-        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [g], now: now)).answer, .never)
+        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [g], now: now)).answer, .allow, "read as superadmin: everything you can")
         k.perm = "workspace.archive"
-        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [g], now: now)).answer, .ask)
+        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [g], now: now)).answer, .allow)
+        // A workspace's admin keeps the admin answers.
+        let w = grant(.bot("ops"), "admin", .workspace("w"))
+        k.perm = "keychain.use"
+        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [w], now: now)).answer, .never)
+        k.perm = "workspace.archive"
+        XCTAssertEqual(GrantDecision.decide(k, GrantFacts(grants: [w], now: now)).answer, .ask)
     }
 
     /// `bot ceiling otto sudo=never`, then `grant otto sudo=allow --in X`: never.

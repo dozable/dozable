@@ -33,11 +33,11 @@ The first line is the daemon's state:
 
 | the menu says | what it means |
 |---|---|
-| Daemon running · 0.50.7 | It runs, and this is its version. The next line says whether it stays running with nothing open ("Always on") and how many sandboxes run. |
-| Daemon stopped | Nothing runs. **Start Daemon**, or any `doz` command, starts it. |
-| Daemon stopped until a doz command starts it | You stopped it with `doz daemon stop` (or the menu): it stays stopped until you start it — "or your next login" when a login item starts it at login. |
-| Daemon started from ssh — it cannot read your Keychain | It was started over ssh, where your login Keychain is locked, so it cannot use your Claude login. **Restart Daemon** starts a new one from your desktop session, which can. |
-| Daemon runs an older build (0.50.6) — Restart to update | doz was upgraded while the daemon ran. **Restart Daemon** switches to the new version. |
+| Dozable is running · 0.50.7 | It runs, and this is its version. The next line says whether it stays running with nothing open ("Always on") and how many sandboxes run. |
+| Dozable is stopped | Nothing runs. **Start Dozable**, or any `doz` command, starts it. |
+| Dozable is stopped until a doz command starts it | You stopped it with `doz daemon stop` (or the menu): it stays stopped until you start it — "or your next login" when a login item starts it at login. |
+| Dozable was started from ssh — it cannot read your Keychain | It was started over ssh, where your login Keychain is locked, so it cannot use your Claude login. **Restart Dozable** starts a new one from your desktop session, which can. |
+| Dozable runs an older build (0.50.6) — Restart to update | doz was upgraded while the daemon ran. **Restart Dozable** switches to the new version. |
 | doz is not installed | The app found no doz (it looks at `/opt/homebrew/bin/doz`, `/usr/local/bin/doz` and `~/.local/bin/doz`). **How to Install doz…** opens this manual's install page. |
 | doz 0.50.3 is older than this app needs | Upgrade doz (`doz upgrade -y`). Meanwhile the menu still shows the state and offers Start, Stop, Restart and Open Dashboard. |
 
@@ -46,10 +46,10 @@ hollow when there is no doz.
 
 ## What it does
 
-- **Start Daemon** — the same as `doz daemon start`.
-- **Stop Daemon…** — the same as `doz daemon stop`. When sandboxes are running it asks first: they hibernate, and wake
+- **Start Dozable** — the same as `doz daemon start`.
+- **Stop Dozable…** — the same as `doz daemon stop`. When sandboxes are running it asks first: they hibernate, and wake
   when you use them again. Sessions on this Mac keep running.
-- **Restart Daemon** — the same as `doz daemon restart`: stop (sandboxes hibernate), then start on the current version.
+- **Restart Dozable** — the same as `doz daemon restart`: stop (sandboxes hibernate), then start on the current version.
 - **Open Dashboard** — the dashboard in the app's own window: one window, reused and brought forward each time, so
   copies never pile up as browser tabs. The first time, the app starts the dashboard if it is not running (without
   opening a browser tab) and signs the window in once with a one-use link from doz; the sign-in is then kept, so later
@@ -97,7 +97,7 @@ item.
 |---|---|
 | ✓ Start at Login | On. Click to turn it off (the daemon keeps running; it just will not start at your next login). |
 | Start at Login | Off. Click to turn it on. |
-| ✓ Start at Login (set by doz — click to let this app hold it) | doz's own login item starts the daemon (`doz daemon login-item on`). Click to let the app hold it instead: the app's item replaces doz's, and the menu comes back at login too. |
+| ✓ Start at Login (set by doz) | doz's own login item starts the daemon (`doz daemon login-item on`). Click to let the app hold it instead: the app's item replaces doz's, and the menu comes back at login too. |
 | Start at Login — needs approval: Open System Settings… | Dozable is switched off under System Settings › Login Items (or macOS waits for your OK). Click to open that page and switch it on. |
 | Start at Login — open the copy in Applications (doz app install) | This copy runs from somewhere else (a download, Homebrew's folder). macOS keeps a login item only for an app that stays in one place: run `doz app install` and open the copy in Applications. |
 | Start at Login — needs doz 0.50.8 | Your doz is older than this needs. Upgrade doz (`doz upgrade -y`). |
@@ -121,6 +121,15 @@ copy is already installed but the old one is still running (after `doz app insta
 ```sh
 doz app install --open
 ```
+
+Homebrew updates doz and the copy that comes with it, never the app in Applications. So after an upgrade the first
+`doz` command you run in Terminal says once when the installed app is older ("the menu bar app in /Applications is
+0.60.10, older than doz 0.60.11 — doz app install --open updates it"), and `doz app status` and `doz doctor` say it
+every time until it is updated.
+
+`--open` quits any older copy of the app that is running, wherever it was opened from, before it opens the new one.
+If the old one does not quit, it says so and opens nothing (macOS would only bring the old one forward): choose
+**Quit** in its menu, then open the new one.
 
 ## Remove it
 

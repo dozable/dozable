@@ -292,7 +292,7 @@ public actor MacSessions {
     /// (variable → placeholder) and the account behind them.
     public func prepareFence(session: String, workdir: String, request: MacFenceRequest, fenceRead: [String],
                              previous: MacFenceRecord?, trust: Bool = true, argv: [String]? = nil, bridges: MacFenceBridges = MacFenceBridges(),
-                             placeholders: [String: String] = [:], account: String? = nil,
+                             placeholders: [String: String] = [:], account: String? = nil, acceptBypass: Bool = false,
                              settings: DozableSettings = .load()) throws -> (fence: MacFence, seeded: MacFenceSessionFolder.Seeded, notes: [String]) {
         guard !readOnly else { throw HostError(.unavailable, "opening a session on this Mac needs the daemon") }
         let places = try fencePlaces()
@@ -332,7 +332,8 @@ public actor MacSessions {
         let seeded = try MacFenceSessionFolder.prepare(fence, previous: previous?.grants, person: person)
         if let a = fence.agent {
             fence.agent = try MacAgentConfig.prepare(a, fence: fence, placeholderTail: placeholders["ANTHROPIC_API_KEY"].map { String($0.suffix(20)) },
-                                                     memory: SpaceMemory.seedFolder(store: places.store, session: session))
+                                                     memory: SpaceMemory.seedFolder(store: places.store, session: session),
+                                                     acceptBypass: acceptBypass)
         }
         return (fence, seeded, fence.homeReads.notes + seeded.notes + (fence.agent?.notes ?? []))
     }

@@ -25,7 +25,8 @@ extension HostCore {
         }
         // 791m (rule 5): making an agent trusted, or untrusted, is a person's alone.
         let who = acting(r)
-        let trustedWord = (p.words ?? []).contains("superadmin")
+        // 792: admin too — an older everywhere admin IS the trusted role, and no agent gives either role (the 790 plan, 7).
+        let trustedWord = (p.words ?? []).contains { $0 == "superadmin" || $0 == "admin" }
         // 792 (G8): Dozable can't tell an agent that runs as you (No fence, on your socket) from you, so "superadmin by you
         // only" can't be enforced against one: when Claude Code's marker says it is one, it is allowed while
         // `trust.agents_act_as_you` is on — and RECORDED as given by that agent for you, never as plainly yours.
@@ -79,7 +80,9 @@ extension HostCore {
         for g in facts.grants where g.role != nil && g.isActive(now) {
             guard let s = g.subjectValue, s == who.subject || (who.home.map { s == .agent($0, who.name) } ?? false),
                   g.scopeValue?.applies(workspace: w, room: nil, groups: facts.groups) == true || (w == nil && g.scopeValue?.workspace == nil) else { continue }
-            roles.append("\(g.role!) ✎ (\(g.scopeValue?.display ?? g.scope))")
+            roles.append(g.isAdminReadAsSuperadmin
+                         ? "superadmin ✎ (everywhere) — given as admin everywhere, which now reads as superadmin (the trusted role); revoke it as either"
+                         : "\(g.role!) ✎ (\(g.scopeValue?.display ?? g.scope))")
         }
         return AgentGrantAnswers(name: who.name, workspace: w, bot: who.bot, roles: roles, actsAsYou: who.actsAsYou, rows: rows)
     }
@@ -306,7 +309,7 @@ extension HostCore {
         let records = workspaces.records()
         func held(_ word: String) -> [Grant] {
             (file.grants + records.flatMap { $0.permissions?.grants ?? [] }).filter { g in
-                g.subject == subject.stored && (g.role == word || g.perm == word) && (scope.map { g.scope == $0.stored } ?? true)
+                g.subject == subject.stored && (g.role == word || g.effectiveRole == word || g.perm == word) && (scope.map { g.scope == $0.stored } ?? true)
             }
         }
         var gone: [Grant] = []

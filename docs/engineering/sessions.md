@@ -143,6 +143,15 @@ quiet (manual: "Keep an agent running").
   restarting after N restarts in M min" (each restart of a long Claude conversation costs quota, so the words say how
   many). Your end (`endedByYou`) and a stopped or waiting one are never restarted; your restart (`startedByPerson`)
   clears the streak, the stop and the Ask, and is not counted. `DOZ_TEST_KEEP_BACKOFF=0.2,0.4,…` in a guarded run only.
+  792: keeping is consenting for the bypass screen too — `HostCore.acceptsBypass` (kept now: `.set` non-nil, or a
+  restart's record kept and not ended by you; and its argv bypasses) → `MacAgentConfig.prepare(acceptBypass:)` writes
+  `bypassPermissionsModeAccepted` into the private first-run `.claude.json` and `skipDangerousModePermissionPrompt` into
+  its clean `settings.json` (rewritten at every open, so an unkeep drops it; never the shared folder). Who may keep it so
+  is `keepRefusal`'s rule 2, checked first (`MacAgentConfigTests.testAKeptBypassedAgentsHomeAcceptsTheBypass`).
+  792 (K-F1): a death in the system's own shutdown is no death — `keeperSawExit` asks `KeepPolicy.diedInShutdown`: the
+  daemon is stopping (`HostCore.daemonStopping`, set first thing in `HostServer.shutdown`), or the exit was a SIGTERM
+  (143) and the daemon was stopping within `shutdownGrace` (3 s; `DOZ_TEST_KEEP_SHUTDOWN_GRACE`, guarded) — and records
+  `endedInShutdown`: handled, nothing counted, nothing scheduled, `waiting = "login"` for the next live daemon.
 - **The keeper** (`HostCore+Keep`): `macProgramEnded` (the status watcher saw the program end, no end asked) hands EVERY
   exit of a kept session to `keeperSawExit`; a 15 s backstop (`runKeeper` → `keeperTick`) catches an exit nobody handled
   (`.ended`/`.noSession`, or a socket nothing answers whose pid is gone — a busy holder or a slow resume is never a
@@ -221,6 +230,28 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   a workspace that keeps agents; a "network answers again" card when it clears. Nothing restarts for it. `make
   test-cli-host` N1–N4 (`DOZ_TEST_HEALTH_DNS`/`_API` as `file:` switches).
 
+### Folder trust: pre-trust and the answer verb (792)
+
+The owner's rule: whoever may start an agent the way it runs may trust its folder (rule 2's ceiling). Fenced agents
+and sandboxes are never asked (their first-run file, the image). For a **No-fence** Claude Code agent,
+`HostCore.macPreTrust` (`HostCore+PreTrust.swift`) runs right before `mac.open` — a new open and a restart's reopen —
+when `agent.pre_trust` is on (default; `DOZ_AGENT_PRE_TRUST`), the program is Claude, a folder is named (never the home
+by default) and the caller `actsAsYou` (you, an agent that runs as you, a trusted agent; else a line, nothing written).
+`ClaudeFolderTrust.preTrust` writes ONLY `projects[<real folder>].hasTrustDialogAccepted = true` into the person's
+`~/.claude.json`: read through `O_NOFOLLOW` (a regular file of yours, ≤ 64 MB, a JSON object — else skipped and
+untouched; a missing file is never created), the whole document re-serialised with every other key kept, written to a
+new `O_EXCL|O_NOFOLLOW` file beside it with the same mode, fsynced, and renamed over it only while the file's
+dev/inode/size/mtime are still the ones read (Claude writes it too — else read again, three tries). A guarded run reaches
+only `DOZ_TEST_CLAUDE_JSON`. Written → Done for you ("pre-trusted ~/w/x for Claude, for gm") and the session's notice;
+doctor's "folder pre-trust" row says the setting. `ClaudeFolderTrustTests`, `make test-cli-host` CW9–CW10.
+
+**The answer verb** — the ONE exception to "never answers Claude's questions": `session-answer` (`@mac` only;
+`doz sessions answer @mac S trust|bypass|continue`, `doz worker answer W NAME …`, the relay's `health-act` `answer`)
+reads the live screen (`ClaudeScreenSignals`), and `ClaudeAnswer.keys` gives keys only for the question SHOWING (trust:
+Enter on "Yes, proceed"; bypass: down then Enter on "Yes, I accept"; continue: Enter) — any other is refused, nothing
+typed. Typed under the feeds' per-session gate, then looked at for up to 3 s (`cleared`). Classified `agent.health` on
+the place (a trusted agent holds everything; a manager over its helpers); recorded in Done for you. Never automatic.
+`ClaudeFolderTrustTests.testOnlyTheShowingQuestionIsAnswered`, `ActionClassTests`, `make test-cli-host` CW10–CW11.
 ### Continuing a conversation started elsewhere (`doz agent new NAME --from VENDOR:ID`, 791n)
 
 An agent made (or bound) from a conversation a program already holds — a Claude Code started by hand in a terminal —
@@ -255,8 +286,10 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   JSON, `KeychainChunks`), names and a fingerprint in `MacSessionRecord.carriedEnvironment`; the identity is made
   (`origin` `continued`, unfenced, inbox to the session) or bound (`continuedFrom`; its token, memory, grants and ceiling
   kept); `<store>/mac-sessions/moves/<id>.json` (0600) is written and a task runs it — the request's answer comes at once.
-- **Waiting for idle** is the record's own `status` (`idle` on two looks a second apart); any other word is working, none
-  is "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with
+- **Waiting for idle** is the record's own `status` — the TURN state (`idle` on two looks a second apart); 792 (AD-F1):
+  `shell`/`monitor` (`ClaudeResume.backgroundStatuses`: at its prompt with a `run_in_background` task or a Monitor) is
+  idle too — never the process's children (they are the plan's "it loses" list); any other word is working, none is
+  "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with
   nothing done. `agent-move-cancel` cancels while it waits.
 - **Ending** the holder: SIGHUP to that ONE pid (never its group), up to 15 s for the pid to go AND its record to stop
   naming the id, then SIGTERM and 15 s more, then STOP — "pid N didn't end; nothing was started; your conversation is
@@ -272,6 +305,13 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   never started without it) and delivers the token again; `mac.open` keeps `agent`/`carriedEnvironment`/`origin` across a
   restart; forgetting the record deletes the keychain item and the token folder. A daemon start continues every unfinished
   move from its record (`resumeAgentMoves`). Done: the log, Done for you (an agent asked); failed: This Mac's Needs you.
+- **A made agent that never started goes again** (792, AD-F4): a move that MADE its agent (`AgentMove.madeIdentity`) and
+  is cancelled or fails before anything started (`removesMadeIdentity`: no `heldPid`) is undone by `agentFromUnmake`:
+  its chat participant, its token's keychain item, its record (removed, not retired — nothing ever spoke as it), grants
+  to `bot:NAME` made with it, and the session's carried-environment item; a retry then makes it afresh, never "binds".
+  A bound agent is never touched. A daemon whose keychain is locked says so naming itself
+  (`HostSessionKind.daemonLockedWords`, AD-F2). The CLI never follows an agent's move of ITSELF, `--wait` included
+  (`AgentFromCLI.movesItself`, AD-F3). `make test-cli-agentfrom` AF10–AF12.
 - **Test safety**: a guarded run looks for holders only through `DOZ_TEST_CLAUDE_PROJECTS` (`claudeFoldersViolation`) and
   reads or signals only a process whose program (or the script it runs) is under `DOZ_TEST_PROCESS_ROOT`
   (`processViolation`); the state machine's tests run on a fake system.
@@ -796,6 +836,14 @@ No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules
 - **Ports.** Refused at add when another service holds one (named) or another program listens there (`lsof`, read
   only, names it). A workspace's fenced and VM agents get its services' ports in their host-port list
   (`workspaceServicePorts`) at their next start. `HostRoute` still refuses Dozable's own ports.
+- **792 (SV-F1–F4).** `ServicePolicy.resolveProgram`: a relative argv[0] with a slash is resolved against the start
+  folder (never out of it; must be executable), a bare name is PATH's. `--cwd` → `ServicePolicy.startFolder` (inside
+  `folder`, no link out) → `ServiceRecord.cwd`: the session's workdir is the start folder, and Fenced `folder` is added
+  to the fence's `read` (never `write`: the git protections are the workdir's). A failed first start (thrown, or
+  `macExitedAtOnce`) removes what the add made (`serviceRemove`) and says "was not added". `PortHolder.holder` asks
+  only lsof's LISTEN sockets and whether 127.0.0.1 accepts — never a plain bind, which TIME_WAIT refuses. `doz service
+  logs` reads `session-live` of `svc-NAME` (in-process when no daemon), `--follow` polls each second and prints
+  `ServicePolicy.newLines`; the keeper's last line is `ServicePolicy.usefulLastLine` (a trailing runtime banner skipped).
 - **Managed elsewhere** (`launchd`): only looked at (`Launchctl.forLooking().printJob`); start, stop and pause refuse it.
 - **The tailnet** (`tailnet`): `tailscale serve --bg --yes --https=N http://127.0.0.1:PORT` on Dozable's own node at
   start, `serve --https=N off` at rm (`TailscalePublish.serveServiceArguments` / `serveOffArguments`, the guarded seam
@@ -805,7 +853,7 @@ No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules
 - **The dashboard**: `WorkspaceDetail.services`; Home's Services table (`components/ws-services.js`); `service-start`,
   `-stop`, `-pause` are each exactly that HostOp, this Mac's own browser only (`WebAction.isService`).
 
-Tests: `ServicePolicyTests`, `make test-cli-host` S1–S10 (`CLI_HOST_ONLY=services` runs them alone),
+Tests: `ServicePolicyTests`, `make test-cli-host` S1–S13 (`CLI_HOST_ONLY=services` runs them alone),
 `WorkspaceLifecycleHostTests.testHomeAndAnAgentsOwnFoldersAreInItsFence`, `.testAnOwnedServiceIsPlanned`.
 
 ## Schedules (791f)

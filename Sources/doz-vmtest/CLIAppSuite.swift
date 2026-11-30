@@ -4,7 +4,7 @@
 // Applications folder of its own (/tmp/dzo-PID-ap). Never /Applications, never this Mac's own doz.
 //
 //   1. No doz (the seam pointing nowhere; and no seam at all — a test never finds this Mac's doz): "doz is not
-//      installed", the hollow icon, no daemon action. Then the real doz on a fresh store: "Daemon stopped", Start enabled,
+//      installed", the hollow icon, no daemon action. Then the real doz on a fresh store: "Dozable is stopped", Start enabled,
 //      nothing started, nothing registered (no plist in the scratch LaunchAgents folder, no "would register" from the
 //      app's recording login service, Start at Login unchecked).
 //   2. `--run-action start` (the app in a process group of its own) → a daemon whose parent is launchd, in neither the
@@ -125,9 +125,9 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(header(d) == "doz is not installed", "app 1: a test run without the seam never finds this Mac's own doz (\(header(d)))")
     d = dump(binary)
     let dozSeen = (d["doz"] as? [String: Any])?["version"] as? String
-    check(header(d) == "Daemon stopped" && dozSeen == version && enabled(d, "start") == true && enabled(d, "stop") == false
+    check(header(d) == "Dozable is stopped" && dozSeen == version && enabled(d, "start") == true && enabled(d, "stop") == false
           && enabled(d, "dashboard") == true && d["icon"] as? String == "cube",
-          "app 1: the real doz on a fresh store → \"Daemon stopped\", doz \(dozSeen ?? "?"), Start enabled (\(header(d)))")
+          "app 1: the real doz on a fresh store → \"Dozable is stopped\", doz \(dozSeen ?? "?"), Start enabled (\(header(d)))")
     check(!h.hostRunning, "app 1: looking started no daemon")
     let plists = (try? fm.contentsOfDirectory(atPath: agents.path)) ?? []
     let loginRow = items(d).first { ($0["title"] as? String)?.hasPrefix("Start at Login") == true }
@@ -169,14 +169,14 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
         check(false, "app 2: could not run the app in its own process group")
     }
     d = dump(binary)
-    check(header(d) == "Daemon running · \(version)" && enabled(d, "stop") == true && enabled(d, "restart") == true && enabled(d, "start") == false,
+    check(header(d) == "Dozable is running · \(version)" && enabled(d, "stop") == true && enabled(d, "restart") == true && enabled(d, "start") == false,
           "app 2: the menu says it runs — Stop and Restart enabled (\(header(d)))")
 
     // 3. stop → held.
     var r = appRun(["--run-action", "stop"], doz: binary)
     check(r.code == 0 && !h.hostRunning, "app 3: --run-action stop → no daemon")
     d = dump(binary)
-    check(header(d) == "Daemon stopped until a doz command starts it" && fm.fileExists(atPath: store.heldFile.path),
+    check(header(d) == "Dozable is stopped until a doz command starts it" && fm.fileExists(atPath: store.heldFile.path),
           "app 3: held (always on) — \(header(d))")
 
     // 4. --launch-daemon: what launchd runs for the app's agent.
@@ -246,7 +246,7 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     try? script.write(toFile: fake, atomically: true, encoding: .utf8)
     chmod(fake, 0o755)
     d = dump(fake)
-    check(header(d) == "Daemon stopped" && titles(d).contains("doz 0.50.3 is older than this app needs (\("0.50.5") or later) — upgrade doz")
+    check(header(d) == "Dozable is stopped" && titles(d).contains("doz 0.50.3 is older than this app needs (\("0.50.5") or later) — upgrade doz")
           && enabled(d, "start") == true && enabled(d, "dashboard") == true && enabled(d, "stop") == false,
           "app 5: an old doz → the too-old line; Start and the dashboard still offered (\(titles(d).prefix(3)))")
     r = appRun(["--run-action", "start"], doz: fake)
@@ -301,7 +301,7 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(titles(d).contains("No workspaces yet") && item(d, "all-workspaces") == nil, "app 6: none → \"No workspaces yet\"")
     try? fm.removeItem(atPath: wsList)
     d = dump(wsFake)
-    check(!titles(d).contains("Workspaces") && enabled(d, "dashboard") == true && header(d) == "Daemon stopped",
+    check(!titles(d).contains("Workspaces") && enabled(d, "dashboard") == true && header(d) == "Dozable is stopped",
           "app 6: a failing listing → no section, the rest of the menu as before (\(header(d)))")
     d = dump(binary)
     check(titles(d).contains("No workspaces yet") && !h.hostRunning,
@@ -542,7 +542,7 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(r.code == 0 && ownPlists() == [dozLabel + ".plist"] && h.json(["daemon", "login-item", "status"], LoginItemStatus.self)?.owner == "doz",
           "app 10: doz's own login item first (owner doz)")
     var row = loginRowOf(installedDump())
-    check(row?["title"] as? String == "Start at Login (set by doz — click to let this app hold it)" && row?["checked"] as? Bool == true
+    check(row?["title"] as? String == "Start at Login (set by doz)" && row?["checked"] as? Bool == true
           && row?["action"] as? String == "login-on" && row?["enabled"] as? Bool == true,
           "app 10: the menu offers the hand-over (\(row?["title"] as? String ?? "no row"))")
     let lcBefore = lcLines().count

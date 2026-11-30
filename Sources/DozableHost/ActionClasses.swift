@@ -65,7 +65,9 @@ public enum ActionClasses {
         // 791m: an agent's health on this Mac — restart (resume a chosen conversation), end, keep or unkeep, and find its
         // conversations — is `agent.health` in its workspace (a manager over its helpers; on a workspace or a group).
         case .sessionRestart where MacPlace.isPlace(r.name), .sessionEnd where MacPlace.isPlace(r.name),
-             .sessionKeep where MacPlace.isPlace(r.name), .sessionFindConversation:
+             .sessionKeep where MacPlace.isPlace(r.name), .sessionFindConversation,
+             // 792: answering the question an agent's Claude screen shows (trust, bypass, its security notes).
+             .sessionAnswer:
             return needs(["agent.health"], place(r))
         case .start, .wake, .resume, .sessionResume, .sessionRestart:
             return needs(["agent.start"], place(r))

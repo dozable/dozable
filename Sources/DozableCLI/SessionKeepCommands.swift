@@ -65,3 +65,49 @@ struct SessionsStatus: AsyncParsableCommand {
         for s in l.agents { Out.stdout(AgentStatusRules.detail(s) + "\n") }
     }
 }
+
+/// 792: answer the question a Claude Code agent's screen SHOWS — the folder trust question, bypass permissions, or its
+/// first-run security notes. Only that answer, only when you (or an allowed agent) say so; Dozable never answers by itself.
+struct SessionsAnswer: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "answer",
+        abstract: "Answer the question a Claude Code agent's screen shows: trust (its folder), bypass (accept bypass permissions) or continue (its security notes) — \(CommandName.current) sessions answer @mac SESSION trust.",
+        discussion: """
+            Only the question that is showing is answered; any other is refused and nothing is typed. Dozable never answers \
+            Claude by itself — this is your command (or a trusted agent's, or a manager's with agent.health over that agent). \
+            Each answer is recorded in Done for you. A Fenced agent is never asked about its folder.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Argument var session: String
+    @Argument(help: "trust, bypass or continue.") var answer: String
+
+    func run() async throws {
+        guard MacPlace.isPlace(name) else {
+            throw fail(HostError(.usage, "only a Claude Code agent on this Mac is answered — \(CommandName.current) sessions answer @mac SESSION trust|bypass|continue"), g)
+        }
+        try SessionsAnswer.send(session: session, agent: nil, answer: answer, g)
+    }
+
+    static func send(session: String?, agent: (workspace: String, name: String)?, answer: String, _ g: GlobalOptions) throws {
+        guard ClaudeAnswer.answers.contains(answer) else { throw fail(HostError(.usage, "\(answer): trust, bypass or continue"), g) }
+        var extra: [String: Any] = ["answer": answer]
+        if let agent, session == nil { extra["agent"] = agent.name; extra["workspace"] = agent.workspace }
+        let relayed: JSONValue?
+        if let t = AgentHealthRelay.target() {
+            var b: [String: Any] = ["action": "answer"]
+            if let session { b["session"] = session }
+            for (k, v) in extra { b[k] = v }
+            relayed = try AgentHealthRelay.call(t, "POST", "/agent/health", b, g)
+        } else { relayed = nil }
+        let got: SessionAnswered
+        if let relayed { got = try decode(relayed, SessionAnswered.self, g) } else {
+            guard let s = session else { throw fail(HostError(.notFound, "no session"), g) }
+            var r = HostRequest(.sessionAnswer, name: MacPlace.name)
+            r.session = s
+            r.answer = answer
+            got = try decode(try call(r, g), SessionAnswered.self, g)
+        }
+        if g.json { Out.json(got); return }
+        Out.stdout("answered \(got.answer) in \(got.session) (\(got.question))" + (got.cleared ? "" : " — its screen still shows it: look with \(CommandName.current) sessions screen @mac \(got.session)") + "\n")
+    }
+}

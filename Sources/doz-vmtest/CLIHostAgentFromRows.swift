@@ -21,6 +21,11 @@ import DozableHost
 //  AF7  (AD9) --no-wait (an agent moving itself: claude:self from its tool shell): accepted at once; the daemon finishes it
 //  AF8  (AD8) the resumed copy refuses a flag: exit 1, the last line, the hand command, the conversation file unchanged
 //  AF9  (AD13) --from onto an existing agent binds it: the same token fingerprint
+//  AF10 (792 AD-F1) idle with a background task (its record says "shell"): moved at once, not waited to the timeout (a
+//       live child of its own: AgentFromPlanTests.testAnIdleClaudeWithALiveBackgroundChildIsIdle)
+//  AF11 (792 AD-F4) a NEW agent whose move is cancelled (busy past --timeout): the agent made for it is gone again (no
+//       agent show, no participant); the retry's plan makes it, never "binds"
+//  AF12 (792 AD-F3) an agent moving itself with --wait and no terminal: accepted at once, and said
 func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     print("cli: an agent from a conversation you already run (doz agent new --from)")
     let fm = FileManager.default
@@ -189,9 +194,10 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         fm.createFile(atPath: self7.appendingPathComponent("busy").path, contents: nil)
         usleep(700_000)
         t.env["CLAUDE_CODE_SESSION_ID"] = id7
-        r = t.run(["agent", "new", "selfie", "--from", "claude:self", "--no-fence", "--yes", "--timeout", "30s"], timeout: 60)
+        r = t.run(["agent", "new", "selfie", "--from", "claude:self", "--no-fence", "--yes", "--timeout", "30s", "--wait"], timeout: 60)
         t.env["CLAUDE_CODE_SESSION_ID"] = nil
         check(r.code == 0 && r.out.contains("Accepted") && r.err.contains("isn't idle"), "AF7 claude:self with no terminal: accepted at once, the warning said (\(r.code) \(r.err.prefix(200)))")
+        check(r.err.contains("an agent moving itself returns once the move is accepted"), "AF12 --wait while moving itself: accepted at once, and said (\(r.err.prefix(300)))")
         check(c7.isRunning, "AF7 …its turn is not cut")
         try? fm.removeItem(at: self7.appendingPathComponent("busy"))
         started("selfie")
@@ -223,5 +229,30 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         let d9 = t.json(["agent", "show", "gm"], BotDetail.self)
         check(r.code == 0 && d9?.token.fingerprint == fp && d9?.continuedFrom?.conversation == id9,
               "AF9 --from onto an existing agent binds it: the same token (\(r.code) \(r.err.prefix(200)))")
+    }
+
+    // AF10 — idle at its prompt with a background task: moved at once.
+    let bg = folder("bg")
+    fm.createFile(atPath: bg.appendingPathComponent("shell").path, contents: nil)
+    if let c10 = terminalCopy(bg, ["--name", "bgg"]), let id10 = conversation(c10) {
+        let t0 = Date()
+        r = t.run(["agent", "new", "bgg", "--from", "claude:" + id10, "--no-fence", "--yes", "--wait", "--timeout", "40s"], timeout: 120)
+        started("bgg")
+        check(r.code == 0 && r.out.contains("bgg runs in Dozable now") && Date().timeIntervalSince(t0) < 30,
+              "AF10 idle with a background task (status shell): moved at once, not waited out (\(r.code) \(Int(Date().timeIntervalSince(t0))) s \(r.err.prefix(200)))")
+        t.run(["sessions", "end", "@mac", "bgg", "--yes"], timeout: 30)
+    }
+
+    // AF11 — a NEW agent's move cancelled: the agent made for it goes again; the retry makes it afresh.
+    let nw = folder("new11")
+    fm.createFile(atPath: nw.appendingPathComponent("busy").path, contents: nil)
+    if let c11 = terminalCopy(nw, ["--name", "nova"]), let id11 = conversation(c11) {
+        r = t.run(["agent", "new", "nova", "--from", "claude:" + id11, "--no-fence", "--yes", "--wait", "--timeout", "3s", "--quiet-wait"], timeout: 120)
+        check(r.code == 3 && c11.isRunning, "AF11 busy past --timeout: cancelled (exit 3), the copy untouched (\(r.code) \(r.out.suffix(160)))")
+        check(t.waitFor(10) { t.run(["agent", "show", "nova"]).code != 0 }, "AF11 …the agent made for it is gone again")
+        check(!t.run(["chat", "who"]).out.contains("nova"), "AF11 …and its chat participant")
+        let p11 = t.json(["agent", "new", "nova", "--from", "claude:" + id11, "--no-fence", "--dry-run", "--json"], AgentFromPlan.self)
+        check(p11?.binds == false, "AF11 …the retry's plan makes it afresh, never binds (\(p11.map { String($0.binds) } ?? "no plan"))")
+        try? fm.removeItem(at: nw.appendingPathComponent("busy"))
     }
 }

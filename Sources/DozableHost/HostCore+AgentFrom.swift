@@ -252,6 +252,7 @@ extension HostCore {
         m.source = plan.source
         m.carriedNames = plan.carried.isEmpty ? nil : plan.carried
         m.carriedFingerprint = fp
+        m.madeIdentity = plan.binds ? nil : true
         m.keep = a.keep == true ? true : nil
         m.deadline = plan.running ? now.addingTimeInterval(plan.timeout) : nil
         m.lost = plan.lost.isEmpty ? nil : plan.lost
@@ -263,6 +264,32 @@ extension HostCore {
         if plan.running, !plan.idleNow { out.warning = AgentMoveWords.notIdle(plan.agent, verdict: plan.idle, timeout: plan.timeout) }
         out.notes = notes.isEmpty ? nil : notes
         return out
+    }
+
+    /// 792 (AD-F4): remove an agent a move made, its move having ended before anything started: its chat participant, its
+    /// token's keychain item, its record (not retired: the name is free again — nothing ever spoke as it), any grant made
+    /// to it with the move (`--role`), and the session's carried-environment item. Only an agent whose record says this
+    /// move made it (`continuedFrom` this conversation, origin `continued`); a bound one is never touched. Idempotent.
+    func agentFromUnmake(_ m: AgentMove) async {
+        await botGate.lock("bots")
+        defer { botGate.unlock("bots") }
+        guard var file = try? bots.read(), let i = file.index(m.agent) else { return }
+        let rec = file.bots[i]
+        guard rec.origin == "continued", rec.continuedFrom?.conversation == m.conversation, rec.retiredAt == nil else { return }
+        if let chat = botChat, (try? chat.directory().participants.contains(where: { $0.name == m.agent })) == true {
+            try? await chat.remove(m.agent)
+        }
+        try? services.keychain.delete(service: botService(m.agent), account: Keychain.user)
+        file.bots.remove(at: i)
+        try? bots.write(file)
+        var g = grantStore.readOrEmpty()
+        let subject = GrantSubject.bot(m.agent).stored
+        if g.grants.contains(where: { $0.subject == subject }) {
+            g.grants.removeAll { $0.subject == subject }
+            try? grantStore.write(g)
+        }
+        CarriedEnvironment.remove(services.keychain, store: store.root, session: m.session)
+        note(nil, "agent \(m.agent): removed again — its move \(m.state == .cancelled ? "was cancelled" : "failed") before it started (made for that move, never used)")
     }
 
     /// Make the agent, or bind the existing one, under the agents' gate.
@@ -310,6 +337,8 @@ extension HostCore {
         m.step("cancelled", at: Date())
         try agentMoves.write(m)
         note(MacPlace.name, "\(m.agent)'s move was cancelled: nothing was done")
+        // The runner sees the cancel at its next look and finishes it; with none running (a daemon restarted), here.
+        if !agentMovesRunning.contains(m.id) { let done = m; Task { [weak self] in await self?.agentMoveFinished(done) } }
         return m
     }
 
@@ -458,6 +487,9 @@ extension HostCore {
 
     /// The move's end: said in the log, in Done for you (an agent asked), in this Mac's Needs you when it failed.
     func agentMoveFinished(_ m: AgentMove) async {
+        // 792 (AD-F4): a move that made its agent and was cancelled or failed before the start takes it away again — a
+        // retry then makes it afresh instead of offering to bind a leftover in no room.
+        if m.removesMadeIdentity { await agentFromUnmake(m) }
         switch m.state {
         case .done:
             note(MacPlace.name, "\(m.agent) was created from a terminal session"

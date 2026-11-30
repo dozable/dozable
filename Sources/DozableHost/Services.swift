@@ -56,6 +56,9 @@ public struct ServiceRecord: Codable, Equatable, Sendable {
     /// Who owns it, as a space file says (`lives: run`: removed at the run's finish); nil: the workspace (or the Mac) —
     /// removed only by `doz service rm` or the workspace's delete.
     public var lives: String?
+    /// 792 (SV-F3): the folder it starts in, inside `folder` (absolute); nil: `folder`. Its fence is still the service
+    /// folder's: `folder` is readable, and the start folder is its working folder.
+    public var cwd: String?
 
     public struct EnvFile: Codable, Equatable, Sendable {
         public var variable: String
@@ -124,6 +127,8 @@ public struct ServiceSpec: Codable, Equatable, Sendable {
     public var forSeconds: Int?
     /// A space file's `lives:` for it.
     public var lives: String?
+    /// 792 (SV-F3): `--cwd SUB` — start in this folder inside `--folder`.
+    public var cwd: String?
     public init(name: String) { self.name = name }
 }
 
@@ -149,6 +154,8 @@ public struct ServiceRow: Codable, Equatable, Sendable {
     /// The keeper's words (`kept · restarted 2× …`).
     public var keep: String?
     public var session: String
+    /// 792 (SV-F3): the folder it starts in, when not `folder`.
+    public var cwd: String? = nil
 }
 
 public struct ServiceList: Codable, Equatable, Sendable {
@@ -275,6 +282,69 @@ public enum ServicePolicy {
         if let tn = r.tailnet { t += "  tailnet \(tn)" }
         return t
     }
+
+    // MARK: 792 (SV-F1, SV-F3, SV-F4)
+
+    /// SV-F1: the program a service runs, as it will be started from `runIn`: a relative path with a slash (`./serve.sh`,
+    /// `bin/server`) is resolved against the folder it starts in — never against wherever `doz` was typed; an absolute path
+    /// or a bare name (`node`, found on PATH) is kept. Answers the resolved argv[0], or why it cannot run.
+    public static func resolveProgram(_ program: String, runIn: String,
+                                      isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Result<String, HostError> {
+        if program.hasPrefix("/") || !program.contains("/") { return .success(program) }
+        let full = URL(fileURLWithPath: runIn).appendingPathComponent(program).standardizedFileURL.path
+        guard full == runIn || full.hasPrefix(runIn.hasSuffix("/") ? runIn : runIn + "/") else {
+            return .failure(HostError(.invalid, "\(program): a relative program is inside the folder it starts in (\(DisplayPath.tilde(runIn)))"))
+        }
+        guard isExecutable(full) else {
+            return .failure(HostError(.invalid, "\(program): no program at \(DisplayPath.tilde(full)) (relative to the folder it starts in) — or it is not executable"))
+        }
+        return .success(full)
+    }
+
+    /// SV-F3: `--cwd SUB`, the folder it starts in — a folder inside its service folder (relative to it, or absolute under
+    /// it). Answers the absolute folder, or why not.
+    public static func startFolder(_ cwd: String?, folder: String) -> Result<String, HostError> {
+        guard let cwd, !cwd.isEmpty else { return .success(folder) }
+        let base = URL(fileURLWithPath: folder).standardizedFileURL.path
+        let full = cwd.hasPrefix("/") ? URL(fileURLWithPath: cwd).standardizedFileURL.path
+                                      : URL(fileURLWithPath: base).appendingPathComponent(cwd).standardizedFileURL.path
+        guard full == base || full.hasPrefix(base + "/") else {
+            return .failure(HostError(.invalid, "--cwd \(cwd): a folder inside its service folder (\(DisplayPath.tilde(base)))"))
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue else {
+            return .failure(HostError(.invalid, "--cwd \(cwd): no such folder in \(DisplayPath.tilde(base))"))
+        }
+        let realFull = WorkspaceStore.resolved(full), realBase = WorkspaceStore.resolved(base)
+        if realFull != realBase && !realFull.hasPrefix(realBase + "/") {
+            return .failure(HostError(.invalid, "--cwd \(cwd): a link out of its service folder"))
+        }
+        return .success(full)
+    }
+
+    /// SV-F4: a runtime's own banner, printed as it exits (Node's `Node.js v22.11.0`) — never the useful last line.
+    public static func isRuntimeBanner(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return t.range(of: #"^(Node\.js|Bun|Deno) v?[0-9]+(\.[0-9]+)*$|^Python [0-9]+\.[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil
+    }
+
+    /// SV-F4: the last useful line of a screen's lines (a trailing runtime banner and blank lines skipped); nil: none.
+    public static func usefulLastLine(_ lines: [String]) -> String? {
+        lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !isRuntimeBanner($0) }
+            ?? lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// SV-F4 (`logs --follow`): the lines of `now` not already shown in `previous` — a screen scrolls, so the longest end
+    /// of `previous` that `now` starts with is skipped; nothing when unchanged.
+    public static func newLines(previous: [String], now: [String]) -> [String] {
+        if previous == now { return [] }
+        var k = min(previous.count, now.count)
+        while k > 0 {
+            if Array(previous.suffix(k)) == Array(now.prefix(k)) { return Array(now.dropFirst(k)) }
+            k -= 1
+        }
+        return now
+    }
 }
 
 /// 791e: whether a port on this Mac's loopback is taken, and by what (`lsof`, read only). nil: it is free.
@@ -293,18 +363,25 @@ public enum PortHolder {
     }
 
     /// What listens on `port` in words (`python3 (pid 812)`), or nil when the port is free. Unknown holder: "another program".
+    /// 792 (SV-F2): only a LISTEN socket takes a port — a connection left in TIME_WAIT (a server just stopped) is not a
+    /// holder: what is asked is lsof's LISTEN sockets and whether 127.0.0.1 accepts, never whether a plain bind succeeds.
     public static func holder(_ port: Int) -> String? {
-        if free(port) && !listening(port) { return nil }
+        let accepting = listening(port)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         p.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return "another program" }
+        guard (try? p.run()) != nil else { return accepting ? "another program" : nil }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return parseLsof(String(decoding: data, as: UTF8.self)) ?? "another program"
+        return decide(accepting: accepting, lsofListen: String(decoding: data, as: UTF8.self))
+    }
+
+    /// The holder from what was seen: a LISTEN socket lsof names, else "another program" when 127.0.0.1 accepts, else none.
+    public static func decide(accepting: Bool, lsofListen: String) -> String? {
+        parseLsof(lsofListen) ?? (accepting ? "another program" : nil)
     }
 
     /// Is something accepting on 127.0.0.1:`port`?

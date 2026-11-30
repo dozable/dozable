@@ -168,4 +168,56 @@ final class AppInstallTests: XCTestCase {
         XCTAssertEqual(MenuBarAppInstall.runningCopies(dir.appendingPathComponent("Dozable.app"), env: ["DOZ_TEST_GUARD": "1"]), [],
                        "no seam: a guarded run finds none")
     }
+
+    /// 792 (U-F1): `--open` quits the older running copy first; one that will not quit is never opened over (macOS would
+    /// only bring the old one forward) — it is named, and nothing is opened.
+    func testOpenNeverOpensOverAnOlderCopyThatStillRuns() throws {
+        let src = dir.appendingPathComponent("stubborn.c")
+        try "#include <signal.h>\n#include <unistd.h>\nint main(void) { signal(SIGTERM, SIG_IGN); sleep(60); return 0; }\n"
+            .write(to: src, atomically: true, encoding: .utf8)
+        let standin = dir.appendingPathComponent("stubborn").path
+        XCTAssertEqual(MenuBarAppInstall.runTool("/usr/bin/cc", ["-o", standin, src.path]).status, 0)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: standin)
+        try p.run()
+        defer { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        usleep(300_000)
+        let bundled = try makeApp(dir.appendingPathComponent("src"), version: "0.60.11")
+        let dest = dir.appendingPathComponent("apps")
+        var opened: [URL] = []
+        let env = ["DOZ_TEST_GUARD": "1", "DOZ_TEST_APP_STANDIN": standin]
+        let r = try MenuBarAppInstall.install(bundled: bundled, dest: dest, version: "0.60.11", requireTeam: false, open: true, env: env,
+                                              quitSeconds: 0.5, opener: { opened.append($0); return true })
+        XCTAssertEqual(r.stillRunning, [Int(p.processIdentifier)])
+        XCTAssertFalse(r.opened)
+        XCTAssertEqual(opened, [], "never opened over the old copy")
+        kill(p.processIdentifier, SIGKILL)
+        p.waitUntilExit()
+        // With no copy left running, it opens.
+        let r2 = try MenuBarAppInstall.install(bundled: bundled, dest: dest, version: "0.60.11", requireTeam: false, open: true, env: env,
+                                               quitSeconds: 0.5, opener: { opened.append($0); return true })
+        XCTAssertNil(r2.stillRunning)
+        XCTAssertTrue(r2.opened)
+        XCTAssertEqual(opened.count, 1)
+    }
+
+    /// 792 (U-F1): the bundle a program runs from — how a copy elsewhere is recognised (with its identifier).
+    func testTheBundleOfAnExecutable() {
+        XCTAssertEqual(MenuBarAppInstall.bundle(ofExecutable: "/Users/x/Applications/Dozable.app/Contents/MacOS/Dozable"), "/Users/x/Applications/Dozable.app")
+        XCTAssertNil(MenuBarAppInstall.bundle(ofExecutable: "/usr/local/bin/doz"))
+        XCTAssertNil(MenuBarAppInstall.bundle(ofExecutable: "/A.app/Contents/MacOS/sub/helper"))
+    }
+
+    /// 792 (U-F2): an installed copy older than this doz's is said plainly, with the command; the same version is not.
+    func testAnOlderInstalledCopyIsSaidWithTheCommand() {
+        let line = MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: [("/Applications/Dozable.app", "0.60.10")])
+        XCTAssertEqual(line, "the menu bar app in /Applications is 0.60.10, older than doz 0.60.11 — doz app install --open updates it")
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: [("/Applications/Dozable.app", "0.60.11")]))
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: []))
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: nil, installed: [("/Applications/Dozable.app", "0.60.10")]), "a source build: nothing to compare")
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.10", installed: [("/Applications/Dozable.app", "0.60.11")]), "a newer copy is not older")
+        XCTAssertEqual(Doctor.menuBarAppCheck(stale: line, installed: 1)?.status, .warn)
+        XCTAssertEqual(Doctor.menuBarAppCheck(stale: nil, installed: 1)?.status, .ok)
+        XCTAssertNil(Doctor.menuBarAppCheck(stale: nil, installed: 0))
+    }
 }
