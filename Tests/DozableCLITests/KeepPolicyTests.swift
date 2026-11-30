@@ -233,4 +233,28 @@ final class KeepPolicyTests: XCTestCase {
         let (_, d) = KeepPolicy.onExit(k, pid: 999, code: 1, now: t0.addingTimeInterval(300))
         XCTAssertEqual(d, .restart(after: 2))
     }
+
+    /// 792 (K-F1): an agent that ends in the system's shutdown (exit 143 while the daemon stops) is not counted as a crash:
+    /// no restart scheduled, nothing toward the streak or the cap, and it waits for the next daemon from your login.
+    func testADeathDuringTheSystemsShutdownIsNotACrash() {
+        XCTAssertEqual(KeepPolicy.sigtermExit, 143)
+        XCTAssertTrue(KeepPolicy.diedInShutdown(code: 137, stopping: true, stoppingAfterGrace: true), "the daemon stopping: any exit")
+        XCTAssertTrue(KeepPolicy.diedInShutdown(code: 143, stopping: false, stoppingAfterGrace: true), "SIGTERM, then the daemon's stop")
+        XCTAssertFalse(KeepPolicy.diedInShutdown(code: 143, stopping: false, stoppingAfterGrace: false), "a SIGTERM alone is a death")
+        XCTAssertFalse(KeepPolicy.diedInShutdown(code: 1, stopping: false, stoppingAfterGrace: true), "only a SIGTERM waits for the stop")
+        var k = MacKeep(since: t0).startedNow(t0)
+        for pid in 1...4 { _ = die(&k, pid: pid, at: t0.addingTimeInterval(Double(pid) * 6)) }
+        let streak = k.restarts, total = k.total
+        let after = KeepPolicy.endedInShutdown(k, pid: 50, code: 143, now: t0.addingTimeInterval(60))
+        XCTAssertEqual(after.restarts, streak, "nothing counted toward the streak")
+        XCTAssertEqual(after.total, total, "nor the total")
+        XCTAssertNil(after.nextAt, "no restart scheduled")
+        XCTAssertEqual(after.waiting, "login", "the next daemon from your login starts it")
+        XCTAssertEqual(after.handledPid, 50)
+        XCTAssertEqual(after.lastExit, 143)
+        // The same exit reported again (the backstop tick) is handled.
+        XCTAssertEqual(KeepPolicy.onExit(after, pid: 50, code: 143, now: t0.addingTimeInterval(61)).1, .none)
+        XCTAssertEqual(KeepPolicy.shutdownGrace(["DOZ_TEST_GUARD": "1", "DOZ_TEST_KEEP_SHUTDOWN_GRACE": "0.1"]), 0.1)
+        XCTAssertEqual(KeepPolicy.shutdownGrace([:]), 3)
+    }
 }

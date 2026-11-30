@@ -39,6 +39,9 @@ works only in this Mac's own browser; another computer sees it, and is told to u
   `doz sessions end` says so.
 - **Silence never does.** There is no watchdog on what the agent prints. A long resume of a long conversation is not a
   death either: only the program ending counts.
+- **Shutting down your Mac is not a crash.** An agent that ends while Dozable itself is stopping (a shutdown, a restart,
+  a logout, `doz daemon stop`) is not counted toward its restarts: it starts again when Dozable next starts from your
+  login.
 - **Claude Code resumes its own conversation.** The restart resumes the conversation the agent held, with the same
   flags — `--remote-control admin` comes back as `--resume ID --remote-control admin`, the same Remote Control session on
   your phone (see [Sessions on this Mac](34-sessions-on-this-mac.md), "Sleep, logout, restart").

@@ -292,6 +292,35 @@ public enum KeepPolicy {
         return k
     }
 
+    /// 792 (K-F1): the exit code of a program ended by SIGTERM (128 + 15) — what a system shutdown sends every process.
+    public static let sigtermExit: Int32 = 128 + SIGTERM
+    /// How long the keeper waits after a SIGTERM exit to see whether the daemon is stopping too (a shutdown reaches the
+    /// agents and the daemon within moments of each other, in either order). `DOZ_TEST_KEEP_SHUTDOWN_GRACE` in a guarded run.
+    public static func shutdownGrace(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
+        if TestSafety.guarded(env), let s = env["DOZ_TEST_KEEP_SHUTDOWN_GRACE"], let v = Double(s), v >= 0 { return v }
+        return 3
+    }
+
+    /// 792 (K-F1): whether an exit belongs to the system's own shutdown, not to the agent: the daemon itself is stopping
+    /// (its SIGTERM or `doz daemon stop` came first), or the exit was a SIGTERM and the daemon was stopping within the grace.
+    public static func diedInShutdown(code: Int32?, stopping: Bool, stoppingAfterGrace: Bool) -> Bool {
+        stopping || (code == sigtermExit && stoppingAfterGrace)
+    }
+
+    /// 792 (K-F1): its program `pid` ended (`code`) at `now` during the system's shutdown: not a death — nothing counted
+    /// toward its backoff or cap, no restart scheduled; it waits for the next daemon from your login, which starts it as at
+    /// login (`resumedAtLogin`).
+    public static func endedInShutdown(_ k: MacKeep, pid: Int?, code: Int32?, now: Date) -> MacKeep {
+        var k = k
+        k.handledPid = pid
+        k.lastExit = code
+        k.lastExitAt = now
+        k.nextAt = nil
+        k.waiting = "login"
+        k.waitingWhy = nil
+        return k
+    }
+
     /// You ended it at `now`.
     public static func endedByYou(_ k: MacKeep, now: Date) -> MacKeep {
         var k = k

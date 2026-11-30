@@ -143,6 +143,10 @@ quiet (manual: "Keep an agent running").
   restarting after N restarts in M min" (each restart of a long Claude conversation costs quota, so the words say how
   many). Your end (`endedByYou`) and a stopped or waiting one are never restarted; your restart (`startedByPerson`)
   clears the streak, the stop and the Ask, and is not counted. `DOZ_TEST_KEEP_BACKOFF=0.2,0.4,…` in a guarded run only.
+  792 (K-F1): a death in the system's own shutdown is no death — `keeperSawExit` asks `KeepPolicy.diedInShutdown`: the
+  daemon is stopping (`HostCore.daemonStopping`, set first thing in `HostServer.shutdown`), or the exit was a SIGTERM
+  (143) and the daemon was stopping within `shutdownGrace` (3 s; `DOZ_TEST_KEEP_SHUTDOWN_GRACE`, guarded) — and records
+  `endedInShutdown`: handled, nothing counted, nothing scheduled, `waiting = "login"` for the next live daemon.
 - **The keeper** (`HostCore+Keep`): `macProgramEnded` (the status watcher saw the program end, no end asked) hands EVERY
   exit of a kept session to `keeperSawExit`; a 15 s backstop (`runKeeper` → `keeperTick`) catches an exit nobody handled
   (`.ended`/`.noSession`, or a socket nothing answers whose pid is gone — a busy holder or a slow resume is never a

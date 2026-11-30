@@ -43,6 +43,22 @@ extension HostCore {
             note(MacPlace.name, "\(keptWho(s)) ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
             return KeepPolicy.Decision.none
         }
+        // 792 (K-F1): a death during the system's own shutdown is not a death — this daemon is stopping, or the program got a
+        // SIGTERM and this daemon starts stopping within the grace (the shutdown's SIGTERM can reach either first).
+        if k.active {
+            var later = daemonStopping
+            if !daemonStopping, code == KeepPolicy.sigtermExit {
+                try? await Task.sleep(for: .seconds(KeepPolicy.shutdownGrace(mac.hostEnvironment)))
+                later = daemonStopping
+            }
+            if KeepPolicy.diedInShutdown(code: code, stopping: daemonStopping, stoppingAfterGrace: later),
+               let cur = mac.records().sessions[s]?.keep {
+                let after = KeepPolicy.endedInShutdown(cur, pid: rec.pid, code: code, now: now)
+                await mac.updateRecord(s) { $0.keep = after }
+                note(MacPlace.name, "\(keptWho(s)) ended (\(code.map { "exit \($0)" } ?? "its holder is gone")) while Dozable was stopping — not counted as a crash; it starts again with the next daemon")
+                return KeepPolicy.Decision.none
+            }
+        }
         // 791-fix (K-LOGIN): a program this daemon never saw running — from an older login (a reboot, a lost login), or one
         // that ended while no daemon ran — is not a death in its streak: it starts at once, as at login, nothing counted.
         if k.active, rec.pid != nil, keeperSeenPid[s] != rec.pid, rec.openedAt < keeperCoreStartedAt {
