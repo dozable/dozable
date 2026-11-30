@@ -147,6 +147,13 @@ func cliWorkspaceSuite(binary: String) async {
         cliWorkspaceManagerRows(h, root: root, store: store, started: &started)
         return
     }
+    // 792: CLI_WORKSPACE_ROWS=group (make test-cli-group) runs the workspace groups' rows alone (GR1–GR11).
+    if ProcessInfo.processInfo.environment["CLI_WORKSPACE_ROWS"] == "group" {
+        h.run(["config", "set", "chat.page_port", String(freePort())])
+        h.run(["config", "set", "chat.line_port", String(freePort())])
+        cliWorkspaceGroupRows(h, root: root, store: store, started: &started)
+        return
+    }
     // WS.04: CLI_WORKSPACE_ROWS=oneshot runs one-shot new's rows alone (O1–O7).
     if ProcessInfo.processInfo.environment["CLI_WORKSPACE_ROWS"] == "oneshot" {
         h.run(["config", "set", "chat.page_port", String(freePort())])
