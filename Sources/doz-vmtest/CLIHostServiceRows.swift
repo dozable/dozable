@@ -16,7 +16,8 @@ import DozableHost
 //  S4. service stop: never a crash — not restarted; start runs it again; a deploy window (pause --for): a death in it is not
 //      restarted, and after it the service is started again
 //  S5. a service with no port (a logger): allowed; its health is its process
-//  S6. a workspace's service: listed under that workspace (ls --in W), its owner recorded for the group page
+//  S6. a workspace's service: listed under that workspace (ls --in W), its owner recorded for the group page; rolled up into
+//      workspace show (text and --json)
 //  S7. --tailnet: tailscale serve set when it starts and cleared when it is removed
 //  S8. --launchd LABEL: managed elsewhere — shown with launchd's pid, never started or stopped
 //  S9. Fenced by default: it binds its port and reads its folder; No fence is refused unless confirmed, then shown
@@ -226,6 +227,14 @@ func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, s
     check(r.code == 0 && mine.map(\.name) == ["editor-a"] && mine.first?.owner == "diagrams", "S6 a workspace's service: listed under it, its owner recorded (\(mine.map(\.name)) \(r.err.prefix(160)))")
     r = t.run(["service", "add", "stray", "--in", "diagrams", "--folder", elsewhere.path, "--", "/bin/sleep", "60"], timeout: 30)
     check(r.code != 0 && r.err.contains("is not a folder of the workspace diagrams"), "S6 …a service runs from a folder of its owner (\(r.err.prefix(160)))")
+    // 791 (S6): it rolls up into the workspace — `workspace show` (text and --json), which the workspace's page reads.
+    r = t.run(["workspace", "show", "diagrams"], timeout: 30)
+    let shownLine = r.out.split(separator: "\n").first { $0.hasPrefix("  services ") }.map(String.init) ?? ""
+    check(r.code == 0 && shownLine.contains("editor-a") && shownLine.contains("port \(p6)") && !shownLine.contains("owner diagrams"),
+          "S6 …workspace show lists it under services, its owner said once by the heading (\(shownLine))")
+    let shownJSON = t.json(["workspace", "show", "diagrams"], WorkspaceDetail.self)
+    check(shownJSON?.services?.map(\.name) == ["editor-a"] && shownJSON?.services?.first?.port == p6,
+          "S6 …and in workspace show --json (\(shownJSON?.services?.map(\.name) ?? []))")
 
     // S7
     let p7 = freePort()

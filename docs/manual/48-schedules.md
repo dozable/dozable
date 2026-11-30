@@ -15,7 +15,7 @@ review  to lead  at :04,:19,:34,:49, quiet 20:00–06:00  Australia/Sydney  owne
 
 - **Its owner.** `--in W` makes it a workspace's schedule, and `--to` names one of the workspace's agents.
   `--mac` makes it this Mac's, and `--to` names a session on this Mac. The workspace's page lists its schedules in a
-  Schedules table.
+  Schedules table, and `doz workspace show W` lists it under schedules (also in its `--json`).
 - **When.** `--every 15m` (or `2h`, `1d`) counts real time from when you added it. `--at ":04,:34"` is minutes past
   each hour, and `--at "09:00,17:30"` is times of day. These are clock times in the schedule's zone.
 - **Its zone.** `--zone Australia/Sydney` sets the zone for its clock times and its quiet hours. Without it, the zone is

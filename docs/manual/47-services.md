@@ -14,7 +14,7 @@ bridge  running  port 8770  health ok  Fenced  owner team
 ## What a service is
 
 - **Its owner.** `--in W` makes it a workspace's service, `--mac` this Mac's. The workspace's page lists it in its
-  Services table. A service of a helper's workspace is listed under that workspace.
+  Services table, and `doz workspace show W` lists it under services (also in its `--json`). A service of a helper's workspace is listed under that workspace.
 - **Its folder.** It runs from a folder of its owner: one of the workspace's folders, or its own folder under your
   projects folder. A service of this Mac's may run from any folder of yours, but never from Dozable's store,
   `~/.claude` or `~/Library`.
