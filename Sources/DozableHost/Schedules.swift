@@ -137,6 +137,8 @@ public struct ScheduleRow: Codable, Equatable, Sendable {
     public var prompt: String?
     public var promptFile: String?
     public var history: [ScheduleEvent]?
+    /// 791 (S-F2): the due time of the send waiting now for the agent to go idle (no outcome yet).
+    public var waitingDue: Date?
 }
 
 public struct ScheduleList: Codable, Equatable, Sendable {
@@ -367,7 +369,25 @@ public enum SchedulePolicy {
         // As written (Foundation names UTC "GMT").
         return ScheduleRow(name: s.name, owner: s.owner, to: s.to, when: when(s), quiet: s.quiet, zone: s.zone ?? z.identifier, zoneIsMac: s.zone == nil,
                            state: state, next: s.pausedAt == nil ? s.nextAt : nil, lastAt: s.lastAt, lastOutcome: s.lastOutcome, lastNote: s.lastNote,
-                           sent: s.sent ?? 0, prompt: s.promptFile == nil ? s.prompt : nil, promptFile: s.promptFile, history: s.history)
+                           sent: s.sent ?? 0, prompt: s.promptFile == nil ? s.prompt : nil, promptFile: s.promptFile, history: s.history,
+                           waitingDue: s.pausedAt == nil ? s.waitingSince : nil)
+    }
+
+    /// 791 (S-F2): `doz schedule show`'s list — EVERY due time with its outcome, newest first, by the time it was DUE
+    /// (a send skipped while the agent worked is decided at the next due time, a collapsed one when the agent went idle:
+    /// listed by when the decision came, 16:01's skip read as 16:19's), the one waiting now first. `limit` entries.
+    public static func dueLines(_ r: ScheduleRow, zone: TimeZone, now: Date = Date(), limit: Int = 10) -> [String] {
+        var out: [String] = []
+        if let w = r.waitingDue { out.append("\(clock(w, zone: zone, now: now))  waiting  for the agent to go idle") }
+        for e in (r.history ?? []).sorted(by: { ($0.due, $0.at) > ($1.due, $1.at) }) {
+            var t = "\(clock(e.due, zone: zone, now: now))  \(e.outcome)"
+            if abs(e.at.timeIntervalSince(e.due)) >= 60 {
+                t += "  (\(e.outcome == "delivered" || e.outcome == "collapsed" ? "typed" : "decided") \(clock(e.at, zone: zone, now: now)))"
+            }
+            if let n = e.note { t += "  \(n)" }
+            out.append(t)
+        }
+        return Array(out.prefix(limit))
     }
 
     /// The outcome in words.

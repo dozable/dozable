@@ -12,6 +12,7 @@ import DozableHost
 //       ":04,:19,:34,:49" --zone Australia/Sydney: its next time is one of those minutes there
 //  SC2. (T2) quiet hours around now (UTC): nothing typed, skipped-quiet, said; edit --no-quiet-hours: typed at the next time
 //  SC3. (T3) the agent working through three sends (run-now): nothing typed; idle: typed ONCE, collapsed, the skips recorded
+//       schedule show lists every due time with its outcome (S-F2)
 //  SC4. (T4) the agent restarted, and the daemon replaced: the schedule is still there and typed again
 //  SC5. (T5) the agent ended: skipped, agent-down, in this Mac's Needs you; back: nothing caught up
 //  SC6. (T7) its --prompt-file edited: the next send types the new text (nothing restarted)
@@ -108,6 +109,11 @@ func cliHostScheduleRows(_ t: CLIHarness, root: URL, binary: String, started: (S
     check(count("sca", "one only") == 1, "SC3 …ONCE: no queue")
     check(b?.lastOutcome == "collapsed" && (b?.history ?? []).filter { $0.outcome == "skipped-busy" }.count == 2,
           "SC3 …collapsed, the two it replaced recorded skipped-busy (\(b?.history?.map(\.outcome) ?? []))")
+    // S-F2: schedule show lists every due time with its outcome — the two skipped and the collapsed one.
+    let shown = t.run(["schedule", "show", "busy"]).out
+    let dueRows = shown.split(separator: "\n").filter { $0.hasPrefix("    ") }
+    check(shown.contains("due times:") && dueRows.filter { $0.contains("skipped-busy") }.count == 2 && dueRows.filter { $0.contains("collapsed") }.count == 1,
+          "SC3 schedule show lists every due time with its outcome, collapsed included (\(dueRows.count) rows)")
 
     // SC4: the agent restarted, then the daemon replaced.
     r = t.run(["sessions", "restart", "@mac", "sca", "--yes", "-d"], timeout: 60)

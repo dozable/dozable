@@ -44,7 +44,9 @@ review  to lead  at :04,:19,:34,:49, quiet 20:00–06:00  Australia/Sydney  owne
 
 Each send's outcome is kept: **delivered**, **collapsed** (typed once for several sends that came due while it
 worked), **skipped-busy** (replaced by a later send while it worked), **skipped-quiet**, **agent-down**, or
-**prompt-missing** (its prompt file could not be read). `doz schedule show NAME` lists the last ones.
+**prompt-missing** (its prompt file could not be read). `doz schedule show NAME` lists the last due times, each with
+its outcome and newest first, by the time it was due. A skipped send also shows when it was decided, and a late one when
+it was typed. A send waiting for the agent now is listed as **waiting**.
 
 ## Commands
 

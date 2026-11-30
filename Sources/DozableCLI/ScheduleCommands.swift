@@ -139,9 +139,10 @@ struct ScheduleShow: AsyncParsableCommand {
         if let n = s.next { t += "  next: \(SchedulePolicy.clock(n, zone: z)) \(s.zone)\n" }
         t += "  sent: \(s.sent)\n"
         if let l = s.lastNote { t += "  last: \(SchedulePolicy.outcomeWords(s.lastOutcome)) — \(l)\n" }
-        for e in (s.history ?? []).suffix(10).reversed() {
-            t += "    \(SchedulePolicy.clock(e.at, zone: z))  \(e.outcome)" + (e.note.map { "  \($0)" } ?? "") + "\n"
-        }
+        // 791 (S-F2): every due time with its outcome, by the time it was due (the one waiting now first).
+        let lines = SchedulePolicy.dueLines(s, zone: z)
+        if !lines.isEmpty { t += "  due times:\n" }
+        for line in lines { t += "    " + line + "\n" }
         Out.stdout(t)
     }
 }

@@ -133,6 +133,17 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(after.lastNote, "typed once for 4 sends due while it worked")
         XCTAssertNil(after.waitingSince)
         XCTAssertEqual(after.sent, 1)
+        // 791 (S-F2): `schedule show` lists EVERY due time with its outcome, by the time it was due — :04, :19, :34
+        // skipped (decided at the next), :49 collapsed (typed at 10:55) — never by the time it was decided.
+        let lines = SchedulePolicy.dueLines(SchedulePolicy.row(after), zone: sydney, now: t("2026-03-02T23:58:00Z"))
+        XCTAssertEqual(lines.map { String($0.prefix(5)) }, ["10:49", "10:34", "10:19", "10:04"], "\(lines)")
+        XCTAssertTrue(lines[0].hasPrefix("10:49  collapsed  (typed 10:55)  typed once for 4 sends"), lines[0])
+        XCTAssertTrue(lines[3].hasPrefix("10:04  skipped-busy  (decided 10:19)"), lines[3])
+        // The one waiting now (no outcome yet) is listed too, first.
+        let (mid, _) = await simulate(s, from: from, to: t("2026-03-02T23:30:00Z"), look: { _ in .busy("it is working") })
+        let waiting = SchedulePolicy.dueLines(SchedulePolicy.row(mid), zone: sydney, now: t("2026-03-02T23:30:00Z"))
+        XCTAssertEqual(waiting.map { String($0.prefix(5)) }, ["10:19", "10:04"], "\(waiting)")
+        XCTAssertTrue(waiting[0].hasPrefix("10:19  waiting"), waiting[0])
         // A send due while it worked, then idle before the next: delivered (late), not collapsed.
         let (one, typed1) = await simulate(s, from: from, to: t("2026-03-02T23:12:00Z"),
                                            look: { $0 < t("2026-03-02T23:10:00Z") ? .busy("it is working") : .idle })
