@@ -620,7 +620,7 @@ doz why bot1 folder.read --in demo               # which of the five steps decid
 ```text
 bot2 · folder.read · in myapp-tests
 1 any never               none (no ceiling, no never in any scope)
-2 permission grants        none (room, workspace, everywhere)
+2 permission grants        none (room, workspace, group, everywhere)
 3 roles here               worker (myapp-tests): ask
 4 —
 5 bot2's ceiling           none set: no cap

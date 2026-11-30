@@ -1267,7 +1267,7 @@ everywhere grant reaches it —, and every HostOp outside the action table), thi
 
 **The decision** (`GrantDecision.decide`, pure, no I/O — `why`, `show`, the gate and the Can do rows print the same words):
 (1) any never wins — a lid's, or an explicit never grant for the agent, its bot or a role it holds, in any applicable scope;
-(2) a permission grant: the most specific scope (room > workspace > everywhere), within it agent > bot > role (several of
+(2) a permission grant: the most specific scope (room > workspace > group > everywhere), within it agent > bot > role (several of
 one rank: the more permissive); (3) the roles in the most specific scope that has any, combined to the more permissive
 answer (all silent: on to 4); (4) the default: ask — `sudo` and `isolation.unfenced` never, an unknown permission ask; (5) the
 strictest lid caps it (an ask ceiling turns allow into ask). The mockups' `doz why bot2 folder.read --in myapp-tests`
@@ -1312,6 +1312,67 @@ the journal and the work description" for every other (was: "not yet — no agen
 agent). The Can do tab's last two rows (`AgentCapabilities.permissions`: "allow N · ask N · never N" and the effective
 ceiling with whose each cap is) come through `workspace-reach` — no new route or action; `doz workspace show --can-do`
 prints the same rows; the bot page's Roles & ceiling reads `bot-show`'s additive `ceilingAnswers` and `roles`.
+
+## Workspace groups — `doz group`
+
+Several workspaces side by side under one group manager (the user's page: manual 50). One level, one Mac in this
+version (groups of groups and members on other Macs come later).
+
+| File | What |
+|---|---|
+| `GroupRecord.swift` | `GroupRecord` (`group.json`), `GroupManager`, `GroupMember`, `GroupSeat`, `GroupLogEntry`; `GroupStore` (`<store>/groups/G/`, 0600 in 0700, `groupOf`, `index`, `managedBy`); `GroupPolicy` (pure: the name in one namespace with the workspaces, one group per workspace, who watches a member, a group service's folders) |
+| `GroupProtocol.swift` | `GroupRequest` (`HostProtocol.groupsVersion`), `GroupDetail` / `GroupListing` and their rows; `GroupDetail.text` is `group show` |
+| `HostCore+Groups.swift` | `group-new`, `-ls`, `-show`, `-add`, `-remove`, `-rm` under the `groups` gate; the seats and the group room (`groupReconcile`, at every change and at a daemon's start); a member renamed or deleted followed (`groupMemberFollows`) |
+| `WorkspaceGroupCommands.swift` | `doz group` |
+| `Sources/DozableWeb` `.groups`, `.group(G)`; `WebSource/app/views/group.js`, `core/group-theme.js`; `vendor/isometric-engine/` | the group's page, `#/g/NAME`, drawn by the pinned isometric engine 0.38.0 (`stack/1`: `groupStackModel` → `renderStackSvg`, a data: image; flat peer-commit vendor at commit aec7c5f, PIN of the npm build, the one lazy literal in `views/group.js`); the sidebar draws each group's members under it (`workspace ls` rows carry `group`) — reads only (`WebWorkspaceReads.forBrowser(GroupDetail…)` hides this Mac's sessions from another computer while `serve.mac_sessions` is off) |
+
+**The rules.**
+- **References, not ownership.** Membership lives only in the group's record; a workspace's group is derived
+  (`GroupStore.groupOf`) — one writer, nothing to drift; `workspace.json` gains no field. Adding or removing a member
+  never starts, stops or writes it (only a `group-joined` / `group-left` line in its log). A group exists with no members.
+- **One namespace.** A group's name is never a workspace's, and `workspace new` / `rename` refuse a group's: the
+  group room is named after the group.
+- **The seat** (derived, recorded in `seats[]` for `show`): the group manager invited to each member's main room AS YOU
+  over the owner's socket (`WorkspaceChat.invite`; taken out with `removeFromRoom`, `/remove @NAME` — never a human),
+  plus roles held by the seat, never written as grants (`GrantFactsReader.seatRoles`): `group-manager` in every
+  member (read the workspace and its journal, read and post in its rooms; starting or ending anything asks; never
+  unfenced, sudo, decide, manage agents or delete) and `manager` too where the member has no manager — and then
+  `feedManagers` names the group manager, so a "manager" notice reaches it. It READS the member's main room because it
+  is in it: the Agents feed is posted there (0.60.10). The group manager is in no workspace, so the one-live-workspace
+  rule never applies to it.
+- **The gate.** `--as G/MANAGER` reaches `PermissionGate` as the group manager (`GrantFactsReader.groupManager`): home
+  nil, its roles from its seats; every `group-*` op is Dozable's own (never an agent's token).
+- **Grants on a group.** `GrantScope.group(G)` (stored `group:G`, in the everywhere file `grants.json`), ranked room >
+  workspace > group > everywhere; `GrantFacts.groups` is the action's workspace's group. An older doz reads `group:G`
+  as no scope it knows, so the grant says nothing there (a release note).
+- **The group manager's isolation** is its agent's (`BotRecord.isolation`), read when named: Fenced unless chosen; a
+  No-fence one is confirmed (`confirmed`, the CLI asks or `--yes`) and said every time, its role "recorded and shown,
+  never enforced". An agent made by `agent new --from` is accepted as it runs: its record, session and Remote Control
+  untouched (its `session` is recorded on the manager).
+- **superadmin.** An agent's own token never gives or takes it (the gate refuses `permissions grant|revoke … superadmin`
+  for any `--as`, naming who may). A No-fence agent on your socket (Claude Code's marker, `Acting.claudeCode` /
+  `.runsAsYou`) is you to Dozable: allowed while `trust.agents_act_as_you` is on, recorded with `by` = the acting words
+  ("a Claude Code agent (session …) for you") in the grant, its log line and Done for you (`ActingFor.trustedRoleRefusal`).
+- **Group services and schedules.** Owner `group:G` (`OwnerWords`). A service runs from the group's own folder
+  (`folder`, else `<projects_dir>/G`) or a member's folder (`GroupPolicy.serviceFolderRefusal`, naming both); a
+  schedule's `--to` is the group manager, typed into its own session on this Mac (its agent's `session`). Both outlive
+  any member; `group rm` refuses while it owns one.
+
+- **Start and stop.** `group-start` runs the group manager as a KEPT session on this Mac in the group's own folder
+  (`groupStart`: the workspace manager's launch with a group START text, `recordKeep`), binds one that already runs,
+  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it.
+- **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
+  `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.
+- **Defaults.** `group-edit` keeps `defaults.yaml` beside the group as bytes; the CLI's `SpaceResolver.groupLayerFrom`
+  reads it as the lowest layer, named "the group G's defaults", and the plan's notes say each key it set
+  (`groupDefaultsNotes`, "not applied in this version" where the daemon said so).
+- **What needs a person** in a member with no manager is addressed to the group manager (`groupWatcher`,
+  `keeperNeedsYou`); member rows count `running` from what runs now (`workspacePlaceRunning`), never the record alone.
+
+**Tests.** `WorkspaceGroupTests` (the peer's G1–G9, G11, G18 in-process: a fake chat, the gate, the grants, the feeds,
+the store's unknown field, rename and delete followed), `WebGroupTests` (the routes are the CLI's reads; another
+computer's view), `ServeExposureTests` (the routes sampled), `make test-cli-group` (GR1–GR11 through the real doz, its
+daemon and chat server), `make dashboard-walk` group 1–8 (`GROUP_ONLY=1` alone).
 
 ## Space files
 

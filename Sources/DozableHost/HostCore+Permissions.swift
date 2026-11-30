@@ -27,15 +27,18 @@ extension HostCore {
         let who = acting(r)
         // 792: admin too — an older everywhere admin IS the trusted role, and no agent gives either role (the 790 plan, 7).
         let trustedWord = (p.words ?? []).contains { $0 == "superadmin" || $0 == "admin" }
+        // 792 (G8): Dozable can't tell an agent that runs as you (No fence, on your socket) from you, so "superadmin by you
+        // only" can't be enforced against one: when Claude Code's marker says it is one, it is allowed while
+        // `trust.agents_act_as_you` is on — and RECORDED as given by that agent for you, never as plainly yours.
         if trustedWord, (r.op == .permissionsGrant || r.op == .permissionsRevoke),
-           let why = ActingFor.personOnlyRefusal(who, what: "make an agent trusted (superadmin) or take it away") {
+           let why = ActingFor.trustedRoleRefusal(who, agentsActAsYou: agentsActAsYou) {
             throw HostError(.notPermitted, why)
         }
         await workspaceGate.lock("workspaces")
         switch r.op {
         case .permissionsGrant:
             defer { workspaceGate.unlock("workspaces") }
-            let out = try permissionsGrant(p)
+            let out = try permissionsGrant(p, by: who.isAgent ? who.words : "you")
             if who.isAgent {
                 for word in p.words ?? [] {
                     let role = RoleTable.isRole(word) ? word : nil
@@ -69,13 +72,14 @@ extension HostCore {
         let facts = grantFacts.facts(who, workspace: w, now: now)
         let rows = GrantPermissions.ids.map { perm in
             GrantAnswerRow(GrantDecision.decide(GrantQuery(name: who.name, home: who.home, bot: who.bot, perm: perm, workspace: w,
-                                                          recordRoles: who.recordRoles), facts),
+                                                          recordRoles: who.recordRoles + grantFacts.seatRoles(who, workspace: w)), facts),
                           enforced: PermissionWords.enforced(perm, actsAsYou: who.actsAsYou))
         }
         var roles = who.recordRoles.filter { $0.workspace == w }.map { "\($0.role) (from the workspace)" }
+        roles += grantFacts.seatRoles(who, workspace: w).map { "\($0.role) (the group manager's seat)" }
         for g in facts.grants where g.role != nil && g.isActive(now) {
             guard let s = g.subjectValue, s == who.subject || (who.home.map { s == .agent($0, who.name) } ?? false),
-                  g.scopeValue?.workspace == nil || g.scopeValue?.workspace == w else { continue }
+                  g.scopeValue?.applies(workspace: w, room: nil, groups: facts.groups) == true || (w == nil && g.scopeValue?.workspace == nil) else { continue }
             roles.append(g.isAdminReadAsSuperadmin
                          ? "superadmin ✎ (everywhere) — given as admin everywhere, which now reads as superadmin (the trusted role); revoke it as either"
                          : "\(g.role!) ✎ (\(g.scopeValue?.display ?? g.scope))")
@@ -182,17 +186,21 @@ extension HostCore {
 
     /// The one scope a grant is written in: `--everywhere`, `--in W` or `--room W/R` — exactly one.
     func grantScope(_ p: PermissionsRequest, required: Bool) throws -> GrantScope? {
-        if p.everywhere == true && (p.workspace != nil || p.room != nil) {
-            throw HostError(.invalid, "one scope: --everywhere, --in W or --room W/R")
+        if [p.everywhere == true, p.workspace != nil || p.room != nil, p.group != nil].filter({ $0 }).count > 1 {
+            throw HostError(.invalid, "one scope: --everywhere, --group G, --in W or --room W/R")
         }
         if p.everywhere == true { return .everywhere }
+        if let g = p.group {
+            guard (try GroupStore(store: store).read(g)) != nil else { throw HostError(.notFound, "\(g) is not a workspace group (doz group ls)") }
+            return .group(g)
+        }
         let (w, room) = try grantRoom(p.room, workspace: p.workspace)
         if let w, let room { return .room(w, room) }
         if let w {
             _ = try workspaceRecord(w)
             return .workspace(w)
         }
-        if required { throw HostError(.invalid, "where? one scope: --in W, --room W/R or --everywhere") }
+        if required { throw HostError(.invalid, "where? one scope: --in W, --room W/R, --group G or --everywhere") }
         return nil
     }
 
@@ -254,7 +262,7 @@ extension HostCore {
         try? workspaces.append(w, l)
     }
 
-    func permissionsGrant(_ p: PermissionsRequest) throws -> PermissionsChanged {
+    func permissionsGrant(_ p: PermissionsRequest, by: String = "you") throws -> PermissionsChanged {
         let scope = try grantScope(p, required: true)!
         let subject = try grantSubject(p.agent, scope: scope)
         let words = p.words ?? []
@@ -269,10 +277,10 @@ extension HostCore {
                 if GrantPermissions.ownerOnly.contains(perm) {
                     throw HostError(.invalid, "chat.decide is never granted: deciders are made in chat, by you only (doz chat set NAME --role decider)")
                 }
-                made.append(Grant(subject: subject, perm: perm, answer: answer, scope: scope, until: p.until, at: now))
+                made.append(Grant(subject: subject, perm: perm, answer: answer, scope: scope, until: p.until, by: by, at: now))
             } else {
                 if let e = RoleTable.grantRefusal(word, scope: scope, subject: subject) { throw e }
-                made.append(Grant(subject: subject, role: word, scope: scope, until: p.until, at: now))
+                made.append(Grant(subject: subject, role: word, scope: scope, until: p.until, by: by, at: now))
             }
         }
         try writeGrants({ list in
@@ -283,10 +291,10 @@ extension HostCore {
         }, scope: scope)
         var lines: [String] = []
         for g in made {
-            logGrant(GrantLogEntry(at: now, action: "granted", subject: g.subject, perm: g.perm, role: g.role, answer: g.answer, scope: g.scope,
+            logGrant(GrantLogEntry(at: now, by: by, action: "granted", subject: g.subject, perm: g.perm, role: g.role, answer: g.answer, scope: g.scope,
                                    until: g.until, id: g.id), workspace: scope.workspace)
             lines.append("granted \(subject.display) \(g.what) " + (scope == .everywhere ? "everywhere" : "in " + scope.display)
-                         + (g.until.map { " until " + BotName.day($0) } ?? ""))
+                         + (g.until.map { " until " + BotName.day($0) } ?? "") + (by == "you" ? "" : " — given by \(by)"))
         }
         return PermissionsChanged(lines: lines, grants: made.map { GrantRow($0, now: now) }, notes: [PermissionWords.footer])
     }

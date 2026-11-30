@@ -195,7 +195,10 @@ public enum ActionClasses {
              // 771: the chat server's relay is the daemon's own path: an agent reaches it only with its chat token.
              .agentRelay,
              // 791n: moving a conversation ends a process of yours and starts one acting as you.
-             .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel:
+             .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel,
+             // 792: a group's record and its manager's seats are yours (a seat is a room membership made as you).
+             .groupNew, .groupList, .groupShow, .groupAdd, .groupRemove, .groupDelete, .groupEdit, .groupStart, .groupStop,
+             .helperPromote, .helperDemote, .groupSplitPlan, .groupSplit:
             return .dozableOwn
         }
     }

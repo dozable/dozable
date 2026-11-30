@@ -3692,3 +3692,23 @@ a.btn.is-disabled { color: var(--ink-3); cursor: not-allowed; }
   .wsc-list li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 }
+
+@layer views {
+/* A workspace group's page (views/group.js): the group drawn as a stack — the group manager on no floor, a floor per
+   member, the group's services and schedules below — then its members, room, services and schedules. */
+.grp-manager { margin: 0 0 var(--sp-3); }
+.grp-manager.is-acts-as-you b { color: var(--warn); }
+.grp-stack { margin: 0 0 var(--sp-4); display: grid; gap: var(--sp-1); max-width: 720px; }
+.grp-roof { padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--accent); border-radius: var(--r-md); background: var(--surface-2); font-weight: var(--fw-strong); }
+.grp-floors { display: grid; gap: var(--sp-1); }
+.grp-floor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); text-decoration: none; }
+.grp-floor.is-reports { border-style: dashed; }
+.grp-floor.is-empty { color: var(--ink-2); }
+.grp-floor-name { font-weight: var(--fw-strong); }
+.grp-floor-desk { font-size: var(--fs-sm); color: var(--ink-2); }
+.grp-base { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); }
+.grp-problem { color: var(--warn); font-size: var(--fs-sm); }
+.grp-drawing { display: block; width: 100%; max-width: 640px; height: auto; }
+.grp-words { margin-top: var(--sp-2); }
+.nav-ws-gline { display: flex; align-items: center; gap: var(--sp-1); }
+}

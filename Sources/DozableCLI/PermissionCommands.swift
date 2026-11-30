@@ -181,9 +181,10 @@ struct ScopeOptions: ParsableArguments {
     @Option(name: .customLong("in"), help: "In this workspace.") var workspace: String?
     @Option(name: .long, help: "In one room of a workspace: W/R (or R with --in W).") var room: String?
     @Flag(name: .long, help: "Everywhere.") var everywhere = false
+    @Option(name: .long, help: "In every member of this workspace group (a grant in a workspace or a room overrides it).") var group: String?
 
     func into(_ p: inout PermissionsRequest) {
-        p.workspace = workspace; p.room = room; p.everywhere = everywhere ? true : nil
+        p.workspace = workspace; p.room = room; p.everywhere = everywhere ? true : nil; p.group = group
     }
 }
 
@@ -263,8 +264,8 @@ struct PermissionsWhy: AsyncParsableCommand {
 struct PermissionsGrant: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "grant", abstract: "Give an agent a role, or one permission's answer, in exactly one scope.",
         discussion: """
-        Exactly one of --in W, --room W/R and --everywhere. A grant in a room beats one in its workspace, which beats one \
-        everywhere; a never from you wins over everything; a ceiling caps it. The owner role is never granted; admin only \
+        Exactly one of --in W, --room W/R, --group G and --everywhere. A grant in a room beats one in its workspace, which \
+        beats one in its workspace group, which beats one everywhere; a never from you wins over everything; a ceiling caps it. The owner role is never granted; admin only \
         --everywhere; deciders are made in chat, by you only. A grant is for an agent, never for a place: a \
         workspace's place (a space file's x-dozable.places) is refused, exit 2 — grant the agents in it. Example: doz \
         permissions grant mira keychain.use=never --in myapp-tests

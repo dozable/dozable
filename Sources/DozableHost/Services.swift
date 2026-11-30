@@ -108,6 +108,8 @@ public struct ServiceSpec: Codable, Equatable, Sendable {
     public var name: String
     /// A workspace (`--in W`); nil: this Mac's (`--mac`).
     public var workspace: String?
+    /// 792: a workspace group (`--group G`): the service is the group's, stored with the owner `group:G`. Additive.
+    public var group: String?
     public var command: [String]?
     public var folder: String?
     public var port: Int?
@@ -204,7 +206,7 @@ public enum ServicePolicy {
     public static func portRefusal(_ port: Int, name: String, services: [ServiceRecord], holder: String?) -> String? {
         guard (1...65535).contains(port) else { return "--port \(port): 1–65535" }
         if let other = services.first(where: { $0.port == port && $0.name != name }) {
-            return "port \(port) is the service \(other.name)'s (\(other.owner == "mac" ? "this Mac's" : "workspace \(other.owner)")) — one port, one service"
+            return "port \(port) is the service \(other.name)'s (\(OwnerWords.of(other.owner))) — one port, one service"
         }
         if let h = holder {
             return "port \(port) is taken on this Mac by \(h) — pick another, or, if it runs under its own launchd job, add it as managed elsewhere (--launchd LABEL)"
@@ -275,7 +277,7 @@ public enum ServicePolicy {
         if let p = r.port { t += "  port \(p)" } else { t += "  no port" }
         if let h = r.healthState { t += "  health \(h)" }
         t += "  \(r.isolation == "unfenced" ? "No fence" : "Fenced")"
-        t += "  owner \(r.owner == "mac" ? "this Mac" : r.owner)"
+        t += "  owner \(OwnerWords.short(r.owner))"
         if let l = r.launchd { t += "  (managed elsewhere: launchd \(l))" }
         if let tn = r.tailnet { t += "  tailnet \(tn)" }
         return t
@@ -447,5 +449,25 @@ public enum HealthProbe {
         while p.isRunning && Date() < deadline { usleep(50_000) }
         if p.isRunning { p.terminate(); return false }
         return p.terminationStatus == 0
+    }
+}
+
+/// 792: who owns a service or a schedule, as a person reads it: `mac` (this Mac's), a workspace's name, or `group:G` (a
+/// workspace group's — it outlives any member).
+public enum OwnerWords {
+    public static let groupPrefix = "group:"
+    /// The group an owner names (nil: not a group's).
+    public static func group(_ owner: String) -> String? { owner.hasPrefix(groupPrefix) ? String(owner.dropFirst(groupPrefix.count)) : nil }
+    /// "this Mac's", "workspace W", "the group G's".
+    public static func of(_ owner: String) -> String {
+        if owner == "mac" { return "this Mac's" }
+        if let g = group(owner) { return "the group \(g)'s" }
+        return "workspace \(owner)"
+    }
+    /// "this Mac", "W", "the group G".
+    public static func short(_ owner: String) -> String {
+        if owner == "mac" { return "this Mac" }
+        if let g = group(owner) { return "the group \(g)" }
+        return owner
     }
 }

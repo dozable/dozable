@@ -1004,7 +1004,8 @@ extension HostCore {
         await workspaceGate.lock("workspaces")
         defer { workspaceGate.unlock("workspaces") }
         try workspaces.remove(n)
-        Task { await self.pushClosedSet() }
+        if let g = groups.groupOf(n) { notes.append("it is no longer a member of the group \(g)") }
+        Task { await self.pushClosedSet(); await self.groupMemberFollows(n, to: nil) }
         let released = rec.agents.filter { !$0.isManager && !$0.isWorker && $0.place.key != nil }.map { $0.place.display }
         HostLog.line("workspaces: \(n) deleted (\(rec.agents.count) agent\(rec.agents.count == 1 ? "" : "s"), \(released.count) released loose, \(removed.count) sandbox\(removed.count == 1 ? "" : "es") removed, \(binned.count) folder\(binned.count == 1 ? "" : "s") to the Bin)")
         if !released.isEmpty { notes.append("loose again: \(released.joined(separator: ", "))") }

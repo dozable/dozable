@@ -40,6 +40,12 @@ public enum PermissionGate {
             let d = GrantDecision.dozableOwn(name: name, op: r.op.rawValue, workspace: home)
             return .refused(HostError(.notPermitted, "only the owner gives a role in chat (\(perm)): never \(name) in \(home)"), d)
         }
+        // Making an agent trusted (superadmin) or untrusted is a person's alone: an agent's token never does it, whatever
+        // it holds — and the refusal says who may.
+        if r.op == .permissionsGrant || r.op == .permissionsRevoke, (r.permissionsRequest?.words ?? []).contains("superadmin") {
+            let d = GrantDecision.dozableOwn(name: name, op: r.op.rawValue, workspace: home)
+            return .refused(HostError(.notPermitted, "only you (or an agent that runs as you, recorded as such) may make an agent trusted (superadmin) or take it away — never \(name), an agent with a token of its own"), d)
+        }
         let facts = reader()
         let op = r.op.rawValue
         let workspaces = WorkspaceStore(store: facts.store)
@@ -47,6 +53,9 @@ public enum PermissionGate {
         let who: GrantWho
         if let rec, let a = rec.agents.first(where: { ($0.name == name || $0.bot == name) && $0.endedAt == nil }) {
             who = GrantFactsReader.who(a, in: rec)
+        } else if rec == nil, let gm = facts.groupManager(name, of: home) {
+            // A group's manager (`--as G/NAME`): it sits in no workspace; its roles come from its seats.
+            who = gm
         } else {
             let isBot = BotStore(store: facts.store).readOrEmpty().bot(name).map { !$0.retired } ?? false
             who = GrantWho(name: name, home: home, bot: isBot ? name : nil)
@@ -67,6 +76,12 @@ public enum PermissionGate {
         case .dozableOwn:
             let d = GrantDecision.dozableOwn(name: name, op: op, workspace: home)
             record(op, d, "refused: Dozable's own")
+            // A lifecycle change's plan is the first step of `doz workspace stop|sleep|…`: say who may make that change.
+            if r.op == .workspaceLifecyclePlan, let w = r.workspaceRequest?.name, let verb = r.workspaceRequest?.verb,
+               let perm = lifecyclePermission[verb] {
+                return .refused(HostError(.notPermitted, "\(name) may not \(verb) \(w): a workspace's lifecycle is changed by you, a superadmin "
+                    + "(a trusted agent), or an agent holding \(w)'s lifecycle grant — doz permissions grant \(name) \(perm)=allow --in \(w)"), d)
+            }
             return .refused(HostError(.notPermitted, "\(op) is Dozable's own: never for an agent (\(name) in \(home))"), d)
         case .needs(let perms, let target):
             let w: String?
@@ -80,6 +95,10 @@ public enum PermissionGate {
         }
     }
 
+    /// The permission each lifecycle verb's change needs (as `ActionClasses` classifies the change itself).
+    static let lifecyclePermission: [String: String] = ["stop": "agent.stop", "sleep": "workspace.sleep", "wake": "workspace.sleep",
+        "finish": "run.finish", "reopen": "run.open", "archive": "workspace.archive", "restore": "workspace.archive", "delete": "workspace.delete"]
+
     /// The strictest answer of `perms` for `who` in workspace `w`: allow passes; ask and never are refused, naming the
     /// permission and what decided.
     static func decide(_ perms: [String], workspace w: String?, name: String, home: String, who: GrantWho, facts: GrantFactsReader, now: Date,
@@ -91,16 +110,18 @@ public enum PermissionGate {
             }
             let (perm, d) = worst!
             let see = "See: doz why \(name) \(perm) --in \(w ?? home)"
+            // Who may, and how: you, a trusted agent, or an agent you grant it to.
+            let whoMay = " Who may: you, a superadmin (a trusted agent), or an agent granted it — doz permissions grant \(name) \(perm)=allow --in \(w ?? home)"
             switch d.answer {
             case .allow:
                 record(perm, d, nil)
                 return .pass
             case .ask:
                 record(perm, d, "refused: Asks come later")
-                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) would ask; Asks come later. \(see)"), d)
+                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) would ask; Asks come later. \(see).\(whoMay)"), d)
             case .never:
                 record(perm, d, "refused: " + d.winner)
-                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) is never: \(d.winner). \(see)"), d)
+                return .refused(HostError(.notPermitted, "\(perm) for \(name) in \(home) is never: \(d.winner). \(see).\(whoMay)"), d)
             }
     }
 
@@ -118,6 +139,8 @@ public enum PermissionGate {
         let who: GrantWho
         if let rec, let a = rec.agents.first(where: { ($0.name == name || $0.bot == name) && $0.endedAt == nil }) {
             who = GrantFactsReader.who(a, in: rec)
+        } else if rec == nil, let gm = facts.groupManager(name, of: home) {
+            who = gm
         } else {
             let isBot = BotStore(store: store).readOrEmpty().bot(name).map { !$0.retired } ?? false
             who = GrantWho(name: name, home: home, bot: isBot ? name : nil)

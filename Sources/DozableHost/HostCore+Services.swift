@@ -17,6 +17,7 @@ extension HostCore {
         var rows: [ServiceRow] = []
         for s in file.services.values.sorted(by: { $0.name < $1.name }) {
             if let w = r.service?.workspace, s.owner != w { continue }
+            if let g = r.service?.group, s.owner != OwnerWords.groupPrefix + g { continue }
             if let n = r.service?.name, !n.isEmpty, s.name != n { continue }
             rows.append(await serviceRow(s))
         }
@@ -98,6 +99,15 @@ extension HostCore {
             if real == b || real.hasPrefix(b + "/") { return "--folder \(DisplayPath.tilde(folder)): a service never runs from \(DisplayPath.tilde(bad))" }
         }
         guard owner != "mac" else { return nil }
+        if let gname = OwnerWords.group(owner) {
+            // 792: a group's service runs from the group's own folder or a member's folder (each with what is under it).
+            let g = try groupRecord(gname)
+            let members = g.memberNames.map { w -> (String, [String]) in
+                let rec = try? workspaces.read(w)
+                return (w, (rec?.folders.map { WorkspaceStore.resolved($0.path) } ?? []) + [WorkspaceStore.resolved(Workspace.defaultPath(name: w))])
+            }
+            return GroupPolicy.serviceFolderRefusal(real, group: gname, groupFolder: WorkspaceStore.resolved(groupFolder(g)), members: members)
+        }
         let rec = try workspaceRecord(owner)
         let roots = rec.folders.map { WorkspaceStore.resolved($0.path) } + [WorkspaceStore.resolved(Workspace.defaultPath(name: owner))]
         if roots.contains(where: { real == $0 || real.hasPrefix($0 + "/") }) { return nil }
@@ -108,12 +118,14 @@ extension HostCore {
 
     func serviceAdd(_ q: ServiceSpec) async throws -> ServiceDone {
         if let why = ServicePolicy.nameRefusal(q.name) { throw HostError(.invalid, why) }
-        let owner = q.workspace ?? "mac"
+        if q.group != nil && q.workspace != nil { throw HostError(.usage, "--in W or --group G, not both") }
+        if let g = q.group { _ = try groupRecord(g) }
+        let owner = q.group.map { OwnerWords.groupPrefix + $0 } ?? q.workspace ?? "mac"
         await workspaceGate.lock("services")
         var file = ServiceStore.read(store)
         if let have = file.services[q.name] {
             workspaceGate.unlock("services")
-            throw HostError(.exists, "there is a service \(q.name) already (\(have.owner == "mac" ? "this Mac's" : "workspace \(have.owner)")) — \(CommandName.current) service rm \(q.name) first")
+            throw HostError(.exists, "there is a service \(q.name) already (\(OwnerWords.of(have.owner))) — \(CommandName.current) service rm \(q.name) first")
         }
         var s: ServiceRecord
         do {
@@ -129,7 +141,7 @@ extension HostCore {
                     if let why = ServicePolicy.portRefusal(p, name: q.name, services: Array(file.services.values), holder: nil) { throw HostError(.exists, why) }
                     s.port = p
                 }
-                if owner != "mac" { _ = try workspaceRecord(owner) }
+                if owner != "mac", OwnerWords.group(owner) == nil { _ = try workspaceRecord(owner) }
             } else {
                 guard let cmd = q.command, !cmd.isEmpty, !cmd[0].isEmpty else {
                     throw HostError(.invalid, "what does \(q.name) run? \(CommandName.current) service add \(q.name) --folder DIR -- COMMAND …")
@@ -193,8 +205,9 @@ extension HostCore {
             workspaceGate.unlock("services")
             throw error
         }
-        note(MacPlace.name, "service \(s.name) added (\(owner == "mac" ? "this Mac's" : "workspace \(owner)")\(s.managedElsewhere ? ", managed elsewhere by launchd" : ""))")
-        if owner != "mac" { try? workspaces.append(owner, WorkspaceLogEntry(by: "doz", action: "service-added", reason: s.name)) }
+        note(MacPlace.name, "service \(s.name) added (\(OwnerWords.of(owner))\(s.managedElsewhere ? ", managed elsewhere by launchd" : ""))")
+        if let g = OwnerWords.group(owner) { try? groups.append(g, GroupLogEntry(by: "doz", action: "service-added", reason: s.name)) }
+        else if owner != "mac" { try? workspaces.append(owner, WorkspaceLogEntry(by: "doz", action: "service-added", reason: s.name)) }
         defer { workspaceGate.unlock("services") }
         if s.managedElsewhere || q.start == false { return ServiceDone(service: await serviceRow(s)) }
         // 792 (SV-F1): a service whose first start fails is not added — nothing is left behind (its record, its session).

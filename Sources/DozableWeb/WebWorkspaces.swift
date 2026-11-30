@@ -28,6 +28,14 @@ public enum WebWorkspaceReads {
             return workspaceRequest(.workspaceList, w)
         case .bots, .botsRetired, .bot:
             return WebBotReads.request(for: route)
+        case .groups:
+            var r = HostRequest(.groupList)
+            r.group = GroupRequest()
+            return r
+        case .group(let g):
+            var r = HostRequest(.groupShow)
+            r.group = GroupRequest(name: g)
+            return r
         default:
             return nil
         }
@@ -57,6 +65,18 @@ public enum WebWorkspaceReads {
     }
 
     // MARK: what another computer sees
+
+    /// 792: a group for a browser that may not see the sessions on this Mac: the group manager's session and each group
+    /// service's session are not said, nor a member's problems (they name its agents' sessions' states).
+    public static func forBrowser(_ d: GroupDetail, macAllowed: Bool) -> GroupDetail {
+        guard !macAllowed else { return d }
+        var out = d
+        out.manager?.session = nil
+        out.manager?.running = nil
+        for i in out.members.indices { out.members[i].problems = [] }
+        for i in out.services.indices { out.services[i].session = ""; out.services[i].pid = nil; out.services[i].keep = nil }
+        return out
+    }
 
     /// A listing for a browser that may not see the sessions on this Mac (`macAllowed` false: another computer while
     /// `serve.mac_sessions` is off): the loose sessions on this Mac are left out and counted, and who is working is not said

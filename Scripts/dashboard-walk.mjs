@@ -152,6 +152,7 @@
 // SHOTS=DIR (optional, under /tmp) keeps pictures of a workspace's page (light, dark, 390 px) for a person to look at;
 // CHAT_WINDOW_ONLY=1 walks the chat rows alone (chat on, the asks, the chat window's rows, then the chat pictures); with
 // ASKS_ONLY=1 as well, the asks' rows alone. CHAT_PERF_ONLY=1 measures "chat perf" alone (an A/B of two builds: DOZ=…).
+// GROUP_ONLY=1 walks the workspace group's page alone (group 1–9).
 // SPACE_ONLY=1 walks the space editor's rows alone (chat on, then those rows: a quicker loop while working on them).
 // Run from the repository's root (make does).
 import { spawn, spawnSync } from 'node:child_process';
@@ -510,6 +511,57 @@ async function walkMacs() {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   spawnSync(DOZ, ['ui', 'stop', '--store', STORE_B], { env: ENV_B, timeout: 60_000 });
   uiB = false;
+}
+
+// ── a workspace group's page (792): #/g/studio — the stack (the group manager on no floor, a floor per member, the
+// group's services and schedules below), one row per member (who watches it), the group room, its services and schedules;
+// read only: no group action exists in a browser. GROUP_ONLY=1 walks these rows alone (chat on first).
+async function walkGroup() {
+  const dir = (n) => { const p = S + '/group-' + n; mkdirSync(p, { recursive: true }); return realpath(p); };
+  for (const b of ['gm', 'isodiag']) doz(['agent', 'new', b, '--agent', 'claude-code', '--isolation', 'fenced', '--deliver', 'poll']);
+  doz(['workspace', 'new', 'gengine', '--brief', 'The engine.', '--folder', dir('gengine'), '--manager', 'isodiag']);
+  doz(['workspace', 'new', 'gtown', '--brief', 'The town.', '--folder', dir('gtown')]);
+  const made = doz(['group', 'new', 'studio', '--manager', 'gm', 'gengine', 'gtown']);
+  check(made.status === 0, 'group 1 doz group new studio --manager gm gengine gtown');
+  doz(['service', 'add', 'gweb', '--group', 'studio', '--folder', dir('gtown'), '--no-start', '--', '/bin/sleep', '600']);
+  doz(['schedule', 'add', 'gtick', '--group', 'studio', '--to', 'gm', '--every', '3m', '--prompt', 'status?']);
+  await goHash('#/g/studio');
+  check(await waitFor(`state.view === 'group' && !!document.querySelector('[data-grp-page="studio"]')`, 15000), 'group 2 #/g/studio opens the group\'s page');
+  const mgr = await evaluate(text('[data-grp-manager="gm"]'));
+  check(/gm · Fenced · no superadmin/.test(mgr) && !/unfenced|bot/i.test(await evaluate(text('[data-grp-page="studio"]'))),
+    'group 2 …the group manager in words: "gm · Fenced · no superadmin", no "unfenced" or "bot" on the page (' + mgr + ')');
+  const floors = await evaluate(`[...document.querySelectorAll('[data-grp-stack] [data-grp-floor]')].map((f) => f.dataset.grpFloor)`);
+  check(JSON.stringify(floors) === '["gengine","gtown"]' && await evaluate(`/gm/.test(document.querySelector('[data-grp-roof]')?.textContent || '')`),
+    'group 3 the drawing: a floor per member, gm on no floor (' + JSON.stringify(floors) + ')');
+  check(await evaluate(`/reports to gm/.test(document.querySelector('[data-grp-floor="gtown"]')?.textContent || '')`), 'group 3 …gtown\'s desk is empty and reports to gm');
+  check(await waitFor(`document.querySelector('[data-grp-stack]')?.dataset.grpDrawn === '1' && (document.querySelector('[data-grp-drawing]')?.src || '').startsWith('data:image/svg+xml')`, 15000)
+    && await evaluate(`/gengine/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src)) && /gm/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src))`),
+    'group 3 …drawn by the pinned isometric engine (its floors and gm in the picture)');
+  // The owner's ruling: the sphere with eyes is the Grok bot's alone — gm and isodiag (Claude Code) are never drawn as it.
+  const avatars = await evaluate(`document.querySelector('[data-grp-stack]')?.dataset.grpAvatars || ''`);
+  check(/gm-gm=session/.test(avatars) && /mgr-gengine=session/.test(avatars) && !/=orb/.test(avatars)
+    && !/orb" data-id="(gm-|mgr-)/.test(await evaluate(`decodeURIComponent(document.querySelector('[data-grp-drawing]').src)`)),
+    'group 3 …a Claude agent is never drawn as the sphere (' + avatars + ')');
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
+    'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');
+  check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
+    'group 3 …the group\'s service and schedule below the floors');
+  check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');
+  const watchers = await evaluate(`[...document.querySelectorAll('[data-grp-member]')].map((r) => r.dataset.grpMember + '=' + r.querySelector('[data-grp-watcher]').dataset.grpWatcher)`);
+  check(JSON.stringify(watchers) === '["gengine=isodiag","gtown=gm"]', 'group 4 one row per member, who watches it (' + JSON.stringify(watchers) + ')');
+  check(await evaluate(`document.querySelector('[data-grp-room="studio"]')?.getAttribute('href') === '#/chat/studio'`), 'group 5 the group room links to #/chat/studio');
+  check(await evaluate(`!!document.querySelector('[data-grp-service-row="gweb"]') && !!document.querySelector('[data-grp-schedule-row="gtick"]')`), 'group 6 its services and schedules listed');
+  await send('Page.reload');
+  await waitFor(`typeof state === 'object' && !!state.csrf`, 30000);
+  check(await waitFor(`!!document.querySelector('[data-nav-group="studio"] [data-nav-ws="gengine"]') && !!document.querySelector('[data-nav-group="studio"] [data-nav-ws="gtown"]')`, 15000)
+    && await evaluate(`document.querySelector('[data-nav-group-link="studio"]')?.getAttribute('href') === '#/g/studio'`),
+    'group 9 the sidebar draws gengine and gtown under studio, which links to its page');
+  const post = await evaluate(`(async () => (await fetch('/api/v1/groups/studio', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Doz-CSRF': state.csrf }, body: '{}' })).status)()`);
+  check(post === 404, 'group 7 no group action in a browser: POST /api/v1/groups/studio is no route (' + post + ')');
+  await goHash('#/g/nosuch');
+  check(await waitFor(`/could not be read/.test(document.getElementById('view')?.textContent || '')`, 10000), 'group 8 an unknown group says it could not be read');
+  doz(['service', 'rm', 'gweb']);
+  doz(['schedule', 'rm', 'gtick']);
 }
 
 // ── a workspace's page, chat on ──────────────────────────────────────────────────────────────────────────────────────
@@ -3863,6 +3915,19 @@ try {
     console.log(`dashboard-walk (WIZARD_ONLY): ${passed} passed, ${failures.length} failed` + (failed ? '\n  ' + failures.join('\n  ') : ''));
     throw Object.assign(new Error('wizard only'), { spaceOnly: true });
   }
+  if (process.env.GROUP_ONLY === '1') {
+    // 792: only the workspace group's page: chat on at OS-chosen ports, then its rows.
+    const [p1, p2] = [await freePort(), await freePort()];
+    chatPagePort = p1;
+    doz(['config', 'set', 'chat.page_port', String(p1)]);
+    doz(['config', 'set', 'chat.line_port', String(p2)]);
+    check(doz(['chat', 'on', '--name', 'ada']).status === 0, 'chat on (GROUP_ONLY)');
+    await walkGroup();
+    check(pageErrors.length === 0, 'no page error' + (pageErrors.length ? ': ' + pageErrors.slice(0, 3).join(' | ') : ''));
+    failed = failures.length > 0;
+    console.log(`dashboard-walk (GROUP_ONLY): ${passed} passed, ${failures.length} failed` + (failed ? '\n  ' + failures.join('\n  ') : ''));
+    throw Object.assign(new Error('group only'), { spaceOnly: true });
+  }
   if (process.env.SPACE_ONLY === '1') {
     // Only the space editor's rows (a quicker loop while working on them): chat on at OS-chosen ports, then the rows.
     const [p1, p2] = [await freePort(), await freePort()];
@@ -3934,6 +3999,8 @@ try {
   // space/3.1 in the vendored editor (after every count above), then a file with Dozable's places and feeds.
   await walkSpace31();
   await walkPlaces();
+  // 792: a workspace group's page (its own workspaces and agents, after every count above).
+  await walkGroup();
   // 782: a template made from the wizard — last (it adds a space workspace and a running agent).
   await walkTemplateCreate();
 

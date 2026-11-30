@@ -317,7 +317,9 @@ final class WebTerminalUnitTests: XCTestCase {
         // 593: the icon sprite is vendored too, but GENERATED from its pinned files (WebTerminalHTTPTests checks it); 742: the
         // space editor is pinned by its own PIN (WebModulesTests.testTheSpaceEditorShipsAsATreeAtItsPin).
         let vendored = assets.assets.values.filter { $0.publicPath.hasPrefix("/assets/vendor-") && !$0.publicPath.hasPrefix("/assets/vendor-lucide-icons-")
-            && !$0.publicPath.hasPrefix("/assets/vendor-space-editor-") }
+            && !$0.publicPath.hasPrefix("/assets/vendor-space-editor-")
+            // 792: the isometric engine likewise (WebModulesTests.testTheIsometricEngineShipsFlatAtItsPinAndLoadsOnlyFromTheGroupPage).
+            && !$0.publicPath.hasPrefix("/assets/vendor-isometric-engine-") }
         XCTAssertEqual(Set(vendored.map(\.mimeType)), ["application/javascript; charset=utf-8", "application/wasm"])
         for a in vendored {
             XCTAssertTrue(files.contains { ($0["sha256"] as? String) == a.sha256 }, "\(a.publicPath) is a pinned file")

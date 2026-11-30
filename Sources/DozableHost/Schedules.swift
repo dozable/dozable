@@ -101,6 +101,9 @@ public struct ScheduleSpec: Codable, Equatable, Sendable {
     public var name: String
     /// A workspace (`--in W`); nil: this Mac's (`--mac`).
     public var workspace: String?
+    /// 792: a workspace group (`--group G`): the schedule is the group's (owner `group:G`) and `to` is its group manager,
+    /// who belongs to none of its workspaces. Additive.
+    public var group: String?
     public var to: String?
     public var every: Int?
     public var at: String?
@@ -409,7 +412,7 @@ public enum SchedulePolicy {
         var t = "\(r.name)  to \(r.to)  \(r.when)"
         if let q = r.quiet { t += ", quiet \(q.replacingOccurrences(of: "-", with: "–"))" }
         t += "  \(r.zone)\(r.zoneIsMac ? " (this Mac's)" : "")"
-        t += "  owner \(r.owner == "mac" ? "this Mac" : r.owner)"
+        t += "  owner \(OwnerWords.short(r.owner))"
         switch r.state {
         case "paused": t += "  paused"
         case "waiting": t += "  waiting for the agent to go idle"

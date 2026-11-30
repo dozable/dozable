@@ -933,6 +933,10 @@ public actor HostCore {
             return try JSONValue(encoding: try needsYouDismiss(r))
         case .agentStatus:
             return try JSONValue(encoding: try await agentStatus(r.statusQuery ?? AgentStatusQuery()))
+        case .groupNew, .groupList, .groupShow, .groupAdd, .groupRemove, .groupDelete, .groupEdit, .groupStart, .groupStop:
+            return try await performGroup(r)
+        case .helperPromote, .helperDemote, .groupSplitPlan, .groupSplit:
+            return try await performSplit(r)
         case .serviceList:
             return try JSONValue(encoding: await serviceList(r))
         case .serviceAdd, .serviceStart, .serviceStop, .servicePause, .serviceRemove:

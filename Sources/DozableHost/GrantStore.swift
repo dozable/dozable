@@ -145,15 +145,37 @@ public struct GrantFactsReader: Sendable {
         let rec = w.flatMap { try? workspaces.read($0) }
         let bot = who.bot.flatMap { bots.readOrEmpty().bot($0) }
         let directory = try? ChatDirectory.load(ChatPaths(store: store))
+        let groups = w.flatMap { GroupStore(store: store).groupOf($0) }.map { [$0] } ?? []
         return GrantFacts(grants: file.grants + (rec?.permissions?.grants ?? []), macCeiling: GrantCeiling.caps(file.ceiling),
                           botCeiling: GrantCeiling.caps(bot?.ceilingAnswers), botIsolationCeiling: bot?.isolation.ceiling,
                           workspaceCeiling: GrantCeiling.caps(rec?.permissions?.ceiling), now: now, owner: directory?.human,
-                          manager: rec?.manager?.name, deciders: directory?.participants.filter(\.isDecider).map(\.name) ?? [])
+                          manager: rec?.manager?.name, deciders: directory?.participants.filter(\.isDecider).map(\.name) ?? [],
+                          groups: groups)
+    }
+
+    /// The roles a group manager's SEAT gives `who` in workspace `w` (empty: none): `group-manager` in every member of a group
+    /// it manages, and `manager` too in a member with no manager of its own (it reports to the group manager). Derived from
+    /// the group's record and the member's — never written as a grant.
+    public func seatRoles(_ who: GrantWho, workspace w: String?) -> [HeldRole] {
+        guard let w, let g = GroupStore(store: store).records().first(where: { $0.has(w) }), let m = g.manager,
+              m.bot == (who.bot ?? who.name) else { return [] }
+        var out = [HeldRole(role: "group-manager", workspace: w)]
+        let rec = try? workspaces.read(w)
+        if rec?.manager == nil { out.append(HeldRole(role: "manager", workspace: w)) }
+        return out
+    }
+
+    /// The group manager `name` of group `g` as a `GrantWho` (nil: `g` is no group, or `name` is not its manager): it sits
+    /// in no workspace — its roles come from its seats.
+    public func groupManager(_ name: String, of g: String) -> GrantWho? {
+        guard let rec = try? GroupStore(store: store).read(g), let m = rec.manager, m.bot == name else { return nil }
+        return GrantWho(name: name, home: nil, bot: name, actsAsYou: m.actsAsYou)
     }
 
     /// The decision for `who` and `perm` in `w` (and room `room`).
     public func decide(_ who: GrantWho, perm: String, workspace w: String?, room: String? = nil, now: Date = Date()) -> GrantDecision {
-        let q = GrantQuery(name: who.name, home: who.home, bot: who.bot, perm: perm, workspace: w, room: room, recordRoles: who.recordRoles)
+        let q = GrantQuery(name: who.name, home: who.home, bot: who.bot, perm: perm, workspace: w, room: room,
+                           recordRoles: who.recordRoles + seatRoles(who, workspace: w))
         return GrantDecision.decide(q, facts(who, workspace: w, now: now))
     }
 }

@@ -12,7 +12,7 @@
 // metrics> · the modals #/new (New sandbox), #/new-workspace[?bot=NAME|?template=ID] (New workspace: its manager chosen, or a template's screen), #/onboarding,
 // #/try[/AGENT] · #/guide/isolation[/vm|fenced|unfenced|elsewhere] (where an agent runs: the four choices, one highlighted) ·
 // #/w/NAME/agents/new (Add a worker — a page of its own, this Mac's own browser's) · #/w/NAME/space (its space editor, the whole
-// window) and #/w/NAME/space/watch (the same drawing to watch: canvas and Live, read-only).
+// window) and #/w/NAME/space/watch (the same drawing to watch: canvas and Live, read-only) · #/g/NAME (a workspace group's page).
 
 /// The words after #/mac/ that name a page of This Mac (a session on this Mac named like one loses its old deep link).
 export const MAC_RESERVED = ['here', 'sessions', 'sandboxes', 'loose', 'templates', 'images', 'accounts', 'resources', 'devices', 'logs',
@@ -93,6 +93,7 @@ export function parse(hash) {
   if (hash === '#/home') return r('home');
   if (hash === '#/agents') return r('bots');
   if (hash === '#/workspaces') return r('workspaces');
+  if ((m = new RegExp('^#/g/(' + WORKSPACE + ')$').exec(hash))) return r('group', { param: m[1] });
   if (hash === '#/agents/~new') return r('bot', { param: '~new' });
   if ((m = new RegExp('^#/agents/(' + BOT + ')(?:/(' + BOT_TABS.join('|') + '))?$').exec(hash))) return r('bot', { param: m[1], tab: m[2] });
   if (hash === '#/mac') return r('thismac');
@@ -134,6 +135,8 @@ export function workspaceHash(name, label) { return label ? roomHash(name, label
 export function botHash(name, tab) { return '#/agents/' + name + (tab ? '/' + tab : ''); }
 /// The isolation guide, at one choice (`id`: vm, fenced, unfenced, elsewhere; none: the top).
 export function guideHash(id) { return '#/guide/isolation' + (id ? '/' + id : ''); }
+/// A workspace group's page.
+export function groupHash(name) { return '#/g/' + name; }
 /// A workspace's Add a worker page.
 export function addWorkerHash(name) { return '#/w/' + name + '/agents/new'; }
 /// A space workspace's editor, and the same drawing to watch.

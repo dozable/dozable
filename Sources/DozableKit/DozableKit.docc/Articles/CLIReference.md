@@ -974,7 +974,7 @@ themselves) — is the most an agent may ever get.
 
 ```bash
 doz permissions show [W] [--agent A | --bot B | --mac] [--roles] [--json]   # each permission's answer, its source (role, ✎ grant, ▲ ceiling, default) and ENFORCED
-doz permissions grant SUBJECT ROLE | PERM=allow|ask|never … (--in W | --room W/R | --everywhere) [--until DATE] [--request-id ID]
+doz permissions grant SUBJECT ROLE | PERM=allow|ask|never … (--in W | --room W/R | --group G | --everywhere) [--until DATE] [--request-id ID]
 doz permissions revoke SUBJECT ROLE|PERM … [--in W | --room W/R | --everywhere]
 doz permissions ceiling (--mac | --in W | --bot B) [PERM=ask|never …] [--clear PERM]   # no PERM: the ceiling as it is
 doz why AGENT PERM [--in W] [--room R] [--json]   # the five steps, and what decided (also: doz permissions why)
@@ -985,7 +985,7 @@ doz agent ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions
 
 SUBJECT is an agent of the workspace or one you keep by its name, `bot:NAME`, `agent:W/NAME`, or `role:ROLE` (every agent with
 that role in the scope). How an answer is found: (1) any never wins — a ceiling's, or your explicit never in any scope that
-applies; (2) a permission grant, the most specific scope first (room > workspace > everywhere; within one, the agent > the
+applies; (2) a permission grant, the most specific scope first (room > workspace > workspace group > everywhere; within one, the agent > the
 agent you keep it is > a role); (3) the roles in the most specific scope that has any, combined to the more permissive answer; (4) nothing
 says anything: ask (`sudo` and `isolation.unfenced` fail closed: never; an unknown permission: ask); (5) the strictest
 ceiling caps it (an ask ceiling turns allow into ask). A grant `--until` a date ends then and stays listed "ended DATE".
@@ -1002,7 +1002,7 @@ description" for every other (or "promise — acts as you" for an unfenced agent
 the daemon unavailable · 64 usage. The daemon checks an agent's request at its door; the hidden `--as W/AGENT` makes a
 command's requests as that agent would (a preview and test path on your own socket — it only narrows): one its permissions
 do not allow is refused with exit 9, not permitted ("worker.start for mira in demo would ask; Asks come later" — Asks come
-later; or "… is never: " and what decided).
+later; or "… is never: " and what decided), then who may — you, a superadmin, or an agent granted it, with the grant command.
 
 ### Workspaces
 
@@ -1069,15 +1069,59 @@ doz workspace doc W --write FILE [--force]      # the document written as a spac
 doz space plan|up|down|config …                 # the same: doz space is the space-file commands under a shorter name
 ```
 
+### Workspace groups
+
+Several workspaces run side by side under one group manager. A group refers to its members and never owns them: adding or
+removing a workspace never starts, stops or changes it, and a workspace is in one group at a time (a group and a workspace
+never share a name). The group manager is an agent you keep (`doz agent new NAME`, Fenced unless you choose otherwise, or
+one made from a conversation you already run, `doz agent new NAME --from claude:ID` — its session and Remote Control are
+left as they are). It belongs to none of the workspaces: it holds a **seat** in each member — it is in the member's main room and reads
+it (the Agents feed is posted there), it may read the member and its journal and post there, and it asks before it starts
+or ends anything (the `group-manager` role). A member with no manager of its own reports to the group manager (the seat
+holds the `manager` role there too, and notices for "manager" reach it). The group room, named after the group, holds the
+group manager, each member's manager and you.
+
+```
+doz group new G [--manager AGENT] [--folder DIR] [--yes] [W …]   # the group, its manager and first members; a No-fence manager acts as you: confirmed, or --yes
+doz group ls [--json]                             # each group: its manager, members and room
+doz group show G [--json]                         # its manager (how it runs, and its role apart: "no superadmin"), each member and who watches it
+                                                  # ("isodiag (its manager)", "gm (the group manager — town has no manager)"), the seats, the room,
+                                                  # its services and schedules
+doz group add G W …                               # members added: the group manager invited to each main room (a seat)
+doz group remove G W …                            # members taken out: the seat goes, nothing else of the workspace changes
+doz group start G [--yes]                         # the group manager run: a kept session on this Mac in the group's folder (bound, not
+                                                  # started, when it already runs); group new/add never start anything
+doz group stop G                                  # a person's stop, never a crash: not kept until the next start
+doz group edit G --defaults FILE | --clear-defaults   # shared defaults: the lowest layer of each member's plan at its next up
+doz helper promote W NAME --directs A,B           # NAME directs those helpers (records only; nothing restarts); doz helper demote W NAME
+doz group split G W --lead NAME [--helpers A,B] --as NEW [--dry-run | --if-plan SHA | --yes]
+                                                  # the lead and its helpers become NEW, a member it manages: the same sessions,
+                                                  # conversations and tokens; invited to #NEW; their grants moved; the plan first
+doz group rm G [--release-members]                # the group gone (its room stays, with its history); its members are untouched
+doz permissions grant NAME ROLE --group G         # a grant in every member; one in a workspace or a room overrides it
+doz service add NAME --group G --folder DIR -- COMMAND …   # the group's own service: Fenced unless named, from the group's own
+                                                  # folder or a member's folder (any other refused, saying why); it outlives any member
+doz schedule add NAME --group G --to MANAGER (--every … | --at …) (--prompt … | --prompt-file …)
+                                                  # a prompt typed into the group manager (its own session on this Mac) when
+                                                  # due and it is idle — the same rules as any schedule
+```
+
+A grant on a group sits between everywhere and a workspace: `room > workspace > group > everywhere`. For a No-fence group
+manager the role is recorded and shown, never enforced (it uses your socket as you). Making an agent trusted
+(`superadmin`) stays yours: an agent's own token never does it; an agent that runs as you is you to Dozable, so it is
+allowed while `trust.agents_act_as_you` is on — and recorded as given by that agent for you, never as plainly yours.
+Exit codes: 0 ok · 2 not found · 3 it still has members, a service or a schedule · 4 exists (a second group, a group that
+exists) · 6 the daemon unavailable · 64 usage · 65 a name that can't be a group's.
+
 ### Services
 
 ```
-doz service add NAME --in W|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
+doz service add NAME --in W|--group G|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
                 [--secret-file FILE]… [--env-file VAR=FILE]… [--no-fence [--yes]] [--no-start] -- COMMAND …
                                                  # a program the daemon keeps running from a folder of its owner, Fenced unless named;
                                                  # a port another program or service holds is refused, naming it
 doz service add NAME --in W|--mac --launchd LABEL [--port N]   # a program launchd already runs: shown as managed elsewhere, never started or stopped
-doz service ls [--in W] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
+doz service ls [--in W | --group G] [--json]     # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
 doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value), where it starts
 doz service logs NAME [-n N] [--follow]          # what it printed: the last lines on its screen; --follow keeps printing what is new
 doz service start|stop NAME                      # a person's start (the restart count starts again) or stop (never a crash: not restarted until started)
@@ -1088,11 +1132,11 @@ doz service rm NAME                              # stopped, its tailnet mapping 
 ### Schedules
 
 ```
-doz schedule add NAME --in W|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
+doz schedule add NAME --in W|--group G|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
                  (--prompt TEXT | --prompt-file FILE) [--quiet-hours 20:00-06:00] [--zone Area/City]
                                                  # a prompt the daemon types into the agent (a workspace's, or a session on this Mac) when due
                                                  # and it is idle; sends due while it works collapse to one; quiet hours and --at in its zone
-doz schedule ls [--in W] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
+doz schedule ls [--in W | --group G] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
 doz schedule show NAME [--json]                  # one in full, with its last outcomes (delivered, collapsed, skipped-busy, skipped-quiet, agent-down, prompt-missing)
 doz schedule edit NAME [--to A] [--every … | --at …] [--prompt … | --prompt-file …] [--quiet-hours … | --no-quiet-hours] [--zone …]
                                                  # changed; used at its next send, nothing restarted

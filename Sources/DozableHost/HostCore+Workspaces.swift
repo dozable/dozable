@@ -13,6 +13,10 @@ public protocol WorkspaceChat: Sendable {
     func post(room: String, content: String) throws
     /// Invite a participant to `room` as you; false: it was a member already.
     @discardableResult func invite(room: String, name: String) throws -> Bool
+    /// 792: take a participant out of `room` as you (`/remove @NAME`); false: it was not a member.
+    @discardableResult func removeFromRoom(room: String, name: String) throws -> Bool
+    /// 792: the members of `room` as the chat server has them (nil: no such room).
+    func members(room: String) throws -> [String]?
     /// Archive `room` as you (read-only, its history kept) or open it again; false: it was so already.
     @discardableResult func setArchived(room: String, _ on: Bool) throws -> Bool
     /// The room's newest seq (0: empty) — a run's marker, as data.
@@ -35,6 +39,10 @@ public protocol WorkspaceChat: Sendable {
 }
 
 extension WorkspaceChat {
+    @discardableResult public func removeFromRoom(room: String, name: String) throws -> Bool {
+        throw HostError(.notImplemented, "this chat cannot take a participant out of a room")
+    }
+    public func members(room: String) throws -> [String]? { nil }
     /// A chat that cannot archive (a test's that does not need to).
     @discardableResult public func setArchived(room: String, _ on: Bool) throws -> Bool {
         throw HostError(.notImplemented, "this chat cannot archive a room")
@@ -92,6 +100,8 @@ public struct OwnerWorkspaceChat: WorkspaceChat {
     }
     public func post(room: String, content: String) throws { try owner.post(room: room, content: content) }
     @discardableResult public func invite(room: String, name: String) throws -> Bool { try owner.invite(room: room, name: name) }
+    @discardableResult public func removeFromRoom(room: String, name: String) throws -> Bool { try owner.remove(room: room, name: name) }
+    public func members(room: String) throws -> [String]? { try owner.state().rooms[room] }
     @discardableResult public func setArchived(room: String, _ on: Bool) throws -> Bool { try owner.setArchived(room: room, on) }
     public func lastSeq(room: String) throws -> Int64 { try owner.lastSeq(room: room) }
     public func archivedRooms() throws -> Set<String> { try owner.state().archived }
@@ -279,6 +289,7 @@ extension HostCore {
                                         activity: readOnly ? nil : WorkspaceState.activity(counted), startedBy: a.startedBy,
                                         session: a.place.sandbox != nil ? a.place.session : nil)
             row.lifetime = a.effectiveLifetime
+            row.directs = a.directs
             // 790a: kept running — the identity's policy, and what its session's record says the keeper did.
             if a.place.mac == true, let s = a.place.session {
                 row.keep = macs[s]?.keep ?? (a.keep != nil ? MacKeepRow(MacKeep(since: a.startedAt, workspace: rec.name)) : nil)
@@ -360,6 +371,7 @@ extension HostCore {
         var member: [String: String] = [:]
         for r in records { for a in r.agents { if let k = a.place.key, member[k] == nil { member[k] = r.name } } }
         var rows: [WorkspaceRow] = []
+        let groupIndex = groups.index()
         if !looseOnly {
             for rec in records {
                 let agents = await workspaceAgents(rec, macs: macs)
@@ -373,6 +385,7 @@ extension HostCore {
                                          space: WorkspaceRowSpace.of(rec),
                                          lastAt: (try? workspaces.logPage(rec.name, limit: 1))?.entries.first?.at))
                 rows[rows.count - 1].lifetime = SpaceRecordRef.lifetime(of: rec)
+                rows[rows.count - 1].group = groupIndex[rec.name]
                 // 764: the short form of `state`'s conditions — the same builder, from what the daemon holds (no chat, no
                 // folder, no guest call) and — only when an agent is neither running nor asleep, the one case its last log
                 // line decides (crashed, slept, stopped) — the newest page of the log, so `ls` stays as quick as it was.
@@ -501,6 +514,7 @@ extension HostCore {
         do { name = try workspaceName(w) } catch { refuse(HostError.from(error)) }
         let named = WorkspaceName.isValid(name)
         if named, workspaces.exists(name) { refuse(HostError(.exists, "there is already a workspace \(name)")) }
+        if named, groups.exists(name) { refuse(HostError(.exists, "\(name) is a workspace group's name: a workspace and a group never share a name")) }
         var brief = Data((w.brief ?? "").utf8)
         if let space {
             attempt { _ = try workspaceCheckBrief(space.brief.text, allowEmpty: true) }
@@ -1018,8 +1032,10 @@ extension HostCore {
         try WorkspaceName.validate(new)
         guard new != n else { throw HostError(.invalid, "\(n) is already called \(new)") }
         _ = try workspaceRecord(n)
+        if groups.exists(new) { throw HostError(.exists, "\(new) is a workspace group's name: a workspace and a group never share a name") }
         try workspaces.rename(n, to: new)
         try? workspaces.append(new, WorkspaceLogEntry(action: "renamed", from: n, to: new))
+        await groupMemberFollows(n, to: new)
         let rec = try workspaceRecord(new)
         let notes = rec.mainRoom.map { ["its room keeps its name, \($0.chatRoom) (the chat server cannot rename rooms)"] } ?? []
         return await workspaceDetail(rec, withBrief: false, notes: notes)

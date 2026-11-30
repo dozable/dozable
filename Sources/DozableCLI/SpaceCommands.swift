@@ -165,7 +165,9 @@ struct SpaceConfig: AsyncParsableCommand {
 
     func run() async throws {
         let path = try spaceFile(file, g)
-        let r = SpaceResolver().resolve(path)
+        var res = SpaceResolver()
+        res.groupLayer = SpaceResolver.groupLayerFrom(g.dozableStore)
+        let r = res.resolve(path)
         let (problems, model) = r.check(profiles: profiles)
         try reportSpaceProblems(problems, g)
         let risks = model?.risks ?? []
@@ -243,7 +245,9 @@ func spaceBriefLook(_ brief: String, file: String) -> SpaceBriefLook? {
 /// Resolve, validate, then ask `workspace-up-plan` (in-process when no daemon runs: nothing is started or written).
 func spacePlan(file: String?, profiles: [String], noRun: Bool = false, _ g: GlobalOptions) async throws -> SpacePlan {
     let path = try spaceFile(file, g)
-    let r = SpaceResolver().resolve(path)
+    var res = SpaceResolver()
+        res.groupLayer = SpaceResolver.groupLayerFrom(g.dozableStore)
+        let r = res.resolve(path)
     let (problems, model) = r.check(profiles: profiles)
     if problems.contains(where: \.isError) || model == nil { try reportSpaceProblems(problems, g) }
     var q = HostRequest(.workspaceUpPlan)
@@ -251,8 +255,25 @@ func spacePlan(file: String?, profiles: [String], noRun: Bool = false, _ g: Glob
     if noRun { q.space?.noRun = true }
     var plan = try decode(try await query(q, g), SpacePlan.self, g)
     plan.problems = withIgnoredWarning(plan.problems, r)
+    plan.notes += groupDefaultsNotes(r, daemonNotes: plan.notes)
     if !g.json { try reportSpaceProblems(plan.problems, g) }
     return plan
+}
+
+/// 792 (G10-F1): what the group's shared defaults gave this plan, in words — each key the lowest layer set (a member's own
+/// value wins, so only the keys it did set), and for each one this version does not apply, that it is not applied.
+func groupDefaultsNotes(_ r: SpaceResolver.Resolved, daemonNotes: [String]) -> [String] {
+    guard let i = r.sources.firstIndex(where: { $0.kind == "defaults" && $0.name.hasPrefix("the group ") }) else { return [] }
+    let layer = r.sources[i].name
+    let keys = r.origins.filter { $0.value.s == i && !$0.key.isEmpty }.map(\.key)
+        .filter { k in !r.origins.keys.contains { $0.hasPrefix(k + "/") && r.origins[$0]?.s == i } }   // the leaves
+        .sorted()
+    guard !keys.isEmpty else { return ["\(layer): nothing — every value they hold is set nearer (the member's own wins)"] }
+    return keys.map { k in
+        let word = k.split(separator: "/").last.map(String.init) ?? k
+        let notApplied = daemonNotes.contains { $0.contains("not applied") && $0.contains(word) }
+        return "from \(layer): \(k.dropFirst())" + (notApplied ? " — not applied in this version" : "")
+    }
 }
 
 /// The plan as a person reads it.
@@ -363,7 +384,9 @@ struct SpaceUpCommand: AsyncParsableCommand {
     func run() async throws {
         if dryRun { try finishSpacePlan(try await spacePlan(file: file, profiles: profiles, noRun: noRun, g), dryRun: true, g); return }
         let path = try spaceFile(file, g)
-        let r = SpaceResolver().resolve(path)
+        var res = SpaceResolver()
+        res.groupLayer = SpaceResolver.groupLayerFrom(g.dozableStore)
+        let r = res.resolve(path)
         let (problems, model) = r.check(profiles: profiles)
         if problems.contains(where: \.isError) || model == nil { try reportSpaceProblems(problems, g) }
         var q = HostRequest(.workspaceUpPlan)
