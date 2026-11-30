@@ -96,7 +96,7 @@ function stack(d) {
   const fig = h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' });
   const img = h('img', { class: 'grp-drawing', alt: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), decoding: 'async', 'data-grp-drawing': '' });
   fig.append(img);
-  import('/assets/vendor-isometric-engine-ee8ef858ad5e37ab.js').then((engine) => {
+  import('/assets/vendor-isometric-engine-99ff849b7b673b82.js').then((engine) => {
     const model = groupStackModel(d), mode = currentTheme();
     // Drawn exploded (the owner's choice): every floor slid out, so each member's desks and the base's services show.
     const pose = GROUP_POSE;
