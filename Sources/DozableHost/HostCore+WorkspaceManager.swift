@@ -811,7 +811,8 @@ extension HostCore {
     /// stays on `poll`). Refused: a fenced session whose runtime folder is too deep for Claude Code's socket path
     /// (`MacFence.claudeSocketFits`; this Mac's temporary folder is short, so only in theory) — it would never be reached.
     func managerInbox(_ bot: String, isolation iso: ManagerIsolation, place: String, workspace w: String? = nil, group g: String? = nil) async throws -> [String] {
-        guard iso != .vm, let b = try bots.read().bot(bot), b.kind == "claude-session", let chat = botChat,
+        // The test's stub agent stands in for the program and polls (`dozchat listen`): never moved under it.
+        guard iso != .vm, !TestSafety.stubAgent(), let b = try bots.read().bot(bot), b.kind == "claude-session", let chat = botChat,
               b.deliver == "poll" || (b.deliver == "inbox" && b.session != place) else { return [] }
         if iso == .fenced, !buildFlavor.isHelper, let places = try? mac.fencePlaces(),
            !MacFence.claudeSocketFits(runtime: MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: MacFence.sessionFolder(places, session: place))) {
@@ -843,8 +844,9 @@ extension HostCore {
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
         while true {
-            // No fenced session of that name on this Mac (a launcher that is not this daemon's): nothing to wait for.
-            guard mac.records().sessions[place]?.fence != nil else { return true }
+            // No fenced Claude Code session of that name on this Mac (a launcher that is not this daemon's, the test's stub
+            // agent): nothing to wait for.
+            guard let rec = mac.records().sessions[place], rec.fence != nil, MacPlace.isClaude(rec.argv) else { return true }
             await writeHeldInboxes()
             if let f = mac.records().sessions[place]?.fence, case .info(let line) = await mac.state(place),
                let pid = SessionInfo.parseList(line).first?.pid,
