@@ -1324,7 +1324,7 @@ version (groups of groups and members on other Macs come later).
 | `GroupProtocol.swift` | `GroupRequest` (`HostProtocol.groupsVersion`), `GroupDetail` / `GroupListing` and their rows; `GroupDetail.text` is `group show` |
 | `HostCore+Groups.swift` | `group-new`, `-ls`, `-show`, `-add`, `-remove`, `-rm` under the `groups` gate; the seats and the group room (`groupReconcile`, at every change and at a daemon's start); a member renamed or deleted followed (`groupMemberFollows`) |
 | `WorkspaceGroupCommands.swift` | `doz group` |
-| `Sources/DozableWeb` `.groups`, `.group(G)`; `WebSource/app/views/group.js` | the group's page, `#/g/NAME` — reads only (`WebWorkspaceReads.forBrowser(GroupDetail…)` hides this Mac's sessions from another computer while `serve.mac_sessions` is off) |
+| `Sources/DozableWeb` `.groups`, `.group(G)`; `WebSource/app/views/group.js`, `core/group-theme.js`; `vendor/isometric-engine/` | the group's page, `#/g/NAME`, drawn by the pinned isometric engine 0.38.0 (`stack/1`: `groupStackModel` → `renderStackSvg`, a data: image; flat peer-commit vendor at commit aec7c5f, PIN of the npm build, the one lazy literal in `views/group.js`); the sidebar draws each group's members under it (`workspace ls` rows carry `group`) — reads only (`WebWorkspaceReads.forBrowser(GroupDetail…)` hides this Mac's sessions from another computer while `serve.mac_sessions` is off) |
 
 **The rules.**
 - **References, not ownership.** Membership lives only in the group's record; a workspace's group is derived
@@ -1357,6 +1357,17 @@ version (groups of groups and members on other Macs come later).
   (`folder`, else `<projects_dir>/G`) or a member's folder (`GroupPolicy.serviceFolderRefusal`, naming both); a
   schedule's `--to` is the group manager, typed into its own session on this Mac (its agent's `session`). Both outlive
   any member; `group rm` refuses while it owns one.
+
+- **Start and stop.** `group-start` runs the group manager as a KEPT session on this Mac in the group's own folder
+  (`groupStart`: the workspace manager's launch with a group START text, `recordKeep`), binds one that already runs,
+  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it.
+- **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
+  `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.
+- **Defaults.** `group-edit` keeps `defaults.yaml` beside the group as bytes; the CLI's `SpaceResolver.groupLayerFrom`
+  reads it as the lowest layer, named "the group G's defaults", and the plan's notes say each key it set
+  (`groupDefaultsNotes`, "not applied in this version" where the daemon said so).
+- **What needs a person** in a member with no manager is addressed to the group manager (`groupWatcher`,
+  `keeperNeedsYou`); member rows count `running` from what runs now (`workspacePlaceRunning`), never the record alone.
 
 **Tests.** `WorkspaceGroupTests` (the peer's G1–G9, G11, G18 in-process: a fake chat, the gate, the grants, the feeds,
 the store's unknown field, rename and delete followed), `WebGroupTests` (the routes are the CLI's reads; another

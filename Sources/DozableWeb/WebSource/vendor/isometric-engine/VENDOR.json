@@ -1,0 +1,64 @@
+{
+  "package": "isometric-engine",
+  "provenance": "peer-commit",
+  "commit": "aec7c5f6a19cf153d12fad809e227f7c95f0cc60",
+  "source": "the isometric engine's published build, @johnoscott/isometric-engine 0.38.0 (npm tarball sha1 51e7ca84532ed5e2015ec0ccd95aa349641eb473), from that commit",
+  "pinFile": "PIN",
+  "pinSha256": "57caa63c6f1c3c4b14104840888611c4d42cd3d09030d452899478c82bb772a4",
+  "publish": "flat",
+  "components": [
+    {
+      "name": "isometric-engine",
+      "version": "0.38.0",
+      "licence": "MIT",
+      "licenceFile": "LICENSE"
+    },
+    {
+      "name": "ajv",
+      "version": "8.20.0",
+      "licence": "MIT",
+      "licenceFile": "LICENSES/ajv.txt"
+    },
+    {
+      "name": "yaml",
+      "version": "2.9.1",
+      "licence": "ISC",
+      "licenceFile": "LICENSES/yaml.txt"
+    },
+    {
+      "name": "lucide-static",
+      "version": "1.48.0",
+      "licence": "ISC",
+      "licenceFile": "LICENSES/lucide-static.txt"
+    }
+  ],
+  "files": [
+    {
+      "file": "iso-systems.js",
+      "sha256": "ee8ef858ad5e37ab50d7da6faaad5881068d5f39e64ae15dba6eae27c37cee33",
+      "serve": "module",
+      "publicName": "vendor-isometric-engine",
+      "lazyReference": "/vendor/isometric-engine/iso-systems.js"
+    },
+    {
+      "file": "LICENSE",
+      "sha256": "c0b82dcebaf684987cae4e4b73c34f2ceaf71d60f30c7b655b8ccafac5963a75",
+      "serve": "licence"
+    },
+    {
+      "file": "LICENSES/ajv.txt",
+      "sha256": "a05350a88e318e4f5f2c2a1ff1e2e88daa4dd38e6e78b71cccae422bdc762cc3",
+      "serve": "licence"
+    },
+    {
+      "file": "LICENSES/yaml.txt",
+      "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869",
+      "serve": "licence"
+    },
+    {
+      "file": "LICENSES/lucide-static.txt",
+      "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+      "serve": "licence"
+    }
+  ]
+}

@@ -81,7 +81,12 @@ extension HostCore {
             var running = 0
             var problems: [String] = []
             for a in live {
-                if a.stoppedAt == nil && a.pendingAt == nil { running += 1 }
+                // Counted from what runs now (a session's holder, a sandbox's phase), never from the record alone: after a
+                // reboot a worker that was not kept is gone, and is counted as not running.
+                if !readOnly, a.stoppedAt == nil, a.pendingAt == nil, a.place.elsewhere == nil {
+                    if await workspacePlaceRunning(a.place) { running += 1 }
+                } else if readOnly, a.stoppedAt == nil, a.pendingAt == nil, let sess = a.place.session, a.place.mac == true,
+                          mac.records().sessions[sess] != nil, await mac.isRunning(sess) { running += 1 }
                 if let s = a.place.session, let k = mac.records().sessions[s]?.keep {
                     if k.stoppedAt != nil { problems.append("\(a.name) stopped restarting" + (k.stoppedWhy.map { ": \($0)" } ?? "")) }
                     else if let why = k.waiting { problems.append("\(a.name) is waiting for \(why)") }

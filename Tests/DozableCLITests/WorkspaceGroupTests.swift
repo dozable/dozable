@@ -3,6 +3,7 @@ import Foundation
 import XCTest
 @testable import DozableKit
 @testable import DozableHost
+@testable import DozableCLI
 
 /// Workspace groups, one level on one Mac, in an in-process daemon core (scratch store, memory keychain, a fake chat server —
 /// nothing started, no VM). The peer's rows: G1 (a Fenced group manager, no superadmin, said in words), G2 (one group at a
@@ -408,7 +409,7 @@ final class WorkspaceGroupTests: BotTestCase {
         ls.group = "studio"
         l.service = ls
         let listed = await c.handle(l)
-        let rows = try XCTUnwrap(listed.result).decode(ServiceList.self)
+        let rows = try XCTUnwrap(listed.result).decode(DozableHost.ServiceList.self)
         XCTAssertEqual(rows.services.map(\.name), ["web"])
         XCTAssertEqual(ServicePolicy.line(rows.services[0]).contains("owner the group studio"), true)
         // A member coming and going never touches it.
@@ -657,5 +658,39 @@ final class WorkspaceGroupTests: BotTestCase {
         let p = SplitPlan.plan(group: g, from: rec, lead: "nobody", helpers: nil, newName: "engine", taken: ["engine"])
         XCTAssertTrue(p.refusals.contains("engine is taken (a workspace or a group of that name exists)"))
         XCTAssertTrue(p.refusals.contains("nobody is not an agent of town now"))
+    }
+
+    // MARK: the peer's findings
+
+    /// G17-F1: the counts come from what runs now — a worker whose session is gone (after a reboot, not kept) is not running.
+    func testG17F1_RunningIsWhatRunsNotWhatTheRecordSays() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await helpers(c)            // three helpers recorded on this Mac, none running
+        let d = try detail(await group(c, .groupShow, "studio"))
+        let engine = try XCTUnwrap(d.members.first { $0.workspace == "engine" })
+        XCTAssertEqual(engine.agents, 4)
+        XCTAssertEqual(engine.running, 0, "no session of theirs runs")
+    }
+
+    /// G6 (decision): in a member with no manager, what needs a person is addressed to the group manager that watches it.
+    func testG6_AQuestionInAMemberWithNoManagerGoesToTheGroupManager() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        XCTAssertEqual(c.groupWatcher("town"), "gm")
+        XCTAssertNil(c.groupWatcher("engine"), "a member with its own manager is unchanged")
+        XCTAssertNil(c.groupWatcher("nowhere"))
+    }
+
+    /// G10-F1: the plan names the group's layer per key, and says when a key is not applied in this version.
+    func testG10F1_ThePlanNamesTheGroupsLayerPerKey() {
+        var r = SpaceResolver.Resolved()
+        r.sources = [SpaceSource(path: "/s/groups/studio/defaults.yaml", name: "the group studio's defaults", kind: "defaults", sha256: "x"),
+                     SpaceSource(path: "/w/engine.workspace.yaml", name: "engine.workspace.yaml", kind: "space", sha256: "y")]
+        r.origins = ["/agents": SpaceOrigin(s: 1, l: 3, k: 1), "/agents/ed": SpaceOrigin(s: 1, l: 4, k: 1),
+                     "/agents/ed/model": SpaceOrigin(s: 0, l: 2, k: 3), "/agents/ed/name": SpaceOrigin(s: 1, l: 5, k: 3)]
+        let notes = groupDefaultsNotes(r, daemonNotes: ["agent ed: model haiku not applied in this version"])
+        XCTAssertEqual(notes, ["from the group studio's defaults: agents/ed/model — not applied in this version"])
+        XCTAssertTrue(groupDefaultsNotes(SpaceResolver.Resolved(), daemonNotes: []).isEmpty)
     }
 }

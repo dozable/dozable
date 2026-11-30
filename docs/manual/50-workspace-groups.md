@@ -28,6 +28,10 @@ studio — a workspace group
   before it starts or ends anything there. It never runs with No fence, never answers an Ask and never deletes.
 - **A workspace with no manager** reports to the group manager. The seat also gives the group manager the manager's
   role there, and a notice meant for "the manager" reaches it. `doz group show` says who watches each workspace.
+- **What needs a person, in a member with no manager.** When an agent of such a member needs a person (Claude
+  asks it a question, it stopped restarting, its account is in trouble), the notice in the member's room is addressed
+  to the group manager that watches it, as that agent's manager. You still have it in Needs you, as before. A member
+  with its own manager is unchanged: its manager reads it.
 - **The group room.** A room named after the group holds the group manager, each member's manager and you.
 - **How the group manager runs.** It is Fenced unless you choose otherwise. An agent that runs with No fence acts as
   you: making it a group manager is confirmed at the terminal (or `--yes`), and the group's page says so every time.

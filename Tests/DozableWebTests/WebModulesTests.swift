@@ -687,7 +687,9 @@ final class WebModulesTests: XCTestCase {
         let src = Self.root.appendingPathComponent("Sources/DozableWeb/WebSource")
         // 742: and the one lazy literal, its hashed vendored path back to what the source names.
         // 744: the tree's lazy literals (a module's import(), the stylesheet's quoted path) back to what the source names.
-        let unhash = { (t: String) in t.replacingOccurrences(of: #"'/assets/vendor-space-editor-[0-9a-f]{16}/([A-Za-z0-9.-]+)'"#, with: "'/vendor/space-editor/$1'", options: .regularExpression)
+        // 792: the isometric engine's flat module, back to its lazy literal.
+        let unhash = { (t: String) in t.replacingOccurrences(of: #"'/assets/vendor-isometric-engine-[0-9a-f]{16}\.js'"#, with: "'/vendor/isometric-engine/iso-systems.js'", options: .regularExpression)
+            .replacingOccurrences(of: #"'/assets/vendor-space-editor-[0-9a-f]{16}/([A-Za-z0-9.-]+)'"#, with: "'/vendor/space-editor/$1'", options: .regularExpression)
             .replacingOccurrences(of: #"-[0-9a-f]{16}\.js'"#, with: ".js'", options: .regularExpression) }
         for (path, asset) in a.assets where path.hasPrefix("/assets/app/") {
             let rel = String(path.dropFirst("/assets/app/".count)).replacingOccurrences(of: #"-[0-9a-f]{16}\.js$"#, with: ".js", options: .regularExpression)
@@ -999,6 +1001,29 @@ final class WebModulesTests: XCTestCase {
     /// (the layout kept — monaco/ too); references (`*.d.ts`, the state schema) never; the everything entry and the demo not
     /// vendored; its licences and notices bundled; the first load (index.html, sw.js, app.js) never names the tree; exactly
     /// two modules hold an import() — the renderer's loader and the editor's page —, each once; ghostty-web and Lucide unchanged.
+    /// 792: the isometric engine (0.38.0, stack/1) ships flat at its PIN and commit, loaded only by views/group.js's one lazy
+    /// literal; a second import of it, or one elsewhere, is refused.
+    func testTheIsometricEngineShipsFlatAtItsPinAndLoadsOnlyFromTheGroupPage() throws {
+        let a = try WebAssets.load()
+        let dir = Self.root.appendingPathComponent("Sources/DozableWeb/WebSource/vendor/isometric-engine")
+        let pin = try Data(contentsOf: dir.appendingPathComponent("PIN"))
+        struct V: Decodable { struct F: Decodable { let file: String; let sha256: String; let serve: String }; let commit: String; let publish: String; let pinSha256: String; let files: [F] }
+        let v = try JSONDecoder().decode(V.self, from: Data(contentsOf: dir.appendingPathComponent("VENDOR.json")))
+        XCTAssertEqual(v.publish, "flat")
+        XCTAssertEqual(v.commit, "aec7c5f6a19cf153d12fad809e227f7c95f0cc60")
+        XCTAssertEqual(WebAssets.sha256Hex(pin), v.pinSha256)
+        let module = try XCTUnwrap(v.files.first { $0.serve == "module" })
+        XCTAssertTrue(String(decoding: pin, as: UTF8.self).contains(module.sha256 + "  iso-systems.js"))
+        XCTAssertEqual(a.assets["/assets/vendor-isometric-engine-\(module.sha256.prefix(16)).js"]?.sha256, module.sha256)
+        let lit = "import('/vendor/isometric-engine/iso-systems.js')"
+        let (twice, out) = try compileScratch { src in try Self.edit(src, "app/views/group.js") { $0 + "\nexport const again = () => \(lit);\n" } }
+        XCTAssertNotEqual(twice, 0)
+        XCTAssertTrue(out.contains("exactly once"), out)
+        let (elsewhere, out2) = try compileScratch { src in try Self.add(src, "core/zz-g.js", "export const g = () => \(lit);\n") }
+        XCTAssertNotEqual(elsewhere, 0)
+        XCTAssertTrue(out2.contains("uses import()"), out2)
+    }
+
     func testTheSpaceEditorShipsAsATreeAtItsPin() throws {
         let a = try WebAssets.load()
         let dir = Self.root.appendingPathComponent(Self.peer)
@@ -1028,7 +1053,8 @@ final class WebModulesTests: XCTestCase {
             let n = t.components(separatedBy: "import(").count - 1
             if n > 0 { lazy[p] = n }
         }
-        XCTAssertEqual(lazy.count, 2, "two modules hold an import(): \(lazy.keys.sorted())")
+        // 792: and the group's page, the isometric engine.
+        XCTAssertEqual(lazy.count, 3, "three modules hold an import(): \(lazy.keys.sorted())")
         XCTAssertTrue(lazy.allSatisfy { $0.value == 1 }, "each exactly once")
         // 783: the peer's export entry is not vendored (its text holds a word of the neutral check's list); the exports are
         // the renderer's (core/space-export.js, through the pictures' loader).

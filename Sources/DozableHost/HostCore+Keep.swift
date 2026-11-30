@@ -272,7 +272,15 @@ extension HostCore {
                                 source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
                                 action: ChatNoticeAction(label: "Status", command: "doz", args: ["worker", "status", w, name]),
                                 dedupe: "\(kind):\(name):" + chatNewID(), title: title)
-        _ = try? await postFeedNotice(w, feed: "health", notice: notice)
+        // 792 (G6): in a workspace group's member with no manager of its own, what needs a person goes to the group manager
+        // that watches it, as the agent's manager (addressed to it in the room); you still have it in Needs you.
+        _ = try? await postFeedNotice(w, feed: "health", notice: notice, toName: Self.needsYouInformational(kind) ? nil : groupWatcher(w))
+    }
+
+    /// The group manager that watches workspace `w` — when `w` is a group's member with no manager of its own (nil otherwise).
+    nonisolated func groupWatcher(_ w: String) -> String? {
+        guard let rec = try? workspaces.read(w), rec.manager == nil, let g = groups.records().first(where: { $0.has(w) }) else { return nil }
+        return g.manager?.bot
     }
 
     /// A notice that only informs (a restart and what it lost, a Remote Control nudge): dismissible, and it ages out.

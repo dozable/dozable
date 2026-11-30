@@ -1,5 +1,6 @@
-// views/group — A workspace group's page (#/g/NAME): the group drawn as a stack — one floor per member, the group manager on
-// no floor (above them, with its seats), the group's own services and schedules below —, then one row per member (who
+// views/group — A workspace group's page (#/g/NAME): the group drawn as a stack by the pinned isometric engine (stack/1,
+// vendor/isometric-engine, loaded by the one lazy import the compiler allows here) — one floor per member, the group
+// manager on the roof (on no floor), the group's own services and schedules on the base —, then one row per member (who
 // watches it, its seat, its agents and open run, what needs looking at), the group room and the group's services and
 // schedules. Read only: a group is changed in a terminal on this Mac (`doz group …`); the page shows the commands. The
 // read is `doz group show G`'s (GET /api/v1/groups/NAME); another computer sees this Mac's sessions only as
@@ -8,7 +9,8 @@ import { h } from '../dom/h.js';
 import { icon } from '../dom/icons.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
-import { plural } from '../core/format.js';
+import { GROUP_THEME } from '../core/group-theme.js';
+import { currentTheme } from '../core/space-pictures.js';
 import { tildePath } from '../core/paths.js';
 import { workspaceHash } from '../core/routes.js';
 import { panel, table } from '../components/blocks.js';
@@ -24,20 +26,47 @@ function managerLine(m, d) {
     m.state === 'not started' || m.state === 'stopped' ? h('span', { class: 'muted' }, ' — ', cmdLine('doz group start ' + d.name)) : null);
 }
 
-/// The stack: the group manager on no floor, a floor per member (its own manager, else "reports to" the group manager),
-/// the group's services and schedules below.
+/// The engine's stack model of a group: a floor per member (its own manager, else an empty desk that reports to the group
+/// manager), the group manager on the roof, the group's services and schedules on the base floor.
+export function groupStackModel(d) {
+  const st = (m) => m.state || (m.running ? 'running' : 'stopped');
+  const floors = [];
+  const base = [...d.services.map((s) => ({ id: 'svc-' + s.name, kind: 'service', label: s.name, sub: s.port ? ':' + s.port : undefined, state: s.state })),
+    ...d.schedules.map((s) => ({ id: 'sch-' + s.name, kind: 'schedule', label: s.name, sub: s.when, state: s.state }))];
+  if (base.length) floors.push({ id: 'base', label: 'the group', kind: 'base', resources: base });
+  for (const m of d.members) {
+    floors.push({ id: 'w-' + m.workspace, label: m.workspace, problems: m.problems.length || undefined,
+      manager: m.manager ? { id: 'mgr-' + m.workspace, name: m.manager, role: 'manager', state: m.running ? 'running' : 'stopped' } : null,
+      members: m.agents > (m.manager ? 1 : 0) ? [{ id: 'n-' + m.workspace, name: (m.agents - (m.manager ? 1 : 0)) + ' more', role: 'member', state: m.running ? 'running' : 'stopped' }] : [] });
+  }
+  return { version: 1, id: 'g-' + d.name, marking: d.name, floors,
+    roof: d.manager ? { members: [{ id: 'gm-' + d.manager.name, name: d.manager.name, role: 'manager', state: st(d.manager), plinth: d.manager.isolationWords }] } : undefined,
+    states: { running: { tone: 'working', glyph: 'play' }, stopped: { tone: 'off', glyph: 'stop' }, 'not started': { tone: 'idle', glyph: 'dot' },
+      'needs you': { tone: 'warning', glyph: 'ask' }, paused: { tone: 'idle', glyph: 'pause' }, active: { tone: 'good', glyph: 'check' },
+      waiting: { tone: 'idle', glyph: 'pause' }, 'stopped-restarting': { tone: 'critical', glyph: 'cross' }, exited: { tone: 'off', glyph: 'stop' },
+      restarting: { tone: 'warning', glyph: 'play' }, 'not-running': { tone: 'off', glyph: 'stop' }, 'managed-elsewhere': { tone: 'idle', glyph: 'dot' } },
+    words: { emptyDesk: 'manager’s desk · empty', emptyDeskSub: d.manager ? 'reports to ' + d.manager.name : 'reports to you' } };
+}
+
+/// The group drawn by the pinned isometric engine (loaded once, lazily); the list under it says the same in words.
 function stack(d) {
-  const top = h('div', { class: 'grp-roof', 'data-grp-roof': '' }, icon('crown'), ' ', d.manager ? d.manager.name : 'no group manager',
-    d.manager ? h('span', { class: 'muted' }, ' — a seat in ' + plural(d.members.filter((m) => m.seat).length, 'member')) : null);
-  const floors = d.members.map((m) => h('a', { class: 'grp-floor' + (m.manager ? '' : ' is-reports'), href: workspaceHash(m.workspace), 'data-grp-floor': m.workspace },
-    h('span', { class: 'grp-floor-name' }, m.workspace),
-    h('span', { class: 'grp-floor-desk' }, m.manager ? 'manager: ' + m.manager : 'manager’s desk · empty, reports to ' + (d.manager ? d.manager.name : 'you')),
-    h('span', { class: 'grp-floor-count muted' }, plural(m.agents, 'agent') + (m.problems.length ? ' · ' + plural(m.problems.length, 'problem') : ''))));
-  const base = [...d.services.map((s) => h('span', { class: 'grp-base-item', 'data-grp-service': s.name }, icon('server'), ' ', s.name, s.port ? ' :' + s.port : '')),
-    ...d.schedules.map((s) => h('span', { class: 'grp-base-item', 'data-grp-schedule': s.name }, icon('clock'), ' ', s.name, ' → ', s.to))];
-  return h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' },
-    top, h('div', { class: 'grp-floors' }, floors.length ? floors : h('div', { class: 'grp-floor is-empty' }, 'no members yet')),
-    h('div', { class: 'grp-base' }, base.length ? base : h('span', { class: 'muted' }, 'no services or schedules of the group')));
+  const fig = h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' });
+  const img = h('img', { class: 'grp-drawing', alt: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), decoding: 'async', 'data-grp-drawing': '' });
+  fig.append(img);
+  import('/vendor/isometric-engine/iso-systems.js').then((engine) => {
+    const svg = engine.systems.stack.renderStackSvg(groupStackModel(d), { theme: GROUP_THEME, mode: currentTheme() });
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    fig.dataset.grpDrawn = '1';
+  }).catch((e) => { fig.dataset.grpDrawn = 'failed'; img.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
+  // In words too (and the stable handles the walk reads): the roof, a floor per member, what is below.
+  fig.append(h('div', { class: 'grp-floors grp-words' },
+    h('div', { class: 'grp-roof', 'data-grp-roof': '' }, d.manager ? d.manager.name : 'no group manager'),
+    ...d.members.map((m) => h('a', { class: 'grp-floor' + (m.manager ? '' : ' is-reports'), href: workspaceHash(m.workspace), 'data-grp-floor': m.workspace },
+      h('span', { class: 'grp-floor-name' }, m.workspace),
+      h('span', { class: 'grp-floor-desk' }, m.manager ? 'manager: ' + m.manager : 'manager’s desk · empty, reports to ' + (d.manager ? d.manager.name : 'you')))),
+    h('div', { class: 'grp-base' }, ...d.services.map((s) => h('span', { class: 'grp-base-item', 'data-grp-service': s.name }, icon('server'), ' ', s.name)),
+      ...d.schedules.map((s) => h('span', { class: 'grp-base-item', 'data-grp-schedule': s.name }, icon('clock'), ' ', s.name, ' → ', s.to)))));
+  return fig;
 }
 
 export async function viewGroup() {

@@ -534,8 +534,14 @@ async function walkGroup() {
   check(JSON.stringify(floors) === '["gengine","gtown"]' && await evaluate(`/gm/.test(document.querySelector('[data-grp-roof]')?.textContent || '')`),
     'group 3 the drawing: a floor per member, gm on no floor (' + JSON.stringify(floors) + ')');
   check(await evaluate(`/reports to gm/.test(document.querySelector('[data-grp-floor="gtown"]')?.textContent || '')`), 'group 3 …gtown\'s desk is empty and reports to gm');
+  check(await waitFor(`document.querySelector('[data-grp-stack]')?.dataset.grpDrawn === '1' && (document.querySelector('[data-grp-drawing]')?.src || '').startsWith('data:image/svg+xml')`, 15000)
+    && await evaluate(`/gengine/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src)) && /gm/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src))`),
+    'group 3 …drawn by the pinned isometric engine (its floors and gm in the picture)');
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length === 1`),
+    'group 3 …the engine loaded once, lazily, from its pinned asset');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
+  check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');
   const watchers = await evaluate(`[...document.querySelectorAll('[data-grp-member]')].map((r) => r.dataset.grpMember + '=' + r.querySelector('[data-grp-watcher]').dataset.grpWatcher)`);
   check(JSON.stringify(watchers) === '["gengine=isodiag","gtown=gm"]', 'group 4 one row per member, who watches it (' + JSON.stringify(watchers) + ')');
   check(await evaluate(`document.querySelector('[data-grp-room="studio"]')?.getAttribute('href') === '#/chat/studio'`), 'group 5 the group room links to #/chat/studio');
