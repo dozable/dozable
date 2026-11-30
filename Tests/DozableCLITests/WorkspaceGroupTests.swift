@@ -37,6 +37,8 @@ final class WorkspaceGroupTests: BotTestCase {
         }
         func members(room: String) throws -> [String]? { lock.withLock { roomMembers[room].map { $0.sorted() } } }
         func has(_ room: String, _ name: String) -> Bool { lock.withLock { roomMembers[room]?.contains(name) == true } }
+        var controls: [(String, JValue)] = []
+        func control(_ field: String, _ body: JValue) async throws -> JValue { lock.withLock { controls.append((field, body)) }; return .null }
     }
 
     var wchat: Chat!
@@ -519,5 +521,25 @@ final class WorkspaceGroupTests: BotTestCase {
         let cleared = try detail(await group(c, .groupEdit, "studio") { $0.clearDefaults = true })
         XCTAssertNil(cleared.defaults)
         XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+    }
+
+    func testAGroupSchedulesSkippedSendIsPostedInTheGroupRoom() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let now = Date()
+        var rec = ScheduleRecord(name: "tick", owner: "group:studio", to: "gm", createdAt: now)
+        rec.lastAt = now
+        rec.lastOutcome = "agent-down"
+        rec.lastNote = "gm has no session on this Mac to type into"
+        rec.history = [ScheduleEvent(at: now, due: now, outcome: "agent-down", note: rec.lastNote)]
+        var f = ScheduleStore.read(store)
+        f.schedules["tick"] = rec
+        try ScheduleStore.write(store, f)
+        await c.scheduleOutcomeSaid(rec)
+        let posted = wchat.lock.withLock { wchat.controls }
+        XCTAssertEqual(posted.count, 1)
+        XCTAssertEqual(posted.first?.0, "systemNotice")
+        XCTAssertEqual(posted.first?.1.field("room")?.stringValue, "studio")
+        XCTAssertTrue(GroupStore(store: store).log("studio").contains { $0.action == "schedule-agent-down" })
     }
 }

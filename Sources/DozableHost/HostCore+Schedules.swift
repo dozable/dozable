@@ -415,7 +415,9 @@ extension HostCore {
         let events = (s.history ?? []).filter { $0.at == s.lastAt }
         for e in events {
             scheduleSaid(s, "schedule \(s.name) → \(s.to): \(SchedulePolicy.outcomeWords(e.outcome))" + (e.note.map { " (\($0))" } ?? ""))
-            if s.owner != "mac" {
+            if let g = OwnerWords.group(s.owner) {
+                try? groups.append(g, GroupLogEntry(by: "doz", action: "schedule-" + e.outcome, reason: s.name))
+            } else if s.owner != "mac" {
                 try? workspaces.append(s.owner, WorkspaceLogEntry(by: "doz", action: "schedule-" + e.outcome, reason: s.name))
             }
         }
@@ -437,8 +439,23 @@ extension HostCore {
                                         source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
                                         action: ChatNoticeAction(label: "See", command: "doz", args: ["schedule", "show", s.name]),
                                         dedupe: "health.schedule-skipped:\(s.name):" + chatNewID(), title: title)
-                _ = try? await postFeedNotice(s.owner, feed: "health", notice: notice)
+                if let g = OwnerWords.group(s.owner) { await postGroupNotice(g, notice: notice) }
+                else { _ = try? await postFeedNotice(s.owner, feed: "health", notice: notice) }
             }
+        }
+    }
+
+    /// 792: a notice of a group's own (a group schedule's skipped send) in its group room, where its manager and the
+    /// members' managers read it — as Dozable's notice, to the room. Best effort: said in the log when it can't be.
+    func postGroupNotice(_ g: String, notice: ChatNotice) async {
+        guard let room = (try? groups.read(g))?.room else { note(nil, "group \(g): a notice (\(notice.kind)) was not posted: it has no room"); return }
+        guard let chat = workspaceChat, await chat.readiness() == .ready else {
+            note(nil, "group \(g): a notice (\(notice.kind)) was not posted: chat is not ready"); return
+        }
+        let body: JValue = .map(["room": .string(room), "msgId": .string(chatNewID()), "feed": .string("health"), "notice": notice.json,
+                                 "to": .strings([]), "direct": .bool(false)])
+        do { _ = try await chat.control("systemNotice", body) } catch {
+            note(nil, "group \(g): a notice (\(notice.kind)) was not posted: \(HostError.from(error).message)")
         }
     }
 }
