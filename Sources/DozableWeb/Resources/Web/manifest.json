@@ -6,15 +6,23 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "d1801e3a4af1f417e27ce5969f32c76c85ccb403edb1cbbbee7c06b25e219626"
+      "sha256" : "6b38023c821bf5bb6545f1924e820235e7adf6bbabdffe5adda45ac11a00f410"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-39f73bce8b3a48a4.js",
-      "resourcePath" : "assets/app-39f73bce8b3a48a4.js",
-      "sha256" : "39f73bce8b3a48a4e672ceda35881b943eb5328d5ee9e4303890577c76a4bddf"
+      "publicPath" : "/assets/app-2c73acfd16650e43.js",
+      "resourcePath" : "assets/app-2c73acfd16650e43.js",
+      "sha256" : "2c73acfd16650e4308048661f337302c6e6bb9ab7be68c362bab351c6387634c"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "text/css; charset=utf-8",
+      "publicPath" : "/assets/app-538c10424c4c3b3f.css",
+      "resourcePath" : "assets/app-538c10424c4c3b3f.css",
+      "sha256" : "538c10424c4c3b3f22f8cf9a72a8ad00173186512be86f8510b8613ab4070ae1"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -23,14 +31,6 @@
       "publicPath" : "/assets/app-91e4c84d6f98436a.webmanifest",
       "resourcePath" : "assets/app-91e4c84d6f98436a.webmanifest",
       "sha256" : "91e4c84d6f98436a83a5476e669d26c0597068d776ac8f029683a748b94ad461"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
-      "mimeType" : "text/css; charset=utf-8",
-      "publicPath" : "/assets/app-e432011938625e63.css",
-      "resourcePath" : "assets/app-e432011938625e63.css",
-      "sha256" : "e432011938625e63f60d2a6909c4d2ce4cec80b409dce43228ac151cf2fa3e0c"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1156,9 +1156,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/group-86b66a405c7daf17.js",
-      "resourcePath" : "assets/app/views/group-86b66a405c7daf17.js",
-      "sha256" : "86b66a405c7daf17aa18de9fd50f3f6c0b7bebe6fb80a031174c57782f6e2b58"
+      "publicPath" : "/assets/app/views/group-34a5e81593f882bf.js",
+      "resourcePath" : "assets/app/views/group-34a5e81593f882bf.js",
+      "sha256" : "34a5e81593f882bfc7c6dea215bba6fcab39f71b0a256e64fbe0abdb76eba7c3"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1902,7 +1902,7 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/chat",
       "resourcePath" : "chat.html",
-      "sha256" : "b968f9b2944384439ef65a65b8056e1db71d53e18527e1ead5655290812c23d8"
+      "sha256" : "5380ff399f016bf0dcc7613324aac46b765d96f280d9c21f7aac571a5031b857"
     },
     {
       "cachePolicy" : "no-store",
