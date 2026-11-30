@@ -167,6 +167,11 @@ manager's and a worker's as before, and an adopted agent's at every session Doza
   by its bot, a worker by its name, an adopted agent by the participant made at its adoption — not ended, not still being
   added. None → 9 not-permitted (a stranger, the owner); several workspaces → name one with `--in W`. The entry's
   `by`, a proposal's proposer and an addendum's author are the identity's name.
+- **A group manager's seat** (794; the groups plan's G4): a participant that is no workspace's identity but the manager
+  of a group reads a MEMBER's journal — `journal` and `journal wait` only, the member named with `--in W`
+  (`AgentRelay.groupSeat`) — made as `--as G/NAME` and decided by the same gate with the seat's `group-manager` role
+  (`journal.read` allow). A workspace outside its group → 9 naming its members; no `--in` → 65; any other route keeps the
+  identity's refusal. `AgentRelayTests.testTheGroupManagerReadsItsMembersJournalsOnly`.
 - **The same decision.** The relayed call is decided by the ONE gate exactly as `--as W/AGENT` is (section 6's table,
   `description.propose/decide/edit` for the work description, the `reviewer` role), logged the same way.
 - **`--attach PATH`** is a path as the agent's place sees it: a session on this Mac sees this Mac's own paths; a sandbox's
