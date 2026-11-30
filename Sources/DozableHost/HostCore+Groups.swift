@@ -1,0 +1,339 @@
+import DozableKit
+import Foundation
+
+// 792 — workspace groups in the daemon (GroupRecord.swift has the record, the store and the rules; docs/engineering/
+// workspaces.md, "Workspace groups"). Looking (`group-ls`, `group-show`) is answered in-process by a read-only core too.
+// Every change holds the `groups` gate, checks everything before anything is written, and then makes the group manager's
+// SEATS: its membership of each member's main room, invited (and taken out) over the owner's socket as you, like a
+// manager's invite. A seat never starts, stops or edits a member; a member is never touched by being added or removed.
+// The group room (named after the group) holds the group manager, each member's manager and you.
+
+extension HostCore {
+    nonisolated var groups: GroupStore { GroupStore(store: store) }
+
+    func performGroup(_ r: HostRequest) async throws -> JSONValue {
+        let q = r.group ?? GroupRequest()
+        guard let v = q.version, v >= HostProtocol.groupsVersion else {
+            throw HostError(.version, "this request comes from an older doz: update it (nothing was done)")
+        }
+        switch r.op {
+        case .groupList:
+            var all: [GroupDetail] = []
+            for g in groups.records() { all.append(await groupDetail(g)) }
+            return try JSONValue(encoding: GroupListing(groups: all))
+        case .groupShow:
+            guard let n = q.name else { throw HostError(.usage, "which group? doz group show G") }
+            return try JSONValue(encoding: await groupDetail(try groupRecord(n)))
+        default:
+            break
+        }
+        guard !readOnly else { throw HostError(.unavailable, "\(r.op.rawValue) needs the daemon") }
+        await workspaceGate.lock("groups")
+        defer { workspaceGate.unlock("groups") }
+        switch r.op {
+        case .groupNew: return try JSONValue(encoding: try await groupNew(q))
+        case .groupAdd: return try JSONValue(encoding: try await groupAdd(q))
+        case .groupRemove: return try JSONValue(encoding: try await groupRemove(q))
+        case .groupDelete: return try JSONValue(encoding: try await groupDelete(q))
+        default: throw HostError(.invalid, "not a group operation: \(r.op.rawValue)")
+        }
+    }
+
+    nonisolated func groupRecord(_ n: String) throws -> GroupRecord {
+        guard let g = try groups.read(n) else { throw HostError(.notFound, "\(n) is not a workspace group (doz group ls)") }
+        return g
+    }
+
+    /// The group's own folder: the record's, else `<projects_dir>/<G>`.
+    nonisolated func groupFolder(_ g: GroupRecord) -> String { g.folder ?? Workspace.defaultPath(name: g.name) }
+
+    // MARK: reading
+
+    /// The group as `group show` says it: its manager (position and role apart), each member and who watches it, its room,
+    /// services and schedules.
+    func groupDetail(_ g: GroupRecord) async -> GroupDetail {
+        var manager: GroupManagerRow?
+        if let m = g.manager {
+            let trusted = botIsTrusted(m.bot)
+            var role = trusted ? "superadmin (trusted)" : "no superadmin"
+            if m.actsAsYou { role += " — its role is recorded and shown, never enforced: it runs as you" }
+            var running: Bool?
+            if let s = m.session { running = mac.records().sessions[s] != nil ? await mac.isRunning(s) : false }
+            manager = GroupManagerRow(name: m.bot, isolation: m.isolation, isolationWords: GroupManager.isolationWords(m.isolation),
+                                      actsAsYou: m.actsAsYou, trusted: trusted, roleWords: role, session: m.session, running: running)
+        }
+        var rows: [GroupMemberRow] = []
+        for member in g.members {
+            let w = member.workspace
+            let rec = try? workspaces.read(w)
+            let own = rec?.manager.map { $0.bot ?? $0.name }
+            let seat = g.seats.first { $0.workspace == w }
+            let live = rec?.agents.filter { $0.endedAt == nil } ?? []
+            var running = 0
+            var problems: [String] = []
+            for a in live {
+                if a.stoppedAt == nil && a.pendingAt == nil { running += 1 }
+                if let s = a.place.session, let k = mac.records().sessions[s]?.keep {
+                    if k.stoppedAt != nil { problems.append("\(a.name) stopped restarting" + (k.stoppedWhy.map { ": \($0)" } ?? "")) }
+                    else if let why = k.waiting { problems.append("\(a.name) is waiting for \(why)") }
+                }
+            }
+            if rec == nil { problems.append("\(w) is gone (deleted or renamed): doz group remove \(g.name) \(w)") }
+            let seatWords: String
+            if g.manager == nil { seatWords = "no seat (the group has no manager)" }
+            else if seat?.inRoom == true { seatWords = "\(g.manager!.bot)'s seat in #\(seat?.room ?? "?")" }
+            else { seatWords = "\(g.manager!.bot) has no seat yet" + (seat?.note.map { " (\($0))" } ?? "") }
+            rows.append(GroupMemberRow(workspace: w, manager: own, watcher: GroupPolicy.watcher(memberManager: own, groupManager: g.manager?.bot),
+                                       watcherWords: GroupPolicy.watcherWords(w, memberManager: own, groupManager: g.manager?.bot),
+                                       seat: seat?.inRoom == true, seatWords: seatWords, room: rec?.mainRoom?.chatRoom,
+                                       agents: live.count, running: running, openRun: rec?.runs.last(where: \.isOpen)?.id, problems: problems))
+        }
+        var roomMembers: [String]?
+        if !readOnly, let room = g.room, let chat = workspaceChat, await chat.readiness() == .ready { roomMembers = try? chat.members(room: room) }
+        let owner = "group:" + g.name
+        var services: [ServiceRow] = []
+        for s in ServiceStore.read(store).services.values.filter({ $0.owner == owner }).sorted(by: { $0.name < $1.name }) { services.append(await serviceRow(s)) }
+        let schedules = ScheduleStore.read(store).schedules.values.filter { $0.owner == owner }.sorted { $0.name < $1.name }.map { SchedulePolicy.row($0) }
+        return GroupDetail(name: g.name, createdAt: g.createdAt, manager: manager, members: rows, room: g.room, roomMembers: roomMembers,
+                           folder: groupFolder(g), services: services, schedules: schedules, notes: nil)
+    }
+
+    /// The Agent holds `superadmin`, everywhere and current.
+    nonisolated func botIsTrusted(_ bot: String) -> Bool {
+        let now = Date()
+        return ((try? grantStore.read().grants) ?? []).contains {
+            $0.subject == GrantSubject.bot(bot).stored && $0.role == "superadmin" && $0.scope == GrantScope.everywhere.stored && $0.isActive(now)
+        }
+    }
+
+    // MARK: changing
+
+    func groupNew(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "the group's name? doz group new G --manager AGENT") }
+        if let why = GroupPolicy.nameRefusal(n, workspaces: Set(workspaces.names()), groups: Set(groups.names())) {
+            throw HostError(groups.exists(n) ? .exists : .invalid, why)
+        }
+        var g = GroupRecord(name: n)
+        if let m = q.manager {
+            guard let b = bots.readOrEmpty().bot(m), !b.retired else { throw HostError(.notFound, "there is no agent \(m) (doz agent ls) — make it first: doz agent new \(m)") }
+            if let other = groups.managedBy(m).first {
+                throw HostError(.exists, "\(m) is the group \(other.name)'s manager already: an agent manages one group")
+            }
+            // How it runs, as its record says — an agent made from a conversation you already ran keeps its session and its
+            // Remote Control: naming it starts, stops and changes nothing of it.
+            let iso = b.isolation.default
+            if iso == "unfenced" && q.confirmed != true {
+                throw HostError(.usage, "\(m) runs with No fence: as the group manager it acts as you, with your files and your logins — confirm it at a terminal, or --yes")
+            }
+            var gm = GroupManager(bot: m, isolation: iso, session: b.session)
+            if iso == "unfenced" { gm.confirmedActsAsYou = true }
+            g.manager = gm
+        }
+        let index = groups.index()
+        for w in q.members ?? [] {
+            if let why = GroupPolicy.addRefusal(w, group: n, exists: workspaces.exists(w), index: index) { throw HostError(.exists, why) }
+            if !g.has(w) { g.members.append(GroupMember(workspace: w)) }
+        }
+        try groups.write(g)
+        try? groups.append(n, GroupLogEntry(action: "created", agent: g.manager?.bot))
+        for w in g.memberNames {
+            try? groups.append(n, GroupLogEntry(action: "member-added", workspace: w))
+            try? workspaces.append(w, WorkspaceLogEntry(by: "you", action: "group-joined", reason: n))
+        }
+        var notes: [String] = []
+        // The group room: the group manager, each member's manager and you.
+        if let chat = workspaceChat, await chat.readiness() == .ready {
+            do {
+                if try chat.rooms().contains(n) { notes.append("there is a room #\(n) already: it is the group room") }
+                else { try chat.makeRoom(n) }
+                g.room = n
+                try groups.write(g)
+            } catch { notes.append("the group room #\(n) was not made: \(HostError.from(error).message)") }
+        } else {
+            notes.append("chat is not ready: the group has no room yet (doz group add \(n) makes it once chat runs)")
+        }
+        notes += await groupReconcile(n)
+        var d = await groupDetail(try groupRecord(n))
+        d.notes = notes.isEmpty ? nil : notes
+        TimelineSignal.poke(store.root.path, .workspace)
+        return d
+    }
+
+    func groupAdd(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group add G W…") }
+        var g = try groupRecord(n)
+        let adding = q.members ?? []
+        guard !adding.isEmpty else { throw HostError(.usage, "which workspaces? doz group add \(n) W…") }
+        let index = groups.index()
+        for w in adding {
+            if let why = GroupPolicy.addRefusal(w, group: n, exists: workspaces.exists(w), index: index) { throw HostError(.exists, why) }
+        }
+        var added: [String] = []
+        for w in adding where !g.has(w) { g.members.append(GroupMember(workspace: w)); added.append(w) }
+        try groups.write(g)
+        for w in added {
+            try? groups.append(n, GroupLogEntry(action: "member-added", workspace: w))
+            try? workspaces.append(w, WorkspaceLogEntry(by: "you", action: "group-joined", reason: n))
+        }
+        var notes = await groupReconcile(n)
+        if added.isEmpty { notes.insert("nothing to add: \(adding.joined(separator: ", ")) \(adding.count == 1 ? "is" : "are") in \(n) already", at: 0) }
+        var d = await groupDetail(try groupRecord(n))
+        d.notes = notes.isEmpty ? nil : notes
+        return d
+    }
+
+    func groupRemove(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group remove G W") }
+        var g = try groupRecord(n)
+        let removing = q.members ?? []
+        for w in removing where !g.has(w) { throw HostError(.notFound, "\(w) is not a member of \(n) (doz group show \(n))") }
+        var notes: [String] = []
+        for w in removing {
+            notes += await groupSeatTakeAway(g, w)
+            g.members.removeAll { $0.workspace == w }
+            g.seats.removeAll { $0.workspace == w }
+        }
+        try groups.write(g)
+        for w in removing {
+            try? groups.append(n, GroupLogEntry(action: "member-removed", workspace: w))
+            try? workspaces.append(w, WorkspaceLogEntry(by: "you", action: "group-left", reason: n))
+        }
+        notes += await groupReconcile(n)
+        var d = await groupDetail(try groupRecord(n))
+        d.notes = notes.isEmpty ? nil : notes
+        return d
+    }
+
+    func groupDelete(_ q: GroupRequest) async throws -> GroupDetail {
+        guard let n = q.name else { throw HostError(.usage, "which group? doz group rm G") }
+        let g = try groupRecord(n)
+        if !g.members.isEmpty && q.releaseMembers != true {
+            throw HostError(.invalidPhase, "\(n) has members (\(g.memberNames.joined(separator: ", "))): --release-members takes the references away (the workspaces are untouched)")
+        }
+        let owner = "group:" + n
+        let svc = ServiceStore.read(store).services.values.filter { $0.owner == owner }.map(\.name)
+        let sch = ScheduleStore.read(store).schedules.values.filter { $0.owner == owner }.map(\.name)
+        if !svc.isEmpty || !sch.isEmpty {
+            throw HostError(.invalidPhase, "\(n) still owns " + (svc.map { "the service \($0)" } + sch.map { "the schedule \($0)" }).joined(separator: ", ")
+                            + ": remove them first (doz service rm, doz schedule rm)")
+        }
+        let d = await groupDetail(g)
+        var notes: [String] = []
+        for w in g.memberNames {
+            notes += await groupSeatTakeAway(g, w)
+            try? workspaces.append(w, WorkspaceLogEntry(by: "you", action: "group-left", reason: n))
+        }
+        try groups.remove(n)
+        if let r = g.room { notes.append("the group room #\(r) stays, with its history (doz chat room archive \(r) to put it away)") }
+        var out = d
+        out.notes = ["the group \(n) is gone; its members are untouched"] + notes
+        TimelineSignal.poke(store.root.path, .workspace)
+        return out
+    }
+
+    // MARK: seats
+
+    /// Make the group manager's seat in every member (its main room) and the group room's members (the group manager and
+    /// each member's manager): invited as you; what could not be done is recorded on the seat and said. Idempotent — a
+    /// daemon's start, a member's new room or a chat restart reconcile again. Called under the `groups` gate.
+    @discardableResult
+    func groupReconcile(_ n: String) async -> [String] {
+        guard var g = try? groups.read(n) else { return [] }
+        var notes: [String] = []
+        let chat = workspaceChat
+        let ready = await chat?.readiness() == .ready
+        var seats: [GroupSeat] = []
+        for w in g.memberNames {
+            guard let m = g.manager else { continue }
+            let room = (try? workspaces.read(w))?.mainRoom?.chatRoom
+            let had = g.seats.first { $0.workspace == w }
+            guard let room else {
+                seats.append(GroupSeat(workspace: w, room: nil, inRoom: false, note: "\(w) has no main room"))
+                continue
+            }
+            guard ready, let chat else {
+                seats.append(GroupSeat(workspace: w, room: room, inRoom: had?.inRoom == true && had?.room == room, note: "chat is not ready"))
+                continue
+            }
+            do {
+                if try chat.invite(room: room, name: m.bot) {
+                    try? groups.append(n, GroupLogEntry(action: "seat", workspace: w, agent: m.bot, room: room))
+                    try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "bot-invited", agent: m.bot, room: room))
+                }
+                seats.append(GroupSeat(workspace: w, room: room, inRoom: true))
+            } catch {
+                let why = HostError.from(error).message
+                seats.append(GroupSeat(workspace: w, room: room, inRoom: false, note: why))
+                notes.append("\(m.bot) has no seat in \(w) yet: \(why)")
+            }
+        }
+        g.seats = seats
+        // The group room.
+        if ready, let chat {
+            if g.room == nil, (try? chat.rooms().contains(n)) == false {
+                if (try? chat.makeRoom(n)) != nil { g.room = n }
+            }
+            if let room = g.room {
+                var want: [String] = g.manager.map { [$0.bot] } ?? []
+                for w in g.memberNames {
+                    if let rec = try? workspaces.read(w), let mm = rec.manager, mm.endedAt == nil { want.append(mm.participant ?? mm.bot ?? mm.name) }
+                }
+                for p in want {
+                    do { try chat.invite(room: room, name: p) } catch {
+                        notes.append("\(p) was not invited to the group room #\(room): \(HostError.from(error).message)")
+                    }
+                }
+            }
+        }
+        try? groups.write(g)
+        return notes
+    }
+
+    /// Take the group manager's seat out of member `w`: out of its main room — unless it is an agent of that workspace in
+    /// its own right. The member is otherwise untouched.
+    func groupSeatTakeAway(_ g: GroupRecord, _ w: String) async -> [String] {
+        guard let m = g.manager, let seat = g.seats.first(where: { $0.workspace == w }), seat.inRoom, let room = seat.room else { return [] }
+        if let rec = try? workspaces.read(w), rec.agents.contains(where: { ($0.bot == m.bot || $0.name == m.bot) && $0.endedAt == nil }) {
+            return ["\(m.bot) stays in #\(room): it is an agent of \(w) in its own right"]
+        }
+        guard let chat = workspaceChat, await chat.readiness() == .ready else {
+            return ["chat is not ready: take \(m.bot) out of #\(room) yourself once it runs (/remove @\(m.bot) in that room)"]
+        }
+        do {
+            if try chat.removeFromRoom(room: room, name: m.bot) {
+                try? groups.append(g.name, GroupLogEntry(action: "seat-removed", workspace: w, agent: m.bot, room: room))
+            }
+            return []
+        } catch {
+            return ["\(m.bot) is still in #\(room): \(HostError.from(error).message)"]
+        }
+    }
+
+    /// A member renamed (`to`) or deleted (nil): its group's reference follows — the one writer of membership is the group.
+    func groupMemberFollows(_ old: String, to new: String?) async {
+        guard !readOnly, let n = groups.groupOf(old) else { return }
+        await workspaceGate.lock("groups")
+        defer { workspaceGate.unlock("groups") }
+        guard var g = try? groups.read(n), let i = g.members.firstIndex(where: { $0.workspace == old }) else { return }
+        if let new {
+            g.members[i].workspace = new
+            if let j = g.seats.firstIndex(where: { $0.workspace == old }) { g.seats[j].workspace = new }
+            try? groups.write(g)
+            try? groups.append(n, GroupLogEntry(by: "doz", action: "member-renamed", workspace: new, reason: "was \(old)"))
+        } else {
+            g.members.remove(at: i)
+            g.seats.removeAll { $0.workspace == old }
+            try? groups.write(g)
+            try? groups.append(n, GroupLogEntry(by: "doz", action: "member-removed", workspace: old, reason: "the workspace was deleted"))
+        }
+    }
+
+    /// At a daemon's start and when chat comes up: every group's seats again (best effort, under the `groups` gate).
+    func groupsReconcileAll() async {
+        guard !readOnly else { return }
+        await workspaceGate.lock("groups")
+        defer { workspaceGate.unlock("groups") }
+        for n in groups.names() { _ = await groupReconcile(n) }
+    }
+}
+

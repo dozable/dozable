@@ -30,6 +30,8 @@ public enum HostProtocol {
     public static let keepVersion = 4
     /// 791n: `agent-from` / `agent-from-plan` carry it — an older daemon answers "version" rather than doing half a move.
     public static let agentFromVersion = 1
+    /// 792: `group-*` requests carry it in their `GroupRequest`.
+    public static let groupsVersion = 1
     /// The newest request this host answers.
     public static let accepted = 4
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
@@ -473,6 +475,13 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// workspace identity it is, decides with the same gate as `--as W/AGENT` and answers `AgentRelayAnswer`. Dozable's own:
     /// never for an agent's `--as`, never from a browser.
     case agentRelay = "agent-relay"
+    /// 792 — workspace groups, one level on this Mac (`group`: a `GroupRequest`). `group-ls` (`GroupListing`) and `group-show`
+    /// (`GroupDetail`) only read: answered in-process when no daemon runs. `-new`, `-add`, `-remove` and `-rm` change the
+    /// group's record (`<store>/groups/G/group.json`) and its manager's seats — its membership of each member's main room,
+    /// invited and taken out over the owner's socket — never a member: adding or removing one never starts, stops or edits
+    /// it. The daemon's (`HostCore+Groups`); Dozable's own (never an agent's token).
+    case groupNew = "group-new", groupList = "group-ls", groupShow = "group-show", groupAdd = "group-add", groupRemove = "group-remove"
+    case groupDelete = "group-rm"
 
     /// Operations that only read — answered from the store in-process when no host is running.
     public var isReadOnly: Bool {
@@ -481,7 +490,7 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
              .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
              .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou,
-             .scheduleList, .agentFromPlan, .agentMoveShow: true
+             .scheduleList, .agentFromPlan, .agentMoveShow, .groupList, .groupShow: true
         case .netPolicy: false        // decided per request (a change needs the host)
         default: false
         }
@@ -819,6 +828,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var botRequest: BotRequest?
     /// 791n: the `agent-from*` and `agent-move-*` operations' arguments. Additive.
     public var agentFrom: AgentFromRequest?
+    /// 792: the `group-*` operations' arguments. Additive.
+    public var group: GroupRequest?
     /// The `worker-*` operations' arguments.
     public var workerRequest: WorkerRequest?
     /// `chat-room-plan`, `chat-room-archive`, `chat-room-rm`: the room and how it is confirmed.

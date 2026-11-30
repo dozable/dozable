@@ -973,7 +973,7 @@ themselves) — is the most an agent may ever get.
 
 ```bash
 doz permissions show [W] [--agent A | --bot B | --mac] [--roles] [--json]   # each permission's answer, its source (role, ✎ grant, ▲ ceiling, default) and ENFORCED
-doz permissions grant SUBJECT ROLE | PERM=allow|ask|never … (--in W | --room W/R | --everywhere) [--until DATE] [--request-id ID]
+doz permissions grant SUBJECT ROLE | PERM=allow|ask|never … (--in W | --room W/R | --group G | --everywhere) [--until DATE] [--request-id ID]
 doz permissions revoke SUBJECT ROLE|PERM … [--in W | --room W/R | --everywhere]
 doz permissions ceiling (--mac | --in W | --bot B) [PERM=ask|never …] [--clear PERM]   # no PERM: the ceiling as it is
 doz why AGENT PERM [--in W] [--room R] [--json]   # the five steps, and what decided (also: doz permissions why)
@@ -984,7 +984,7 @@ doz agent ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions
 
 SUBJECT is an agent of the workspace or one you keep by its name, `bot:NAME`, `agent:W/NAME`, or `role:ROLE` (every agent with
 that role in the scope). How an answer is found: (1) any never wins — a ceiling's, or your explicit never in any scope that
-applies; (2) a permission grant, the most specific scope first (room > workspace > everywhere; within one, the agent > the
+applies; (2) a permission grant, the most specific scope first (room > workspace > workspace group > everywhere; within one, the agent > the
 agent you keep it is > a role); (3) the roles in the most specific scope that has any, combined to the more permissive answer; (4) nothing
 says anything: ask (`sudo` and `isolation.unfenced` fail closed: never; an unknown permission: ask); (5) the strictest
 ceiling caps it (an ask ceiling turns allow into ask). A grant `--until` a date ends then and stays listed "ended DATE".
@@ -1067,6 +1067,36 @@ doz workspace doc W [--json]                    # any workspace's document: what
 doz workspace doc W --write FILE [--force]      # the document written as a space file you keep (under your home; never the store, ~/.claude or ~/Library) — nothing applied
 doz space plan|up|down|config …                 # the same: doz space is the space-file commands under a shorter name
 ```
+
+### Workspace groups
+
+Several workspaces run side by side under one group manager. A group refers to its members and never owns them: adding or
+removing a workspace never starts, stops or changes it, and a workspace is in one group at a time (a group and a workspace
+never share a name). The group manager is an agent you keep (`doz agent new NAME`, Fenced unless you choose otherwise, or
+one made from a conversation you already run, `doz agent new NAME --from claude:ID` — its session and Remote Control are
+left as they are). It belongs to none of the workspaces: it holds a **seat** in each member — it is in the member's main room and reads
+it (the Agents feed is posted there), it may read the member and its journal and post there, and it asks before it starts
+or ends anything (the `group-manager` role). A member with no manager of its own reports to the group manager (the seat
+holds the `manager` role there too, and notices for "manager" reach it). The group room, named after the group, holds the
+group manager, each member's manager and you.
+
+```
+doz group new G [--manager AGENT] [--yes] [W …]   # the group, its manager and first members; a No-fence manager acts as you: confirmed, or --yes
+doz group ls [--json]                             # each group: its manager, members and room
+doz group show G [--json]                         # its manager (how it runs, and its role apart: "no superadmin"), each member and who watches it
+                                                  # ("isodiag (its manager)", "gm (the group manager — town has no manager)"), the seats, the room,
+                                                  # its services and schedules
+doz group add G W …                               # members added: the group manager invited to each main room (a seat)
+doz group remove G W …                            # members taken out: the seat goes, nothing else of the workspace changes
+doz group rm G [--release-members]                # the group gone (its room stays, with its history); its members are untouched
+doz permissions grant NAME ROLE --group G         # a grant in every member; one in a workspace or a room overrides it
+```
+
+A grant on a group sits between everywhere and a workspace: `room > workspace > group > everywhere`. For a No-fence group
+manager the role is recorded and shown, never enforced (it uses your socket as you). Making an agent trusted
+(`superadmin`) stays yours: an agent's own token never does it; an agent that runs as you is you to Dozable, so it is
+allowed while `trust.agents_act_as_you` is on — and recorded as given by that agent for you, never as plainly yours.
+Exit codes: 0 ok · 2 not found · 4 exists (a second group, a taken name) · 6 the daemon unavailable · 64 usage.
 
 ### Services
 

@@ -1,0 +1,129 @@
+import ArgumentParser
+import Foundation
+import DozableKit
+import DozableHost
+
+/// `doz group`: workspace groups — several workspaces run side by side under one group manager. A group refers to its
+/// members and never owns them.
+struct WorkspaceGroupCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "group",
+        abstract: "Workspace groups: several workspaces side by side under one group manager (new, ls, show, add, remove, rm).",
+        discussion: """
+            A workspace group refers to its members and never owns them: adding or removing a workspace never starts, stops \
+            or changes it, and a workspace is in one group at a time. The group manager is an agent (doz agent) that belongs to \
+            none of its workspaces: it holds a seat in each member — it is in the member's main room and reads it (the Agents feed is \
+            posted there), may read the member and its journal and post there, and asks before it starts or ends anything. A \
+            member with no manager of its own reports to the group manager. The group room (named after the group) holds the \
+            group manager, each member's manager and you. A grant for every member: doz permissions grant NAME ROLE --group G. \
+            A group's own services and schedules: doz service add NAME --group G, doz schedule add NAME --group G --to MANAGER.
+            """,
+        subcommands: [GroupNew.self, GroupList.self, GroupShow.self, GroupAdd.self, GroupRemove.self, GroupDelete.self])
+}
+
+func groupRequest(_ op: HostOp, _ q: GroupRequest) -> HostRequest {
+    var r = HostRequest(op)
+    r.group = q
+    return r
+}
+
+func printGroup(_ d: GroupDetail, _ g: GlobalOptions) {
+    if g.json { Out.json(d); return }
+    Out.stdout(d.text)
+}
+
+struct GroupNew: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "new",
+        abstract: "Make a workspace group, with its group manager and (optionally) its first members.",
+        discussion: """
+            The group manager is an agent you keep (doz agent new NAME — Fenced unless you choose otherwise — or one made from \
+            a conversation you already run, doz agent new NAME --from claude:ID, whose session and Remote Control are left as \
+            they are). One that runs with No fence acts as you: confirmed at a terminal, or --yes. Example: doz group new \
+            studio --manager gm engine town switch
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The group's name (1–40 of a-z 0-9 -; never a workspace's name).") var name: String
+    @Option(help: "The group manager: an agent (doz agent ls).") var manager: String?
+    @Flag(help: "Confirm a No-fence group manager without asking.") var yes = false
+    @Argument(help: "Its first members: workspaces.") var members: [String] = []
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        q.manager = manager
+        q.members = members.isEmpty ? nil : members
+        if yes { q.confirmed = true }
+        var r = groupRequest(.groupNew, q)
+        // A No-fence group manager acts as you: the daemon refuses it unconfirmed, and a terminal is asked here.
+        if !yes, let m = manager, isatty(0) == 1,
+           let shown = try? await botLook(m, g), shown.isolation.default == "unfenced" {
+            FileHandle.standardError.write(Data("\(m) runs with No fence: as the group manager it acts as you, with your files and your logins. Make it \(name)'s manager? [y/N] ".utf8))
+            guard let a = readLine(), ["y", "yes"].contains(a.lowercased()) else { throw fail(HostError(.usage, "not made"), g) }
+            q.confirmed = true
+            r.group = q
+        }
+        printGroup(try decode(try call(r, g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupList: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "ls", abstract: "List the workspace groups: each one's manager and members.")
+    @OptionGroup var g: GlobalOptions
+    func run() async throws {
+        let l = try decode(try await query(groupRequest(.groupList, GroupRequest()), g), GroupListing.self, g)
+        if g.json { Out.json(l); return }
+        if l.groups.isEmpty { Out.stdout("no groups yet — doz group new G --manager AGENT\n"); return }
+        var t = [["GROUP", "MANAGER", "MEMBERS", "ROOM"]]
+        for d in l.groups {
+            t.append([d.name, d.manager.map { "\($0.name) (\($0.isolationWords))" } ?? "—",
+                      d.members.isEmpty ? "—" : d.members.map(\.workspace).joined(separator: ", "), d.room.map { "#" + $0 } ?? "—"])
+        }
+        Out.stdout(Out.table(t))
+    }
+}
+
+struct GroupShow: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "show",
+        abstract: "One workspace group: its manager, each member and who watches it, the group room, its services and schedules.")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    func run() async throws {
+        printGroup(try decode(try await query(groupRequest(.groupShow, GroupRequest(name: name)), g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupAdd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "add",
+        abstract: "Add workspaces to a group: the group manager gets a seat in each (nothing of the workspace changes).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Argument(help: "Workspaces.") var members: [String] = []
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        q.members = members
+        printGroup(try decode(try call(groupRequest(.groupAdd, q), g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupRemove: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "remove",
+        abstract: "Take workspaces out of a group: the group manager's seat goes (nothing else of the workspace changes).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Argument(help: "Workspaces.") var members: [String] = []
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        q.members = members
+        printGroup(try decode(try call(groupRequest(.groupRemove, q), g), GroupDetail.self, g), g)
+    }
+}
+
+struct GroupDelete: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "rm",
+        abstract: "Delete a workspace group (its members are untouched; with members, --release-members).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Flag(name: .customLong("release-members"), help: "Take the references to its members away first (the workspaces are untouched).") var releaseMembers = false
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        if releaseMembers { q.releaseMembers = true }
+        printGroup(try decode(try call(groupRequest(.groupDelete, q), g), GroupDetail.self, g), g)
+    }
+}

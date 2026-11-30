@@ -96,6 +96,21 @@ public enum ActingFor {
             + "on your own socket except by Claude Code's marker; run it yourself, outside an agent's shell"
     }
 
+    /// Making an agent trusted (`superadmin`) or untrusted (pure). nil: `who` may. Rule 5 keeps it a person's — but a No-fence
+    /// agent on your socket IS you to Dozable (791.03; the reconciled groups design, G8): "by you only" can't be enforced
+    /// against one, so one Claude Code marks is allowed while `trust.agents_act_as_you` is on and recorded under its name
+    /// ("gm for you"), never as plainly yours. An agent with a token of its own — trusted or not — never.
+    public static func trustedRoleRefusal(_ who: Acting, agentsActAsYou: Bool) -> String? {
+        switch who {
+        case .you: return nil
+        case .runsAsYou, .claudeCode:
+            return agentsActAsYou ? nil : (personOnlyRefusal(who, what: "make an agent trusted (superadmin) or take it away") ?? "")
+                + " (trust.agents_act_as_you is off)"
+        case .agent:
+            return personOnlyRefusal(who, what: "make an agent trusted (superadmin) or take it away")
+        }
+    }
+
     /// Rule 3 (pure): why a kept agent's command is MORE powerful than the one it was kept for (nil: it is not) — a looser
     /// fence, a bypass it did not have, another program, another folder. A model, a name, a resume or a flag that narrows it
     /// never voids it.

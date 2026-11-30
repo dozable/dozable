@@ -5,7 +5,7 @@ import Foundation
 //
 //   1. any never wins — any of the four ceilings (Dozable's own, this Mac's, the bot's, the workspace's), or an explicit
 //      never grant for this agent, its bot or a role it holds, in any scope that applies;
-//   2. a permission grant — the most specific scope wins (room > workspace > everywhere), within one scope agent > bot > role;
+//   2. a permission grant — the most specific scope wins (room > workspace > group > everywhere), within one scope agent > bot > role;
 //   3. the roles in the most specific scope that has any, combined to the more permissive answer;
 //   4. nothing says anything: ask (`sudo` and `isolation.unfenced` fail closed: never; an unknown permission: ask);
 //   5. the cap — the result capped by the strictest ceiling (an ask ceiling turns allow into ask).
@@ -61,12 +61,16 @@ public struct GrantFacts: Equatable, Sendable {
     /// The workspace's manager, and who holds the decider role there.
     public var manager: String?
     public var deciders: [String]
+    /// The workspace group the action's workspace is a member of (derived from the groups' records): a grant scoped to it
+    /// speaks there.
+    public var groups: [String]
 
     public init(grants: [Grant] = [], macCeiling: [String: GrantAnswer] = [:], botCeiling: [String: GrantAnswer] = [:],
                 botIsolationCeiling: String? = nil, workspaceCeiling: [String: GrantAnswer] = [:], now: Date = Date(), owner: String? = nil,
-                manager: String? = nil, deciders: [String] = []) {
+                manager: String? = nil, deciders: [String] = [], groups: [String] = []) {
         self.grants = grants; self.macCeiling = macCeiling; self.botCeiling = botCeiling; self.botIsolationCeiling = botIsolationCeiling
         self.workspaceCeiling = workspaceCeiling; self.now = now; self.owner = owner; self.manager = manager; self.deciders = deciders
+        self.groups = groups
     }
 }
 
@@ -127,7 +131,7 @@ public struct GrantDecision: Equatable, Sendable, Codable {
         let perm = q.perm
         let ids = Set(GrantPermissions.answeringIds(perm))   // 765: an older id still answers for one release
         let now = f.now
-        let active = f.grants.filter { $0.isActive(now) && $0.scopeValue?.applies(workspace: q.workspace, room: q.room) == true }
+        let active = f.grants.filter { $0.isActive(now) && $0.scopeValue?.applies(workspace: q.workspace, room: q.room, groups: f.groups) == true }
         let agentSubject = q.agentSubject
         let botSubject = q.bot.map(GrantSubject.bot)
 
@@ -157,9 +161,9 @@ public struct GrantDecision: Equatable, Sendable, Codable {
         var dozable: [String: GrantAnswer] = [:]
         let outside = q.home != nil && q.workspace != q.home
         if outside {
-            // Another workspace is Dozable's own — unless an everywhere grant reaches it.
+            // Another workspace is Dozable's own — unless an everywhere grant, or one on its group, reaches it.
             let reaches = active.contains { g in
-                g.scopeValue == .everywhere && applies(g)
+                g.scopeValue != nil && g.scopeValue?.workspace == nil && applies(g)
                     && ((g.perm.map(ids.contains) == true && g.answerValue != nil && g.answerValue != .never) || (g.role.map { Self.roleAnswer($0, perm) != nil } ?? false))
             }
             if !reaches { dozable[perm] = .never }

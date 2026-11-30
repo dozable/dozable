@@ -87,6 +87,18 @@ public struct ChatOwnerRooms: Sendable {
         return true
     }
 
+    /// 792: take `name` out of `room` AS YOU (`/remove @NAME`, sent in that room); nothing when it is not a member. Answers
+    /// whether it was taken out now. A human is never taken out (the server refuses it).
+    @discardableResult
+    public func remove(room: String, name: String) throws -> Bool {
+        let s = try state()
+        guard let members = s.rooms[room] else { throw HostError(.notFound, "no room \(room) in chat") }
+        guard members.contains(name) else { return false }
+        let (status, v) = try ask("POST", "/api/rooms/\(room)/messages", body: .map(["content": .string("/remove @" + name)]))
+        guard status == 200 else { throw HostError(.failed, "\(name) could not be taken out of \(room): " + Self.reason(v, status)) }
+        return true
+    }
+
     /// Archive `room` AS YOU (`/archive`, sent in that room — read-only from now on, its history kept), or open it again
     /// (`/unarchive`). Nothing when it is so already. Answers whether it changed now.
     @discardableResult

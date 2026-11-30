@@ -79,6 +79,9 @@ extension HostCore {
             default: break
             }
         }
+        // 792: a member of a workspace group with no manager of its own reports to the group manager (its seat holds the
+        // manager role there): a notice for "manager" reaches it, in the member's main room, which it is in.
+        if out.isEmpty, let g = GroupStore(store: store).records().first(where: { $0.has(rec.name) }), let m = g.manager { add(m.bot) }
         return out
     }
 

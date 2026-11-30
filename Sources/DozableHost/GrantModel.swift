@@ -107,19 +107,22 @@ public enum GrantPermissions {
     }
 }
 
-/// Where a grant applies: everywhere, a workspace, or one of its rooms (`W/R`, R the room's short label).
+/// Where a grant applies: everywhere, a workspace group (every member of it), a workspace, or one of its rooms (`W/R`, R
+/// the room's short label).
 public enum GrantScope: Hashable, Sendable {
     case everywhere
+    case group(String)
     case workspace(String)
     case room(String, String)
 
-    /// Room > workspace > everywhere.
-    public var rank: Int { switch self { case .everywhere: 0; case .workspace: 1; case .room: 2 } }
+    /// Room > workspace > group > everywhere: a narrower grant overrides.
+    public var rank: Int { switch self { case .everywhere: 0; case .group: 1; case .workspace: 2; case .room: 3 } }
 
     /// As stored: `everywhere`, `workspace:W`, `room:W/R`.
     public var stored: String {
         switch self {
         case .everywhere: "everywhere"
+        case .group(let g): "group:" + g
         case .workspace(let w): "workspace:" + w
         case .room(let w, let r): "room:\(w)/\(r)"
         }
@@ -129,21 +132,28 @@ public enum GrantScope: Hashable, Sendable {
     public var display: String {
         switch self {
         case .everywhere: "everywhere"
+        case .group(let g): "the group " + g
         case .workspace(let w): w
         case .room(let w, let r): "\(w)/\(r)"
         }
     }
 
-    /// The workspace it is in (nil: everywhere).
+    /// The workspace it is in (nil: everywhere, or a group — whose grants live in the everywhere file).
     public var workspace: String? {
         switch self {
-        case .everywhere: nil
+        case .everywhere, .group: nil
         case .workspace(let w), .room(let w, _): w
         }
     }
 
     public init?(stored s: String) {
         if s == "everywhere" { self = .everywhere; return }
+        if s.hasPrefix("group:") {
+            let g = String(s.dropFirst(6))
+            guard WorkspaceName.isValid(g) else { return nil }
+            self = .group(g)
+            return
+        }
         if s.hasPrefix("workspace:") {
             let w = String(s.dropFirst(10))
             guard WorkspaceName.isValid(w) else { return nil }
@@ -159,10 +169,12 @@ public enum GrantScope: Hashable, Sendable {
         return nil
     }
 
-    /// Whether a grant in this scope speaks for an action in workspace `w` (nil: outside every workspace), room `r`.
-    public func applies(workspace w: String?, room r: String?) -> Bool {
+    /// Whether a grant in this scope speaks for an action in workspace `w` (nil: outside every workspace), room `r`, where
+    /// `w` is a member of `groups` (its group; derived from the groups' records).
+    public func applies(workspace w: String?, room r: String?, groups: [String] = []) -> Bool {
         switch self {
         case .everywhere: true
+        case .group(let g): w != nil && groups.contains(g)
         case .workspace(let x): x == w
         case .room(let x, let y): x == w && y == r
         }
@@ -421,6 +433,14 @@ public enum RoleTable {
         // keeps, and confirms on your behalf; recorded "by NAME for you".
         Role(name: "superadmin", words: "trusted: acts as you — given everywhere, by you only",
              answers: Dictionary(uniqueKeysWithValues: GrantPermissions.ids.map { ($0, a) })),
+        // 792 (workspace groups): the group manager's seat in each member — it reads the member and its journal and posts
+        // in its main room; starting or ending anything there asks; it never runs unfenced, never decides an Ask and never
+        // deletes. Held by the seat (derived from the group's record), never written as a grant.
+        Role(name: "group-manager", words: "the group's manager: a seat in each member of its group", answers: [
+            "workspace.read": a, "journal.read": a, "chat.read": a, "chat.post": a,
+            "agent.start": q, "agent.stop": q, "worker.start": q, "worker.stop": q, "run.open": q, "run.finish": q, "workspace.sleep": q,
+            "isolation.unfenced": n, "sudo": n, "chat.decide": n, "bot.manage": n, "workspace.delete": n,
+        ]),
         Role(name: "reviewer", words: "a preset: writes the run's journal, attaches evidence and proposes changes to the work description",
              answers: ["journal.write": a, "evidence.attach": a, "description.propose": a]),
         Role(name: "cautious-manager", words: "a preset: a manager that asks before it starts or ends workers", answers:
@@ -443,6 +463,7 @@ public enum RoleTable {
         }
         if r == "owner" { return HostError(.invalid, "the owner role is yours: it is never granted to an agent") }
         if r == "decider" { return HostError(.invalid, "deciders are made in chat, by you only: doz chat set NAME --role decider") }
+        if r == "group-manager" { return HostError(.invalid, "the group-manager role comes with a group's seat: doz group new G --manager NAME") }
         if r == "admin", scope != .everywhere { return HostError(.invalid, "the admin role is given everywhere only: doz permissions grant NAME admin --everywhere") }
         if r == "superadmin", scope != .everywhere { return HostError(.invalid, "the superadmin role is given everywhere only, by you: doz permissions grant NAME superadmin --everywhere") }
         if case .role = subject { return HostError(.invalid, "a role is given to an agent, not to a role") }

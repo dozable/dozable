@@ -1,0 +1,366 @@
+import DozableChat
+import Foundation
+import XCTest
+@testable import DozableKit
+@testable import DozableHost
+
+/// Workspace groups, one level on one Mac, in an in-process daemon core (scratch store, memory keychain, a fake chat server —
+/// nothing started, no VM). The peer's rows: G1 (a Fenced group manager, no superadmin, said in words), G2 (one group at a
+/// time, naming the first), G3/G5 (the seats in each main room, the group room, who watches each member), G4 (the seat's
+/// reads pass the gate, a write outside it is refused), G6 (a member with no manager: its "manager" notices reach the group
+/// manager), G7 (a group grant, a workspace grant overriding it), G8 (superadmin: never an agent's token; a No-fence agent's
+/// recorded as such), G9 (a member's own life untouched), G18 (an agent made from a conversation as the manager, its
+/// session kept); and the store's rules (an unknown field kept, a member renamed or deleted followed).
+final class WorkspaceGroupTests: BotTestCase {
+    final class Chat: WorkspaceChat, @unchecked Sendable {
+        let lock = NSLock()
+        var roomSet: Set<String> = ["general"]
+        var roomMembers: [String: Set<String>] = [:]
+        var log: [String] = []
+        func readiness() async -> WorkspaceChatReadiness { .ready }
+        func rooms() throws -> Set<String> { lock.withLock { roomSet } }
+        func makeRoom(_ name: String) throws { lock.withLock { _ = roomSet.insert(name); log.append("room \(name)") } }
+        func post(room: String, content: String) throws { lock.withLock { log.append("post \(room)") } }
+        func invite(room: String, name: String) throws -> Bool {
+            lock.withLock {
+                let new = roomMembers[room, default: []].insert(name).inserted
+                if new { log.append("invite \(name) \(room)") }
+                return new
+            }
+        }
+        func removeFromRoom(room: String, name: String) throws -> Bool {
+            lock.withLock {
+                let had = roomMembers[room]?.remove(name) != nil
+                if had { log.append("remove \(name) \(room)") }
+                return had
+            }
+        }
+        func members(room: String) throws -> [String]? { lock.withLock { roomMembers[room].map { $0.sorted() } } }
+        func has(_ room: String, _ name: String) -> Bool { lock.withLock { roomMembers[room]?.contains(name) == true } }
+    }
+
+    var wchat: Chat!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        wchat = Chat()
+    }
+
+    func gcore() async -> HostCore {
+        let c = await core()
+        await c.setWorkspaceChat(wchat)
+        return c
+    }
+
+    func group(_ c: HostCore, _ op: HostOp, _ name: String?, _ edit: (inout GroupRequest) -> Void = { _ in }) async -> HostMessage {
+        var q = GroupRequest(name: name)
+        edit(&q)
+        var r = HostRequest(op)
+        r.group = q
+        return await c.handle(r)
+    }
+
+    func detail(_ m: HostMessage, file: StaticString = #filePath, line: UInt = #line) throws -> GroupDetail {
+        XCTAssertNil(m.error, m.error?.message ?? "", file: file, line: line)
+        return try XCTUnwrap(m.result, file: file, line: line).decode(GroupDetail.self)
+    }
+
+    func newBot(_ c: HostCore, _ name: String, isolation: String = "fenced") async throws {
+        _ = try change(await ask(c, .botNew, name) { $0.agent = "claude-code"; $0.isolation = isolation; $0.deliver = "poll" })
+    }
+
+    func newWorkspace(_ c: HostCore, _ name: String, manager: String? = nil) async throws {
+        let folder = root.appendingPathComponent("work-" + name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var w = WorkspaceRequest(name: name)
+        w.brief = "Work on \(name).\n"
+        w.folders = [WorkspaceFolder(path: WorkspaceStore.resolved(folder.path))]
+        w.manager = manager
+        var r = HostRequest(.workspaceNew)
+        r.workspaceRequest = w
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+    }
+
+    /// The studio: engine (managed by isodiag), town and switch (no manager), gm the group manager.
+    func studio(_ c: HostCore, gmIsolation: String = "fenced", before: (() -> Void)? = nil) async throws -> GroupDetail {
+        try await newBot(c, "gm", isolation: gmIsolation)
+        try await newBot(c, "isodiag")
+        try await newWorkspace(c, "engine", manager: "isodiag")
+        try await newWorkspace(c, "town")
+        try await newWorkspace(c, "switch")
+        before?()
+        return try detail(await group(c, .groupNew, "studio") { $0.manager = "gm"; $0.members = ["engine", "town", "switch"]; $0.confirmed = gmIsolation == "unfenced" ? true : nil })
+    }
+
+    func recordBytes(_ n: String) -> Data? { try? Data(contentsOf: URL(fileURLWithPath: WorkspaceStore(store: store).folder(n) + "/workspace.json")) }
+
+    // MARK: G1, G2
+
+    func testG1_AFencedGroupManagerWithNoSuperadminSaidInWords() async throws {
+        let c = await gcore()
+        let d = try await studio(c)
+        let m = try XCTUnwrap(d.manager)
+        XCTAssertEqual(m.name, "gm")
+        XCTAssertEqual(m.isolation, "fenced")
+        XCTAssertEqual(m.isolationWords, "Fenced")
+        XCTAssertFalse(m.trusted)
+        XCTAssertEqual(m.roleWords, "no superadmin")
+        XCTAssertTrue(d.text.contains("gm · Fenced · no superadmin"), d.text)
+        for word in ["unfenced", "bot", "Unfenced", "Bot"] { XCTAssertFalse(d.text.contains(word), "\(word) on screen:\n\(d.text)") }
+        XCTAssertEqual(d.members.map(\.workspace), ["engine", "town", "switch"])
+        let rec = try XCTUnwrap(try GroupStore(store: store).read("studio"))
+        XCTAssertEqual(rec.owner, "you")
+        XCTAssertEqual(rec.manager?.bot, "gm")
+    }
+
+    func testG2_OneGroupAtATimeNamingTheFirst() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        _ = try detail(await group(c, .groupNew, "other"))
+        let m = await group(c, .groupAdd, "other") { $0.members = ["engine"] }
+        XCTAssertEqual(m.error?.code, .exists)
+        XCTAssertTrue(m.error?.message.contains("in the group studio already") == true, m.error?.message ?? "")
+        XCTAssertEqual(try GroupStore(store: store).read("other")?.members, [], "nothing written")
+        // One namespace: a group never takes a workspace's name, nor a workspace a group's.
+        let clash = await group(c, .groupNew, "engine")
+        XCTAssertTrue(clash.error?.message.contains("is a workspace's name") == true, clash.error?.message ?? "")
+        var w = WorkspaceRequest(name: "studio")
+        w.brief = "x\n"
+        var r = HostRequest(.workspaceNew)
+        r.workspaceRequest = w
+        let wm = await c.handle(r)
+        XCTAssertTrue(wm.error?.message.contains("workspace group's name") == true, wm.error?.message ?? "")
+        // An unknown manager, and a member that is no workspace.
+        let g3 = await group(c, .groupNew, "g3") { $0.manager = "nobody" }
+        XCTAssertEqual(g3.error?.code, .notFound)
+        let g4 = await group(c, .groupNew, "g4") { $0.members = ["nowhere"] }
+        XCTAssertEqual(g4.error?.code, .exists)
+        XCTAssertFalse(GroupStore(store: store).exists("g4"))
+    }
+
+    // MARK: G3, G5, G9
+
+    func testG3G5_SeatsInEachMainRoomTheGroupRoomAndWhoWatches() async throws {
+        let c = await gcore()
+        var before: [Data?] = []
+        let d = try await studio(c) { before = ["engine", "town", "switch"].map { self.recordBytes($0) } }
+        for w in ["engine", "town", "switch"] { XCTAssertTrue(wchat.has(w, "gm"), "gm's seat in #\(w)") }
+        XCTAssertTrue(d.members.allSatisfy(\.seat), "\(d.members.map(\.seatWords))")
+        XCTAssertEqual(d.room, "studio")
+        XCTAssertEqual(Set(try XCTUnwrap(wchat.members(room: "studio"))), ["gm", "isodiag"], "the group manager and engine's manager (and you)")
+        XCTAssertEqual(d.members.map(\.watcher), ["isodiag", "gm", "gm"])
+        XCTAssertEqual(d.members[0].watcherWords, "isodiag (its manager)")
+        XCTAssertEqual(d.members[1].watcherWords, "gm (the group manager — town has no manager)")
+        // References, not ownership: no member's record changed.
+        XCTAssertEqual(["engine", "town", "switch"].map { recordBytes($0) }, before)
+        XCTAssertEqual(try WorkspaceStore(store: store).log("town").last?.action, "bot-invited")
+    }
+
+    func testG9_RemovingAMemberTakesOnlyTheSeatAndDeletingTheGroupLeavesMembers() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let town = recordBytes("town")
+        let d = try detail(await group(c, .groupRemove, "studio") { $0.members = ["town"] })
+        XCTAssertEqual(d.members.map(\.workspace), ["engine", "switch"])
+        XCTAssertFalse(wchat.has("town", "gm"), "the seat is gone")
+        XCTAssertTrue(wchat.has("engine", "gm"))
+        XCTAssertEqual(recordBytes("town"), town, "town untouched")
+        // With members, rm needs --release-members; then the members stay as they are.
+        let busy = await group(c, .groupDelete, "studio")
+        XCTAssertEqual(busy.error?.code, .invalidPhase)
+        _ = try detail(await group(c, .groupDelete, "studio") { $0.releaseMembers = true })
+        XCTAssertFalse(GroupStore(store: store).exists("studio"))
+        XCTAssertNotNil(try WorkspaceStore(store: store).read("engine"))
+        XCTAssertFalse(wchat.has("engine", "gm"))
+    }
+
+    func testANoFenceManagerIsConfirmedAndSaidEveryTime() async throws {
+        let c = await gcore()
+        try await newBot(c, "gm", isolation: "unfenced")
+        let refused = await group(c, .groupNew, "studio") { $0.manager = "gm" }
+        XCTAssertEqual(refused.error?.code, .usage)
+        XCTAssertTrue(refused.error?.message.contains("acts as you") == true, refused.error?.message ?? "")
+        XCTAssertFalse(GroupStore(store: store).exists("studio"))
+        let d = try detail(await group(c, .groupNew, "studio") { $0.manager = "gm"; $0.confirmed = true })
+        XCTAssertEqual(d.manager?.isolationWords, "No fence (acts as you)")
+        XCTAssertTrue(d.manager?.roleWords.contains("recorded and shown, never enforced") == true)
+        XCTAssertFalse(d.text.contains("unfenced"), d.text)
+    }
+
+    /// G18: an agent made from a conversation you already run (its record names its session) is accepted as the manager;
+    /// naming it starts, stops and changes nothing of it.
+    func testG18_AnAgentMadeFromAConversationIsAcceptedAsItRuns() async throws {
+        let c = await gcore()
+        try await newBot(c, "gm", isolation: "unfenced")
+        var f = BotStore(store: store).readOrEmpty()
+        let i = try XCTUnwrap(f.bots.firstIndex { $0.name == "gm" })
+        f.bots[i].origin = "continued"
+        f.bots[i].session = "gm"
+        try BotStore(store: store).write(f)
+        let bots = try Data(contentsOf: URL(fileURLWithPath: BotStore(store: store).file))
+        let d = try detail(await group(c, .groupNew, "studio") { $0.manager = "gm"; $0.confirmed = true })
+        XCTAssertEqual(d.manager?.session, "gm")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: BotStore(store: store).file)), bots, "the agent's record is untouched")
+        XCTAssertTrue(d.text.contains("runs in its own session on this Mac: gm"), d.text)
+    }
+
+    // MARK: G4, G7 — the gate
+
+    func asGM(_ op: HostOp, _ w: String, as who: String = "studio/gm") -> HostRequest {
+        var r = HostRequest(op)
+        r.workspaceRequest = WorkspaceRequest(name: w)
+        var wr = WorkerRequest()
+        wr.workspace = w
+        wr.name = "helper"
+        wr.task = "x"
+        r.workerRequest = wr
+        r.actAs = who
+        return r
+    }
+
+    func testG4_TheSeatReadsAndPostsAndAWriteOutsideItIsRefused() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await newWorkspace(c, "elsewhere")
+        // It reads each member and its journal.
+        for w in ["engine", "town", "switch"] {
+            XCTAssertNil(PermissionGate.refusal(asGM(.workspaceShow, w), store: store), w)
+            XCTAssertNil(PermissionGate.refusal(asGM(.workspaceJournal, w), store: store), w)
+        }
+        let reader = GrantFactsReader(store: store)
+        let gm = try XCTUnwrap(reader.groupManager("gm", of: "studio"))
+        XCTAssertEqual(reader.decide(gm, perm: "chat.post", workspace: "town").answer, .allow)
+        // Starting a worker where the member has its own manager asks (refused for now), and never outside the group.
+        let e = try XCTUnwrap(PermissionGate.refusal(asGM(.workerAdd, "engine"), store: store))
+        XCTAssertEqual(e.code, .notPermitted)
+        XCTAssertTrue(e.message.contains("worker.start"), e.message)
+        XCTAssertNotNil(PermissionGate.refusal(asGM(.workspaceShow, "elsewhere"), store: store))
+        // A member with no manager reports to the group manager: it holds the manager role there.
+        XCTAssertEqual(reader.decide(gm, perm: "worker.start", workspace: "town").answer, .allow)
+        XCTAssertEqual(reader.decide(gm, perm: "isolation.unfenced", workspace: "town").answer, .never)
+        XCTAssertEqual(reader.decide(gm, perm: "workspace.delete", workspace: "town").answer, .never)
+        // Not the manager of that group: no seat.
+        XCTAssertNotNil(PermissionGate.refusal(asGM(.workspaceShow, "town", as: "studio/isodiag"), store: store))
+        // Group operations are never an agent's.
+        var g = HostRequest(.groupAdd)
+        g.group = GroupRequest(name: "studio")
+        g.actAs = "studio/gm"
+        XCTAssertTrue(PermissionGate.refusal(g, store: store)?.message.contains("Dozable's own") == true)
+    }
+
+    func testG7_AGroupGrantAppliesInEveryMemberAndAWorkspaceGrantOverridesIt() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await newBot(c, "ana")
+        var p = PermissionsRequest(agent: "ana")
+        p.group = "studio"
+        p.words = ["manager"]
+        var r = HostRequest(.permissionsGrant)
+        r.permissionsRequest = p
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        var p2 = PermissionsRequest(workspace: "engine", agent: "ana")
+        p2.words = ["worker"]
+        r.permissionsRequest = p2
+        let m2 = await c.handle(r)
+        XCTAssertNil(m2.error, m2.error?.message ?? "")
+        let reader = GrantFactsReader(store: store)
+        let ana = GrantWho(name: "ana", home: nil, bot: "ana")
+        for w in ["town", "switch"] {
+            let d = reader.decide(ana, perm: "worker.start", workspace: w)
+            XCTAssertEqual(d.answer, .allow, d.text)
+            XCTAssertTrue(d.winner.contains("manager"), d.winner)
+        }
+        let e = reader.decide(ana, perm: "worker.start", workspace: "engine")
+        XCTAssertEqual(e.answer, .ask, e.text)
+        XCTAssertTrue(e.winner.contains("worker"), e.winner)
+        XCTAssertEqual(GrantFactsReader(store: store).decide(ana, perm: "worker.start", workspace: nil).answer, .ask, "outside the group it says nothing")
+        // Stored beside the everywhere grants, as group:studio.
+        XCTAssertTrue(GrantStore(store: store).readOrEmpty().grants.contains { $0.scope == "group:studio" && $0.role == "manager" })
+    }
+
+    // MARK: G8
+
+    func testG8_SuperadminIsNeverAnAgentTokensAndANoFenceAgentsIsRecordedAsSuch() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await newBot(c, "ed")
+        var p = PermissionsRequest(agent: "ed")
+        p.everywhere = true
+        p.words = ["superadmin"]
+        // Fenced gm, by its token: refused, naming who may.
+        var r = HostRequest(.permissionsGrant)
+        r.permissionsRequest = p
+        r.actAs = "studio/gm"
+        let e = try XCTUnwrap(PermissionGate.refusal(r, store: store))
+        XCTAssertTrue(e.message.contains("only you"), e.message)
+        // A No-fence agent on your socket (Claude Code's marker): allowed, recorded under it — never plainly "you".
+        r.actAs = nil
+        r.actor = RequestActor(claudeCode: true, claudeSession: "1a2b3c4d-0000-0000-0000-000000000000")
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        let g = try XCTUnwrap(GrantStore(store: store).readOrEmpty().grants.first { $0.role == "superadmin" })
+        XCTAssertEqual(g.by, "a Claude Code agent (session 1a2b3c4d) for you")
+        XCTAssertNotEqual(g.by, "you")
+        // With the switch off, it is refused.
+        XCTAssertNotNil(ActingFor.trustedRoleRefusal(.claudeCode(nil), agentsActAsYou: false))
+        XCTAssertNil(ActingFor.trustedRoleRefusal(.you, agentsActAsYou: false))
+        XCTAssertNotNil(ActingFor.trustedRoleRefusal(.agent(workspace: "studio", name: "gm", trusted: true), agentsActAsYou: true))
+    }
+
+    // MARK: G6
+
+    func testG6_AMemberWithNoManagerReportsToTheGroupManager() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let town = try XCTUnwrap(try WorkspaceStore(store: store).read("town"))
+        let engine = try XCTUnwrap(try WorkspaceStore(store: store).read("engine"))
+        XCTAssertEqual(c.feedManagers(town), ["gm"])
+        XCTAssertEqual(c.feedManagers(engine), ["isodiag"], "a member's own manager comes first")
+        // A notice for "manager" in town goes to gm, in town's main room — which it is in.
+        let plan = FeedRoutes().plan(workspace: "town", feed: "health", kind: "health.stopped-restarting", severity: "warning",
+                                     managers: c.feedManagers(town), owner: "ada", room: "town")
+        XCTAssertTrue(wchat.has("town", "gm"))
+        XCTAssertNotNil(plan)
+    }
+
+    // MARK: the store
+
+    func testTheRecordKeepsAnUnknownFieldAndFollowsARenameAndADelete() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let url = URL(fileURLWithPath: GroupStore(store: store).folder("studio") + "/group.json")
+        var obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        obj["fromANewerDoz"] = ["x": 1]
+        try JSONSerialization.data(withJSONObject: obj).write(to: url)
+        var w = WorkspaceRequest(name: "switch")
+        w.newName = "switchboard"
+        var r = HostRequest(.workspaceRename)
+        r.workspaceRequest = w
+        let renamed = await c.handle(r)
+        XCTAssertNil(renamed.error, renamed.error?.message ?? "")
+        let g = try XCTUnwrap(try GroupStore(store: store).read("studio"))
+        XCTAssertEqual(g.memberNames, ["engine", "town", "switchboard"])
+        XCTAssertNotNil(g.unknown.extra["fromANewerDoz"], "kept")
+        XCTAssertEqual(GroupStore(store: store).groupOf("switchboard"), "studio")
+        XCTAssertNil(GroupStore(store: store).groupOf("switch"))
+        XCTAssertEqual(GroupPolicy.addRefusal("x", group: "a", exists: true, index: ["x": "b"]),
+                       "x is in the group b already: a workspace is in one group at a time (doz group remove b x first)")
+    }
+
+    func testGroupScopeRanksBetweenEverywhereAndAWorkspace() {
+        XCTAssertEqual(GrantScope(stored: "group:studio"), .group("studio"))
+        XCTAssertNil(GrantScope(stored: "group:Not Valid"))
+        XCTAssertLessThan(GrantScope.everywhere.rank, GrantScope.group("g").rank)
+        XCTAssertLessThan(GrantScope.group("g").rank, GrantScope.workspace("w").rank)
+        XCTAssertTrue(GrantScope.group("g").applies(workspace: "w", room: nil, groups: ["g"]))
+        XCTAssertFalse(GrantScope.group("g").applies(workspace: "w", room: nil, groups: []))
+        XCTAssertFalse(GrantScope.group("g").applies(workspace: nil, room: nil, groups: ["g"]))
+        XCTAssertNil(GrantScope.group("g").workspace, "a group's grants live in the everywhere file")
+        XCTAssertNotNil(RoleTable.grantRefusal("group-manager", scope: .group("g"), subject: .bot("x")))
+        XCTAssertEqual(RoleTable.answer("group-manager", "workspace.read"), .allow)
+        XCTAssertEqual(RoleTable.answer("group-manager", "worker.start"), .ask)
+        XCTAssertEqual(RoleTable.answer("group-manager", "isolation.unfenced"), .never)
+    }
+}

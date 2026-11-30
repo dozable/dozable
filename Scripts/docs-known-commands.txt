@@ -252,6 +252,13 @@ space/plan
 space/up
 space/down
 space/config
+group
+group/new
+group/ls
+group/show
+group/add
+group/remove
+group/rm
 service
 service/add
 service/ls

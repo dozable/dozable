@@ -40,6 +40,12 @@ public enum PermissionGate {
             let d = GrantDecision.dozableOwn(name: name, op: r.op.rawValue, workspace: home)
             return .refused(HostError(.notPermitted, "only the owner gives a role in chat (\(perm)): never \(name) in \(home)"), d)
         }
+        // Making an agent trusted (superadmin) or untrusted is a person's alone: an agent's token never does it, whatever
+        // it holds — and the refusal says who may.
+        if r.op == .permissionsGrant || r.op == .permissionsRevoke, (r.permissionsRequest?.words ?? []).contains("superadmin") {
+            let d = GrantDecision.dozableOwn(name: name, op: r.op.rawValue, workspace: home)
+            return .refused(HostError(.notPermitted, "only you (or an agent that runs as you, recorded as such) may make an agent trusted (superadmin) or take it away — never \(name), an agent with a token of its own"), d)
+        }
         let facts = reader()
         let op = r.op.rawValue
         let workspaces = WorkspaceStore(store: facts.store)
@@ -47,6 +53,9 @@ public enum PermissionGate {
         let who: GrantWho
         if let rec, let a = rec.agents.first(where: { ($0.name == name || $0.bot == name) && $0.endedAt == nil }) {
             who = GrantFactsReader.who(a, in: rec)
+        } else if rec == nil, let gm = facts.groupManager(name, of: home) {
+            // A group's manager (`--as G/NAME`): it sits in no workspace; its roles come from its seats.
+            who = gm
         } else {
             let isBot = BotStore(store: facts.store).readOrEmpty().bot(name).map { !$0.retired } ?? false
             who = GrantWho(name: name, home: home, bot: isBot ? name : nil)
@@ -118,6 +127,8 @@ public enum PermissionGate {
         let who: GrantWho
         if let rec, let a = rec.agents.first(where: { ($0.name == name || $0.bot == name) && $0.endedAt == nil }) {
             who = GrantFactsReader.who(a, in: rec)
+        } else if rec == nil, let gm = facts.groupManager(name, of: home) {
+            who = gm
         } else {
             let isBot = BotStore(store: store).readOrEmpty().bot(name).map { !$0.retired } ?? false
             who = GrantWho(name: name, home: home, bot: isBot ? name : nil)

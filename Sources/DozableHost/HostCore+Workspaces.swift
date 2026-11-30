@@ -13,6 +13,10 @@ public protocol WorkspaceChat: Sendable {
     func post(room: String, content: String) throws
     /// Invite a participant to `room` as you; false: it was a member already.
     @discardableResult func invite(room: String, name: String) throws -> Bool
+    /// 792: take a participant out of `room` as you (`/remove @NAME`); false: it was not a member.
+    @discardableResult func removeFromRoom(room: String, name: String) throws -> Bool
+    /// 792: the members of `room` as the chat server has them (nil: no such room).
+    func members(room: String) throws -> [String]?
     /// Archive `room` as you (read-only, its history kept) or open it again; false: it was so already.
     @discardableResult func setArchived(room: String, _ on: Bool) throws -> Bool
     /// The room's newest seq (0: empty) — a run's marker, as data.
@@ -35,6 +39,10 @@ public protocol WorkspaceChat: Sendable {
 }
 
 extension WorkspaceChat {
+    @discardableResult public func removeFromRoom(room: String, name: String) throws -> Bool {
+        throw HostError(.notImplemented, "this chat cannot take a participant out of a room")
+    }
+    public func members(room: String) throws -> [String]? { nil }
     /// A chat that cannot archive (a test's that does not need to).
     @discardableResult public func setArchived(room: String, _ on: Bool) throws -> Bool {
         throw HostError(.notImplemented, "this chat cannot archive a room")
@@ -92,6 +100,8 @@ public struct OwnerWorkspaceChat: WorkspaceChat {
     }
     public func post(room: String, content: String) throws { try owner.post(room: room, content: content) }
     @discardableResult public func invite(room: String, name: String) throws -> Bool { try owner.invite(room: room, name: name) }
+    @discardableResult public func removeFromRoom(room: String, name: String) throws -> Bool { try owner.remove(room: room, name: name) }
+    public func members(room: String) throws -> [String]? { try owner.state().rooms[room] }
     @discardableResult public func setArchived(room: String, _ on: Bool) throws -> Bool { try owner.setArchived(room: room, on) }
     public func lastSeq(room: String) throws -> Int64 { try owner.lastSeq(room: room) }
     public func archivedRooms() throws -> Set<String> { try owner.state().archived }
@@ -501,6 +511,7 @@ extension HostCore {
         do { name = try workspaceName(w) } catch { refuse(HostError.from(error)) }
         let named = WorkspaceName.isValid(name)
         if named, workspaces.exists(name) { refuse(HostError(.exists, "there is already a workspace \(name)")) }
+        if named, groups.exists(name) { refuse(HostError(.exists, "\(name) is a workspace group's name: a workspace and a group never share a name")) }
         var brief = Data((w.brief ?? "").utf8)
         if let space {
             attempt { _ = try workspaceCheckBrief(space.brief.text, allowEmpty: true) }
@@ -1018,8 +1029,10 @@ extension HostCore {
         try WorkspaceName.validate(new)
         guard new != n else { throw HostError(.invalid, "\(n) is already called \(new)") }
         _ = try workspaceRecord(n)
+        if groups.exists(new) { throw HostError(.exists, "\(new) is a workspace group's name: a workspace and a group never share a name") }
         try workspaces.rename(n, to: new)
         try? workspaces.append(new, WorkspaceLogEntry(action: "renamed", from: n, to: new))
+        await groupMemberFollows(n, to: new)
         let rec = try workspaceRecord(new)
         let notes = rec.mainRoom.map { ["its room keeps its name, \($0.chatRoom) (the chat server cannot rename rooms)"] } ?? []
         return await workspaceDetail(rec, withBrief: false, notes: notes)

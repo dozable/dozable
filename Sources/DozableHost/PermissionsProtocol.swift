@@ -10,6 +10,9 @@ public struct PermissionsRequest: Codable, Equatable, Sendable {
     public var room: String?
     /// `--everywhere`.
     public var everywhere: Bool?
+    /// `--group G`: every member of the workspace group G (a narrower grant, in a workspace or a room, overrides it).
+    /// Additive: an older daemon ignores it and answers "where?".
+    public var group: String?
     /// The agent or bot asked about or given a grant (`--agent A`, `why AGENT`, `grant SUBJECT`): a name, `bot:NAME`,
     /// `agent:W/NAME` or `role:ROLE`.
     public var agent: String?
