@@ -537,8 +537,8 @@ async function walkGroup() {
   check(await waitFor(`document.querySelector('[data-grp-stack]')?.dataset.grpDrawn === '1' && (document.querySelector('[data-grp-drawing]')?.src || '').startsWith('data:image/svg+xml')`, 15000)
     && await evaluate(`/gengine/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src)) && /gm/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src))`),
     'group 3 …drawn by the pinned isometric engine (its floors and gm in the picture)');
-  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length === 1`),
-    'group 3 …the engine loaded once, lazily, from its pinned asset');
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
+    'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
   check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');
