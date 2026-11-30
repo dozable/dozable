@@ -227,6 +227,67 @@ final class DaemonLoginItemTests: XCTestCase {
         XCTAssertTrue(r.line.contains("it loads at your next login"))
     }
 
+    /// 795 (D-F8): a caller in a background login (ssh) starts the daemon in the desktop login through this store's login
+    /// item — loaded there first when it was written but not loaded (an upgrade's rewrite from ssh) — and says so in one line.
+    func testFromABackgroundLoginTheDaemonStartsInTheDesktopLogin() throws {
+        let fake = FakeLaunchd()
+        fake.refuseBootstrap = true
+        let s = try settings([SettingKey.loginItem: .string("on"), SettingKey.alwaysOn: .bool(true)])
+        _ = DaemonLoginItem.sync(store: store, mode: .command, settings: s, launchctl: fake.launchctl, folder: agents, program: "/x/doz", environment: [:])
+        let label = DaemonLoginItem.label(store)
+        XCTAssertNil(fake.loaded[label], "written, not loaded")
+        fake.refuseBootstrap = false
+        fake.calls = []
+        var said: [String] = [], spawned = 0
+        let how = try DaemonStarter.start(store: store, locked: "ssh", launchctl: fake.launchctl, folder: agents, wait: { _ in true },
+                                          spawn: { spawned += 1; return 42 }, say: { said.append($0) })
+        XCTAssertEqual(how, .kickstarted(label))
+        XCTAssertEqual(spawned, 0, "nothing started in the caller's login")
+        let plist = DaemonLoginItem.plistURL(store, folder: agents).path
+        XCTAssertTrue(fake.calls.contains(["bootstrap", "gui/501", plist]))
+        XCTAssertEqual(fake.calls.last, ["kickstart", "gui/501/\(label)"])
+        XCTAssertEqual(said.count, 1)
+        XCTAssertTrue(said[0].contains("background login (ssh)") && said[0].contains("started in your desktop login"), said[0])
+
+        // Loaded already: only the kickstart.
+        fake.calls = []
+        said = []
+        _ = try DaemonStarter.start(store: store, locked: "ssh", launchctl: fake.launchctl, folder: agents, wait: { _ in true },
+                                    spawn: { spawned += 1; return 42 }, say: { said.append($0) })
+        XCTAssertFalse(fake.calls.contains { $0.first == "bootstrap" })
+        XCTAssertFalse(said[0].contains("loaded there now"))
+
+        // The desktop's start does not answer within 15 s: started here, said.
+        said = []
+        let here = try DaemonStarter.start(store: store, locked: "ssh", launchctl: fake.launchctl, folder: agents, wait: { _ in false },
+                                           spawn: { spawned += 1; return 42 }, say: { said.append($0) })
+        XCTAssertEqual(here, .spawned(42))
+        XCTAssertTrue(said.last?.contains("starting one here") == true)
+    }
+
+    func testFromTheDesktopOrWithNoItemTheDaemonStartsHere() throws {
+        let fake = FakeLaunchd()
+        var spawned = 0
+        // The desktop login itself: launchd is not asked.
+        XCTAssertEqual(try DaemonStarter.start(store: store, locked: nil, launchctl: fake.launchctl, folder: agents, wait: { _ in true },
+                                               spawn: { spawned += 1; return 7 }, say: { _ in }), .spawned(7))
+        XCTAssertTrue(fake.calls.isEmpty)
+        // ssh with no login item written: started here (today's warning is the launcher's).
+        XCTAssertEqual(try DaemonStarter.start(store: store, locked: "ssh", launchctl: fake.launchctl, folder: agents, wait: { _ in true },
+                                               spawn: { spawned += 1; return 8 }, say: { _ in }), .spawned(8))
+        XCTAssertFalse(fake.calls.contains { $0.first == "bootstrap" || $0.first == "kickstart" })
+        // A written item the person switched off in System Settings is never loaded.
+        fake.refuseBootstrap = true
+        let s = try settings([SettingKey.loginItem: .string("on"), SettingKey.alwaysOn: .bool(true)])
+        _ = DaemonLoginItem.sync(store: store, mode: .command, settings: s, launchctl: fake.launchctl, folder: agents, program: "/x/doz", environment: [:])
+        fake.refuseBootstrap = false
+        fake.disabled.insert(DaemonLoginItem.label(store))
+        fake.calls = []
+        XCTAssertEqual(try DaemonStarter.start(store: store, locked: "ssh", launchctl: fake.launchctl, folder: agents, wait: { _ in true },
+                                               spawn: { spawned += 1; return 9 }, say: { _ in }), .spawned(9))
+        XCTAssertFalse(fake.calls.contains { $0.first == "bootstrap" || $0.first == "kickstart" })
+    }
+
     func testADaemonStartNeverInstallsAndLooksAtNothingWithoutAPlist() throws {
         let fake = FakeLaunchd()
         let s = try settings([SettingKey.loginItem: .string("on"), SettingKey.alwaysOn: .bool(true)])
