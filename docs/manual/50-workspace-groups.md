@@ -52,7 +52,10 @@ doz group stop studio       # a person's stop, never a crash: not kept until the
   It gets its chat token and the chat address as a workspace's manager does, and it is **kept**: restarted when it
   dies and at login, never for being quiet ([Keep an agent running](45-keep-an-agent-running.md)).
 - A group manager already running, such as an agent made from a conversation you already run, is **bound** to its
-  session by `start`. Nothing is started and nothing of it changes.
+  session by `start`. Nothing is started, and nothing of it changes but how chat reaches it (below).
+- **A Claude Code group manager is reached by inbox.** A Claude Code session never polls by itself, so `start` sets
+  its agent's delivery to `inbox` in the session it runs in, and says so. What is said to it in its rooms then arrives
+  in its session, fenced or not ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 - An earlier session record with the same name (another mode, or one gone for good) never blocks the start. It is
   replaced, and the start says so.
 - `doz group show` and the group's page say how it is: running, stopped, needs you (it stopped restarting, or waits
@@ -62,7 +65,8 @@ doz group stop studio       # a person's stop, never a crash: not kept until the
 ## What the group manager may do in a member
 
 Its seat lets it read: `doz workspace show W` is its view of a member (with `--as`, the hidden preview, you can see
-what it sees). `doz workspace state W` stays yours, as do every change of a member's lifecycle. A refused change says
+what it sees). With its own token it reads a member's run journal, `dozchat journal --in W` (and waits on it with
+`dozchat journal wait KIND --in W`); a workspace outside its group, and writing a member's journal, are refused. `doz workspace state W` stays yours, as do every change of a member's lifecycle. A refused change says
 who may: you, a superadmin (a trusted agent), or an agent holding that workspace's lifecycle grant, with the command
 that gives that one permission. To let it start and stop agents in a member, give it the scoped helper role:
 

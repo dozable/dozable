@@ -1360,7 +1360,10 @@ version (groups of groups and members on other Macs come later).
 
 - **Start and stop.** `group-start` runs the group manager as a KEPT session on this Mac in the group's own folder
   (`groupStart`: the workspace manager's launch with a group START text, `recordKeep`), binds one that already runs,
-  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it.
+  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it. 794: a Claude
+  Code group manager is reached by INBOX in that session (`managerInbox`, also when bound to one already running; chat.md,
+  "A Claude Code manager on this Mac is reached by inbox"), its START says so, and its seat reads each member's journal
+  through the relay (journal.md, "A group manager's seat").
 - **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
   `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.
 - **Defaults.** `group-edit` keeps `defaults.yaml` beside the group as bytes; the CLI's `SpaceResolver.groupLayerFrom`

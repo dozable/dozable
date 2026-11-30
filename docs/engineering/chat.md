@@ -330,12 +330,17 @@ non-loopback bind anyway. With it, **no TCP caller is ever the human**: the page
 loopback caller is an agent address), and the line port always asks for a token. The human comes in through the owner's
 socket only.
 
-**A workspace's manager polls when fenced or in a VM.** The server writes into the inbox of a Claude Code session run
-without a fence only, so `doz workspace start` refuses a fenced or VM manager whose bot is delivered to by inbox (or
-webhook) and names the fix (`doz agent set BOT --deliver poll`); start never changes a bot's delivery itself. An UNFENCED
-manager may be an inbox bot: an inbox naming another session is pointed at the manager's (`BotChat.set`, said and
-logged), and its Claude Code is started with `--name` = that session (Claude Code's record carries the name). The brief
-is posted after the manager's session is started, so an inbox manager is handed it. The manager is invited to the main room as you (`/invite @BOT` over the owner's socket, `ChatOwnerRooms.invite`)
+**A Claude Code manager on this Mac is reached by inbox; one in a VM polls.** A Claude Code session never polls by itself
+(a "collect with dozchat receive" in its START is read once), so a manager left on `poll` never read its room (794).
+`doz workspace start` and `doz group start` (`managerInbox`, HostCore+WorkspaceManager) move a `claude-session` bot on
+`poll` to `inbox` naming the session it is started in — fenced or unfenced — and point an inbox naming another session at
+it (`BotChat.set`, the bot's record, said, logged in the workspace's or group's log; `doz agent set BOT --deliver poll`
+turns it back until the next start). Another program, a webhook bot and a VM manager are left alone; the set-up check
+still refuses a VM manager on inbox (or any webhook manager) and names the fix. A fenced session whose runtime folder
+would put Claude Code's socket past 103 bytes is refused with the reason (`MacFence.claudeSocketFits`). An unfenced
+manager's Claude Code is started with `--name` = that session (Claude Code's record carries the name); a fenced one is
+found by its pid (below). The brief is posted after the manager's session is started and has recorded itself (bounded),
+so an inbox manager is handed it. The manager is invited to the main room as you (`/invite @BOT` over the owner's socket, `ChatOwnerRooms.invite`)
 and the brief posted as you (`ChatOwnerRooms.post`); nothing in the server or the protocol changes.
 
 **A workspace's workers** (`doz worker add`; workspaces.md, "Workers") are participants too. An anonymous worker is a

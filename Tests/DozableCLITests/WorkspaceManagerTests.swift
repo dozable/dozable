@@ -212,8 +212,14 @@ final class WorkspaceManagerTests: BotTestCase {
                        || String(decoding: o.start, as: UTF8.self).contains("dzc_"), "no token in what is launched")
         let rec = try XCTUnwrap(record("demo"))
         XCTAssertNotNil(rec.flags.startedAt)
-        XCTAssertEqual(try WorkspaceStore(store: store).log("demo").map(\.action).suffix(5), ["bot-invited", "agent-joined", "run-opened", "manager-started", "kicked-off"],
-                       "the run opened → the manager started → the brief")
+        XCTAssertEqual(try WorkspaceStore(store: store).log("demo").map(\.action).suffix(6), ["bot-invited", "agent-joined", "run-opened", "manager-inbox", "manager-started", "kicked-off"],
+                       "the run opened → (794) a Claude Code manager reached by inbox → the manager started → the brief")
+        // 794 (B1): a Claude Code manager on poll is reached by inbox in the session it is started in, and its START says so.
+        let mira = try XCTUnwrap(try BotStore(store: store).read().bot("mira"))
+        XCTAssertEqual(mira.deliver, "inbox")
+        XCTAssertEqual(mira.session, "demo")
+        XCTAssertTrue(String(decoding: o.start, as: UTF8.self).contains("you are reached by inbox"), "the START says it is reached by inbox")
+        XCTAssertTrue(s.notes?.contains { $0.contains("a Claude Code session never polls") } == true, "\(s.notes ?? [])")
         let logText = String(decoding: try Data(contentsOf: URL(fileURLWithPath: WorkspaceStore(store: store).folder("demo") + "/log.jsonl")), as: UTF8.self)
         XCTAssertFalse(logText.contains("Make the launch video") || logText.contains("dzc_"), "the log has hashes, never the brief or a token")
         XCTAssertTrue(logText.contains(BotTokens.fingerprint(token)))
@@ -237,7 +243,8 @@ final class WorkspaceManagerTests: BotTestCase {
         let m = await ws(c, .workspaceStart, "demo")
         let msg = m.error?.message ?? ""
         XCTAssertEqual(m.error?.code, .invalidPhase)
-        XCTAssertTrue(msg.contains("--remove-folder") && msg.contains("doz agent set mira --deliver poll"), "every gap at once: \(msg)")
+        XCTAssertTrue(msg.contains("--remove-folder"), "every gap at once: \(msg)")
+        XCTAssertFalse(msg.contains("--deliver poll"), "794: a fenced manager reached by inbox is no gap: \(msg)")
         XCTAssertEqual(recordBytes("demo"), before)
         XCTAssertEqual(trace.all, [])
     }

@@ -297,7 +297,7 @@ extension HostCore {
     }
 
     /// What the group manager is told at its start: the group, its members and its seats.
-    nonisolated func groupStartText(_ g: GroupRecord, bot: String) -> String {
+    nonisolated func groupStartText(_ g: GroupRecord, bot: String, inbox: Bool = false) -> String {
         var s = "You are \(bot), the group manager of the workspace group \(g.name).\n"
         s += "Your group room in chat: \(g.room ?? "none yet")\n\n"
         s += "A workspace group is several workspaces run side by side. You belong to none of them: you hold a seat in each — you are in its main room and read it (Dozable posts its agents' health there), you may read the workspace and its run journal and post in its room, and you ask before you start or end anything there. A member with no manager of its own reports to you.\n\n"
@@ -306,7 +306,9 @@ extension HostCore {
             let rec = try? workspaces.read(w)
             s += "- \(w): room #\(rec?.mainRoom?.chatRoom ?? w)" + (rec?.manager.map { ", its manager \($0.bot ?? $0.name)" } ?? ", no manager: it reports to you") + "\n"
         }
-        s += "\nRead your rooms with dozchat, and say in the group room what needs the owner.\n"
+        s += inbox
+            ? "\nWhat is said to you in these rooms arrives in this session by itself, as a note from the chat server with the room, the sender and how to answer (dozchat send ROOM --re MSG_ID). Read a member's run journal with dozchat journal --in W. Say in the group room what needs the owner.\n"
+            : "\nRead your rooms with dozchat, and say in the group room what needs the owner.\n"
         return s
     }
 
@@ -322,6 +324,10 @@ extension HostCore {
             if g.manager?.session != place { g.manager?.session = place; try groups.write(g) }
             try? groups.append(n, GroupLogEntry(by: who.words, action: "manager-bound", agent: m.bot, reason: place))
             notes.append("\(m.bot) is running already: bound to its session \(place) on this Mac, nothing started")
+            // 794 (B1): reached by inbox in that session, like one Dozable starts.
+            do {
+                notes += try await managerInbox(m.bot, isolation: mac.records().sessions[place]?.fence != nil ? .fenced : .unfenced, place: place, group: n)
+            } catch { notes.append(HostError.from(error).message) }
             notes += await groupReconcile(n)
             var d = await groupDetail(try groupRecord(n))
             d.notes = notes
@@ -354,6 +360,9 @@ extension HostCore {
                 notes.append("an earlier session record named \(place) (not \(m.bot)'s as it runs now) was replaced")
             }
         }
+        // 794 (B1): a Claude Code group manager reads its rooms by inbox, in the session it is started in.
+        notes += try await managerInbox(m.bot, isolation: iso, place: place, group: n)
+        let inbox = (try? bots.read().bot(m.bot))?.deliver == "inbox"
         // Its folder: the group's own; its room: the group room.
         let folder = groupFolder(g)
         var rec = WorkspaceRecord(name: n, createdAt: g.createdAt, brief: WorkspaceBrief(sha256: "", bytes: 0, updatedAt: g.createdAt),
@@ -363,14 +372,14 @@ extension HostCore {
         let launched: (fingerprint: String, notes: [String])
         do {
             launched = try await workspaceLaunchManager(rec, bot: m.bot, isolation: iso, place: place, restart: restart,
-                                                        startText: groupStartText(g, bot: m.bot))
+                                                        startText: groupStartText(g, bot: m.bot, inbox: inbox))
         } catch where restart {
             // The old record could not be reopened: replaced, then started fresh.
             await mac.forget(place)
             try? groups.append(n, GroupLogEntry(by: "doz", action: "session-replaced", agent: m.bot, reason: place))
             notes.append("the earlier session \(place) could not be resumed (\(HostError.from(error).message)): started fresh")
             launched = try await workspaceLaunchManager(rec, bot: m.bot, isolation: iso, place: place, restart: false,
-                                                        startText: groupStartText(g, bot: m.bot))
+                                                        startText: groupStartText(g, bot: m.bot, inbox: inbox))
         }
         notes += launched.notes
         // Kept: restarted on death and at login like any kept agent (keeping is consenting — by whoever started it).

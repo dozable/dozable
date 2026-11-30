@@ -58,7 +58,7 @@ public enum WorkspaceWizard {
         case "elsewhere": return ("Runs on another machine: Dozable never starts it.", nil)
         case "token": return ("Its token is not held by Dozable.", WorkspaceWizardFix(label: "Make a new token", action: "token"))
         case "keychain": return ("\(bot)'s key could not be read — unlock your login keychain.", nil)
-        case "inbox": return ("Reached by inbox, which only an unfenced session gets.", WorkspaceWizardFix(label: "Reach it by poll", action: "poll"))
+        case "inbox": return ("Reached by inbox, which only a session on this Mac gets.", WorkspaceWizardFix(label: "Reach it by poll", action: "poll"))
         case "webhook": return ("Reached by webhook: a manager Dozable starts collects its own messages.",
                                 WorkspaceWizardFix(label: "Reach it by poll", action: "poll"))
         case "program": return ("\(programWords(agent)) is not installed on this Mac.", nil)

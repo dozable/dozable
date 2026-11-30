@@ -187,6 +187,10 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
     check(session("studio")?.keep != nil, "GR12 …kept")
     check(h.run(["group", "show", "studio"]).out.contains("· running"), "GR12 group show: gm running")
     check(roomsOf("gm").contains("studio"), "GR12 …gm in the group room")
+    // 794 (B1): gm (a Claude Code agent made on poll) is reached by inbox in the session it was started in — said.
+    let gmShown = h.json(["agent", "show", "gm"], BotDetail.self)
+    check(gmShown?.deliver == "inbox" && gmShown?.session == "studio" && r.out.contains("a Claude Code session never polls"),
+          "GR12 …gm reached by inbox in its session studio, said (\(gmShown?.deliver ?? "?") \(gmShown?.session ?? "-"))")
     let pid1 = session("studio")?.pid
     r = h.run(["group", "start", "studio"], timeout: 60)
     check(r.code == 0 && r.out.contains("running already: bound") && session("studio")?.pid == pid1, "GR12 start again: bound, nothing started (same pid)")
