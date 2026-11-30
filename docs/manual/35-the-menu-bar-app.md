@@ -122,6 +122,10 @@ copy is already installed but the old one is still running (after `doz app insta
 doz app install --open
 ```
 
+`--open` quits any older copy of the app that is running, wherever it was opened from, before it opens the new one.
+If the old one does not quit, it says so and opens nothing (macOS would only bring the old one forward): choose
+**Quit** in its menu, then open the new one.
+
 ## Remove it
 
 ```sh
