@@ -69,6 +69,22 @@ cp "$EXE" "$TMP/Contents/MacOS/Dozable"
 chmod 755 "$TMP/Contents/MacOS/Dozable"
 sed "s/__VERSION__/$VERSION/g" "$TEMPLATE" > "$TMP/Contents/Info.plist"
 printf 'APPL????' > "$TMP/Contents/PkgInfo"
+# The app's icon (791: the dashboard's window puts the app in the Dock while it is open): made from the dashboard's own
+# 512 px icon, so the Dock, the app switcher and Finder show Dozable, not a blank.
+ICON_SRC="$PACKAGE/Sources/DozableWeb/WebSource/icons/icon-512.png"
+[[ -f "$ICON_SRC" ]] || fail "no icon at $ICON_SRC"
+ICONSET="$OUT/.$NAME-$$.iconset"   # iconutil wants the folder's name to end in .iconset
+rm -rf "$ICONSET"
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+    sips -z "$s" "$s" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null || fail "sips could not size the icon"
+    d=$((s * 2))
+    if (( d <= 512 )); then
+        sips -z "$d" "$d" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null || fail "sips could not size the icon"
+    fi
+done
+iconutil -c icns "$ICONSET" -o "$TMP/Contents/Resources/AppIcon.icns" || fail "iconutil could not make the icon"
+rm -rf "$ICONSET"
 if [[ "$DEV" == 0 ]]; then
     mkdir -p "$TMP/Contents/Library/LaunchAgents"
     cp "$AGENT" "$TMP/Contents/Library/LaunchAgents/com.dozable.app.daemon.plist"
@@ -95,6 +111,8 @@ want() {   # want KEY VALUE — plutil's raw value of KEY must be VALUE
 }
 want CFBundleIdentifier "$IDENTIFIER"
 want CFBundleExecutable Dozable
+want CFBundleIconFile AppIcon
+[[ -s "$TMP/Contents/Resources/AppIcon.icns" ]] || fail "no AppIcon.icns in the bundle"
 want CFBundleName "$NAME"
 want CFBundleDisplayName "$NAME"
 want CFBundlePackageType APPL

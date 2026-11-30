@@ -8,7 +8,6 @@ func runMenuBarApp(source: SnapshotSource, flavour: MenuBarFlavour) -> Never {
     let app = NSApplication.shared
     ensureSingleInstance()
     app.setActivationPolicy(.accessory)
-    ensureSingleInstance()
     let controller = MenuBarController(source: source, flavour: flavour)
     app.delegate = controller
     withExtendedLifetime(controller) { app.run() }
@@ -39,29 +38,6 @@ func ensureSingleInstance() {
 }
 
 /// The status item and its menu — AppKit's `NSStatusItem` + `NSMenu`, drawn from `MenuModel.items(for:)` (pure, in
-/// 791 (W-F1): one copy at a time — a second launch brings the first forward and exits; the copy "Restart to Update"
-/// opened waits for the one it replaces to quit (`SingleInstance`).
-@MainActor
-func ensureSingleInstance() {
-    let me = ProcessInfo.processInfo.processIdentifier
-    let id = Bundle.main.bundleIdentifier ?? MenuBarApp.bundleIdentifier
-    func others() -> [Int32] {
-        NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0.processIdentifier != me && !$0.isTerminated }
-            .map(\.processIdentifier)
-    }
-    switch SingleInstance.decide(others: others(), replacing: SingleInstance.replacing(ProcessInfo.processInfo.environment)) {
-    case .run:
-        return
-    case .activateAndExit(let pid):
-        NSRunningApplication(processIdentifier: pid)?.activate()
-        exit(0)
-    case .waitFor(let pid):
-        let end = Date().addingTimeInterval(SingleInstance.replaceWait)
-        while Date() < end, others().contains(pid) { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
-        if !others().isEmpty { exit(0) }
-    }
-}
-
 /// DozableMenuBarCore). This layer only draws the model and runs the chosen action.
 ///
 /// Refresh: with the menu closed, every 60 s, at wake, and after every action; while it is open, at once and then every

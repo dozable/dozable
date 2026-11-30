@@ -65,7 +65,15 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
     private func bringForward() {
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
+        // A menu bar click comes while the menu is still closing and the app is an accessory: macOS's cooperative
+        // activation then leaves the window behind the app in front. So: put it in front regardless, and activate again
+        // on the next turn of the run loop, once the Dock has taken the new activation policy.
+        window?.orderFrontRegardless()
         NSApp.activate()
+        DispatchQueue.main.async { [weak self] in
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            self?.window?.makeKeyAndOrderFront(nil)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

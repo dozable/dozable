@@ -57,7 +57,8 @@ final class AssembleAppTests: XCTestCase {
         let app = dir.appendingPathComponent("out/Dozable.app")
         XCTAssertEqual(files(app), ["Contents", "Contents/Info.plist", "Contents/Library", "Contents/Library/LaunchAgents",
                                     "Contents/Library/LaunchAgents/com.dozable.app.daemon.plist", "Contents/MacOS",
-                                    "Contents/MacOS/Dozable", "Contents/PkgInfo", "Contents/Resources"])
+                                    "Contents/MacOS/Dozable", "Contents/PkgInfo", "Contents/Resources",
+                                    "Contents/Resources/AppIcon.icns"])
         // The Info.plist is the template with its version stamped — byte for byte, nothing added.
         let template = try String(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/Info.plist"), encoding: .utf8)
         XCTAssertEqual(try String(contentsOf: app.appendingPathComponent("Contents/Info.plist"), encoding: .utf8),
@@ -79,7 +80,7 @@ final class AssembleAppTests: XCTestCase {
         let app = dir.appendingPathComponent("out/Dozable Dev.app")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("out/Dozable.app").path), "never the release bundle's place")
         XCTAssertEqual(files(app), ["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Dozable", "Contents/PkgInfo",
-                                    "Contents/Resources"], "no login agent in the dev build")
+                                    "Contents/Resources", "Contents/Resources/AppIcon.icns"], "no login agent in the dev build")
         let i = try info(app)
         XCTAssertEqual(i["CFBundleIdentifier"] as? String, "com.dozable.app.dev")
         XCTAssertEqual(i["CFBundleName"] as? String, "Dozable Dev")
