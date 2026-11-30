@@ -39,7 +39,8 @@ studio — a workspace group
 ## Permissions for every member
 
 `doz permissions grant NAME ROLE --group G` gives a role (or one permission's answer) in every member of the group. A
-grant in one workspace, or one of its rooms, overrides it there. The order, narrowest first, is room, workspace,
+grant in one workspace, or one of its rooms, overrides it there. `admin` is given this way too (`--group G` or
+`--in W`): a helper that starts and stops agents and workers in those workspaces, never the trusted role. The order, narrowest first, is room, workspace,
 group, then everywhere. `doz why NAME PERM --in W` shows which one decided.
 
 Making an agent trusted (`superadmin`) stays yours. An agent with a token of its own is always refused, whatever it
@@ -57,7 +58,7 @@ doz schedule add check-in --group studio --to gm --every 3m --prompt "How are th
 
 - A group's **service** belongs to the group, not to any member, so it runs while members come and go. It runs from
   the group's own folder or from a member's folder. Any other folder is refused, and the refusal names the group's
-  folder and its members. It is Fenced unless you say `--no-fence`, like any service ([Services](47-services.md)).
+  folder and its members. `--cwd SUB` starts it in a folder inside `--folder`. It is Fenced unless you say `--no-fence`, like any service ([Services](47-services.md)).
 - A group's **schedule** prompts the group manager, in its own session on this Mac, with every rule of a schedule:
   only when it is idle, sends that come due while it works collapse to one, and quiet hours apply
   ([Schedules](48-schedules.md)).

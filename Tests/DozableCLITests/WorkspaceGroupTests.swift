@@ -430,4 +430,53 @@ final class WorkspaceGroupTests: BotTestCase {
         let busy = await group(c, .groupDelete, "studio") { $0.releaseMembers = true }
         XCTAssertTrue(busy.error?.message.contains("still owns the service web, the schedule tick") == true, busy.error?.message ?? "")
     }
+
+    // MARK: scoped admin, and a group service started in a subfolder
+
+    func testAdminGivenOnAGroupActsInEveryMemberAndNowhereElse() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await newWorkspace(c, "elsewhere")
+        try await newBot(c, "ana")
+        var p = PermissionsRequest(agent: "ana")
+        p.group = "studio"
+        p.words = ["admin"]
+        var r = HostRequest(.permissionsGrant)
+        r.permissionsRequest = p
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        let reader = GrantFactsReader(store: store)
+        let ana = GrantWho(name: "ana", home: nil, bot: "ana")
+        for w in ["engine", "town", "switch"] { XCTAssertEqual(reader.decide(ana, perm: "agent.start", workspace: w).answer, .allow, w) }
+        XCTAssertNotEqual(reader.decide(ana, perm: "agent.start", workspace: "elsewhere").answer, .allow)
+        XCTAssertEqual(reader.decide(ana, perm: "isolation.unfenced", workspace: "town").answer, .never)
+        XCTAssertFalse(c.botIsTrusted("ana"), "a scoped admin is not the trusted role")
+        var e = PermissionsRequest(agent: "ana")
+        e.everywhere = true
+        e.words = ["admin"]
+        r.permissionsRequest = e
+        let everywhere = await c.handle(r)
+        XCTAssertTrue(everywhere.error?.message.contains("--group G") == true, everywhere.error?.message ?? "")
+    }
+
+    func testAGroupServiceStartsInASubfolderOfAMembersFolder() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let sub = root.appendingPathComponent("work-town/web")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        var q = ServiceSpec(name: "web")
+        q.group = "studio"
+        q.folder = WorkspaceStore.resolved(root.appendingPathComponent("work-town").path)
+        q.cwd = "web"
+        q.command = ["/bin/sleep", "60"]
+        q.start = false
+        var r = HostRequest(.serviceAdd)
+        r.service = q
+        r.v = HostProtocol.keepVersion
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        let s = try XCTUnwrap(ServiceStore.read(store).services["web"])
+        XCTAssertEqual(s.owner, "group:studio")
+        XCTAssertEqual(s.cwd.map(WorkspaceStore.resolved), WorkspaceStore.resolved(sub.path))
+    }
 }

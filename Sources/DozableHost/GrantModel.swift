@@ -428,7 +428,7 @@ public enum RoleTable {
             "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": n, "sudo": n, "agent.health": n,
         ]),
         Role(name: "decider", words: "added to another role: answers Asks", answers: ["chat.decide": a]),
-        Role(name: "admin", words: "a helper within a workspace (an older everywhere admin reads as superadmin)", answers: [
+        Role(name: "admin", words: "a helper within a workspace or a workspace group (an older everywhere admin reads as superadmin)", answers: [
             "workspace.read": a, "agent.start": a, "agent.stop": a, "worker.start": a, "worker.stop": a, "workspace.sleep": a,
             "chat.read": a, "chat.post": a,
             "net.allow": q, "folder.read": q, "folder.write": q, "secret.use": q, "room.manage": q, "workspace.finish": q,
@@ -472,7 +472,7 @@ public enum RoleTable {
         if r == "decider" { return HostError(.invalid, "deciders are made in chat, by you only: doz chat set NAME --role decider") }
         if r == "group-manager" { return HostError(.invalid, "the group-manager role comes with a group's seat: doz group new G --manager NAME") }
         // 792: an everywhere admin is the trusted role — given as superadmin; admin is given in a workspace.
-        if r == "admin", scope == .everywhere { return HostError(.invalid, "admin is now given in a workspace (--in W); for everywhere: superadmin — doz permissions grant NAME superadmin --everywhere") }
+        if r == "admin", scope == .everywhere { return HostError(.invalid, "admin is now given in a workspace (--in W) or a workspace group (--group G); for everywhere: superadmin — doz permissions grant NAME superadmin --everywhere") }
         if r == "superadmin", scope != .everywhere { return HostError(.invalid, "the superadmin role is given everywhere only, by you: doz permissions grant NAME superadmin --everywhere") }
         if case .role = subject { return HostError(.invalid, "a role is given to an agent, not to a role") }
         return nil
