@@ -1573,7 +1573,10 @@ feeds and the session typing are the daemon's.
   warning — or `signed-out` — critical; and a request the proxy answered 401 itself because the agent's login is
   unavailable — `FeedNetworkWatch.signInNotice`, "needs signing in again", once per agent and host), `network` (a proxy
   log's records the allow list denied — a sandbox's egress, a fenced session's proxy — 3 for one host and one place in 10
-  minutes; a credential refusal is never one: `FeedNetworkWatch.reason`, `FeedNetworkWatchTests`), `resources` (`statfs` of the store: < 10 GiB warning, < 2 GiB
+  minutes; a credential refusal is never one: `FeedNetworkWatch.reason`, `FeedNetworkWatchTests`; 794: nor a refusal of
+  the agent program's own reporting host — `AgentHousekeeping.hosts`, exact names, Claude Code's two Datadog intakes and
+  `statsig.anthropic.com`, never GitHub or a wildcard; one `network: …'s own housekeeping traffic` line in the daemon's log
+  per place and host instead — `FeedNetworkWatch.isHousekeeping`), `resources` (`statfs` of the store: < 10 GiB warning, < 2 GiB
   critical). Only a change is posted.
 - **The test door** `workspace-feeds-emit` (`doz workspace feeds W --emit KIND`, the owner's only — `ActionClasses`
   Dozable's own): a notice from the `test` feed through the same path; `--action-command` checked by `ChatNoticeCommand`

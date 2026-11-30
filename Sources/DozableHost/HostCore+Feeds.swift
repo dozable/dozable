@@ -40,6 +40,8 @@ public struct FeedWatchState: Sendable {
     var netCounted: Set<String> = []
     /// `PLACE\u{1F}host` → when it was refused, recently.
     var refusals: [String: [Date]] = [:]
+    /// 794: `PLACE\u{1F}host` of an agent's own housekeeping refusal already logged once (never posted).
+    var housekeepingLogged: Set<String> = []
     /// The disk's level last said (`ok`, `low`, `critical`).
     var disk = "ok"
 }
@@ -369,14 +371,31 @@ extension HostCore {
             for a in rec.agents where a.endedAt == nil && a.stoppedAt == nil {
                 let place: String
                 let log: ConnectionLog?
-                if let s = a.place.sandbox { place = s; log = (try? get(s))?.sandbox.egress?.log }
-                else if a.place.mac == true, let s = a.place.session { place = MacPlace.name + "/" + s; log = macProxies[s]?.proxy.log }
-                else { continue }
+                let program: String?
+                if let s = a.place.sandbox {
+                    place = s
+                    let m = try? get(s)
+                    log = m?.sandbox.egress?.log
+                    program = m?.config.spec.imageSpec?.agent?.package == AgentImages.claudeCodePackage ? AgentHousekeeping.claudeCode : nil
+                } else if a.place.mac == true, let s = a.place.session {
+                    place = MacPlace.name + "/" + s
+                    log = macProxies[s]?.proxy.log
+                    program = mac.records().sessions[s].map { MacPlace.isClaude($0.argv) } == true ? AgentHousekeeping.claudeCode : nil
+                } else { continue }
                 guard let log else { continue }
                 for r in log.records {
                     guard let reason = FeedNetworkWatch.reason(r) else { continue }
                     let id = place + "#" + r.id.uuidString
                     guard feedWatch.netCounted.insert(id).inserted else { continue }
+                    // 794: the program's own reporting hosts (exact, `AgentHousekeeping`) never reach a room — one quiet
+                    // log line per agent and host instead. Any other refusal is counted as before.
+                    if reason == .allowList, FeedNetworkWatch.isHousekeeping(r, program: program) {
+                        let q = place + "\u{1F}" + r.host.lowercased()
+                        if feedWatch.housekeepingLogged.insert(q).inserted {
+                            HostLog.line("network: \(a.name)'s own housekeeping traffic to \(r.host.prefix(120)) was refused (\(a.place.display)) — not its task; not posted in \(rec.name)'s room")
+                        }
+                        continue
+                    }
                     let k = place + "\u{1F}" + r.host.lowercased()
                     // Counted by when each was refused: an old refusal found at a daemon's start is not a new one now.
                     guard now.timeIntervalSince(r.time) < 600 else { continue }
@@ -399,6 +418,7 @@ extension HostCore {
             }
         }
         if feedWatch.netCounted.count > 20000 { feedWatch.netCounted.removeAll() }
+        if feedWatch.housekeepingLogged.count > 2000 { feedWatch.housekeepingLogged.removeAll() }
         // resources: the store's disk.
         var fs = statfs()
         if statfs(store.root.path, &fs) == 0 {
@@ -428,6 +448,11 @@ extension HostCore {
 /// credential (a placeholder sent elsewhere, a strict pin) not at all here.
 enum FeedNetworkWatch {
     enum Reason: Equatable { case allowList, signIn }
+
+    /// 794: a refusal of the agent program's own reporting host (`AgentHousekeeping.hosts`, exact) — kept out of the room.
+    static func isHousekeeping(_ r: ConnectionRecord, program: String?) -> Bool {
+        AgentHousekeeping.isHousekeeping(host: r.host, program: program)
+    }
 
     static func reason(_ r: ConnectionRecord) -> Reason? {
         guard r.verdict == .denied, !r.open else { return nil }
