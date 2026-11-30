@@ -2,6 +2,7 @@ import ArgumentParser
 import Darwin
 import Foundation
 import DozableChat
+import DozableKit
 import DozableHost
 
 // `doz bot …`: Agents / Bots — lasting identities, each a participant in chat with its agent program, where it runs and its
@@ -11,20 +12,41 @@ import DozableHost
 // once on a terminal or written to a new file (--to-file). Exit codes: 2 not found · 4 already exists, or a retired name ·
 // 6 the daemon or the keychain unavailable · 64 usage (a missing --yes included).
 
+// 791r: the command is `doz agent` (the identity noun); `doz bot` is its earlier name, an alias kept for good — never a
+// warning on it (scripts call it). The types, the HostOps (`bot-*`), the JSON keys and the store's files keep "bot".
 struct BotCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "bot",
-        abstract: "Agents / Bots: lasting identities in chat — each with its agent, where it runs, and its own token.",
+        commandName: "agent",
+        abstract: "Agents: lasting identities in chat — each with its program, where it runs, and its own token.",
         discussion: """
-        An Agent / Bot is a participant in chat that keeps its name: its agent program (--agent), its model and account, \
+        An agent is a participant in chat that keeps its name: its program (--program), its model and account, \
         where it runs (--isolation: sandbox, fenced — the default —, unfenced, which acts as you, or elsewhere) and how the chat \
         server reaches it (--deliver: poll — the default —, inbox or webhook).
 
-        Dozable keeps the token of a bot that runs on this Mac in your login keychain and never shows it. A bot elsewhere \
-        gets its token once, on a terminal or in a new file (--to-file); Dozable never keeps it. Retiring a bot keeps its \
-        name with its old messages: nobody can take it again.
+        Dozable keeps the token of an agent that runs on this Mac in your login keychain and never shows it. An agent elsewhere \
+        gets its token once, on a terminal or in a new file (--to-file); Dozable never keeps it. Retiring an agent keeps its \
+        name with its old messages: nobody can take it again. The programs an agent can run: doz agent available.
+
+        doz bot is the earlier name of doz agent; it keeps working.
         """,
-        subcommands: [BotNew.self, BotList.self, BotShow.self, BotSet.self, BotRetire.self, BotAdopt.self, BotTokenCommand.self, BotCeiling.self, BotConsent.self])
+        subcommands: [BotNew.self, BotList.self, BotShow.self, BotSet.self, BotRetire.self, BotAdopt.self, BotTokenCommand.self, BotCeiling.self, BotConsent.self, AgentAvailable.self],
+        defaultSubcommand: BotList.self,
+        aliases: ["bot"])
+}
+
+/// `doz agent available [THING]` — the programs an agent can run: `doz search`'s listing, its options and exit codes.
+struct AgentAvailable: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "available",
+        abstract: "The programs an agent can run here (the same listing as doz search): supported, then coming.",
+        discussion: """
+        doz agent available · doz agent available grok · doz agent available claude-code --details. \
+        Exit codes: 0 supported · 8 supported, but not with what you asked (a base it does not run on) · \
+        6 known, but not in this Dozable (coming, or not possible) · 2 nothing by that name (did you mean …?) · 64 usage.
+        """)
+    @OptionGroup var g: GlobalOptions
+    @OptionGroup var o: SearchOptions
+    func validate() throws { try o.validate() }
+    func run() async throws { try await o.run(g) }
 }
 
 // MARK: helpers
@@ -157,7 +179,7 @@ struct BotNew: AsyncParsableCommand {
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "Its name in chat: a lower-case letter, then lower-case letters, digits and -.") var name: String
-    @Option(name: .long, help: "Its agent program: claude-code, codex, … (doz search).") var agent: String
+    @Option(name: [.customLong("program"), .customLong("agent")], help: ArgumentHelp("Its program: claude-code, codex, … (doz agent available).", valueName: "program")) var agent: String
     @Option(name: .long, help: "Its model.") var model: String?
     @Option(name: .long, help: "Where it runs: sandbox, fenced (the default), unfenced (acts as you — only when named) or elsewhere (vm is the same as sandbox).") var isolation: String?
     @Option(name: .long, help: "How the chat server reaches it: poll (the default), inbox (a Claude Code bot) or webhook.") var deliver: String?
@@ -209,23 +231,39 @@ func botWhere(_ r: BotRow) -> String {
     return parts.isEmpty ? "—" : parts.joined(separator: ", ")
 }
 
+/// `doz agent show NAME`'s answer. 791r: `doz agent show claude-code` once showed the PROGRAM (search's hidden alias); with
+/// no agent of that name and a program that matches, the refusal points to the program's listing (exit 2, not found).
+func agentShowAnswer(_ b: BotRequest, _ g: GlobalOptions) async throws -> BotDetail {
+    let m = try await queryMessage(botRequest(.botShow, b), g)
+    if m.ok == true { return try decode(m.result ?? .null, BotDetail.self, g) }
+    let e = m.error ?? HostError(.failed, "no reason")
+    if e.code == .notFound, let name = b.name, let hint = agentShowProgramHint(name) { throw fail(HostError(.notFound, hint), g) }
+    throw fail(e, g)
+}
+
+/// The words when NAME is no agent you keep but is a program (nil: it is not one either).
+func agentShowProgramHint(_ name: String) -> String? {
+    guard let r = AgentRecipes.matching(name) else { return nil }
+    return "no agent called \(name) — the program: \(CommandName.current) agent available \(r.id) --details"
+}
+
 struct BotShow: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "show", abstract: "An Agent / Bot: its agent, isolation, delivery, where its token is, its rooms.")
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The bot.") var name: String
     @Flag(name: .long, help: "Print its instructions' text (with --json: the instructionsText field).") var instructions = false
     func run() async throws {
+        if let why = ChatNames.refusal(name) { throw fail(HostError(.invalid, why), g) }
         if instructions {
-            if let why = ChatNames.refusal(name) { throw fail(HostError(.invalid, why), g) }
             var b = BotRequest(name: name)
             b.withInstructions = true
-            let d = try decode(try await query(botRequest(.botShow, b), g), BotDetail.self, g)
+            let d = try await agentShowAnswer(b, g)
             if g.json { Out.json(d); return }
             guard let text = d.instructionsText else { Out.stdout("\(name) has no instructions.\n"); return }
             Out.stdout(text.hasSuffix("\n") || text.isEmpty ? text : text + "\n")
             return
         }
-        var d = try await botLook(name, g)
+        var d = try await agentShowAnswer(BotRequest(name: name), g)
         if d.retiredAt == nil, d.inChat { d.rooms = botRooms(name, g) }
         if g.json { Out.json(d); return }
         printBot(d)
@@ -288,7 +326,7 @@ struct BotAdopt: AsyncParsableCommand {
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The participant (doz chat who).") var name: String
-    @Option(name: .long, help: "Its agent program: claude-code, codex, … (doz search).") var agent: String
+    @Option(name: [.customLong("program"), .customLong("agent")], help: ArgumentHelp("Its program: claude-code, codex, … (doz agent available).", valueName: "program")) var agent: String
     @Option(name: .long, help: "Its model.") var model: String?
     @Option(name: .long, help: "Where it runs: sandbox, fenced (the default), unfenced (acts as you) or elsewhere.") var isolation: String?
     @Option(name: .long, help: "How the chat server reaches it from now on: poll, inbox or webhook (default: as it is).") var deliver: String?

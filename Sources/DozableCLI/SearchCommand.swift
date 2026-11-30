@@ -5,7 +5,7 @@ import DozableHost
 
 // 617 (616.07) — `doz search [THING]`: is it supported here? Agents, key providers and bases this Dozable knows (the
 // directory index, `dozable-directory/v1`, built from the compiled-in recipes), with your key and the try command. For
-// scripts: --json and the exit code. `doz agent ls|show` are its hidden aliases.
+// scripts: --json and the exit code. `doz agent available` is the same listing (`SearchOptions`).
 
 /// What THIS Mac has for a hit — never in the index (no user state there).
 struct SearchLocal: Codable, Equatable {
@@ -158,17 +158,8 @@ func searchDetails(_ e: DirectoryIndex.Entry) -> String {
     return s
 }
 
-struct SearchCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "search",
-        abstract: "Is it supported here? The agents, key providers and bases this Dozable knows — with your key, and the command to try it.",
-        discussion: """
-        doz search grok · doz search tag:multi-vendor-models · doz search --tag api-key --level any · doz search gemini --base alpine. \
-        With nothing to look for it lists everything: supported, then coming. \
-        Exit codes: 0 supported · 8 supported, but not with what you asked (a base it does not run on) · \
-        6 known, but not in this Dozable (coming, or not possible) · 2 nothing by that name (did you mean …?) · 64 usage.
-        """)
-
-    @OptionGroup var g: GlobalOptions
+/// What `doz search` and `doz agent available` take: the same arguments, options and exit codes (one listing, two names).
+struct SearchOptions: ParsableArguments {
     @Argument(help: "An agent, a key provider or a base (an id, an alias, a title or the start of one; an agent's full name, VENDOR/PRODUCT); tag:TAG terms filter by capability.")
     var terms: [String] = []
     @Option(name: .long, help: "Only agents with this tag (repeatable): a kind — coding-agent, ai-tool — a category — \(Categories.all.map(\.id).filter { $0 != "coding-agent" }.joined(separator: ", ")) — or a capability: \(CapabilityTags.all.map(\.id).joined(separator: ", ")).")
@@ -196,7 +187,8 @@ struct SearchCommand: AsyncParsableCommand {
         if let b = base, BaseCatalogue.base(b) == nil { throw ValidationError("--base: \(BaseCatalogue.ids.joined(separator: ", "))") }
     }
 
-    func run() async throws {
+    /// The listing and its exit code (search's, whichever name ran it).
+    func run(_ g: GlobalOptions) async throws {
         // 617: the measured latest of each agent (the host's hourly check; a look never asks the registry).
         // 653: the written index is Dozable's directory — your recipes and the community ones are never in it.
         let built = DirectoryIndex.build(version: DozableCommand.version,
@@ -257,29 +249,20 @@ struct SearchCommand: AsyncParsableCommand {
     }
 }
 
-/// `doz agent ls` / `doz agent show ID` — the earlier verbs, kept as hidden aliases of `doz search`.
-struct AgentCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "agent", abstract: "The agents this Dozable can run (doz search).",
-        shouldDisplay: false, subcommands: [AgentList.self, AgentShow.self], defaultSubcommand: AgentList.self)
-}
+struct SearchCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "search",
+        abstract: "Is it supported here? The agents, key providers and bases this Dozable knows — with your key, and the command to try it.",
+        discussion: """
+        doz search grok · doz search tag:multi-vendor-models · doz search --tag api-key --level any · doz search gemini --base alpine. \
+        With nothing to look for it lists everything: supported, then coming. The same listing is doz agent available. \
+        Exit codes: 0 supported · 8 supported, but not with what you asked (a base it does not run on) · \
+        6 known, but not in this Dozable (coming, or not possible) · 2 nothing by that name (did you mean …?) · 64 usage.
+        """)
 
-struct AgentList: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "ls", abstract: "Every agent (doz search).")
     @OptionGroup var g: GlobalOptions
-    func run() async throws {
-        var s = try SearchCommand.parse(g.json ? ["--json"] : [])
-        s.g = g
-        try await s.run()
-    }
-}
+    @OptionGroup var o: SearchOptions
 
-struct AgentShow: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "show", abstract: "One agent in full (doz search ID --details).")
-    @OptionGroup var g: GlobalOptions
-    @Argument var id: String
-    func run() async throws {
-        var s = try SearchCommand.parse([id, "--details"] + (g.json ? ["--json"] : []))
-        s.g = g
-        try await s.run()
-    }
+    var resolvedTerms: [String] { o.resolvedTerms }
+    func validate() throws { try o.validate() }
+    func run() async throws { try await o.run(g) }
 }

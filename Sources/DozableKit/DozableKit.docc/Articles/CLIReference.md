@@ -324,7 +324,7 @@ doz account keepalive on|always|off               # off by default: runs the Mac
 doz try grok                                     # try an agent: a new empty folder, Locked + its model, attached; on exit sleep/delete/keep
 doz try --ui grok                                # the same in the dashboard's Quick try (#/try/grok; doz ui started in the background if needed)
 doz try grok --dry-run --json                    # the plan (also --dry-run on new, create, up)
-doz search grok                                  # supported? exit 0 supported · 8 limited · 6 coming · 2 unknown
+doz search grok                                  # supported? exit 0 supported · 8 limited · 6 coming · 2 unknown (= doz agent available grok)
 doz models --gateway openrouter sonnet           # a gateway's models (read on this Mac once a day; --refresh now); --provider X: its checked default
 doz try opencode --provider opencode-zen         # OpenCode 2 on OpenCode Zen's free models: no key, no account (doz models --provider opencode-zen: each with its data terms)
 doz guide try-fabric                             # how to use its agent or tool: this sandbox's facts, the first steps, tips (--json)
@@ -912,33 +912,38 @@ only. The dashboard's Chat page acts as you; another browser of `doz ui --lan` g
 `chat add` refuses a bot's name or a retired one. Exit codes: 0 ok · 1 failed · 2 no such participant or room · 4 already
 exists · 6 chat is off or not ready · 64 usage.
 
-### Agents / Bots
+### Agents
 
-An Agent / Bot is a lasting identity in chat: its agent program, its model and account, where it runs and how the chat
-server reaches it, with a token of its own.
+An agent is a lasting identity in chat: its program, its model and account, where it runs and how the chat server
+reaches it, with a token of its own. `doz bot` is the earlier name of `doz agent`; it keeps working, with the same
+subcommands, exit codes and `--json`.
 
 ```bash
-doz bot new NAME --agent A [--model M] [--isolation vm|fenced|unfenced|elsewhere] [--deliver inbox|poll|webhook] [--webhook-entry E] [--session S] [--skills a,b] [--instructions-file F|-] [--account A] [--avatar V] [--to-file F]
-doz bot ls [--retired] [--json]                 # NAME  AGENT · MODEL  ISOLATION  REACHED  MANAGES
-doz bot show NAME [--instructions] [--json]     # its record, where its token is, its rooms (while chat runs), its instructions' size; --instructions: their text
-doz bot set NAME [--model M] [--account A] [--avatar V] [--skills a,b] [--instructions-file F] [--isolation I] [--deliver D [--webhook-entry E | --session S]] [--to-file F]
-doz bot retire NAME [--yes]                     # it leaves chat, its token is refused, its name stays with its old messages
-doz bot adopt NAME --agent A [flags] [--yes]    # an existing participant becomes a bot: its token is replaced
-doz bot token NAME [--new [--to-file F]]        # where its token is; --new replaces it
+doz agent new NAME --program P [--model M] [--isolation vm|fenced|unfenced|elsewhere] [--deliver inbox|poll|webhook] [--webhook-entry E] [--session S] [--skills a,b] [--instructions-file F|-] [--account A] [--avatar V] [--to-file F]
+doz agent ls [--retired] [--json]                 # NAME  AGENT · MODEL  ISOLATION  REACHED  MANAGES (doz agent alone does the same)
+doz agent show NAME [--instructions] [--json]     # its record, where its token is, its rooms (while chat runs), its instructions' size; --instructions: their text
+doz agent set NAME [--model M] [--account A] [--avatar V] [--skills a,b] [--instructions-file F] [--isolation I] [--deliver D [--webhook-entry E | --session S]] [--to-file F]
+doz agent retire NAME [--yes]                     # it leaves chat, its token is refused, its name stays with its old messages
+doz agent adopt NAME --program P [flags] [--yes]  # an existing participant becomes an agent you keep: its token is replaced
+doz agent token NAME [--new [--to-file F]]        # where its token is; --new replaces it
+doz agent available [THING] [doz search's options]   # the programs an agent can run: the same listing and exit codes as doz search
 ```
 
-`--isolation` is `fenced` unless given; `unfenced` only when named, and it shows as "acts as you" wherever it shows. A bot
-that runs on this Mac (vm, fenced, unfenced) has its token kept in your login keychain — one item per bot — and never
-shown: `--to-file` is for a bot elsewhere, whose token is shown once on a terminal or written to a new file only you can
-read, and never kept. No option takes a token; no `--json` carries one. Moving a bot to or from elsewhere replaces its
-token. `--deliver` is `poll` unless given (`inbox` for a Claude Code bot; `webhook` needs `doz chat webhook set NAME`
-next). With chat off, a new bot takes part once chat is on. A held bot's change is refused where the login keychain is
-locked. `retire` and `adopt` ask first; `--yes` is required with `--json` or with no terminal. A retired name is never
-taken again (`bot new`, `bot adopt`, `chat add`). `ls` and `show` answer from the store without starting the daemon. Exit
-codes: 0 ok · 2 not found · 4 already exists, or a retired name · 6 the daemon or the keychain unavailable · 64 usage
-(a missing `--yes` included). When a bot running in a started workspace gets new instructions, a new model or a new account, the
-daemon says so as you in that workspace's main room ("mira's instructions changed; they apply from mira's next session") —
-its running session keeps what it started with.
+`--program` is also `--agent`, its earlier name. `--isolation` is `fenced` unless given; `unfenced` only when named, and it
+shows as "acts as you" wherever it shows. An agent that runs on this Mac (vm, fenced, unfenced) has its token kept in your
+login keychain — one item per agent — and never shown: `--to-file` is for an agent elsewhere, whose token is shown once on
+a terminal or written to a new file only you can read, and never kept. No option takes a token; no `--json` carries one.
+Moving an agent to or from elsewhere replaces its token. `--deliver` is `poll` unless given (`inbox` for a Claude Code
+agent; `webhook` needs `doz chat webhook set NAME` next). With chat off, a new agent takes part once chat is on. A held
+agent's change is refused where the login keychain is locked. `retire` and `adopt` ask first; `--yes` is required with
+`--json` or with no terminal. A retired name is never taken again (`agent new`, `agent adopt`, `chat add`). `ls` and `show`
+answer from the store without starting the daemon; `doz agent show NAME` for a program rather than an agent you keep
+(`doz agent show claude-code`) says so and points to `doz agent available NAME --details` (exit 2). Exit codes: 0 ok · 2
+not found · 4 already exists, or a retired name · 6 the daemon or the keychain unavailable · 64 usage (a missing `--yes`
+included). `doz agent ls --json` prints the agents you keep (`{"bots": [...]}`); before 0.60.11 the hidden `doz agent ls`
+printed `doz search`'s listing. When an agent running in a started workspace gets new instructions, a new model or a new
+account, the daemon says so as you in that workspace's main room ("mira's instructions changed; they apply from mira's
+next session") — its running session keeps what it started with.
 
 ### Permissions: what agents may do
 
@@ -961,7 +966,7 @@ doz permissions ceiling (--mac | --in W | --bot B) [PERM=ask|never …] [--clear
 doz why AGENT PERM [--in W] [--room R] [--json]   # the five steps, and what decided (also: doz permissions why)
 doz grant SUBJECT …                               # = doz permissions grant (doz grant give …)
 doz grant ls | why | revoke …                     # = doz permissions show | why | revoke
-doz bot ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions ceiling --bot NAME
+doz agent ceiling NAME [PERM=ask|never …] [--clear PERM]   # = doz permissions ceiling --bot NAME
 ```
 
 SUBJECT is an agent of the workspace or a bot by its name, `bot:NAME`, `agent:W/NAME`, or `role:ROLE` (every agent with

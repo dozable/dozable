@@ -88,7 +88,7 @@ struct WorkerAdd: AsyncParsableCommand {
     @Option(name: .long, help: "Its session's name on this Mac (default: WORKSPACE-NAME).") var session: String?
     @Option(name: .long, help: "A new sandbox's CPUs (--isolation sandbox).") var cpus: Int?
     @Option(name: .long, help: "A new sandbox's memory, like 2G (--isolation sandbox).") var memory: String?
-    @Option(name: .customLong("from-bot"), help: "The Agent / Bot it is: its name, token, skills and instructions (doz bot ls).") var fromBot: String?
+    @Option(name: [.customLong("from-agent"), .customLong("from-bot")], help: ArgumentHelp("The agent it is: its name, token, skills and instructions (doz agent ls).", valueName: "agent")) var fromBot: String?
     @Option(name: .customLong("room"), help: "Also invite it to this room of the workspace, by its label (repeatable).") var rooms: [String] = []
     @Option(name: .customLong("allow-tool"), help: "One more tool a fenced Claude Code worker may use without asking, like Edit (repeatable).")
     var allowTools: [String] = []

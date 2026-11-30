@@ -55,7 +55,7 @@ public struct DozableCommand: AsyncParsableCommand {
         """,
         version: version,
         subcommands: setup + [
-            New.self] + tryCommands + [SearchCommand.self, RecipeCommand.self, ModelsCommand.self, GuideCommand.self, AgentCommand.self, Create.self, Up.self, Down.self, Start.self, Pause.self, Resume.self, SleepCommand.self, Hibernate.self, Wake.self,
+            New.self] + tryCommands + [SearchCommand.self, RecipeCommand.self, ModelsCommand.self, GuideCommand.self, Create.self, Up.self, Down.self, Start.self, Pause.self, Resume.self, SleepCommand.self, Hibernate.self, Wake.self,
             Shutdown.self, Reset.self, Remove.self, Rename.self,
             List.self, Inspect.self, Sessions.self, Attach.self, Run.self, Exec.self, GetCommand.self, PutCommand.self, CpCommand.self, FilesCommand.self,
             ImageCommand.self, BaseCommand.self, BuilderCommand.self, ResourcesCommand.self, TemplateCommand.self, Duplicate.self, PointCommand.self, NetCommand.self, KeyCommand.self, AccountCommand.self, AccessCommand.self, ToolsCommand.self, DotfilesCommand.self, IgnoreCommand.self, PortsCommand.self, OpenCommand.self,
@@ -490,16 +490,21 @@ func rawCall(_ r: HostRequest, _ g: GlobalOptions, autostart: Bool = true) throw
 /// A read-only request: through the host when one runs (or when the store needs the recovery only
 /// a host does), else answered from the store in this process — so looking never starts a daemon.
 func query(_ r: HostRequest, _ g: GlobalOptions) async throws -> JSONValue {
+    let m = try await queryMessage(r, g)
+    if m.ok == true { return m.result ?? .null }
+    throw fail(m.error ?? HostError(.failed, "no reason"), g)
+}
+
+/// `query`'s answer as it came — a refusal not yet printed, for a command that words its own (`doz agent show`).
+func queryMessage(_ r: HostRequest, _ g: GlobalOptions) async throws -> HostMessage {
     let store = g.dozableStore
     // An agent's request is decided by the daemon only (`--as`).
     if store.hostIsRunning() || !store.needsRecovery().isEmpty || ActAs.value != nil {
-        return try call(r, g)
+        return try rawCall(r, g)
     }
     let core = HostCore(store: store, readOnly: true, version: DozableCommand.version)
     await core.load()
-    let m = await core.handle(r)
-    if m.ok == true { return m.result ?? .null }
-    throw fail(m.error ?? HostError(.failed, "no reason"), g)
+    return await core.handle(r)
 }
 
 func decode<T: Decodable>(_ v: JSONValue, _ t: T.Type, _ g: GlobalOptions) throws -> T {
