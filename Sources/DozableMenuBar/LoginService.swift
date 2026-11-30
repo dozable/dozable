@@ -62,6 +62,28 @@ struct SystemLoginItemService: LoginItemService {
         return (lines, failure)
     }
 
+    func registerApp() -> (lines: [String], error: String?) {
+        if MenuBarFlavour.current.isDev { return RefusingLoginItemService().registerApp() }
+        if Self.map(SMAppService.mainApp.status).registered { return (["mainApp was registered"], nil) }
+        do {
+            try SMAppService.mainApp.register()
+            return (["registered mainApp"], nil)
+        } catch {
+            return (["could not register mainApp: \(error.localizedDescription)"], error.localizedDescription)
+        }
+    }
+
+    func unregisterApp() -> (lines: [String], error: String?) {
+        if MenuBarFlavour.current.isDev { return RefusingLoginItemService().unregisterApp() }
+        guard Self.map(SMAppService.mainApp.status).registered else { return (["mainApp was not registered"], nil) }
+        do {
+            try SMAppService.mainApp.unregister()
+            return (["unregistered mainApp"], nil)
+        } catch {
+            return (["could not unregister mainApp: \(error.localizedDescription)"], error.localizedDescription)
+        }
+    }
+
     func openSystemSettings() -> [String] {
         SMAppService.openSystemSettingsLoginItems()
         return ["opened System Settings › Login Items"]

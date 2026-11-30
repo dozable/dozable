@@ -51,8 +51,11 @@ let usage = """
     """
 
 func loginContext() -> SnapshotSource.LoginContext {
+    // 791.B4: the choice of Open Menu at Login is kept in this app's own preferences — never in a test run (the recording
+    // service, nothing chosen by itself) and never by the dev app.
     SnapshotSource.LoginContext(service: loginService(env: env, flavour: flavour), look: LaunchdLook(env: env),
-                                stablePlace: LoginPlace.isStable(bundlePath: Bundle.main.bundlePath, env: env))
+                                stablePlace: LoginPlace.isStable(bundlePath: Bundle.main.bundlePath, env: env),
+                                openAtLogin: MenuBarSeams.testRun(env) || flavour.isDev ? nil : UserDefaultsOpenAtLogin())
 }
 
 func source() -> SnapshotSource {

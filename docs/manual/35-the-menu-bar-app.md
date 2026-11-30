@@ -65,6 +65,10 @@ hollow when there is no doz.
   it is doing, and a click on another item says so instead of doing nothing. An action that does not finish in time
   frees the menu and says what did not finish.
 - **Start at Login** — see below.
+- **Open Menu at Login** — the menu itself comes back when you log in, even when the daemon's Start at Login is off. It
+  is on by default: the first time you open the app from Applications (after `doz app install` or onboarding put it
+  there), it adds itself to your login items, and macOS says so once. Click it to turn it off; that choice is kept,
+  and so is removing Dozable in System Settings › Login Items. The dev build never adds itself.
 - **Workspaces** — your workspaces, the ones waiting on you first, each with its state in the dashboard's words
   ("waiting on you", "working", "idle", "asleep", …). Under each: **Open** (its page in the dashboard's window — with
   an older doz, the same as `doz ui open NAME`) and **Sleep** or **Wake**, whichever its state allows (the same as

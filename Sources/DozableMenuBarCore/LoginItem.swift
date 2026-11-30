@@ -88,6 +88,9 @@ public protocol LoginItemService: Sendable {
     func register() -> (lines: [String], error: String?)
     /// Unregister both.
     func unregister() -> (lines: [String], error: String?)
+    /// 791.B4: the app alone (`mainApp`) — Open Menu at Login; the agent is left as it is.
+    func registerApp() -> (lines: [String], error: String?)
+    func unregisterApp() -> (lines: [String], error: String?)
     /// System Settings › General › Login Items & Extensions.
     func openSystemSettings() -> [String]
 }
@@ -135,6 +138,24 @@ public struct RecordingLoginItemService: LoginItemService {
         let lines = ["would unregister agent \(AgentPlist.label)", "would unregister mainApp"]
         record(lines)
         save(.none)
+        return (lines, nil)
+    }
+
+    public func registerApp() -> (lines: [String], error: String?) {
+        let lines = ["would register mainApp"]
+        record(lines)
+        var s = state()
+        s.mainApp = env["DOZ_TEST_LOGIN_ITEM_RESULT"].flatMap(LoginServiceStatus.init) ?? .enabled
+        save(s)
+        return (lines, nil)
+    }
+
+    public func unregisterApp() -> (lines: [String], error: String?) {
+        let lines = ["would unregister mainApp"]
+        record(lines)
+        var s = state()
+        s.mainApp = .notRegistered
+        save(s)
         return (lines, nil)
     }
 

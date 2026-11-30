@@ -153,7 +153,7 @@ Quit Dozable Menu
 ## Start at Login
 
 ONE switch (the owner's choice: the daemon AND the menu). It registers, only on the person's click — never at a first
-launch, never by itself:
+launch, never by itself (791.B4's Open Menu at Login is the one exception, and it registers the app alone — below):
 
 - **the agent `com.dozable.app.daemon`** — `SMAppService.agent(plistName: "com.dozable.app.daemon.plist")`, its plist at
   `Contents/Library/LaunchAgents/` inside the bundle, SEALED by the signature. Exactly these keys and no others (the same
@@ -216,6 +216,19 @@ held one; `daemon.login_item` stays as it was, and `doz daemon login-item on` st
 look runs `DOZ_TEST_LAUNCHCTL` only (none: not loaded). `Scripts/fake-launchctl.py` shows the app's job, in the
 SMAppService shape, once that state says the agent is registered. `DOZ_TEST_MENUBAR_REQUIRE_TEAM=1` (guarded) makes a
 development build require the team.
+
+
+### Open Menu at Login (791.B4)
+
+The menu comes back at login by default. At its launch (`applicationDidFinishLaunching` → `SnapshotSource.openAtLoginAtLaunch`,
+`OpenAtLogin.atLaunch`, pure): a release copy in Applications (`LoginPlace.isStable`) with no choice kept registers
+`SMAppService.mainApp` ALONE (`LoginItemService.registerApp`; never the agent — the daemon's Start at Login stays a
+click) and keeps "on" in its own preferences (`DozableOpenAtLogin`, `UserDefaultsOpenAtLogin`); registered already → "on"
+kept; kept "on" but no longer registered (removed in System Settings) → "off" kept, never registered again by itself;
+"off" → nothing. The row "Open Menu at Login" (✓ while `mainApp` is registered) registers or unregisters the app alone
+and keeps the choice; Start at Login's off (both unregistered) registers the app again while the choice is "on". The
+dev flavour (the refusing service, no preference) and any test run (the recording service, no preference) never do it.
+`OpenAtLoginTests`.
 
 ## Refresh
 

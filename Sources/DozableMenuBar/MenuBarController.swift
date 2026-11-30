@@ -1,16 +1,41 @@
 import AppKit
 import DozableMenuBarCore
+import os
 
 /// Start the menu: an accessory app (no Dock icon, no main window) with one status item. Never returns.
 @MainActor
 func runMenuBarApp(source: SnapshotSource, flavour: MenuBarFlavour) -> Never {
     let app = NSApplication.shared
+    ensureSingleInstance()
     app.setActivationPolicy(.accessory)
     ensureSingleInstance()
     let controller = MenuBarController(source: source, flavour: flavour)
     app.delegate = controller
     withExtendedLifetime(controller) { app.run() }
     exit(0)
+}
+
+/// 791 (W-F1): one copy at a time — a second launch brings the first forward and exits; the copy "Restart to Update"
+/// opened waits for the one it replaces to quit (`SingleInstance`).
+@MainActor
+func ensureSingleInstance() {
+    let me = ProcessInfo.processInfo.processIdentifier
+    let id = Bundle.main.bundleIdentifier ?? MenuBarApp.bundleIdentifier
+    func others() -> [Int32] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0.processIdentifier != me && !$0.isTerminated }
+            .map(\.processIdentifier)
+    }
+    switch SingleInstance.decide(others: others(), replacing: SingleInstance.replacing(ProcessInfo.processInfo.environment)) {
+    case .run:
+        return
+    case .activateAndExit(let pid):
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        exit(0)
+    case .waitFor(let pid):
+        let end = Date().addingTimeInterval(SingleInstance.replaceWait)
+        while Date() < end, others().contains(pid) { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        if !others().isEmpty { exit(0) }
+    }
 }
 
 /// The status item and its menu — AppKit's `NSStatusItem` + `NSMenu`, drawn from `MenuModel.items(for:)` (pure, in
@@ -224,6 +249,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
             // The copy on disk is newer: open it as a new instance, then quit this one (the daemon keeps running).
             let c = NSWorkspace.OpenConfiguration()
             c.createsNewApplicationInstance = true
+            // W-F1: the new copy waits for this one to quit (it is the one copy that may start beside another).
+            c.environment = [SingleInstance.replacingKey: String(ProcessInfo.processInfo.processIdentifier)]
             NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c) { _, error in
             // W-F1: the new copy waits for this one to quit (it is the one copy that may start beside another).
             c.environment = [SingleInstance.replacingKey: String(ProcessInfo.processInfo.processIdentifier)]
@@ -324,6 +351,13 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DashboardMainMenu.install(name: flavour.name, reload: #selector(reloadDashboard(_:)), target: self)
+        // 791.B4: the menu comes back at login by default (once, unless the person chose; never the dev app).
+        let source = self.source
+        actionQueue.async {
+            let steps = source.openAtLoginAtLaunch()
+            if !steps.isEmpty { CommandRunner.logger.notice("open at login: \(steps.joined(separator: "; "), privacy: .public)") }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.refresh() } }
+        }
     }
 
     /// The dashboard this app started for its window is stopped at quit — its window closed first — unless another

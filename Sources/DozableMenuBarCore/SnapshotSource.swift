@@ -36,8 +36,12 @@ public final class SnapshotSource: @unchecked Sendable {
         public var look: LaunchdLook
         public var stablePlace: Bool
         public var loadedWait: TimeInterval
-        public init(service: LoginItemService, look: LaunchdLook, stablePlace: Bool, loadedWait: TimeInterval = LoginItemFlow.loadedWait) {
+        /// 791.B4: where Open Menu at Login's choice is kept (nil: nothing is chosen or registered by itself).
+        public var openAtLogin: OpenAtLoginPreference?
+        public init(service: LoginItemService, look: LaunchdLook, stablePlace: Bool, loadedWait: TimeInterval = LoginItemFlow.loadedWait,
+                    openAtLogin: OpenAtLoginPreference? = nil) {
             self.service = service; self.look = look; self.stablePlace = stablePlace; self.loadedWait = loadedWait
+            self.openAtLogin = openAtLogin
         }
     }
 
@@ -97,7 +101,7 @@ public final class SnapshotSource: @unchecked Sendable {
     /// Run `action`'s doz command (`workspace`: the one a workspace's action is for). nil: done; else what to show (one line).
     public func perform(_ action: MenuAction, workspace: String? = nil) -> String? {
         switch action {
-        case .loginOn, .loginOff, .loginSettings: return performLogin(action).error
+        case .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff: return performLogin(action).error
         default: break
         }
         if action.needsWorkspace, action.command(workspace: workspace) == nil { return "Not a workspace's name" }
@@ -117,7 +121,7 @@ public final class SnapshotSource: @unchecked Sendable {
         case .openWorkspace, .allWorkspaces: what = "Could not open the dashboard"
         case .sleepWorkspace: what = "Sleep failed"
         case .wakeWorkspace: what = "Wake failed"
-        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .restartApp: what = "Failed"
+        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff, .restartApp: what = "Failed"
         }
         if r.timedOut { return "\(what): doz did not finish within \(Int(command.timeout)) seconds" }
         // The dashboard's output is never read: only its exit status is known.
@@ -185,13 +189,45 @@ public final class SnapshotSource: @unchecked Sendable {
         guard let login else { return LoginOutcome(steps: [], error: "Start at Login is not available here", needsApproval: false) }
         switch action {
         case .loginOn:
-            return LoginItemFlow.turnOn(service: login.service, look: login.look, runner: runner, doz: locator.locate(), wait: login.loadedWait)
+            let o = LoginItemFlow.turnOn(service: login.service, look: login.look, runner: runner, doz: locator.locate(), wait: login.loadedWait)
+            // It registered the app too: the menu comes back at login, and that is now the choice.
+            if login.service.state().mainApp.registered { login.openAtLogin?.set(.on) }
+            return o
         case .loginOff:
-            return LoginItemFlow.turnOff(service: login.service, runner: runner, doz: locator.locate())
+            var o = LoginItemFlow.turnOff(service: login.service, runner: runner, doz: locator.locate())
+            // 791.B4: Start at Login is the daemon's; the menu still comes back at login while that is the choice.
+            if OpenAtLogin.afterStartAtLoginOff(choice: login.openAtLogin?.choice()), login.stablePlace {
+                o.steps += login.service.registerApp().lines
+            }
+            return o
+        case .appLoginOn, .appLoginOff:
+            guard login.stablePlace else { return LoginOutcome(steps: [], error: "Open Menu at Login needs the copy in Applications (doz app install)", needsApproval: false) }
+            let r = action == .appLoginOn ? login.service.registerApp() : login.service.unregisterApp()
+            if r.error == nil { login.openAtLogin?.set(action == .appLoginOn ? .on : .off) }
+            let st = login.service.state()
+            let wait = action == .appLoginOn && st.mainApp == .requiresApproval
+            return LoginOutcome(steps: r.lines, error: r.error.map { "Could not change Open Menu at Login: \($0)" }
+                                ?? (wait ? "Open Menu at Login needs your approval in System Settings › Login Items" : nil), needsApproval: wait)
         case .loginSettings:
             return LoginOutcome(steps: login.service.openSystemSettings(), error: nil, needsApproval: true)
         default:
             return LoginOutcome(steps: [], error: nil, needsApproval: false)
+        }
+    }
+
+    /// 791.B4: at the app's launch — the menu comes back at login by default (`OpenAtLogin.atLaunch`). The steps taken.
+    @discardableResult
+    public func openAtLoginAtLaunch() -> [String] {
+        guard let login, let pref = login.openAtLogin else { return [] }
+        switch OpenAtLogin.atLaunch(choice: pref.choice(), mainApp: login.service.state().mainApp, stablePlace: login.stablePlace, isDev: flavour.isDev) {
+        case .none: return []
+        case .remember(let c):
+            pref.set(c)
+            return ["remembered Open Menu at Login \(c.rawValue)"]
+        case .register:
+            let r = login.service.registerApp()
+            if r.error == nil { pref.set(.on) }
+            return r.lines
         }
     }
 

@@ -102,6 +102,8 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
     /// Start at Login: on (register the agent and the app, then tell doz), off, and — when macOS waits for the person —
     /// open System Settings › Login Items. None runs a doz command by itself (`LoginItemFlow`).
     case loginOn = "login-on", loginOff = "login-off", loginSettings = "login-settings"
+    /// 791.B4: Open Menu at Login — the app alone comes back at login (on by default once it is in Applications).
+    case appLoginOn = "app-login-on", appLoginOff = "app-login-off"
     /// A workspace (the item's `workspace`): its page in the dashboard, its Sleep, its Wake — and the Workspaces page.
     case openWorkspace = "open-workspace", sleepWorkspace = "sleep-workspace", wakeWorkspace = "wake-workspace"
     case allWorkspaces = "all-workspaces"
@@ -125,7 +127,8 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .dashboard, .openInBrowser: .dashboard
         case .updateApp: .updateApp
         case .allWorkspaces: .openWorkspaces
-        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .restartApp, .openWorkspace, .sleepWorkspace, .wakeWorkspace: nil
+        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff, .restartApp, .openWorkspace, .sleepWorkspace,
+             .wakeWorkspace: nil
         }
     }
 
@@ -148,7 +151,7 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .restart: .restarting
         case .dashboard, .openInBrowser: .openingDashboard
         case .updateApp: .updatingApp
-        case .loginOn, .loginOff: .loginItem
+        case .loginOn, .loginOff, .appLoginOn, .appLoginOff: .loginItem
         case .openWorkspace, .allWorkspaces: .openingDashboard
         case .sleepWorkspace: .sleepingWorkspace
         case .wakeWorkspace: .wakingWorkspace
@@ -304,6 +307,7 @@ public enum MenuModel {
             if let login = loginItem(for: s) {
                 items.append(.separator)
                 items.append(login)
+                if let app = openAtLoginItem(for: s) { items.append(app) }
             }
             items.append(.separator)
             items.append(MenuItem(kind: .action, title: "Open Dashboard", enabled: idle, action: .dashboard))
@@ -378,6 +382,16 @@ extension MenuModel {
         }
         items.append(MenuItem(kind: .action, title: "All Workspaces…", enabled: idle, action: .allWorkspaces))
         return items
+    }
+
+    /// 791.B4: "Open Menu at Login" ✓ while the app itself is registered (nil: no row — the dev app, a copy outside
+    /// Applications, or Start at Login not known). A click turns it off or on; the agent is left as it is.
+    public static func openAtLoginItem(for s: Snapshot) -> MenuItem? {
+        guard !s.flavour.isDev, let login = s.login, login.stablePlace else { return nil }
+        let idle = s.busy == nil
+        let on = login.service.mainApp.registered
+        return MenuItem(kind: .action, title: "Open Menu at Login", enabled: idle && login.service.mainApp != .requiresApproval,
+                        action: on ? .appLoginOff : .appLoginOn, checked: on)
     }
 
     /// The Start at Login row (nil: no row — the login state is not known). In order:
