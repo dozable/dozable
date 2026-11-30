@@ -260,6 +260,13 @@ public struct Grant: Codable, Equatable, Sendable {
     }
 
     public var subjectValue: GrantSubject? { GrantSubject(stored: subject) }
+    /// 792 (owner, 2026-11-30; the 790 plan's decision 7): the role it gives. A stored `admin` everywhere is READ as
+    /// `superadmin` — the trusted role it always was in practice; the file is never rewritten, `permissions show` notes it,
+    /// and it is revoked as either name.
+    public var effectiveRole: String? { Self.readsAsSuperadmin(role: role, scope: scope) ? "superadmin" : role }
+    /// Whether this grant is an everywhere `admin` read as `superadmin`.
+    public var isAdminReadAsSuperadmin: Bool { Self.readsAsSuperadmin(role: role, scope: scope) }
+    public static func readsAsSuperadmin(role: String?, scope: String) -> Bool { role == "admin" && scope == GrantScope.everywhere.stored }
     public var scopeValue: GrantScope? { GrantScope(stored: scope) }
     public var answerValue: GrantAnswer? { answer.flatMap(GrantAnswer.init(rawValue:)) }
     /// It still answers: no `until`, or `until` not yet passed.
@@ -409,7 +416,7 @@ public enum RoleTable {
             "workspace.delete": n, "bot.manage": n, "grant.give": n, "spend": n, "sudo": n, "agent.health": n,
         ]),
         Role(name: "decider", words: "added to another role: answers Asks", answers: ["chat.decide": a]),
-        Role(name: "admin", words: "this Mac's helper, everywhere only", answers: [
+        Role(name: "admin", words: "a helper within a workspace (an older everywhere admin reads as superadmin)", answers: [
             "workspace.read": a, "agent.start": a, "agent.stop": a, "worker.start": a, "worker.stop": a, "workspace.sleep": a,
             "chat.read": a, "chat.post": a,
             "net.allow": q, "folder.read": q, "folder.write": q, "secret.use": q, "room.manage": q, "workspace.finish": q,
@@ -443,7 +450,8 @@ public enum RoleTable {
         }
         if r == "owner" { return HostError(.invalid, "the owner role is yours: it is never granted to an agent") }
         if r == "decider" { return HostError(.invalid, "deciders are made in chat, by you only: doz chat set NAME --role decider") }
-        if r == "admin", scope != .everywhere { return HostError(.invalid, "the admin role is given everywhere only: doz permissions grant NAME admin --everywhere") }
+        // 792: an everywhere admin is the trusted role — given as superadmin; admin is given in a workspace.
+        if r == "admin", scope == .everywhere { return HostError(.invalid, "admin is now given in a workspace (--in W); for everywhere: superadmin — doz permissions grant NAME superadmin --everywhere") }
         if r == "superadmin", scope != .everywhere { return HostError(.invalid, "the superadmin role is given everywhere only, by you: doz permissions grant NAME superadmin --everywhere") }
         if case .role = subject { return HostError(.invalid, "a role is given to an agent, not to a role") }
         return nil

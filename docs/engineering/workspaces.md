@@ -1281,7 +1281,9 @@ A workspace's change is also a line of its own log (`WorkspaceLogEntry` gains `s
 
 **Who may change them:** the owner only, through the daemon (`permissions-grant`, `-revoke`, `-ceiling`; the `workspaces`
 gate, a bot's ceiling the `bots` gate), every word checked before anything is written. Refused: an unknown permission (with
-the list), the owner role, admin outside `--everywhere`, any `chat.decide` (deciders are made in chat, by the owner only), a
+the list), the owner role, admin `--everywhere` (792: superadmin is the everywhere role; a stored everywhere admin is READ as
+superadmin — `Grant.effectiveRole`, in `GrantDecision`, `isTrusted` and `permissions show`, the file never rewritten,
+revoked as either name; granting or revoking admin, like superadmin, is a person's alone), any `chat.decide` (deciders are made in chat, by the owner only), a
 derived role's revoke, two scopes, a past `--until`.
 
 **The gate.** `PermissionGate.check(request, caller)` runs ONCE, at the top of `HostServer.serve`, after the protocol check
