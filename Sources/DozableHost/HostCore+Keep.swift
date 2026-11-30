@@ -43,6 +43,15 @@ extension HostCore {
             note(MacPlace.name, "\(keptWho(s)) ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
             return KeepPolicy.Decision.none
         }
+        // 791-fix (K-LOGIN): a program this daemon never saw running — from an older login (a reboot, a lost login), or one
+        // that ended while no daemon ran — is not a death in its streak: it starts at once, as at login, nothing counted.
+        if k.active, rec.pid != nil, keeperSeenPid[s] != rec.pid, rec.openedAt < keeperCoreStartedAt {
+            let older = LoginGeneration.differs(rec.loginSession, from: LoginGeneration.asid(environment: mac.hostEnvironment)) == true
+            await mac.updateRecord(s) { r in r.keep?.handledPid = r.pid; r.keep?.lastExit = code; r.keep?.lastExitAt = now; r.keep?.nextAt = nil }
+            note(MacPlace.name, "\(keptWho(s)): its program ended before this daemon ran it — started at once, not counted toward its restarts")
+            Task { [weak self] in await self?.keeperLoginStart(s, by: older ? "login" : "daemon") }
+            return KeepPolicy.Decision.none
+        }
         // F2: the last line its program left on screen (deckhold's `.final`), kept in the record and said.
         let lastLine = mac.finalScreen(s).flatMap { Self.lastLines($0.text, 1).first }.map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
         var (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment),

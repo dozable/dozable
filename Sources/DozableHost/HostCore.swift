@@ -126,6 +126,12 @@ public actor HostCore {
     var healthLookAskedAt = Date.distantPast
     /// 791m: when the daily digest of what was done for you was last made.
     var lastDigestAt = Date.distantPast
+    /// 791-fix (K-LOGIN): the program of each kept session THIS daemon saw running (its pid) — only such a program's exit
+    /// counts toward the backoff and the cap.
+    var keeperSeenPid: [String: Int] = [:]
+    /// 791-fix (K-LOGIN): when this daemon's core began — a program opened after it is always this daemon's (its exits count,
+    /// whichever start path ran it), so a crash loop can never pass for a login start.
+    let keeperCoreStartedAt = Date()
     var handingOver = false
     var keeperChildren: [String: [ChildProgram]] = [:]
     var keeperWorking: Set<String> = []

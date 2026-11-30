@@ -19,6 +19,7 @@ import DozableHost
 //   13g. the agent that was not kept is left in the old login (still its pid), listed (sessions, status); restarting it
 //        brings it into the new login
 //   13i. the old consent ls lists nothing new; consent revoke is the unkeep's alias
+//   13j. K-LOGIN: five simulated reboots in a row start the kept agent at once each time — no backoff, never the cap
 //   13h. a second store's daemon in the same dead login is never touched by this store's job (never a survivor of ours)
 func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store: DozableStore,
                               killDaemon: () -> Void, pidFile: () -> Int32?,
@@ -148,6 +149,26 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     // 13h
     let o = other.json(["daemon", "status"], HostStatus.self)
     check(otherPid != nil && o?.pid == otherPid && o?.login == "dead", "13h another store's daemon in the dead login was not touched (pid \(otherPid ?? -1) → \(o?.pid ?? -1))")
+
+    // 13j (K-LOGIN): five simulated reboots in a row — each a new login, kb's program gone, a new daemon — start the kept
+    // agent at once every time, as a login start: nothing counted toward its restarts, no backoff, never the cap.
+    var fast = 0
+    for i in 0..<5 {
+        h.run(["daemon", "stop"], timeout: 60)
+        _ = h.waitFor(20) { !h.hostRunning }
+        if let p = row("kb")?.pid { kill(pid_t(p), SIGKILL) }
+        let boot = CLIHarness(binary: binary, store: store.root)
+        boot.env = h.env
+        boot.env["DOZ_TEST_LOGIN_SESSION"] = String(300 + i)
+        let t0 = Date()
+        boot.run(["daemon", "start"], timeout: 60)
+        let back = h.waitFor(20) { row("kb")?.ended == false && row("kb")?.keep?.lastRestartBy == "login" }
+        let k = row("kb")?.keep
+        if back, Date().timeIntervalSince(t0) < 20, k?.nextAt == nil, k?.state == "kept", k?.stoppedWhy == nil { fast += 1 }
+    }
+    let kbKeep = row("kb")?.keep
+    check(fast == 5 && kbKeep?.state == "kept" && kbKeep?.stoppedWhy == nil,
+          "13j five reboots in a row: started at once each time, never backed off or stopped (\(fast) of 5; \(kbKeep?.state ?? "nil") \(kbKeep?.stoppedWhy ?? ""))")
 
     for s in ["ka", "kb", "kn"] {
         h.run(["sessions", "unkeep", "@mac", s], timeout: 30)

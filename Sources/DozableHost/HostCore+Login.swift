@@ -188,7 +188,7 @@ extension HostCore {
     }
 
     /// The login start of kept session `s`: a consent when it needs one, then resumed as itself (its conversation and flags).
-    func keeperLoginStart(_ s: String) async {
+    func keeperLoginStart(_ s: String, by: String = "login") async {
         guard !readOnly, !handingOver, let rec = mac.records().sessions[s], let k = rec.keep else { return }
         guard keeperBusy.insert(s).inserted else { return }
         defer { keeperBusy.remove(s) }
@@ -205,7 +205,7 @@ extension HostCore {
             failure = HostError.from(error).message
         }
         let now = Date()
-        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.resumedAtLogin($0, now: now) } }
+        await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.resumedAtLogin($0, now: now, by: by) } }
         let id = mac.records().sessions[s]?.claudeSessionID
         if let failure {
             note(MacPlace.name, "kept agent \(s) on this Mac: its start at login failed (\(failure.split(separator: "\n").first ?? ""))")
@@ -251,6 +251,7 @@ extension HostCore {
 
     /// From the keeper's tick: a running kept session's child programs and whether it is mid-turn.
     func keeperRemember(_ s: String, pid: Int?) {
+        if let p = pid, p > 1 { keeperSeenPid[s] = p }
         if let p = pid, p > 1 { keeperChildren[s] = ChildProgram.of(pid_t(p)) }
         if statuses[MacPlace.name]?[s]?.state == .working { keeperWorking.insert(s) }
         else if let st = statuses[MacPlace.name]?[s]?.state, st != .working { keeperWorking.remove(s) }

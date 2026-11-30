@@ -79,6 +79,8 @@ extension HostCore {
         let recs = mac.records().sessions
         // A fenced one's proxy: the socket its holder holds (connections made while no host ran wait in its backlog).
         for s in live { if let f = recs[s]?.fence { adoptFenceProxy(s, f) } }
+        // 791-fix (K-LOGIN): what this daemon adopted running is a program it runs — its exits count.
+        for s in live { if let p = recs[s]?.pid { keeperSeenPid[s] = p } }
         for s in live where macFenceWatches[s] == nil {
             guard let rec = recs[s], let f = rec.fence else { continue }
             let w = makeFenceWatch(s, workdir: rec.workdir, roots: [rec.workdir] + f.writable, gitCommon: f.gitCommon ?? [], sentinel: f.sentinel, anti: f.antiSentinel)
@@ -804,6 +806,7 @@ extension HostCore {
                                                                      recordedArgv: nil, previous: mac.records().sessions[name]?.fence, size: size,
                                                                      extra: r.environment, secrets: r.secrets ?? [], botSecrets: botSecrets,
                                                                      managerStart: managerStart, startFolder: startFolder, keep: keepOnOpen)
+            if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p }
             note(MacPlace.name, "session \(o.session) opened on this Mac, fenced" + (f.keychain ? " (Keychain open)" : "")
                  + (o.bypassed ? " — its own argv bypasses permissions" : ""))
             metrics?.record(run: metricsRun, action: "mac session open", sandbox: MacPlace.name, image: "", startedAt: Date(), durationMs: 0,
@@ -830,7 +833,7 @@ extension HostCore {
             macSessionRowOpened(o.session, argv: r.argv)
         }
         await watchStatus(MacPlace.name, session: o.session)
-        if o.created { macScheduleLearn(o.session) }
+        if o.created { macScheduleLearn(o.session); if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p } }
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
@@ -1354,6 +1357,7 @@ extension HostCore {
             }
             // It came up: the screen of the run before is not its screen.
             await mac.removeSavedScreen(s)
+            if let p = mac.records().sessions[s]?.pid { keeperSeenPid[s] = p }
             macScheduleLearn(s)
         }
         let what: String

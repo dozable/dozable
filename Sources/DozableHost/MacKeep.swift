@@ -275,11 +275,15 @@ public enum KeepPolicy {
 
     /// 790b: the login start resumed it at `now` (after a lost login or a restart of the Mac): counted in the total, never in
     /// the streak (it is no death).
-    public static func resumedAtLogin(_ k: MacKeep, now: Date) -> MacKeep {
+    public static func resumedAtLogin(_ k: MacKeep, now: Date, by: String = "login") -> MacKeep {
         var k = k
         k.total = (k.total ?? 0) + 1
         k.lastRestartAt = now
-        k.lastRestartBy = "login"
+        k.lastRestartBy = by
+        // 791-fix (K-LOGIN): a start at login or after a daemon's replacement is not a death of a program this daemon ran —
+        // it ends the streak (no backoff, nothing toward the cap), and no restart carried across a reboot is still due.
+        k.restarts = []
+        k.quickExit = nil
         k.upSince = now
         k.nextAt = nil
         k.loginResume = nil
