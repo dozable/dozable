@@ -1172,9 +1172,12 @@ page names the code. `doz agent available` is `doz search`'s listing (`SearchOpt
 `doz agent show NAME` for a program with no such agent exits 2 pointing to `doz agent available NAME --details`. The
 CLI words are held by `Scripts/user-text-check.swift`'s `botWords`. `AgentCommandParsingTests`, `make test-cli-bots`.
 
-**The record.** `<store>/bots/bots.json` `{version, bots: [{name, createdAt, origin: new|adopted, agent, model?,
+**The record.** `<store>/bots/bots.json` `{version, bots: [{name, createdAt, origin: new|adopted|continued, agent, model?,
 account?, avatar?, isolation: {default, ceiling?}, kind, deliver, webhookEntry?, session?, skills, instructions: {sha256,
-bytes, updatedAt}?, token: {keeper: dozable|elsewhere|none, fingerprint, at}, retiredAt?}]}`, and `bots/<name>/` with
+bytes, updatedAt}?, token: {keeper: dozable|elsewhere|none, fingerprint, at}, retiredAt?, continuedFrom?: {vendor,
+conversation, at, by, from: terminal|conversation}}]}` (791n: `origin: continued` — made by `doz agent new NAME --from
+VENDOR:ID`; it is an ordinary kept agent, so a group's `--manager` takes it; its session on this Mac carries the binding,
+`MacSessionRecord.agent` — sessions.md, "Continuing a conversation started elsewhere"), and `bots/<name>/` with
 `instructions.md` (≤ 256 KiB, UTF-8) and an empty `notes.md`. Additive like the workspace record (unknown fields kept top
 level, per bot and in `isolation`; a higher version kept); 0600 files in 0700 folders, no link, rewritten whole and
 atomically under the `bots` gate. `directory.json` gains no field. `BotRecordTests`.

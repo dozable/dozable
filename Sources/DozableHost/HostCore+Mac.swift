@@ -1030,6 +1030,11 @@ extension HostCore {
     /// Forget a session that does not run: its watch, its denials, its record and files, its secrets. The caller holds the
     /// session gate and has carried its conversations back.
     func macForget(_ s: String, fence: MacFenceRecord?) async {
+        // 791n: a moved agent's carried environment (a keychain item) and its token folder go with its record.
+        if let rec = mac.records().sessions[s] {
+            if rec.carriedEnvironment != nil { CarriedEnvironment.remove(services.keychain, store: store.root, session: s) }
+            if rec.agent != nil, rec.fence == nil { try? FileManager.default.removeItem(atPath: workerTokenFolder(s)) }
+        }
         dropFenceWatch(s)
         macDenials.forget(session: s)
         await mac.forget(s)
@@ -1315,7 +1320,19 @@ extension HostCore {
         // adopted agent's chat token — with the same precedence (what it is given, and its record's own secrets, win).
         let extraGiven = extra
         let delivered = try adoptedMacDelivery(s, fence: rec.fence?.request, environment: extra, botSecrets: botSecrets, recorded: rec.fence?.secrets)
-        let extra = delivered.environment, botSecrets = delivered.botSecrets
+        var extra = delivered.environment
+        let botSecrets = delivered.botSecrets
+        // 791n: a moved agent's session gets its chat token again, and its carried environment back (never lost at a restart).
+        if rec.fence == nil, let agent = rec.agent {
+            extra = agentMacDelivery(s, agent: agent).merging(extra ?? [:]) { _, given in given }
+        }
+        var carried: [String: String]?
+        if let ref = rec.carriedEnvironment {
+            guard let c = CarriedEnvironment.read(services.keychain, store: store.root, session: s, fingerprint: ref.fingerprint) else {
+                throw HostError(.unavailable, "session \(s)'s environment could not be read back from the login keychain (is it unlocked?) — not started without it")
+            }
+            carried = c
+        }
         // 683: its conversations so far go back to the person's own first (a private agent folder keeps them too).
         if let t = await macCarryBack(s) { notes.append(t) }
         // 683: a fenced session with its own (private) config folder resumes from THAT folder's conversations.
@@ -1328,14 +1345,14 @@ extension HostCore {
         if claude, !fresh, how == .none {
             notes.append("no earlier conversation in \(DisplayPath.tilde(rec.workdir)) — claude starts a new one")
         }
-        if extraGiven == nil, let keys = rec.environmentKeys, !keys.isEmpty {
+        if extraGiven == nil, carried == nil, let keys = rec.environmentKeys, !keys.isEmpty {
             notes.append("the variables it was opened with (\(keys.joined(separator: ", "))) are not kept — it runs without them")
         }
         // The id the new program holds from its start (a resumed or re-opened id); else it learns its own.
-        let carried: String?
+        let carriedID: String?
         switch how {
-        case .resume(let id), .sessionID(let id): carried = id
-        case .continued, .none: carried = nil
+        case .resume(let id), .sessionID(let id): carriedID = id
+        case .continued, .none: carriedID = nil
         }
         let openSize = TermSize(cols: size.cols > 0 ? size.cols : 80, rows: size.rows > 0 ? size.rows : 24)
         let o: MacSessions.Opened
@@ -1344,13 +1361,13 @@ extension HostCore {
             dropFenceWatch(s)
             for p in MacFenceStop.members(sentinel: f.sentinel, anti: f.antiSentinel, program: nil).pids { kill(p, SIGKILL) }
             o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: argv, workdir: rec.workdir,
-                                        recordedArgv: rec.argv, previous: f, size: openSize, extra: extra, claudeSessionID: carried,
+                                        recordedArgv: rec.argv, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
                                         botSecrets: botSecrets, managerStart: managerStart, startFolder: startFolder).0
         } else {
             // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start.
             if let p = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r)) { notes.append(p) }
             o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
-                                   holder: holder, recordedArgv: rec.argv, claudeSessionID: carried)
+                                   holder: holder, recordedArgv: rec.argv, claudeSessionID: carriedID, carried: carried)
         }
         // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
         if o.created, !Self.keeperRestarting, mac.records().sessions[s]?.keep != nil {
@@ -1389,7 +1406,7 @@ extension HostCore {
         note(MacPlace.name, "session \(s) on this Mac restarted" + what)
         var out = SessionRestarted(name: MacPlace.name, session: s, ended: ended, resumed: how != .none,
                                    command: argv.joined(separator: " "), notice: notes.isEmpty ? nil : notes.joined(separator: "; "))
-        out.resumedID = carried
+        out.resumedID = carriedID
         if !o.created { out.notice = (out.notice.map { $0 + "; " } ?? "") + "it was already running again" }
         return out
     }

@@ -496,6 +496,9 @@ test-cli-sessions: cli vmtest-host ## 608: a program in /workspace keeps its fol
 test-cli-host: cli vmtest-host ## Sessions on this Mac (@mac), no VM: the real deckhold-mac, a scratch store and folder, harmless programs only (sh, a fake agent) — refusals, the clean environment, the socket folder, OSC 7501 status, send/screen, a host stop and kill -9 adopted (same pid), end/restart, gone, bypass marked
 	perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
 
+test-cli-agentfrom: cli vmtest-host ## 791n: doz agent new NAME --from claude:ID end to end against a FAKE Claude (no VM): the plan, the refusals, the move (a hang-up, the same conversation, argv and environment), kept, an agent moving itself, a failed start, binding an agent
+	CLI_HOST_ONLY=agentfrom perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
+
 test-cli-fence: cli vmtest-host ## Fenced sessions on this Mac (@mac --fenced), no VM: the real deckhold-mac, a scratch store, folder and HOME with twins of your secrets, harmless programs only — writes and reads held to the folder, temp and caches the session's own, git hooks/config guarded (stop, strip, quarantine, resume, a detached re-adder), the store/sockets/Keychain/network closed, restart re-seeds, adoption, start cost
 	perl -e 'alarm shift; exec @ARGV' 900 $(VMTEST_BIN) cli-fence --doz $(CLI_BIN)
 

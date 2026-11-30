@@ -223,6 +223,8 @@ public final class HostServer: @unchecked Sendable {
         Task.detached {
             await server.core.adoptMacSessions()
             await server.core.foldConsents()
+            // 791n: a move into Dozable this daemon did not finish continues from its record.
+            await server.core.resumeAgentMoves()
             // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
             await server.core.noteLeftInOldLogin()
         }

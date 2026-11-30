@@ -23,13 +23,19 @@ public enum MacSessionsEnvironment {
     }
 
     /// The environment: the allowlist from `host`, `TERM`/`COLORTERM`, `PATH` (`path`), then the person's `extra`.
-    public static func build(host: [String: String], path: String, extra: [String: String] = [:]) throws -> [String: String] {
+    /// 791n: `carried` — a moved conversation's own environment (`CarriedEnvironment`), set after the allowlist and before
+    /// `extra`; it may hold the person's own `CLAUDE_CODE_*` settings (never `CLAUDECODE`).
+    public static func build(host: [String: String], path: String, extra: [String: String] = [:], carried: [String: String] = [:]) throws -> [String: String] {
         var env: [String: String] = [:]
         for k in passed { if let v = host[k], !v.isEmpty { env[k] = v } }
         for (k, v) in host where k.hasPrefix("LC_") && !v.isEmpty { env[k] = v }
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env["PATH"] = path
+        for (k, v) in carried {
+            if let why = CarriedEnvironment.refusal(k) { throw HostError(.invalid, why) }
+            env[k] = v
+        }
         for (k, v) in extra {
             if let why = refusal(k) { throw HostError(.invalid, why) }
             env[k] = v

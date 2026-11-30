@@ -41,6 +41,8 @@ import DozableKit
 
 setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
+// 791n: run through a link named `claude`, this binary is the move's FAKE Claude Code (FakeClaudeMove.swift).
+if (CommandLine.arguments[0] as NSString).lastPathComponent == "claude" { fakeClaudeMoveMain() }
 
 let args = Array(CommandLine.arguments.dropFirst())
 let mode = args.first.flatMap { $0.hasPrefix("-") ? nil : $0 } ?? "all"

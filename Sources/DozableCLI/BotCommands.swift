@@ -114,7 +114,11 @@ func printBot(_ d: BotDetail) {
     var s = "\(d.name) — \(d.agent)\(model), \(BotIsolation.words(d.isolation.default)), \(d.deliver == "poll" ? "polls" : d.deliver)"
     if let at = d.retiredAt { s += " — retired \(BotName.day(at))" }
     s += "\n"
-    s += "  kind          \(d.kind)\(d.origin == "adopted" ? " (adopted from chat)" : "")\n"
+    var made = d.origin == "adopted" ? " (adopted from chat)" : ""
+    if let c = d.continuedFrom {
+        made = " (" + (c.from == "terminal" ? "created from a terminal session" : "continued from a conversation") + " by \(c.by), \(BotName.day(c.at)))"
+    }
+    s += "  kind          \(d.kind)\(made)\n"
     if let a = d.account { s += "  account       \(a)\n" }
     if let a = d.avatar { s += "  avatar        \(a)\n" }
     s += "  token         \(botTokenWords(d.token))\n"
@@ -123,6 +127,7 @@ func printBot(_ d: BotDetail) {
     }
     if let e = d.webhookEntry { s += "  webhook entry \(e)\n" }
     if let x = d.session { s += "  session       \(x)\n" }
+    if let m = d.move { s += "  move          \(m.words())\n" }
     s += "  skills        \(d.skills.isEmpty ? "none" : d.skills.joined(separator: ", "))\n"
     s += "  instructions  \(d.instructions.map { "\($0.bytes) bytes" } ?? "none")\n"
     s += "  workspaces    \(d.workspaces.isEmpty ? "none" : d.workspaces.joined(separator: ", "))"
@@ -171,28 +176,68 @@ func botFinish(_ c: BotChange, _ dest: TokenDestination?, _ g: GlobalOptions, sa
 // MARK: commands
 
 struct BotNew: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "new", abstract: "Make an agent: a new participant in chat with its own token.",
+    static let configuration = CommandConfiguration(commandName: "new", abstract: "Make an agent: a new participant in chat with its own token — or one that continues a conversation you already run.",
         discussion: """
         Its token is made by the daemon. For an agent that runs on this Mac (--isolation sandbox, fenced or unfenced) it is kept in \
         your login keychain and never shown; for an agent elsewhere it is shown once on a terminal, or written to a new file \
         with --to-file. Example: doz agent new mira --program claude-code --deliver inbox
+
+        --from claude:ID continues a Claude Code conversation you started yourself, in a terminal: when it is idle, Dozable \
+        ends the terminal's copy (a hang-up, as closing the window does) and runs it on this Mac as NAME — the same \
+        conversation, Remote Control link, name, folder, flags and environment. It needs --no-fence (it acts as you, as it \
+        does now). It waits up to --timeout for its turn to end (60 s by default, agent.move_timeout) and is cancelled with \
+        nothing done when the time runs out; --dry-run shows what would happen. claude:self is the conversation of the \
+        Claude Code that runs this command. Exit codes: 0 done or accepted · 2 no such conversation · 3 not possible now \
+        (two programs hold it, not idle with --now, the plan changed) · 4 the name is taken or retired · 5 not confirmed · \
+        6 not possible here (the vendor, the place, the fence) · 64 usage.
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "Its name in chat: a lower-case letter, then lower-case letters, digits and -.") var name: String
-    @Option(name: [.customLong("program"), .customLong("agent")], help: ArgumentHelp("Its program: claude-code, codex, … (doz agent available).", valueName: "program")) var agent: String
+    @Option(name: [.customLong("program"), .customLong("agent")], help: ArgumentHelp("Its program: claude-code, codex, … (doz agent available). With --from: the vendor's.", valueName: "program")) var agent: String?
     @Option(name: .long, help: "Its model.") var model: String?
     @Option(name: .long, help: "Where it runs: sandbox, fenced (the default), unfenced (acts as you — only when named) or elsewhere (vm is the same as sandbox).") var isolation: String?
     @Option(name: .long, help: "How the chat server reaches it: poll (the default), inbox (a Claude Code agent) or webhook.") var deliver: String?
     @Option(name: .customLong("webhook-entry"), help: "With --deliver webhook: the entry it uses (default: its own name).") var webhookEntry: String?
-    @Option(name: .long, help: "With --deliver inbox: the Claude Code session's name (default: its own name).") var session: String?
+    @Option(name: .long, help: "With --deliver inbox: the Claude Code session's name (default: its own name). With --from: the session it runs as on this Mac.") var session: String?
     @Option(name: .long, help: "Its skills, comma-separated (chat-manager,…).") var skills: String?
     @Option(name: .customLong("instructions-file"), help: "Its instructions: a file (at most 256 KiB), or - for standard input; copied into the store.") var instructionsFile: String?
     @Option(name: .long, help: "Its account: one of doz account ls, or mac.") var account: String?
     @Option(name: .long, help: "Its avatar (a short text or an emoji).") var avatar: String?
     @Option(name: .customLong("to-file"), help: "An agent elsewhere: write its token to this new file instead of the terminal.") var toFile: String?
+    @Option(name: .long, help: "VENDOR:ID — continue this conversation (claude:ID, or claude:self from inside Claude Code).") var from: String?
+    @Option(name: .customLong("where"), help: "With --from: where it runs — mac (the default, and the only one for now).") var place: String?
+    @Flag(name: .customLong("no-fence"), help: "With --from: run it with No fence — it acts as you, as it does now (required).") var noFence = false
+    @Flag(name: .long, help: "With --from: keep it running (restarted when it dies, resuming the same conversation).") var keep = false
+    @Option(name: .long, help: "With --from: a role to grant it everywhere (superadmin only from a person).") var role: String?
+    @Flag(name: .customLong("dry-run"), help: "With --from: show what would happen; change nothing.") var dryRun = false
+    @Flag(name: .long, help: "With --from: only if it is idle now — never wait.") var now = false
+    @Flag(name: .long, help: "Confirm without asking (required with --json or with no terminal).") var yes = false
+    @Flag(inversion: .prefixedNo, help: "With --from: follow the move to its end (the default on a terminal), or return once it is accepted.") var wait: Bool?
+    @Option(name: .long, help: "With --from: how long to wait for its turn to end — 60 s, 5m, 1h (default: agent.move_timeout).") var timeout: String?
+    @Flag(name: .customLong("quiet-wait"), help: "With --from: wait without the countdown lines.") var quietWait = false
+    @Flag(name: .long, help: "With --from: cancel a move still waiting for its turn to end.") var cancel = false
+    @Argument(parsing: .postTerminator, help: "With --from, when nothing runs the conversation: the command to resume it with (claude …).") var command: [String] = []
+
+    func validate() throws {
+        if from == nil && !cancel {
+            let fromOnly: [(Bool, String)] = [(place != nil, "--where"), (noFence, "--no-fence"), (keep, "--keep"), (role != nil, "--role"),
+                                              (dryRun, "--dry-run"), (now, "--now"), (wait != nil, "--wait"), (timeout != nil, "--timeout"),
+                                              (quietWait, "--quiet-wait"), (!command.isEmpty, "-- COMMAND")]
+            if let f = fromOnly.first(where: { $0.0 }) { throw ValidationError("\(f.1) goes with --from VENDOR:ID") }
+            if agent == nil { throw ValidationError("which program? --program claude-code, codex, … (doz agent available)") }
+        }
+        if from != nil || cancel {
+            let notWith: [(Bool, String)] = [(model != nil, "--model"), (isolation != nil, "--isolation"), (deliver != nil, "--deliver"),
+                                             (webhookEntry != nil, "--webhook-entry"), (toFile != nil, "--to-file"), (skills != nil, "--skills"),
+                                             (instructionsFile != nil, "--instructions-file"), (account != nil, "--account"), (avatar != nil, "--avatar")]
+            if let f = notWith.first(where: { $0.0 }) { throw ValidationError("\(f.1) is not for --from: the agent runs the conversation's own program, with No fence, reached by its inbox") }
+        }
+        if let t = timeout, AgentMoveWords.seconds(t) == nil { throw ValidationError("--timeout \(t): a time like 60s, 5m or 1h (1 s to 24 h)") }
+    }
 
     func run() async throws {
         if let why = ChatNames.refusal(name) { throw fail(HostError(.invalid, why), g) }
+        if from != nil || cancel { try await AgentFromCLI(cmd: self).run(); return }
         var b = BotRequest(name: name)
         b.agent = agent; b.model = model; b.isolation = IsolationWord.stored(isolation); b.deliver = deliver; b.webhookEntry = webhookEntry; b.session = session
         b.skills = skills.map(botSkills); b.account = account; b.avatar = avatar

@@ -31,6 +31,10 @@ doz agent new far --program codex --isolation elsewhere --to-file ~/far.token
 
 With chat off, a new agent takes part once chat is on (`doz chat on`).
 
+To make an agent from a Claude Code conversation you already run in a terminal — the same conversation, Remote Control
+link and everything else — use `doz agent new NAME --from claude:ID --no-fence`: see
+[Continue an agent you already run](49-continue-an-agent-you-already-run.md).
+
 ## Its token
 
 - An agent that runs on this Mac (a Sandbox, `fenced` or `unfenced`) has its token kept in your login keychain — one item for each
@@ -173,6 +177,7 @@ daemon or the keychain is not available · 64 usage · 65 an invalid name or val
 
 ## See also
 
+- [Continue an agent you already run](49-continue-an-agent-you-already-run.md) — `doz agent new NAME --from claude:ID`: a Claude Code conversation from your terminal, moved into Dozable as an agent
 - [Chat](36-chat.md)
 - [Workspaces](37-workspaces.md)
 - [Tokens and identity](43-tokens-and-identity.md)
