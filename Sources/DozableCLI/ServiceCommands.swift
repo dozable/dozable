@@ -18,7 +18,7 @@ struct ServiceCommand: AsyncParsableCommand {
             program reads it; its fence is opened to it) or --env-file VAR=F (its value goes to the program's environment); \
             Dozable never stores, logs or shows a secret's value.
             """,
-        subcommands: [ServiceAdd.self, ServiceList.self, ServiceShow.self, ServiceStart.self, ServiceStop.self, ServicePause.self, ServiceRemove.self])
+        subcommands: [ServiceAdd.self, ServiceList.self, ServiceShow.self, ServiceLogs.self, ServiceStart.self, ServiceStop.self, ServicePause.self, ServiceRemove.self])
 }
 
 /// The request for service `name`.
@@ -42,7 +42,8 @@ struct ServiceAdd: AsyncParsableCommand {
     @Argument var name: String
     @Option(name: .customLong("in"), help: "The workspace it belongs to.") var workspace: String?
     @Flag(name: .customLong("mac"), help: "This Mac's own service, not a workspace's.") var mac = false
-    @Option(help: "The folder it runs from: a folder of its owner.") var folder: String?
+    @Option(help: "The folder it runs from: a folder of its owner. A relative program (./serve.sh) is found from where it starts.") var folder: String?
+    @Option(help: "Start it in this folder inside --folder (its fence still reads --folder).") var cwd: String?
     @Option(help: "The port it listens on (refused when another program or service holds it).") var port: Int?
     @Option(help: "Its health: http:/PATH, tcp or command:CMD (none: the process alone).") var health: String?
     @Option(help: "Map it on Dozable's tailnet node at this HTTPS port.") var tailnet: Int?
@@ -62,6 +63,7 @@ struct ServiceAdd: AsyncParsableCommand {
         q.command = command.isEmpty ? nil : command
         q.folder = folder.map { ($0 as NSString).expandingTildeInPath }.map { $0.hasPrefix("/") ? $0 : FileManager.default.currentDirectoryPath + "/" + $0 }
             .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        q.cwd = cwd.map { ($0 as NSString).expandingTildeInPath }
         q.port = port
         q.health = health
         q.tailnet = tailnet
@@ -118,9 +120,56 @@ struct ServiceShow: AsyncParsableCommand {
         var t = ServicePolicy.line(s) + "\n"
         t += "  runs: \(s.command.isEmpty ? "(launchd's)" : s.command.joined(separator: " "))\n"
         if let e = s.environment { t += "  environment from files: \(e.joined(separator: ", "))\n" }
-        t += "  folder: \(DisplayPath.tilde(s.folder))\n  session: @mac \(s.session)\n"
+        t += "  folder: \(DisplayPath.tilde(s.folder))\n"
+        if let c = s.cwd { t += "  starts in: \(DisplayPath.tilde(c))\n" }
+        t += "  session: @mac \(s.session)\n"
         if let k = s.keep { t += "  \(k)\n" }
+        if s.launchd == nil { t += "  its output: \(CommandName.current) service logs \(s.name) (--follow)\n" }
         Out.stdout(t)
+    }
+}
+
+/// 792 (SV-F4): what a service printed — its session's screen (the rows its program left), the last N lines; --follow
+/// keeps printing what is new. Looking never starts the daemon.
+struct ServiceLogs: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "logs",
+        abstract: "What a service printed: the last lines on its screen (-n N), and with --follow what it prints next.",
+        discussion: "Its program's own screen (as \(CommandName.current) sessions screen @mac svc-NAME shows it); after it ended, its last screen. Ctrl-C ends --follow.")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Flag(name: [.short, .long], help: "Keep printing what it prints next.") var follow = false
+    @Option(name: [.customShort("n"), .long], help: "How many of its last lines (default 40).") var lines: Int = 40
+
+    func screen() async throws -> SessionLive {
+        var r = HostRequest(.sessionLive, name: MacPlace.name)
+        r.session = ServicePolicy.sessionName(name)
+        return try decode(try await query(r, g), SessionLive.self, g)
+    }
+
+    static func rows(_ s: SessionLive) -> [String] {
+        var l = s.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        while let last = l.last, last.trimmingCharacters(in: .whitespaces).isEmpty { l.removeLast() }
+        return l
+    }
+
+    func run() async throws {
+        guard lines > 0 else { throw fail(HostError(.usage, "-n \(lines): at least 1"), g) }
+        let l = try decode(try await query(serviceRequest(.serviceList, name), g), DozableHost.ServiceList.self, g)
+        guard let svc = l.services.first else { throw fail(HostError(.notFound, "no service \(name) (\(CommandName.current) service ls)"), g) }
+        if let label = svc.launchd { throw fail(HostError(.invalid, "\(name) runs under launchd (\(label)): its output is launchd's, not Dozable's"), g) }
+        let s = try await screen()
+        var shown = Self.rows(s)
+        if g.json && !follow { Out.json(["service": name, "live": s.live ? "yes" : "no", "lines": shown.suffix(lines).joined(separator: "\n")]); return }
+        if !s.live { Out.stderr("\(name) is not running — its last screen\n") }
+        for line in shown.suffix(lines) { Out.stdout(line + "\n") }
+        guard follow else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            guard let now = try? await screen() else { continue }
+            let rows = Self.rows(now)
+            for line in ServicePolicy.newLines(previous: shown, now: rows) { Out.stdout(line + "\n") }
+            shown = rows
+        }
     }
 }
 

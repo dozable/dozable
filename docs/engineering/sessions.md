@@ -745,6 +745,14 @@ No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules
 - **Ports.** Refused at add when another service holds one (named) or another program listens there (`lsof`, read
   only, names it). A workspace's fenced and VM agents get its services' ports in their host-port list
   (`workspaceServicePorts`) at their next start. `HostRoute` still refuses Dozable's own ports.
+- **792 (SV-F1–F4).** `ServicePolicy.resolveProgram`: a relative argv[0] with a slash is resolved against the start
+  folder (never out of it; must be executable), a bare name is PATH's. `--cwd` → `ServicePolicy.startFolder` (inside
+  `folder`, no link out) → `ServiceRecord.cwd`: the session's workdir is the start folder, and Fenced `folder` is added
+  to the fence's `read` (never `write`: the git protections are the workdir's). A failed first start (thrown, or
+  `macExitedAtOnce`) removes what the add made (`serviceRemove`) and says "was not added". `PortHolder.holder` asks
+  only lsof's LISTEN sockets and whether 127.0.0.1 accepts — never a plain bind, which TIME_WAIT refuses. `doz service
+  logs` reads `session-live` of `svc-NAME` (in-process when no daemon), `--follow` polls each second and prints
+  `ServicePolicy.newLines`; the keeper's last line is `ServicePolicy.usefulLastLine` (a trailing runtime banner skipped).
 - **Managed elsewhere** (`launchd`): only looked at (`Launchctl.forLooking().printJob`); start, stop and pause refuse it.
 - **The tailnet** (`tailnet`): `tailscale serve --bg --yes --https=N http://127.0.0.1:PORT` on Dozable's own node at
   start, `serve --https=N off` at rm (`TailscalePublish.serveServiceArguments` / `serveOffArguments`, the guarded seam
@@ -754,7 +762,7 @@ No fence only with `confirmed`), and KEPT with `MacKeep.restart = always`. Rules
 - **The dashboard**: `WorkspaceDetail.services`; Home's Services table (`components/ws-services.js`); `service-start`,
   `-stop`, `-pause` are each exactly that HostOp, this Mac's own browser only (`WebAction.isService`).
 
-Tests: `ServicePolicyTests`, `make test-cli-host` S1–S10 (`CLI_HOST_ONLY=services` runs them alone),
+Tests: `ServicePolicyTests`, `make test-cli-host` S1–S13 (`CLI_HOST_ONLY=services` runs them alone),
 `WorkspaceLifecycleHostTests.testHomeAndAnAgentsOwnFoldersAreInItsFence`, `.testAnOwnedServiceIsPlanned`.
 
 ## Schedules (791f)

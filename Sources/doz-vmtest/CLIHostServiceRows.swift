@@ -278,6 +278,33 @@ func cliHostServiceRows(_ t: CLIHarness, root: URL, work: URL, binary: String, s
     check(r.code != 0 && r.err.contains("port \(ph) is taken on this Mac by perl"), "S10 a port another program holds: refused, naming it (\(r.err.prefix(160)))")
     held.terminate()
 
+    // 792 — S11 a relative program is found from its folder; S12 a failed add leaves nothing; S13 --cwd and logs.
+    let sub = svc.appendingPathComponent("sub")
+    try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    let hello = sub.appendingPathComponent("hello.sh")
+    try? "#!/bin/sh\npwd\necho hello-from-sub\necho Node.js v22.11.0\nexec /bin/sleep 600\n".write(to: hello, atomically: true, encoding: .utf8)
+    chmod(hello.path, 0o755)
+    r = t.run(["service", "add", "relp", "--mac", "--folder", svc.path, "--", "./sub/hello.sh"], timeout: 60)
+    started(ServicePolicy.sessionName("relp"))
+    let relp = t.json(["service", "show", "relp"], ServiceRow.self)
+    check(r.code == 0 && relp?.state == "running" && relp?.command.first == hello.resolvingSymlinksInPath().path,
+          "S11 a relative program is found from --folder, not from where doz ran (\(r.code) \(relp?.command.first ?? "none") \(r.err.prefix(160)))")
+    r = t.run(["service", "add", "nothere", "--mac", "--folder", svc.path, "--", "./missing.sh"], timeout: 60)
+    check(r.code != 0 && r.err.contains("no program at") && row("nothere") == nil, "S12 a missing relative program: refused, nothing recorded (\(r.err.prefix(160)))")
+    r = t.run(["service", "add", "quick", "--mac", "--folder", svc.path, "--", "/bin/sh", "-c", "echo boom; exit 3"], timeout: 60)
+    started(ServicePolicy.sessionName("quick"))
+    check(r.code != 0 && r.err.contains("exited at once") && r.err.contains("was not added") && row("quick") == nil
+          && t.json(["sessions", "@mac"], [SessionRow].self)?.contains { $0.name == "svc-quick" } != true,
+          "S12 a service whose start fails is not added: no record, no session left (\(r.code) \(r.err.prefix(200)))")
+    r = t.run(["service", "add", "cw", "--mac", "--folder", svc.path, "--cwd", "sub", "--", "./hello.sh"], timeout: 60)
+    started(ServicePolicy.sessionName("cw"))
+    check(r.code == 0 && row("cw")?.state == "running", "S13 --cwd sub: added and running (\(r.code) \(r.err.prefix(200)))")
+    check(t.waitFor(8) { t.run(["service", "logs", "cw", "-n", "5"]).out.contains(sub.resolvingSymlinksInPath().path) },
+          "S13 …it starts in the subfolder, and service logs shows what it printed (\(t.run(["service", "logs", "cw"]).out.suffix(200)))")
+    let shown = t.run(["service", "show", "cw"]).out
+    check(shown.contains("starts in:") && shown.contains("service logs cw"), "S13 …show names where it starts and points at logs (\(shown.suffix(200)))")
+    check(t.run(["service", "logs", "nosuch"]).code != 0, "S13 …logs of no service: refused")
+
     // Every service removed (their programs ended, their records gone).
     for n in list().map(\.name) { t.run(["service", "rm", n], timeout: 30) }
     check(list().isEmpty, "every service removed")

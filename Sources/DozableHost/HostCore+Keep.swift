@@ -69,7 +69,7 @@ extension HostCore {
             return KeepPolicy.Decision.none
         }
         // F2: the last line its program left on screen (deckhold's `.final`), kept in the record and said.
-        let lastLine = mac.finalScreen(s).flatMap { Self.lastLines($0.text, 1).first }.map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
+        let lastLine = mac.finalScreen(s).flatMap { ServicePolicy.usefulLastLine(Self.lastLines($0.text, 8)) }.map { String($0.trimmingCharacters(in: .whitespaces).prefix(200)) }
         var (after, d) = KeepPolicy.onExit(k, pid: rec.pid, code: code, now: now, schedule: KeepPolicy.schedule(mac.hostEnvironment),
                                            startedAt: k.upSince ?? rec.openedAt, lastLine: lastLine)
         // What this death lost (the turn in progress, its child programs and their ports, what it scheduled in its session).
