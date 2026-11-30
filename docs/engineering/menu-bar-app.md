@@ -14,8 +14,8 @@ only gains fields).
 
 | Path | What |
 |---|---|
-| `Sources/DozableMenuBarCore/` — `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`) |
-| `Sources/DozableMenuBar/` — `main.swift`, `MenuBarController.swift`, `LoginService.swift` | the executable target `DozableMenuBar`, product `Dozable` (AppKit + Core): the modes, `NSStatusItem` + `NSMenu` drawing the model, the timers, the Stop question; `LoginService.swift` is the ONE file that imports ServiceManagement (`SystemLoginItemService`: `SMAppService.agent(plistName:)` + `SMAppService.mainApp`) |
+| `Sources/DozableMenuBarCore/` — `DashboardWindow.swift` (791: the window's pages, routing, sign-in decision, `MenuJobGate`), `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`) |
+| `Sources/DozableMenuBar/` — `main.swift`, `MenuBarController.swift`, `DashboardWindowController.swift` (791: the WebKit window, the only WebKit import), `LoginService.swift` | the executable target `DozableMenuBar`, product `Dozable` (AppKit + Core): the modes, `NSStatusItem` + `NSMenu` drawing the model, the timers, the Stop question; `LoginService.swift` is the ONE file that imports ServiceManagement (`SystemLoginItemService`: `SMAppService.agent(plistName:)` + `SMAppService.mainApp`) |
 | `Resources/MenuBar/Info.plist`, `Resources/MenuBar/com.dozable.app.daemon.plist`, `Scripts/assemble-app.sh`, `Scripts/check-agent-plist.py` | the bundle's Info.plist template, the login agent's plist (copied as is to `Contents/Library/LaunchAgents/`), the assembly (no signing; every Info.plist value checked with `plutil -extract`, the agent plist with `check-agent-plist.py`: exactly its keys, its label doz's reserved one) |
 | `Sources/DozableCLI/AppCommands.swift` | `doz app install|status|uninstall` (`MenuBarAppInstall`: the bundled copy, the destination, verify, the swap, the running copies, the open seam); `doz uninstall` lists and removes an installed copy (`UninstallCommand.swift`) |
 | `Tests/DozableMenuBarTests/` | `StatusModelTests` (fixtures captured from a real doz), `MenuModelTests` (the state table; no secret shown; Quit runs nothing), `LoginItemStateTests` (the login row: SMAppService's status × doz's owner × doz's version × where the app runs; the flow's order; the recording service; a test run never reaches SMAppService or launchctl), `AgentPlistTests` (the plist's exact keys; the script agrees), `DozLocatorTests` (+ the team check with an injected verifier), `CommandRunnerTests` (argv, no shell, stdin, cap, timeout, the log line, the dashboard's output never read), `SnapshotSourceTests`, `VersionTests` — Core only, so `make test` stays headless |
@@ -42,9 +42,36 @@ dependencies of both targets.
 - **The refreshes are not the person's commands**: `daemon status` and `app status` carry
   `--no-send-anonymous-usage-stats` (an official build counts commands; a 60-second poll would count 1,440 a day). The
   person's clicks (start, stop, restart, the dashboard, the update) are counted like typed commands.
-- **The dashboard's link never passes through the app**: Open Dashboard runs `doz ui --detach --open -q` with BOTH outputs
-  to `/dev/null` — never read, never logged — and never `--print-url`; doz opens the one-use link through LaunchServices
+- **The dashboard's own window** (791, DASH-WINDOW; `DashboardWindowController`, the one file that imports WebKit —
+  audit step 1c; its decisions pure in Core's `DashboardWindow.swift`): with a doz of `minimumDozForWindow` (0.60.10) or
+  later, Open Dashboard and "agents need you ▸ Open" (Home), a workspace's Open (`#/w/NAME`) and All Workspaces…
+  (`#/workspaces`) navigate ONE `WKWebView` window, reused and brought forward (the app is `.regular` — in the Dock —
+  while it is open, `.accessory` again when it closes; closing it unloads the page, so `doz ui open` never points a
+  hidden one). The steps: `doz ui status --json` (not counted) → when none runs, `doz ui --detach --no-open -q` (both
+  outputs unread) and a look until it answers — the app then counts it as ITS dashboard; one it found running is
+  someone else's → load `ORIGIN/#/PAGE` → look at the page's session from the page (`GET /api/v1/session`): 200 shows
+  it; 401 gets ONE new link, `doz ui link --to-app` → load `LINK&to=PAGE` (the bootstrap's allow-list), look again for
+  a few seconds; still signed out, or anything else → the window's own page says why (`DashboardSignIn.next`). The
+  link: `--to-app` writes it only into a pipe (`fstat` FIFO: never a terminal, a file or `--json` — exit 64), the app
+  takes it only as one line `ORIGIN/#cap=KEY` of the dashboard's own origin (`DashboardRouting.link`), loads it and
+  keeps nothing — the page's bootstrap replaces it in the address and the history before anything else, and the log
+  line names the command words only. The cookie lives in the flavour's own persistent `WKWebsiteDataStore`
+  (`forIdentifier:` a fixed UUID per flavour — the dev app never shares the release app's). Navigation outside the
+  dashboard's origin (`DashboardRouting.staysInWindow`: same scheme, host and port; `about:`) opens in the default
+  browser (http, https, mailto only); a same-origin `window.open` (the chat window) gets a window of its own on the
+  same store. The window's frame is autosaved; Cmd-W, Cmd-Q, the Edit commands and Reload come from a small main menu.
+  At quit, the app's own dashboard is stopped (`doz ui stop -q`) once `ui status` shows no open page and the same
+  origin — never one someone started (`stopDashboardIfOurs`), never longer than 8 s. `DashboardWindowTests`,
+  `make test-cli-app` 7b. The window itself — sign-in, layout, links, size — is a person's look.
+- **Open in Browser** (and Open Dashboard with an older doz) runs `doz ui --detach --open -q` with BOTH outputs to
+  `/dev/null` — never read, never logged — and never `--print-url`; doz opens the one-use link through LaunchServices
   itself.
+- **One job at a time, never stuck** (791.B3: Open Dashboard did nothing after an earlier action — a refresh and a click
+  shared one in-flight flag, and a click during the 2-second refresh was dropped silently while the items still looked
+  enabled). A refresh runs on its own queue and never blocks a click; a person's action runs on another, through
+  `MenuJobGate`: a click while one runs beeps and says "… — wait for it to finish"; every job has a deadline (its
+  command's timeout, the snapshot after it and a margin; 90 s for the window) after which the menu is free again and
+  says what did not finish; a late answer of an expired job is never shown over what came after.
 - **A workspace's page** is opened the same way: `doz ui open NAME -q` (All Workspaces…: `doz ui open
   --workspaces -q`), both outputs to `/dev/null`. `doz ui open` (`UIOpen`, UICommand.swift) is `doz try --ui`'s
   `showDashboardPage` with the page `w/NAME` or `workspaces`: doz ui started in the background when none runs; an open page

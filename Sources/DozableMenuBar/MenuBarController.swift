@@ -7,6 +7,7 @@ func runMenuBarApp(source: SnapshotSource, flavour: MenuBarFlavour) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let controller = MenuBarController(source: source, flavour: flavour)
+    app.delegate = controller
     withExtendedLifetime(controller) { app.run() }
     exit(0)
 }
@@ -15,16 +16,27 @@ func runMenuBarApp(source: SnapshotSource, flavour: MenuBarFlavour) -> Never {
 /// DozableMenuBarCore). This layer only draws the model and runs the chosen action.
 ///
 /// Refresh: with the menu closed, every 60 s, at wake, and after every action; while it is open, at once and then every
-/// 2 s (a timer in the common run-loop modes, so it ticks while the menu tracks). ONE doz command at a time, on a serial
-/// queue: a tick that comes while one runs is skipped.
+/// 2 s (a timer in the common run-loop modes, so it ticks while the menu tracks). A refresh runs on its own serial
+/// queue (a tick that comes while one runs is skipped); a person's action on another (791.B3: a click is never lost
+/// behind a refresh), one at a time through `MenuJobGate` — a click while one runs is told so, and a job past its
+/// deadline frees the menu and says what did not finish.
 @MainActor
-final class MenuBarController: NSObject, NSMenuDelegate {
+final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
     private let source: SnapshotSource
     private let flavour: MenuBarFlavour
     private let queue = DispatchQueue(label: "com.dozable.app.doz")
-    private var inFlight = false
+    /// 791.B3: a person's actions run here, never behind a refresh.
+    private let actionQueue = DispatchQueue(label: "com.dozable.app.doz.action")
+    private var refreshing = false
+    private var gate = MenuJobGate()
+    /// 791 (DASH-WINDOW): the dashboard's own window, and the dashboard this app started for it (stopped at quit when
+    /// no other page is open; one started by hand is never stopped).
+    private lazy var dashboard = DashboardWindowController(flavour: flavour)
+    private var startedDashboard: String?
+    /// The longest a window open may take (a start of the dashboard, a sign-in) before the menu is free again.
+    static let windowJobSeconds: TimeInterval = 90
     private var snapshot: Snapshot
     private var busy: Snapshot.Busy?
     private var busyWorkspace: String?
@@ -63,15 +75,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// `workspaces`: also `doz workspace ls` — while the menu is open (and after an action); a closed-menu refresh keeps
     /// the last list (nothing shows it then).
     private func refresh(workspaces: Bool? = nil) {
-        guard !inFlight else { return }
-        inFlight = true
+        guard !refreshing else { return }
+        refreshing = true
         let source = self.source
         let want = workspaces ?? menuOpen
         queue.async {
             let s = source.snapshot(workspaces: want)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.inFlight = false
+                    self.refreshing = false
                     self.adopt(s, workspaces: want)
                     self.draw()
                 }
@@ -206,8 +218,106 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             refresh()
         default:
             if let c = MenuModel.items(for: current).first(where: { $0.action == action })?.confirm, !ask(c) { return }
+            // 791: the dashboard's pages open in the app's own window (a doz that can sign it in); Open in Browser and an
+            // older doz go the browser's way.
+            if action.opensWindow, MenuBarApp.supportsWindow(snapshot.dozVersion), let page = DashboardPage.of(action, workspace: workspace) {
+                openWindow(page)
+                return
+            }
             run(action, workspace: workspace)
         }
+    }
+
+    // MARK: 791.B3 — one job at a time, never stuck
+
+    /// Begin a job (`busy` shown while it runs), or say why not. nil: refused (the click was told so).
+    private func beginJob(_ busy: Snapshot.Busy?, workspace: String?, seconds: TimeInterval) -> Int? {
+        let words = busy.map { MenuModel.busyWords($0) } ?? "Working"
+        switch gate.begin(words, seconds: seconds) {
+        case .busy(let message):
+            NSSound.beep()
+            lastError = message
+            draw()
+            return nil
+        case .run(let id):
+            self.busy = busy
+            busyWorkspace = workspace
+            lastError = nil
+            draw()
+            // The whole job's deadline: past it the menu is free again and says what did not finish — whatever the job
+            // is still waiting for.
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 1) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let words = self.gate.expire(id) else { return }
+                    self.busy = nil
+                    self.busyWorkspace = nil
+                    self.lastError = words
+                    self.draw()
+                }
+            }
+            return id
+        }
+    }
+
+    /// The job `id` ended with `error`: shown only if it is still the current job (an expired one's result is stale).
+    private func endJob(_ id: Int, error: String?, snapshot s: Snapshot?) {
+        if let s { adopt(s, workspaces: true) }
+        guard gate.end(id) else { draw(); return }
+        busy = nil
+        busyWorkspace = nil
+        lastError = error
+        draw()
+    }
+
+    /// Run `work` on the action queue and come back with its answer.
+    private func onActionQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { c in actionQueue.async { c.resume(returning: work()) } }
+    }
+
+    // MARK: 791 — the dashboard's own window
+
+    private func openWindow(_ page: DashboardPage) {
+        guard let id = beginJob(.openingDashboard, workspace: nil, seconds: Self.windowJobSeconds) else { return }
+        let source = self.source
+        Task { @MainActor in
+            let r = await onActionQueue { source.dashboardForWindow() }
+            if r.started, let o = r.origin { startedDashboard = o }
+            var error = r.error
+            if let o = r.origin {
+                error = await dashboard.open(page, origin: o, getLink: { await self.onActionQueue { source.dashboardLink(origin: o) } })
+            } else {
+                dashboard.problem(error.map { "Could not open the dashboard: \($0)." } ?? "Could not open the dashboard.")
+            }
+            endJob(id, error: error.map { "Could not open the dashboard: " + $0 }, snapshot: nil)
+        }
+    }
+
+    @objc func reloadDashboard(_ sender: Any?) { dashboard.reloadPage(sender) }
+
+    // MARK: quitting
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DashboardMainMenu.install(name: flavour.name, reload: #selector(reloadDashboard(_:)), target: self)
+    }
+
+    /// The dashboard this app started for its window is stopped at quit — its window closed first — unless another
+    /// page of it is open. Never longer than a few seconds.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let origin = startedDashboard else { return .terminateNow }
+        dashboard.leavePage()
+        let source = self.source
+        var replied = false
+        let reply = { @MainActor in
+            guard !replied else { return }
+            replied = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        actionQueue.async {
+            source.stopDashboardIfOurs(origin: origin)
+            DispatchQueue.main.async { MainActor.assumeIsolated { reply() } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { MainActor.assumeIsolated { reply() } }
+        return .terminateLater
     }
 
     private func ask(_ c: Confirmation) -> Bool {
@@ -221,26 +331,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     private func run(_ action: MenuAction, workspace: String? = nil) {
-        guard !inFlight else { return }
-        inFlight = true
-        busy = action.busy
-        busyWorkspace = workspace
-        lastError = nil
-        draw()
+        // The job's deadline: its command's own timeout (each kills doz past it), the snapshot after it, and a margin.
+        let seconds = (action.command(workspace: workspace)?.timeout ?? 60) + 4 * DozCommand.status.timeout + 15
+        guard let id = beginJob(action.busy, workspace: workspace, seconds: seconds) else { return }
         let source = self.source
-        queue.async {
+        actionQueue.async {
             let error = source.perform(action, workspace: workspace)
             if action == .updateApp { source.invalidate() }
             let s = source.snapshot(workspaces: true)
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.inFlight = false
-                    self.busy = nil
-                    self.busyWorkspace = nil
-                    self.lastError = error
-                    self.adopt(s, workspaces: true)
-                    self.draw()
-                }
+                MainActor.assumeIsolated { self.endJob(id, error: error, snapshot: s) }
             }
         }
     }

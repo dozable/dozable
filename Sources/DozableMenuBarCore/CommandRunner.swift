@@ -33,6 +33,15 @@ public struct DozCommand: Equatable, Sendable {
     /// The dashboard: doz starts (or finds) its detached UI and opens the one-use link through LaunchServices itself.
     /// The link never passes through this app: no `--print-url`, and both outputs go to /dev/null, unread.
     public static let dashboard = DozCommand(["ui", "--detach", "--open", "-q"], timeout: 30, output: .discard, label: "ui --detach")
+    /// 791 (DASH-WINDOW): the app's own window. Where the dashboard runs (a look: not counted, no key in it).
+    public static let uiStatus = DozCommand(["ui", "status", "--json", notCounted], timeout: 10, label: "ui status")
+    /// Start the dashboard in the background with no browser tab (it is reused when one runs). Both outputs unread.
+    public static let uiStartQuiet = DozCommand(["ui", "--detach", "--no-open", "-q"], timeout: 30, output: .discard, label: "ui --detach --no-open")
+    /// A one-use link for the window, written into this app's pipe only (`--to-app` refuses a terminal or a file). Its
+    /// output is a key: it is never logged (the log line names the command words and the exit only).
+    public static let uiLinkToApp = DozCommand(["ui", "link", "--to-app"], timeout: 15, label: "ui link --to-app")
+    /// Stop the dashboard this app started for its window (at quit, when no other page is open).
+    public static let uiStop = DozCommand(["ui", "stop", "-q"], timeout: 20, output: .discard, label: "ui stop")
     /// Install the copy of this app that came with doz over the running one, and open the new one.
     public static let updateApp = DozCommand(["app", "install", "--open", "--json"], timeout: 60, label: "app install")
     /// Start at Login, told to doz once the app's job is loaded: doz then removes its own login item (never two).

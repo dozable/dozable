@@ -112,7 +112,7 @@ public final class SnapshotSource: @unchecked Sendable {
         case .start: what = "Start failed"
         case .stop: what = "Stop failed"
         case .restart: what = "Restart failed"
-        case .dashboard: what = "Could not open the dashboard"
+        case .dashboard, .openInBrowser: what = "Could not open the dashboard"
         case .updateApp: what = "Could not update the menu bar app"
         case .openWorkspace, .allWorkspaces: what = "Could not open the dashboard"
         case .sleepWorkspace: what = "Sleep failed"
@@ -123,6 +123,64 @@ public final class SnapshotSource: @unchecked Sendable {
         // The dashboard's output is never read: only its exit status is known.
         if command.output == .capture, let m = Self.errorMessage(r.stdout) { return "\(what): \(m)" }
         return "\(what) (\(Self.failure(r)))"
+    }
+
+    // MARK: 791 (DASH-WINDOW) — the app's own window
+
+    /// Where the dashboard runs, for the window: `doz ui status --json`; when none runs, `doz ui --detach --no-open` and
+    /// a look again (up to `wait` seconds). `started`: this call started it (the app stops it at quit — `stopDashboardIfOurs`).
+    public func dashboardForWindow(wait: TimeInterval = 20, poll: TimeInterval = 0.25) -> (origin: String?, started: Bool, error: String?) {
+        guard let doz = locator.locate() else { return (nil, false, "doz is not installed") }
+        func look() -> (DashboardRouting.UIStatus?, String?) {
+            let r = runner.run(.uiStatus, doz: doz)
+            if r.timedOut { return (nil, "doz did not answer within \(Int(DozCommand.uiStatus.timeout)) seconds") }
+            guard r.ok else { return (nil, "doz ui status failed (\(Self.failure(r)))") }
+            guard let st = DashboardRouting.uiStatus(r.stdout) else { return (nil, "doz's answer could not be read") }
+            return (st, nil)
+        }
+        let (first, problem) = look()
+        if let problem { return (nil, false, problem) }
+        if let st = first, st.running {
+            guard let o = st.origin.flatMap(DashboardRouting.dashboardOrigin) else { return (nil, false, "doz ui runs at an address this window does not open") }
+            return (o, false, nil)
+        }
+        let r = runner.run(.uiStartQuiet, doz: doz)
+        if r.timedOut { return (nil, false, "the dashboard did not start within \(Int(DozCommand.uiStartQuiet.timeout)) seconds") }
+        guard r.ok else { return (nil, false, "the dashboard did not start (\(Self.failure(r)))") }
+        let end = Date().addingTimeInterval(wait)
+        repeat {
+            if let st = look().0, st.running, let o = st.origin.flatMap(DashboardRouting.dashboardOrigin) { return (o, true, nil) }
+            Thread.sleep(forTimeInterval: poll)
+        } while Date() < end
+        return (nil, true, "the dashboard started but did not answer within \(Int(wait)) seconds")
+    }
+
+    /// A one-use link for the window (`doz ui link --to-app`, into this process's pipe). Never logged, never shown.
+    public func dashboardLink(origin: String) -> (link: URL?, error: String?) {
+        guard let doz = locator.locate() else { return (nil, "doz is not installed") }
+        let r = runner.run(.uiLinkToApp, doz: doz)
+        if r.timedOut { return (nil, "doz did not give a sign-in link within \(Int(DozCommand.uiLinkToApp.timeout)) seconds") }
+        guard r.ok else { return (nil, "doz gave no sign-in link (\(Self.failure(r)))") }
+        guard let u = DashboardRouting.link(fromOutput: r.stdout, origin: origin) else { return (nil, "doz's sign-in link was not for this dashboard") }
+        return (u, nil)
+    }
+
+    /// At quit: the dashboard this app started (`origin`, the one it started) is stopped when no page of it is open — the
+    /// app's own window has closed first. One someone started by hand (another origin, or one the app found running) is
+    /// never stopped. Answers whether it stopped it.
+    @discardableResult
+    public func stopDashboardIfOurs(origin: String, wait: TimeInterval = 3, poll: TimeInterval = 0.25) -> Bool {
+        guard let doz = locator.locate() else { return false }
+        let end = Date().addingTimeInterval(wait)
+        while true {
+            let r = runner.run(.uiStatus, doz: doz)
+            guard r.ok, let st = DashboardRouting.uiStatus(r.stdout), st.running else { return false }
+            guard st.origin.flatMap(DashboardRouting.dashboardOrigin) == origin else { return false }
+            if (st.pages ?? 1) == 0 { break }
+            if Date() >= end { return false }
+            Thread.sleep(forTimeInterval: poll)
+        }
+        return runner.run(.uiStop, doz: doz).ok
     }
 
     /// Start at Login's clicks, step by step (`--run-action login-on|login-off` prints the steps).

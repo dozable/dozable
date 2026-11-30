@@ -50,12 +50,23 @@ hollow when there is no doz.
 - **Stop Daemon…** — the same as `doz daemon stop`. When sandboxes are running it asks first: they hibernate, and wake
   when you use them again. Sessions on this Mac keep running.
 - **Restart Daemon** — the same as `doz daemon restart`: stop (sandboxes hibernate), then start on the current version.
-- **Open Dashboard** — the same as `doz ui --detach --open`: the dashboard opens in your browser, signed in. The
-  sign-in link goes straight from doz to your browser; the app never sees it.
+- **Open Dashboard** — the dashboard in the app's own window: one window, reused and brought forward each time, so
+  copies never pile up as browser tabs. The first time, the app starts the dashboard if it is not running (without
+  opening a browser tab) and signs the window in once with a one-use link from doz; the sign-in is then kept, so later
+  opens just show the page. If the window cannot be signed in or the dashboard cannot be reached, the window says why.
+  Links that leave the dashboard open in your browser. The window remembers its size and place; Cmd-W closes it and
+  Cmd-Q quits the app. When you quit the app, a dashboard it started for its window is stopped, unless a page of it is
+  open elsewhere; a dashboard you started yourself keeps running. It needs doz 0.60.10 or later; with an older doz,
+  Open Dashboard opens your browser as before.
+- **Open in Browser** — the same as `doz ui --detach --open`: the dashboard opens in your browser, signed in. The
+  sign-in link goes straight from doz to your browser.
+- **When the app is busy** — while one of its actions runs (a start, a stop, opening the dashboard), the menu says what
+  it is doing, and a click on another item says so instead of doing nothing. An action that does not finish in time
+  frees the menu and says what did not finish.
 - **Start at Login** — see below.
 - **Workspaces** — your workspaces, the ones waiting on you first, each with its state in the dashboard's words
-  ("waiting on you", "working", "idle", "asleep", …). Under each: **Open** (its page in the dashboard — the same as
-  `doz ui open NAME`) and **Sleep** or **Wake**, whichever its state allows (the same as
+  ("waiting on you", "working", "idle", "asleep", …). Under each: **Open** (its page in the dashboard's window — with
+  an older doz, the same as `doz ui open NAME`) and **Sleep** or **Wake**, whichever its state allows (the same as
   `doz workspace sleep NAME` / `doz workspace wake NAME`). The menu lists the first ten; **All Workspaces…** opens the
   Workspaces page. It needs doz 0.60.8 or later; with an older doz the section is not shown.
 - **Quit Dozable Menu** — quits the app only. The daemon and your sandboxes keep running.

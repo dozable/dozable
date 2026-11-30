@@ -23,8 +23,17 @@ public enum MenuBarApp {
     /// through doz — the app never builds a link). An older doz (or one whose version cannot be read): no section, and
     /// `workspace ls` is never run.
     public static let minimumDozForWorkspaces = "0.60.8"
+    /// 791 (DASH-WINDOW): the oldest doz whose dashboard opens in this app's own window (`doz ui link --to-app`). An
+    /// older doz: Open Dashboard opens the browser, as before.
+    public static let minimumDozForWindow = "0.60.10"
     /// How many workspaces the menu lists (in the dashboard's order); the rest are on the Workspaces page.
     public static let workspaceCap = 10
+
+    /// The doz at `version` can sign this app's window in.
+    public static func supportsWindow(_ version: String?) -> Bool {
+        guard let version, DozVersion(version) != nil else { return false }
+        return !DozVersion.isOlder(version, than: minimumDozForWindow)
+    }
 
     /// The doz at `version` has what the workspace section needs.
     public static func supportsWorkspaces(_ version: String?) -> Bool {
@@ -96,6 +105,13 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
     /// A workspace (the item's `workspace`): its page in the dashboard, its Sleep, its Wake — and the Workspaces page.
     case openWorkspace = "open-workspace", sleepWorkspace = "sleep-workspace", wakeWorkspace = "wake-workspace"
     case allWorkspaces = "all-workspaces"
+    /// 791: the dashboard in the default browser — the way Open Dashboard went before the app had its own window.
+    case openInBrowser = "open-in-browser"
+
+    /// 791 (DASH-WINDOW): the items whose page opens in the app's own window (with a doz that can sign it in) — Open
+    /// Dashboard and Needs you ▸ Open (Home), a workspace's Open, All Workspaces. Their `command` stays the browser's
+    /// (`--run-action` and an older doz use it).
+    public var opensWindow: Bool { self == .dashboard || self == .openWorkspace || self == .allWorkspaces }
 
     /// The actions that name a workspace.
     public var needsWorkspace: Bool { self == .openWorkspace || self == .sleepWorkspace || self == .wakeWorkspace }
@@ -106,7 +122,7 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .start: .start
         case .stop: .stop
         case .restart: .restart
-        case .dashboard: .dashboard
+        case .dashboard, .openInBrowser: .dashboard
         case .updateApp: .updateApp
         case .allWorkspaces: .openWorkspaces
         case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .restartApp, .openWorkspace, .sleepWorkspace, .wakeWorkspace: nil
@@ -130,7 +146,7 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .start: .starting
         case .stop: .stopping
         case .restart: .restarting
-        case .dashboard: .openingDashboard
+        case .dashboard, .openInBrowser: .openingDashboard
         case .updateApp: .updatingApp
         case .loginOn, .loginOff: .loginItem
         case .openWorkspace, .allWorkspaces: .openingDashboard
@@ -200,6 +216,20 @@ public enum MenuModel {
                                                     : "Daemon runs an older build (\(sv)) — Restart to update"
         }
         return nil
+    }
+
+    /// 791.B3: what a running job is called when a click comes while it runs ("Opening the dashboard… — wait for it").
+    public static func busyWords(_ b: Snapshot.Busy) -> String {
+        switch b {
+        case .starting: "Starting the daemon"
+        case .stopping: "Stopping the daemon"
+        case .restarting: "Restarting the daemon"
+        case .openingDashboard: "Opening the dashboard"
+        case .updatingApp: "Updating the menu bar app"
+        case .loginItem: "Changing Start at Login"
+        case .sleepingWorkspace: "Putting a workspace to sleep"
+        case .wakingWorkspace: "Waking a workspace"
+        }
     }
 
     public static func header(for s: Snapshot) -> String {
@@ -277,6 +307,10 @@ public enum MenuModel {
             }
             items.append(.separator)
             items.append(MenuItem(kind: .action, title: "Open Dashboard", enabled: idle, action: .dashboard))
+            // 791: the window is the app's; the browser stays one click away (and is Open Dashboard's way with an older doz).
+            if MenuBarApp.supportsWindow(s.dozVersion) {
+                items.append(MenuItem(kind: .action, title: "Open in Browser", enabled: idle, action: .openInBrowser))
+            }
             if let mine = s.appVersion, let onDisk = s.installedAppVersion, DozVersion.isOlder(mine, than: onDisk) {
                 // An install already put a newer copy where this one runs: restarting is the update.
                 items.append(MenuItem(kind: .action, title: "Restart to Update (\(mine) → \(onDisk))", enabled: idle, action: .restartApp))

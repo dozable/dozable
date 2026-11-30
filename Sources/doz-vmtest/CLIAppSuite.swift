@@ -327,6 +327,34 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(r.code == 0 && wsOpened.count == 1 && wsOpened[0].range(of: #"^open http://127\.0\.0\.1:[0-9]+  page w/alpha$"#, options: .regularExpression) != nil
           && !wsOpened.joined().contains("cap=") && !r.out.contains("http"),
           "app 7: Open on a workspace → `doz ui open NAME` → one `open http://127.0.0.1:N  page w/alpha`, no link (\(wsOpened))")
+    // 7b (791, DASH-WINDOW): the app's window signs in with `doz ui link --to-app` — the link into a PIPE only (the
+    // app's), never a file, a terminal or --json; `ui status --json` names the origin and the open pages.
+    r = h.run(["ui", "status", "--json"], timeout: 30)
+    let uiStatus = (try? JSONSerialization.jsonObject(with: r.outData)) as? [String: Any] ?? [:]
+    check(r.code == 0 && uiStatus["running"] as? Bool == true && (uiStatus["origin"] as? String)?.hasPrefix("http://127.0.0.1:") == true
+          && uiStatus["pages"] is Int, "app 7b: ui status --json → running, its origin and its pages (\(r.out.prefix(120)))")
+    r = h.run(["ui", "link", "--to-app"], timeout: 30)
+    let toApp = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+    check(r.code == 0 && toApp.range(of: #"^http://127\.0\.0\.1:[0-9]+/#cap=[A-Za-z0-9_-]{16,256}$"#, options: .regularExpression) != nil
+          && !r.out.contains("open this link"), "app 7b: ui link --to-app into a pipe → the one-use link alone, one line")
+    let linkFile = base.appendingPathComponent("link-out.txt")
+    fm.createFile(atPath: linkFile.path, contents: nil)
+    let intoFile: Int32 = {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = ["ui", "link", "--to-app"]
+        p.environment = h.env
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle(forWritingAtPath: linkFile.path)
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return 127 }
+        p.waitUntilExit()
+        return p.terminationStatus
+    }()
+    let fileText = (try? String(contentsOf: linkFile, encoding: .utf8)) ?? ""
+    check(intoFile == 64 && !fileText.contains("cap="), "app 7b: ui link --to-app into a FILE is refused, nothing written (exit \(intoFile))")
+    r = h.run(["ui", "link", "--to-app", "--json"], timeout: 30)
+    check(r.code == 64 && !r.out.contains("cap="), "app 7b: --to-app with --json is refused (\(r.code))")
     r = h.run(["ui", "stop"], timeout: 30)
     check(r.code == 0, "app 7: doz ui stop")
     h.run(["daemon", "stop"], timeout: 120)

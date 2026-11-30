@@ -775,15 +775,34 @@ struct UILink: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @OptionGroup var delivery: LinkDelivery
     @Flag(name: .long, help: "First end every signed-in page's session (each is told to use the new link).") var rotate = false
+    /// 791 (DASH-WINDOW): the menu bar app's own window signs in with this — the link written into a PIPE only (never a
+    /// terminal, a file or --json): the app's, which loads it in its window and never logs, keeps or shows it.
+    @Flag(name: .customLong("to-app"), help: .hidden) var toApp = false
 
     func validate() throws {
+        if toApp {
+            if delivery.open || delivery.noOpen || delivery.printURL || rotate || g.json { throw ValidationError("--to-app goes alone") }
+            if !Self.stdoutIsPipe() { throw ValidationError("--to-app writes only into a pipe (the menu bar app's) — the link is a key to the UI") }
+            return
+        }
         try delivery.validate(json: g.json)
         if delivery.noOpen && !delivery.printURL { throw ValidationError("doz ui link hands a link over: --no-open would drop it (--print-url prints it)") }
+    }
+
+    /// stdout is a pipe (a FIFO) — never a terminal or a file.
+    static func stdoutIsPipe() -> Bool {
+        var st = stat()
+        guard fstat(STDOUT_FILENO, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFIFO
     }
 
     func run() async throws {
         guard let url = rotate ? WebControl.requestRotate(g.dozableStore) : WebControl.requestLink(g.dozableStore) else {
             throw fail(HostError(.unavailable, WebControl.holderNote(g.dozableStore) ?? "no doz ui is running for \(g.dozableStore.root.path) — start one: doz ui"), g)
+        }
+        if toApp {
+            Out.stdout(url.absoluteString + "\n")
+            return
         }
         try delivery.deliver(url, g)
     }
