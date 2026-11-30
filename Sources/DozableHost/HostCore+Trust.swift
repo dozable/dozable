@@ -119,7 +119,7 @@ extension HostCore {
         await mac.updateRecord(s) { r in
             r.keep?.keptBy = who.words
             r.keep?.keptByAgent = agentSubject
-            r.keep?.keptCommand = cmd
+            if r.keep?.workspace == nil { r.keep?.keptCommand = cmd }
             r.keep?.suspendedAt = nil
             r.keep?.suspendedWhy = nil
         }
@@ -144,10 +144,9 @@ extension HostCore {
         // A service is kept by its own record (its command is the service's, started from it each time): not this rule's.
         if ServiceStore.forSession(store, s) != nil { return false }
         let (_, cmd, _) = consentFacts(rec)
-        guard let kept = k.keptCommand else {
-            await mac.updateRecord(s) { $0.keep?.keptCommand = cmd }
-            return false
-        }
+        // Only a keep that recorded its command (a person's or an agent's keep of a loose agent) is compared: a workspace's
+        // agent is started from its workspace's record (its fence is the workspace's), whose own changes decide.
+        guard let kept = k.keptCommand, k.workspace == nil else { return false }
         guard let why = ActingFor.raised(from: kept, to: cmd) else {
             if kept != cmd { await mac.updateRecord(s) { $0.keep?.keptCommand = cmd } }   // narrowed: the narrower one now
             return false
