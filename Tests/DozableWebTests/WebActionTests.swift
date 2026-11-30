@@ -350,7 +350,7 @@ final class WebActionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let data = HostWebData(store: store, version: "0.12.0") { [] }
         do { _ = try await data.restartHost { _ in }; XCTFail("no daemon") } catch {
-            XCTAssertTrue(HostError.from(error).message.contains("no daemon is running"))
+            XCTAssertTrue(HostError.from(error).message.contains("Dozable is not running"))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.socket.path), "nothing started")
     }
