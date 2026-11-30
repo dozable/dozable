@@ -16,6 +16,9 @@ import DozableHost
 //  SC5. (T5) the agent ended: skipped, agent-down, in this Mac's Needs you; back: nothing caught up
 //  SC6. (T7) its --prompt-file edited: the next send types the new text (nothing restarted)
 //  SC7. pause: nothing typed; resume: typed again; rm: gone
+//  SC9. (S-F1) Claude's prompt suggestion after a reply — the last command, drawn DIM in the empty box (the fixture
+//       `suggestion-dim.ansi`, SGR 2): idle, typed; the same words in normal intensity (`draft-typed.ansi`): unsent
+//       input, skipped-busy, nothing typed
 //  SC8. refusals: --to a session that is not there, --every 0s, both --every and --at; a link given at the terminal is
 //       taken as the file it names
 func cliHostScheduleRows(_ t: CLIHarness, root: URL, binary: String, started: (String) -> Void) {
@@ -34,7 +37,8 @@ func cliHostScheduleRows(_ t: CLIHarness, root: URL, binary: String, started: (S
     }
     func show(_ s: String, _ fixture: String) {
         try? fm.removeItem(at: folder(s).appendingPathComponent("show.new"))
-        try? fm.copyItem(at: fixtures.appendingPathComponent(fixture + ".txt"), to: folder(s).appendingPathComponent("show.new"))
+        let file = fixture.contains(".") ? fixture : fixture + ".txt"
+        try? fm.copyItem(at: fixtures.appendingPathComponent(file), to: folder(s).appendingPathComponent("show.new"))
         rename(folder(s).appendingPathComponent("show.new").path, folder(s).appendingPathComponent("show").path)
     }
     func typed(_ s: String) -> [String] {
@@ -152,6 +156,24 @@ func cliHostScheduleRows(_ t: CLIHarness, root: URL, binary: String, started: (S
     check(t.waitFor(8) { count("sca", "review the loop") > n0 }, "SC7 resumed: typed again")
     r = t.run(["schedule", "rm", "loop"])
     check(r.code == 0 && sched("loop") == nil, "SC7 rm: gone")
+
+    // SC9 (S-F1): a dim suggestion is an idle box; the same words typed are not.
+    r = t.run(["schedule", "add", "suggest", "--mac", "--to", "sca", "--every", "1d", "--prompt", "after the suggestion"])
+    show("sca", "suggestion-dim.ansi")
+    Thread.sleep(forTimeInterval: 1)
+    t.run(["schedule", "run-now", "suggest"])
+    check(r.code == 0 && t.waitFor(8) { count("sca", "after the suggestion") == 1 },
+          "SC9 a prompt suggestion in dim text: idle, typed (\(String(describing: sched("suggest")?.lastOutcome)) \(sched("suggest")?.lastNote ?? ""))")
+    show("sca", "draft-typed.ansi")
+    Thread.sleep(forTimeInterval: 1)
+    t.run(["schedule", "run-now", "suggest"])
+    Thread.sleep(forTimeInterval: 3)
+    let sg = sched("suggest")
+    check(count("sca", "after the suggestion") == 1 && sg?.state == "waiting",
+          "SC9 the same words in normal intensity: unsent input, nothing typed (\(String(describing: sg?.state)) \(sg?.lastNote ?? ""))")
+    show("sca", "idle-bypass")
+    _ = t.waitFor(8) { count("sca", "after the suggestion") == 2 }
+    t.run(["schedule", "rm", "suggest"])
 
     // SC8: refusals.
     r = t.run(["schedule", "add", "x", "--mac", "--to", "nobody", "--every", "1h", "--prompt", "p"])

@@ -217,6 +217,14 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(try judge("unsent-input"), .busy("its prompt holds text"))
         if case .idle = try judge("trust") { XCTFail("a question is never idle") }
         if case .idle = try judge("bypass-question") { XCTFail("a question is never idle") }
+        // 791 (S-F1): Claude's suggestion after a reply (dim, or grey) is an empty box; the same words typed are not.
+        let text = try String(contentsOf: dir.appendingPathComponent("suggestion-dim.txt"), encoding: .utf8)
+        for g in ["suggestion-dim", "suggestion-grey"] {
+            XCTAssertEqual(HostCore.scheduleJudge(text: text, cursorY: nil, statusIdle: false, grid: try ClaudeScreenSignalsTests.grid(g)), .idle, g)
+        }
+        XCTAssertEqual(HostCore.scheduleJudge(text: text, cursorY: nil, statusIdle: false, grid: try ClaudeScreenSignalsTests.grid("draft-typed")),
+                       .busy("its prompt holds text"))
+        XCTAssertEqual(HostCore.scheduleJudge(text: text, cursorY: nil, statusIdle: false), .busy("its prompt holds text"), "no cells: the text alone")
         // Another program: its status, and nothing unsent on its cursor's line.
         XCTAssertEqual(HostCore.scheduleJudge(text: "$ ", cursorY: 0, statusIdle: true), .idle)
         XCTAssertEqual(HostCore.scheduleJudge(text: "$ half typed", cursorY: 0, statusIdle: true), .busy("its prompt holds text"))

@@ -226,7 +226,13 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
 `HostCore+ClaudeWatch` reads each running Claude Code agent's live screen (this store's records only) every 5 s;
 `ClaudeScreenSignals` (pure) reads its bottom 15 rows, joined so a wrapped phrase still matches (fixtures:
 `Tests/Fixtures/claude-screens/`, Claude Code 2.1.332, with its README). Idle is the screen alone: an empty prompt box (or
-Claude's dimmed suggestion) with no spinner — never time since output. Nothing is judged until `claudeWatchGrace` (180 s)
+Claude's dimmed suggestion) with no spinner — never time since output. After a reply Claude offers the next command in
+the empty box, drawn dim; the text alone cannot tell it from a typed draft, so when the text's box holds something the
+screen's CELLS are asked (`claudePromptGrid`: the session's status watcher, else on this Mac a momentary capture) and
+text drawn faint or in a neutral grey — and the inverse cursor on a suggestion's first letter — counts as empty
+(`ClaudeScreenSignals.promptRow`; only when the cells' prompt row is the text's). Text in normal intensity stays unsent
+input (791 S-F1; fixtures `suggestion-dim`, `suggestion-grey`, `draft-typed` `.grid.json`, and `.ansi` for
+`make test-cli-host` SC9). Nothing is judged until `claudeWatchGrace` (180 s)
 after the run started (a resumed conversation is slow).
 
 - `/remote-control` is typed through `feedType` only by `RemoteControlNudge.decide` (pure; the table in

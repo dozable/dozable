@@ -1,3 +1,4 @@
+import DozableKit
 import Foundation
 
 /// 790c — what a Claude Code agent's screen says, read from its bottom rows only (`ClaudeScreenSignalsTests`, the fixtures
@@ -60,8 +61,10 @@ public enum ClaudeScreenSignals {
 
     static let spinners: Set<Character> = ["✻", "✽", "✶", "✳", "✢", "·", "*", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-    /// Read `text` (a screen's text, rows separated by newlines).
-    public static func read(_ text: String, rows n: Int = rows) -> Read {
+    /// Read `text` (a screen's text, rows separated by newlines). `grid` (791 S-F1): the same screen as cells — when the
+    /// text's prompt box holds something, what of it is drawn dim or in grey is Claude's suggestion (after a reply it
+    /// offers the next command, dimmed, in the empty box), not unsent input (`promptInput`). nil: the text alone.
+    public static func read(_ text: String, grid: ScreenGrid? = nil, rows n: Int = rows) -> Read {
         let rs = bottom(text, n)
         let joined = rs.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
             .split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
@@ -105,6 +108,11 @@ public enum ClaudeScreenSignals {
             let after = rs[i].trimmingCharacters(in: .whitespaces).dropFirst().trimmingCharacters(in: .whitespaces)
             // Empty, or Claude's own suggestion (`Try "…"`), shown dimmed in an empty box.
             r.promptEmpty = after.isEmpty || (after.hasPrefix("Try \"") && after.hasSuffix("\""))
+            // 791 (S-F1): a prompt suggestion (dim or grey in the grid) is an empty box too; only text in normal
+            // intensity is unsent input. The grid's prompt row must be the text's (another moment's screen is not read).
+            if !r.promptEmpty, let grid, let row = promptRow(grid), collapse(row.all) == collapse(after) {
+                r.promptEmpty = row.typed.isEmpty
+            }
             // A spinner: a row above the box starting with a spinner glyph whose line runs on ("…") or can be interrupted.
             for row in rs[..<(i - 1)] {
                 let t = row.trimmingCharacters(in: .whitespaces)
@@ -114,6 +122,51 @@ public enum ClaudeScreenSignals {
             }
         }
         return r
+    }
+}
+
+extension ClaudeScreenSignals {
+    /// 791 (S-F1): the prompt row of `grid` (the last row starting with `❯`): everything after the `❯` (`all`), and what
+    /// of it is drawn in normal intensity (`typed`) — a run that is faint, or in a neutral grey (Claude's placeholder and
+    /// suggestion colours), is left out, and so is the one-cell inverse cursor drawn on a suggestion's first letter.
+    static func promptRow(_ grid: ScreenGrid) -> (all: String, typed: String)? {
+        for runs in grid.lines.reversed() {
+            guard runs.map(\.text).joined().trimmingCharacters(in: .whitespaces).hasPrefix("❯") else { continue }
+            var pieces: [(text: String, suggestion: Bool, cursor: Bool)] = []
+            var seen = false
+            for run in runs {
+                var t = Substring(run.text)
+                if !seen {
+                    guard let i = t.firstIndex(of: "❯") else { continue }
+                    seen = true
+                    t = t[t.index(after: i)...]
+                }
+                let cursor = run.flags & 16 != 0 && run.cells == 1
+                pieces.append((String(t), isSuggestion(run), cursor))
+            }
+            var typed = ""
+            for (i, p) in pieces.enumerated() where !p.suggestion {
+                // The cursor on a suggestion's first letter: inverse, one cell, the suggestion right after it.
+                if p.cursor, let next = pieces[(i + 1)...].first(where: { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }),
+                   next.suggestion { continue }
+                typed += p.text
+            }
+            return (pieces.map(\.text).joined().trimmingCharacters(in: .whitespaces), typed.trimmingCharacters(in: .whitespaces))
+        }
+        return nil
+    }
+
+    /// Faint (flag 8), or a neutral grey foreground (r, g and b within 16 of each other, between #404040 and #c0c0c0).
+    static func isSuggestion(_ run: ScreenGrid.Run) -> Bool {
+        if run.flags & 8 != 0 { return true }
+        guard let fg = run.fg, fg.count == 7, fg.hasPrefix("#"), let v = Int(fg.dropFirst(), radix: 16) else { return false }
+        let c = [(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff]
+        guard let lo = c.min(), let hi = c.max() else { return false }
+        return hi - lo <= 16 && lo >= 0x40 && hi <= 0xc0
+    }
+
+    static func collapse(_ s: String) -> String {
+        s.split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
     }
 }
 

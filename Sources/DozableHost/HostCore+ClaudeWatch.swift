@@ -61,7 +61,8 @@ extension HostCore {
             guard await mac.isRunning(s), let screen = await mac.liveScreen(s) else { continue }
             var st = claudeWatch[s] ?? ClaudeWatchState(openedAt: rec.openedAt)
             if st.openedAt != rec.openedAt { st = ClaudeWatchState(openedAt: rec.openedAt) }
-            let r = ClaudeScreenSignals.read(screen.text)
+            // 791 (S-F1): a suggestion in its prompt box (dim) is an empty box — read from the cells when it holds text.
+            let r = ClaudeScreenSignals.read(screen.text, grid: await claudePromptGrid(MacPlace.name, s, text: screen.text))
             let settled = now.timeIntervalSince(rec.openedAt) >= claudeWatchGrace
             // F6: bypass seen on its screen, its command saying nothing of it.
             if r.bypassOn, rec.bypassFrom == nil, ClaudePermissionMode.commandMode(rec.argv) == nil {

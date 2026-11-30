@@ -20,3 +20,9 @@ Two kinds of fixture. None was made by changing a real login, an account or `~/.
 not count.
 
 Not found in 2.1.332: "Previous session is unavailable". It is still matched, in case another version prints it.
+
+**Cells (791 S-F1).** After a reply, Claude Code offers the next command in its empty box, drawn dim, with the cursor
+(inverse) on its first letter. As text it looks like a typed draft. `suggestion-dim.txt` is that screen as text.
+`suggestion-dim.grid.json` and `suggestion-grey.grid.json` are the same screen as cells, with the suggestion faint or
+in grey. `draft-typed.grid.json` holds the same words typed in normal intensity. The `.ansi` files draw both for the
+fake claude of `make test-cli-host` (SGR 2 for the dim one). The layout follows the peer's screen. The words are neutral.

@@ -264,18 +264,34 @@ extension HostCore {
             guard await mac.isRunning(s) else { return .down("\(s) is not running") }
             guard let screen = await mac.liveScreen(s) else { return .busy("its screen can't be read") }
             let idle = [.idle, .done].contains(statuses[MacPlace.name]?[s]?.state)
-            return Self.scheduleJudge(text: screen.text, cursorY: screen.cursorY, statusIdle: idle)
+            let grid = await claudePromptGrid(MacPlace.name, s, text: screen.text)
+            return Self.scheduleJudge(text: screen.text, cursorY: screen.cursorY, statusIdle: idle, grid: grid)
         }
         guard let name = place.sandbox, let s = place.session, let m = try? get(name) else { return .down("its sandbox is gone") }
         guard await effectivePhase(m) == .running else { return .down("its sandbox \(name) is not running (a schedule never wakes it)") }
         guard case .answered(let screen?) = await guestRead(m, { try await $0.liveScreen(s) }) else { return .down("\(s) is not running in \(name)") }
         let idle = [.idle, .done].contains(statuses[name]?[s]?.state)
-        return Self.scheduleJudge(text: screen.text, cursorY: screen.cursorY, statusIdle: idle)
+        let grid = await claudePromptGrid(name, s, text: screen.text)
+        return Self.scheduleJudge(text: screen.text, cursorY: screen.cursorY, statusIdle: idle, grid: grid)
     }
 
-    /// Idle or busy from a screen (pure; `ScheduleTests`).
-    nonisolated static func scheduleJudge(text: String, cursorY: UInt16?, statusIdle: Bool) -> SchedulePolicy.Look {
+    /// 791 (S-F1): the screen as cells, asked only when its text shows a Claude prompt box holding something — then
+    /// what of it is dim or grey (Claude's suggestion) is told from typed text. Through the session's status watcher
+    /// (a sandbox's or this Mac's); on this Mac, else a momentary capture of its holder. nil: none to be had.
+    func claudePromptGrid(_ place: String, _ session: String, text: String) async -> ScreenGrid? {
         let r = ClaudeScreenSignals.read(text)
+        guard r.promptFound, !r.promptEmpty else { return nil }
+        if let conn = statusWatches[Self.key(place, session)], !conn.isClosed, conn.gridCapable,
+           case .grid(let g)? = await conn.requestGrid(gen: 0) {
+            return g
+        }
+        guard MacPlace.isPlace(place) else { return nil }
+        return await DeckholdSocket.capture(path: mac.socket(session), grid: true)?.grid
+    }
+
+    /// Idle or busy from a screen (pure; `ScheduleTests`). `grid`: the same screen as cells (S-F1: a suggestion is idle).
+    nonisolated static func scheduleJudge(text: String, cursorY: UInt16?, statusIdle: Bool, grid: ScreenGrid? = nil) -> SchedulePolicy.Look {
+        let r = ClaudeScreenSignals.read(text, grid: grid)
         if r.promptFound {
             if r.idle { return .idle }
             if r.working { return .busy("it is working") }
