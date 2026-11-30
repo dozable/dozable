@@ -83,7 +83,7 @@ Add `-v` to any command to see every step it takes.
 
 | symptom | what to do |
 |---|---|
-| `doz workspace start` lists gaps | Each comes with the command that fixes it: chat on, a room (`doz workspace edit W --make-room`), a folder gone, a bot not ready. |
+| `doz workspace start` lists gaps | Each comes with the command that fixes it: chat on, a room (`doz workspace edit W --make-room`), a folder gone, an agent not ready. |
 | `doz workspace run` is refused, `run-open` | A unit of work is still open — `doz workspace reopen` opens one too. `doz workspace finish W` first. |
 | `dozchat journal add` exits 4, naming `journal.write` | An agent writes the journal only once you grant it: `doz grant AGENT reviewer --in W`. |
 | An entry is refused, `no-open-run` | The journal takes entries only while a unit of work is open: `doz workspace run W`. |

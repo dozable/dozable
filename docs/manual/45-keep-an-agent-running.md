@@ -68,7 +68,7 @@ bypassPermissions`, `--dangerously-skip-permissions`), which acts as you with no
   it away. An agent can't, and nor can a command run from an agent's shell. Taking it away **suspends** what that agent
   kept: each one waits in Needs you until it is kept again (`doz sessions keep @mac NAME`).
 
-`doz sessions consent @mac NAME --start-at-login` and `doz bot consent W/NAME --start-at-login`, the old way, still work
+`doz sessions consent @mac NAME --start-at-login` and `doz agent consent W/NAME --start-at-login`, the old way, still work
 for one more release. They keep the agent, and say so.
 
 **The safety net is the restart cap.** With no consent step, a broken bypassed agent is stopped by the cap below: 5

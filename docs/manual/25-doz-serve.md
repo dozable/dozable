@@ -74,13 +74,13 @@ change their network, settings, images and resources — with two exceptions:
 reveal and attach). A browser that may write acts as you in chat — the verified human whose words your agents act on —
 and each thing it sends is a line in `doz ui log` (never what it said). See [Chat](36-chat.md#chat-on-your-other-browsers-servechat).
 
-**Workspaces and Agents / Bots** are shown to another browser as to the Mac's own, except what is on this Mac's sessions:
+**Workspaces and Agents** are shown to another browser as to the Mac's own, except what is on this Mac's sessions:
 while `serve.mac_sessions` is `off` it does not see the loose sessions on this Mac, a workspace's agents on this Mac, the
 lines of its log about them, or who is working — Home, **Loose agents** and a workspace's page say how many were left
 out. A workspace's brief follows `serve.chat`, as its room does: `off`, the page says "the brief is not shared with this
 browser"; `read`, it is shown; `write`, it can also be edited (its announcement in the room speaks as you; each edit is a
 line in `doz ui log`, never the text). Another browser never makes, starts, stops, puts to sleep, wakes, finishes, archives,
-restores or deletes a workspace, adds or ends a worker or changes a bot, and never puts an agent in a workspace or takes one
+restores or deletes a workspace, adds or ends a worker or changes an agent, and never puts an agent in a workspace or takes one
 out — whatever `serve.chat` and `serve.mac_sessions` say, that is only the Mac's own browser (the **New workspace** wizard,
 **Start**, **Sleep**, **Wake** and the rest of a workspace's **⋯**, **Put in a workspace…**, **Add a worker**, **End…**) or a
 terminal on the Mac (`doz workspace new`, `start`, `sleep`, `wake`, `finish`, `archive`, `delete`, `adopt` and `release`,

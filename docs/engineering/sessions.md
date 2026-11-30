@@ -185,7 +185,7 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
 - **A hand-over's end is resumable**: `MacKeep.loginResume` (the keeper of the old daemon ignores that exit); the new
   daemon's keeper starts it through `keeperLoginStart` — consent, then `macReopen` from the record.
 - **Waiting**: `MacKeep.waiting` `login` (a daemon not in your desktop login restarts nothing) or `consent` (a No-fence
-  bypass agent with no standing consent — `doz sessions consent`, `doz bot consent`, the Start at login switch).
+  bypass agent with no standing consent — `doz sessions consent`, `doz agent consent`, the Start at login switch).
 - **Consent**: `Consents.swift` — `<store>/consents.json`, the normalised command (program, permission mode, model,
   folder, fence), `consent-give` (`from` terminal|browser, `ifCommand`), `consent-revoke`, `consent-list`;
   `SessionRow.consentNeeded`/`consent`/`consentQuestion`/`consentCommand` feed the dashboard's switch

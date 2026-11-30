@@ -65,11 +65,11 @@ makes and starts a workspace (the New workspace wizard), adds and ends its worke
 | `Tests/DozableCLITests/SpaceValidationTableTests.swift`, `SpaceSchemaDriftTests.swift`, `SpaceResolverTests.swift`, `SpaceUpPlanTests.swift`; `Fixtures/space3/` (vendored, `PIN`); `Sources/doz-vmtest/CLISpaceRows.swift` | the reference's 68 rows exactly, the tables against its schemas, the resolver and its recorded `config` values, the plan's facts against its recorded plans; `make test-cli-workspace` rows S1 and S12 |
 | `Sources/DozableHost/GrantModel.swift`, `GrantDecision.swift`, `GrantStore.swift`, `ActionClasses.swift`, `PermissionGate.swift`, `PermissionsProtocol.swift`, `HostCore+Permissions.swift`; `Sources/DozableCLI/PermissionCommands.swift` | what agents may do: the model, the ONE decision, the grants' files, every HostOp's class, the gate at the daemon's door, `doz permissions` / `doz why` ("Permissions", below) |
 | `Sources/DozableHost/Feeds.swift`, `HostCore+Feeds.swift`; `Sources/DozableCLI/WorkspaceFeedsCommands.swift`; `Sources/DozableChat/ChatNotice.swift`, `ChatNotices.swift`; `Tests/DozableCLITests/FeedsTests.swift`, `Tests/DozableChatTests/ChatNoticeTests.swift` | Feeds and notices (below): the routes (`FeedRoutes`, `x-dozable.feeds`), the journal feed (`JournalFeed`), the Mac's own notices (`runFeedWatch`), the test door, the critical notice typed into an idle session (`FeedSessionDelivery`); the notice and the `feed` participant on the chat server |
-| `Sources/DozableHost/BotRecord.swift` | Agents / Bots: `BotsFile` (`bots.json`, version 1), `BotRecord`, `BotIsolation`, `BotInstructions`, `BotTokenState`; `BotName` (the name rule), `BotKinds`, `BotFields` |
+| `Sources/DozableHost/BotRecord.swift` | Agents: `BotsFile` (`bots.json`, version 1), `BotRecord`, `BotIsolation`, `BotInstructions`, `BotTokenState`; `BotName` (the name rule), `BotKinds`, `BotFields` |
 | `Sources/DozableHost/BotStore.swift` | `BotStore`: `bots/bots.json` rewritten whole, `bots/<name>/instructions.md` and `notes.md`, 0600 in 0700 |
 | `Sources/DozableHost/BotTokens.swift` | a held bot's keychain item (`doz-bot-<store's 8 hex>-<name>`), the fingerprint, the sweep's orphans |
 | `Sources/DozableHost/HostCore+Bots.swift` | the `bot-*` operations; the `BotChat` seam (the daemon's `SupervisorBotChat` in HostServer.swift); `BotGuards`; `sweepBotTokens` |
-| `Sources/DozableCLI/BotCommands.swift` | `doz bot new | ls | show | set | retire | adopt | token` |
+| `Sources/DozableCLI/BotCommands.swift` | `doz agent new | ls | show | set | retire | adopt | token` |
 | `Tests/DozableCLITests/BotRecordTests.swift`, `BotTokenTests.swift`, `BotAdoptTests.swift`, `BotGuardsTests.swift`; `Sources/doz-vmtest/CLIBotsSuite.swift` | the unit tests (scratch roots, a memory keychain, a fake chat hashing like the supervisor); `make test-cli-bots` |
 
 ## The record
@@ -445,8 +445,8 @@ is returned at once, each with its fix; a refusal writes, posts and starts nothi
 | a folder gone | `doz workspace edit W --remove-folder DIR` |
 | an adopted agent's sandbox or session gone | `doz workspace release W AGENT` |
 | the bot unknown, retired or elsewhere | `--manager BOT` / `--no-manager` |
-| its token not held, or not readable (the fingerprint differs) | `doz bot token BOT --new` |
-| inbox and fenced or VM; any webhook | `doz bot set BOT --deliver poll` |
+| its token not held, or not readable (the fingerprint differs) | `doz agent token BOT --new` |
+| inbox and fenced or VM; any webhook | `doz agent set BOT --deliver poll` |
 | an agent program with no known first-prompt form (only Claude Code and Codex for now) | another bot |
 | the program not on this Mac's PATH (not for VM) | install it, or `--manager-isolation vm` |
 | a session or sandbox of its name that is not this manager's (its record carries no bot-held secret of this bot) | `doz sessions end @mac S` / `doz rm S`, or rename the workspace |
@@ -518,7 +518,7 @@ record), the proxy and placeholders go with it, the unfenced token folder is del
 and conversations kept). The bot stays in the room and its token in its item. `stoppedAt`, `manager-stopped`. Nothing
 running: said, exit 0. Nothing is posted in the room.
 
-`doz bot ls` and `bot show` carry `running` (the workspace where its manager runs now): "manages: demo (running)".
+`doz agent ls` and `bot show` carry `running` (the workspace where its manager runs now): "manages: demo (running)".
 
 **An edit of the brief after the start**: `workspaceEdit` writes the brief, the record and `brief-edited` as before;
 then, only when `flags.startedAt` is set and the main room is recorded, it posts ONE message as you
@@ -608,7 +608,7 @@ entry (the hook skips workers).
 **The one-live rule counts workers.** `liveWorkspace(of:except:)` counts another workspace's running manager AND every
 worker entry not ended for that bot (`WorkspaceSetupCheck.Entry.role`); the refusal names the role: "otto already works in
 wk, which is running. For now a bot runs in one live workspace at a time — doz worker end wk otto first." Both
-`workspace start` and `worker add --from-bot` refuse. A bot is never a worker of the workspace it manages. `doz bot ls`
+`workspace start` and `worker add --from-bot` refuse. A bot is never a worker of the workspace it manages. `doz agent ls`
 and `bot show` carry `worksIn` ("works in: wk").
 
 **State.** `WorkspaceState.derive` stays pure; `WorkspaceState.worker(pending:ended:place:)` maps an entry: pending →
@@ -1128,7 +1128,7 @@ only with `serve.chat` read or write, else 403 `brief-remote`), `GET /api/v1/wor
 (`workspace-log --since`: `{lines: [{at, by, action, room?, agent?, text}], more, hidden}` — the sentences; never a hash,
 fingerprint, place key or size field; the newest 500; another computer while `serve.mac_sessions` is off gets no line
 about a session on this Mac, counted in `hidden`), `GET /api/v1/loose` (`workspace-ls --loose`), `GET /api/v1/bots`
-(`bot-ls`; and `?retired=1`, and `GET /api/v1/bots/{name}` — `bot-show` with the instructions' text: web.md, "Agents / Bots
+(`bot-ls`; and `?retired=1`, and `GET /api/v1/bots/{name}` — `bot-show` with the instructions' text: web.md, "Agents
 in the dashboard"). The New workspace wizard's plan route `POST /api/v1/workspace-plan` is `workspace-plan` (this Mac's own
 browser only). The workspace actions: `workspace-brief` = exactly `workspace-edit` with the name, the
 brief and `ifBrief` (another computer only with `serve.chat = write`), and FILING — `workspace-adopt`, `workspace-new` ("Put in a
@@ -1148,20 +1148,29 @@ the setting-up banner follow. Releasing the last agent of a started workspace le
 the start only.
 The sidebar lists the workspaces and unfolds one into its rooms and agents; Home is the table of them, or the definition
 with the loose count when there are none; This Mac › Loose agents lists what is in no workspace with "Put in a
-workspace…"; Agents / Bots lists the bots. A workspace's page (`#/w/NAME[/room/LABEL]`, web.md "A workspace's page") puts
+workspace…"; Agents lists the bots. A workspace's page (`#/w/NAME[/room/LABEL]`, web.md "A workspace's page") puts
 its room first: the brief above it, the log's sentences among its messages (the same words as `doz chat read
 --with-log`), the agents, folders and network beside it; its Agents tab (`#/w/NAME/agents`) is one table of every agent, and
 an agent's screen (`#/w/NAME/agent/AGENT`) is its sandbox's or its session's page framed by the workspace (the additive
 `startedBy`, `session` and `places` above feed them).
 
-## Agents / Bots — `doz bot`
+## Agents — `doz agent`
 
-An Agent / Bot is a lasting identity: a participant in chat with its agent program, model, account, avatar, isolation
+An agent is a lasting identity: a participant in chat with its agent program, model, account, avatar, isolation
 (`vm`, `fenced` — the default —, `unfenced` — only when named, "acts as you" wherever it shows — or `elsewhere`), delivery
 (`poll` by default, `inbox` for a Claude Code bot, `webhook`), skills, instructions and a token of its own. Its kind in
 chat comes from its agent: Claude Code is a `claude-session`, every other agent an `agent`. A bot is started as a
 workspace's manager ("The manager", above) or one of its workers ("Workers"); a workspace's agent names the bot it is with `WorkspaceAgent.bot` (additive). The manual's page is
 `docs/manual/38-agents-and-bots.md`.
+
+**The name (0.60.11).** On screen and in commands it is an **agent** (`doz agent`, the dashboard's **Agents**,
+`#/agents…`); `doz bot` is its earlier name, an ArgumentParser alias kept for good with no warning (scripts call it), and
+`#/bots…` redirects (`routes.js`'s `LEGACY`). Nothing on the wire or on disk was renamed: the types (`BotRecord`,
+`BotStore`, `BotTokens`, `BotDetail`, `BotListing`, …), the HostOps and web actions (`bot-new` … `bot-token`), the grant
+key `bot.manage`, the JSON keys (`bot`, `bots`, `fromBot`), `bots/bots.json` and the keychain services — so "bot" in this
+page names the code. `doz agent available` is `doz search`'s listing (`SearchOptions`, one `@OptionGroup` for both);
+`doz agent show NAME` for a program with no such agent exits 2 pointing to `doz agent available NAME --details`. The
+CLI words are held by `Scripts/user-text-check.swift`'s `botWords`. `AgentCommandParsingTests`, `make test-cli-bots`.
 
 **The record.** `<store>/bots/bots.json` `{version, bots: [{name, createdAt, origin: new|adopted, agent, model?,
 account?, avatar?, isolation: {default, ceiling?}, kind, deliver, webhookEntry?, session?, skills, instructions: {sha256,
@@ -1205,13 +1214,13 @@ working at once); its kind, rooms and history are kept, `origin: adopted`. The C
 | `bot-new`, `-set`, `-retire`, `-adopt`, `-token` | `call()`: the daemon, `KeyedGate` key `bots` | one writer; the participant through `BotChat` (the supervisor's own add / set / token / remove); a read-only core refuses "needs the daemon" |
 
 **The instructions' text**: `bot-show` with `BotRequest.withInstructions` (additive) answers `BotDetail.instructionsText` (the
-file `bots/<name>/instructions.md`, UTF-8, ≤ 256 KiB; only when asked, also in-process) — `doz bot show NAME --instructions`
+file `bots/<name>/instructions.md`, UTF-8, ≤ 256 KiB; only when asked, also in-process) — `doz agent show NAME --instructions`
 and the dashboard's bot screen. `BotRow` gains `avatar`, `account` and `tokenKeeper` (additive; never a fingerprint).
 
 **`heldOnly`** (`BotRequest.heldOnly`, additive; the dashboard sets it on every change, the CLI never does): under the `bots`
 gate and before the keychain or the chat server is touched, `BotGuards.heldOnlyRefusal` refuses whatever would make a token to
 show once — new or adopt `elsewhere`, `bot-token` of a bot elsewhere, `set` to or from `elsewhere` — naming the terminal's
-command ("a bot elsewhere gets its token in a terminal on this Mac: doz bot token far --new --to-file F"); every byte stays as
+command ("a bot elsewhere gets its token in a terminal on this Mac: doz agent token far --new --to-file F"); every byte stays as
 it was (`BotTokenTests.testHeldOnlyRefusesEveryTokenToShowOnce`, `BotAdoptTests.testHeldOnlyRefusesAnAdoptionElsewhereAndKeepsTheHeldOne`).
 An older daemon ignores it; the dashboard then drops the one-time token unread (web.md).
 
@@ -1222,9 +1231,9 @@ room, the daemon posts ONE line as you there ("mira's instructions changed; they
 answer's notes ("mira runs in demo: … demo's room is told", or "not announced: …"). A name or an avatar posts nothing; the change
 is kept whatever the chat server says (`WorkspaceManagerTests.testARunningBotsChangeIsToldInItsRoomOnce`).
 
-`doz bot token NAME` without `--new` is answered by `bot-show`; `bot-token` always rotates. **The guards**:
+`doz agent token NAME` without `--new` is answered by `bot-show`; `bot-token` always rotates. **The guards**:
 `HostServer.chatRequest` asks `BotGuards.chatRefusal` first — `chat add` of a bot's or a retired name, `chat remove` /
-`token` / `set` of a bot (each naming the `doz bot` command); every other participant is unchanged (`BotGuardsTests`).
+`token` / `set` of a bot (each naming the `doz agent` command); every other participant is unchanged (`BotGuardsTests`).
 
 ## Permissions — what agents may do (`doz permissions`, `doz why`)
 
@@ -1240,7 +1249,7 @@ never reuses the network's names: `GrantModel`, `GrantDecision`, `GrantStore`, `
 | `Sources/DozableHost/ActionClasses.swift` | `ActionClasses.classify(HostRequest)` — every HostOp's needs and target, no default |
 | `Sources/DozableHost/PermissionGate.swift` | `Caller` (`.owner`, `.agent`; `Caller.of` reads `actAs`), `PermissionGate.check` / `refusal` |
 | `Sources/DozableHost/PermissionsProtocol.swift`, `HostCore+Permissions.swift` | `PermissionsRequest`, `PermissionsShown`, `PermissionsChanged`, `GrantRow`, `CeilingRow`, `GrantAnswerRow`, `AgentGrantAnswers`, `RoleRow`, `PermissionWords`; the five `permissions-*` ops in the daemon (and show/why in-process) |
-| `Sources/DozableCLI/PermissionCommands.swift` | `doz permissions show | why | grant | revoke | ceiling`, `doz why`, `doz grant [give] | ls | why | revoke`, `doz bot ceiling` (nothing from DozableWeb: the helper build carries it) |
+| `Sources/DozableCLI/PermissionCommands.swift` | `doz permissions show | why | grant | revoke | ceiling`, `doz why`, `doz grant [give] | ls | why | revoke`, `doz agent ceiling` (nothing from DozableWeb: the helper build carries it) |
 | `Tests/DozableCLITests/GrantDecisionTests.swift`, `GrantStoreTests.swift`, `ActionClassTests.swift`, `PermissionGateTests.swift`; `Sources/doz-vmtest/CLIWorkspacePermissionRows.swift` | the unit tests; `make test-cli-workspace` rows P1–P10 |
 
 **The model.** One list of permissions (`GrantPermissions.list`), each answered `allow`, `ask` or `never`. A role is a
@@ -1595,7 +1604,7 @@ add; both `asleep` after sleep; the worker `crashed` (its exit the reason) after
 - `make test FILTER=WorkspaceSetupCheckTests|ManagerLaunchTests|WorkspaceManagerTests|BotLaunchSecretTests`;
   `make test FILTER=WorkerLaunchTests|WorkerKickoffTests|WorkspaceWorkerTests` (the order, each failure undone, the
   refusals, end, the sweep, the one-live rule both ways).
-- `make test FILTER=BotRecordTests|BotTokenTests|BotAdoptTests|BotGuardsTests` and `make test-cli-bots` — Agents / Bots
+- `make test FILTER=BotRecordTests|BotTokenTests|BotAdoptTests|BotGuardsTests` and `make test-cli-bots` — Agents
   (above).
 - `make test FILTER=SpaceValidationTableTests|SpaceSchemaDriftTests|SpaceResolverTests|SpaceUpPlanTests` — space files
   ("Space files", above); `make test-cli-workspace` rows S1 (plan and up --dry-run with the daemon stopped start none and

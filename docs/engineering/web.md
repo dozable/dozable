@@ -14,8 +14,8 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `WebSource/app.js` | the entry — imports every module, the shell's own wiring (quick add, sign out, nav icons, the rail), `startApp`, `provide({…})` (every call up the layers), `expose({…})` (the probes' names), then the bootstrap |
 | `WebSource/app/dom/` | `h.js` (`h`, `$` — text only), `icons.js` (`icon`, `iconFor`, `withIcon`, `setButton`, the glyph maps) |
 | `WebSource/app/core/` | `state.js` (THE `state` object — one export), `hooks.js` (`upcall`/`provide`/`expose`), `format.js`, `util.js`, `api.js` (fetch + CSRF, `HttpError`), `settings.js`, `agents.js`, `sandboxes.js` (phase, busy, verbs), `measure.js`, `operations.js` (`act`, `actOrThrow`, `trackOp`, transitions, waits), `wizards.js` (`WIZ`), `terminals.js` (`terminals`, `termUI`, `sview`), `session.js` (bootstrap, renewal, the worker, the sign-in inside the page; `adoptSession` — the session's facts with no DOM, the chat window's), `windows.js` (the only windows the page opens: Dozable's own two pages by name, and a terminal's Cmd-clicked link), `op-stream.js` (the chat window's ear for its own operations), `reconnect.js` (605: calm reconnect, the paused overlay, a newer build, moved), `routes.js` (the addresses: `parse`, `canonical`, `LEGACY`, `MAC_RESERVED`, `placeHash` — pure), `router.js` (`route`, `routePage`, `refresh`), `workspaces.js` (the workspace, loose and bot reads, shared and never on a timer), `ws-log.js` (a workspace's log in a room: the pure `interleave`), `ws-lifecycle.js` (the lifecycle's pure parts), `space-pictures.js` (the workspace drawn: reads, queue, cache, the renderer's lazy load — "The workspace drawn" below), `space-editor.js` (the space editor's data: file, plan, save, Live from events — "The space editor's page" below), `events.js` (SSE `connect`), `grid.js` + `vt-grid.js` (648: the GRID, its checks, a saved screen's VT read into one) |
-| `WebSource/app/components/` | `blocks.js` (card, table, panel, meter, chip, stat, `pageIndex`, determinate), `button.js` (`btn`), `callout.js`, `menus.js` (`menuButton`, `moreMenu`; a link item), `mac-picker.js` (the machine picker), `keyboard.js`, `notices.js` (toast, page notices, status slots, banners), `notes.js` (647: the notifications in the top-right corner — cards, pills, bell), `page-title.js` (647: the sticky title bar and table heads), `pills.js`, `dialog.js` (`dialog`, `confirmAction`), `stepper.js`, `modal.js` (the wizards' modal), `nav.js`, `ws-nav.js` (the sidebar's Workspaces), `ws-marks.js` (a workspace's state pill and dot, the driver and manager chips), `ws-brief.js` (a workspace's brief card), `ws-panel.js` (its side panel and each sender's meta line), `ws-lifecycle.js` (its lifecycle's dialogs, the primary button, the ⋯ items), `space-picture.js` (the workspace drawn — every workspace: the thumbnails, the hero — for a space file a link to the space editor's page —, the tile), `agent-frame.js` (an agent's screen: the frame, "In this workspace", a place's own page's strip), `put-in-workspace.js` ("Put in a workspace…", "Take out…"), `bot-form.js` (an Agent / Bot's edit tabs and a new one's form), `bot-invite.js` ("Add to a room…": `/invite` as you), `cmd-line.js` (a command with Copy), `host.js`, `terminal.js` (one pane: the frame protocol, socket, cover, paste, saved screen, boot log), `screen-paint.js` + `grid-feed.js` + `session-thumb.js` (648: the painted pictures, the one feed, their sources), `lifecycle.js`, `workspace-chooser.js`, `image-picker.js`, `permissions.js`, `accounts.js`, `access-step.js` (`renderAccessStep`), `rules-step.js`, `prep-card.js`, `base-strip.js` (the setup's base strip + popover), `create-dialog.js`, `quick-add.js` |
-| `WebSource/app/views/` | one per page: `home` (the workspaces), `workspaces` (every workspace, rows or a grid, `#/workspaces`; a row's next action `components/ws-next.js`), `new-workspace` (the New workspace wizard, `#/new-workspace`; Custom's steps `wsn-custom`, its state `wsn-state`, the drawings `components/wsn-picture.js`, its pure parts `core/ws-new.js`; the server side `Sources/DozableWeb/WebWorkspaceNew.swift`, `WebTemplates.swift`), `workspace` (a workspace's page, `#/w/NAME`), `ws-home` (its Home tab, `#/w/NAME`: the drawing and its cards, `components/ws-card.js`), `space-page` (a space workspace's editor, `#/w/NAME/space[/watch]`), `ws-agents` (its Agents tab, `#/w/NAME/agents`, and an agent's card), `add-worker` (Add a worker, `#/w/NAME/agents/new`; its pure parts in `core/add-worker.js`, End… and the links in `components/worker-end.js`; the server side `Sources/DozableWeb/WebWorkers.swift`), `isolation-guide` (where an agent runs, `#/guide/isolation[/ID]`; its words `core/isolation.js`, the chip `components/iso-chip.js`), `bot` (one Agent / Bot, `#/bots/NAME[/TAB]`, and `#/bots/~new`), `this-mac` (This Mac's overview), `macs` (This Mac › Your Macs), `loose` (Loose agents), `bots` (Agents / Bots), `overview` (This Mac › Sandboxes), `sandbox` (+ `sandbox-terminals` the strip, `sandbox-layout` the kept layout, `sandbox-network`, `sandbox-dialogs`, `sandbox-files` the Files tab), `sessions` (the grid), `images` (+ lineage), `resources`, `operations`, `accounts`, `settings`, `metrics`, `activity`, `doctor`, `onboarding`, `new-sandbox` (+ its tools step), `quick-make` (the one quick create path: Quick try and the setup's First sandbox), `shortcuts`, `debug` (647: every notification, simulated), `notifications` (647: their history) |
+| `WebSource/app/components/` | `blocks.js` (card, table, panel, meter, chip, stat, `pageIndex`, determinate), `button.js` (`btn`), `callout.js`, `menus.js` (`menuButton`, `moreMenu`; a link item), `mac-picker.js` (the machine picker), `keyboard.js`, `notices.js` (toast, page notices, status slots, banners), `notes.js` (647: the notifications in the top-right corner — cards, pills, bell), `page-title.js` (647: the sticky title bar and table heads), `pills.js`, `dialog.js` (`dialog`, `confirmAction`), `stepper.js`, `modal.js` (the wizards' modal), `nav.js`, `ws-nav.js` (the sidebar's Workspaces), `ws-marks.js` (a workspace's state pill and dot, the driver and manager chips), `ws-brief.js` (a workspace's brief card), `ws-panel.js` (its side panel and each sender's meta line), `ws-lifecycle.js` (its lifecycle's dialogs, the primary button, the ⋯ items), `space-picture.js` (the workspace drawn — every workspace: the thumbnails, the hero — for a space file a link to the space editor's page —, the tile), `agent-frame.js` (an agent's screen: the frame, "In this workspace", a place's own page's strip), `put-in-workspace.js` ("Put in a workspace…", "Take out…"), `bot-form.js` (an agent's edit tabs and a new one's form), `bot-invite.js` ("Add to a room…": `/invite` as you), `cmd-line.js` (a command with Copy), `host.js`, `terminal.js` (one pane: the frame protocol, socket, cover, paste, saved screen, boot log), `screen-paint.js` + `grid-feed.js` + `session-thumb.js` (648: the painted pictures, the one feed, their sources), `lifecycle.js`, `workspace-chooser.js`, `image-picker.js`, `permissions.js`, `accounts.js`, `access-step.js` (`renderAccessStep`), `rules-step.js`, `prep-card.js`, `base-strip.js` (the setup's base strip + popover), `create-dialog.js`, `quick-add.js` |
+| `WebSource/app/views/` | one per page: `home` (the workspaces), `workspaces` (every workspace, rows or a grid, `#/workspaces`; a row's next action `components/ws-next.js`), `new-workspace` (the New workspace wizard, `#/new-workspace`; Custom's steps `wsn-custom`, its state `wsn-state`, the drawings `components/wsn-picture.js`, its pure parts `core/ws-new.js`; the server side `Sources/DozableWeb/WebWorkspaceNew.swift`, `WebTemplates.swift`), `workspace` (a workspace's page, `#/w/NAME`), `ws-home` (its Home tab, `#/w/NAME`: the drawing and its cards, `components/ws-card.js`), `space-page` (a space workspace's editor, `#/w/NAME/space[/watch]`), `ws-agents` (its Agents tab, `#/w/NAME/agents`, and an agent's card), `add-worker` (Add a worker, `#/w/NAME/agents/new`; its pure parts in `core/add-worker.js`, End… and the links in `components/worker-end.js`; the server side `Sources/DozableWeb/WebWorkers.swift`), `isolation-guide` (where an agent runs, `#/guide/isolation[/ID]`; its words `core/isolation.js`, the chip `components/iso-chip.js`), `bot` (one agent, `#/agents/NAME[/TAB]`, and `#/agents/~new`), `this-mac` (This Mac's overview), `macs` (This Mac › Your Macs), `loose` (Loose agents), `bots` (Agents), `overview` (This Mac › Sandboxes), `sandbox` (+ `sandbox-terminals` the strip, `sandbox-layout` the kept layout, `sandbox-network`, `sandbox-dialogs`, `sandbox-files` the Files tab), `sessions` (the grid), `images` (+ lineage), `resources`, `operations`, `accounts`, `settings`, `metrics`, `activity`, `doctor`, `onboarding`, `new-sandbox` (+ its tools step), `quick-make` (the one quick create path: Quick try and the setup's First sandbox), `shortcuts`, `debug` (647: every notification, simulated), `notifications` (647: their history) |
 | `Sources/DozableWeb/WebTerminal{Tickets,Wire,Attach,Bridge}.swift` | browser terminals — the ticket store, frames + the 541 classifier + the cover, the daemon attach connection, the bridge and hub (NIOWebSocket ONLY here — the audit enforces it) |
 | `Tests/DozableWebTests/` | the security rules one by one, and a real listener driven with raw HTTP; `Serve*Tests` |
 | `Sources/DozableWeb/WebMac.swift`; `WebSource/app/views/mac.js`, `mac-capabilities.js`, `mac-wizard.js`, `app/core/places.js` | This Mac (`@mac`, the sessions held on the Mac itself — fenced or not): the projection (its fence, its capability rows, the tile's chips), the ticket's strict body, the grids rule, the Network / Conversations / quarantine answers, the New session wizard's plan (carrying `buildCommands` for the Swift / Xcode case — `MacBuildCommands`, the one source the wizard's "Inside the session" block, `doz run @mac --xcode --dry-run` and the fence suite share); the page (`#/mac`) and All sessions' section; "What this session can do"; the wizard; the place → route helper (`placePath`, `screenPath`) every ticket, socket and saved screen goes through (the page is This Mac › On this Mac, `#/mac/here`) |
@@ -241,8 +241,8 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
   - **Structure**: the sidebar is static markup in `index.html` (`#nav a[data-view]` — the stylesheet and `paintNav` key on
     that, never on `#nav > a`), in four parts marked `data-nav-part`: the brand row ("Dozable · <Mac name>", `#brand-mac` from the
     page's `PAGE_TITLE` — a button, `#mac-picker`: the machine picker, "Your Macs" below), **Home** `#/home`, **Needs you** (markup present, `hidden`, no
-    route yet — `#/needs-you` leads Home), **Chat** (`#nav-chat`, shown from `chat/status`, its unread badge), **Agents / Bots**
-    `#/bots` (its count, `#nav-bots-count`), **Workspaces** (`#nav-workspaces`, drawn by `components/ws-nav.js` from
+    route yet — `#/needs-you` leads Home), **Chat** (`#nav-chat`, shown from `chat/status`, its unread badge), **Agents**
+    `#/agents` (its count, `#nav-bots-count`), **Workspaces** (`#nav-workspaces`, drawn by `components/ws-nav.js` from
     `GET /api/v1/workspaces`: a state dot, the name opening its page `#/w/NAME`, a
     caret unfolding `GET /api/v1/workspaces/{w}`'s rooms `# label` (each `#/w/NAME[/room/LABEL]`) and agents; Asleep (N) and Finished & archived (N) fold;
     what is unfolded is browser storage `doz.nav.ws`, like `doz.nav.folded`; redrawn only when what it shows changed), then
@@ -260,7 +260,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
     doctor, settings, debug, macs; `#/recipes[/…]`, `#/settings/recipes[/…]`, `#/browse` → `#/mac/templates…`; the Store and Setup
     pages → `#/mac/<same>`; the Activity pages → `#/mac/logs/<same>`; `#/general` → `#/chat`; `#/needs-you` → `#/home`). The
     router replaces an old address with its canonical one (`location.replace`) before it parses; `state.view` names did not
-    change (the new ones: `home`, `thismac`, `loose`, `bots`, `bot` — `#/bots/~new` and `#/bots/NAME[/TAB]`, `BOT_TABS`, the sidebar's Agents / Bots marked for both). Every `'#/…'` literal in `WebSource` is canonical; only
+    change (the new ones: `home`, `thismac`, `loose`, `bots`, `bot` — `#/agents/~new` and `#/agents/NAME[/TAB]`, `BOT_TABS`, the sidebar's Agents marked for both). Every `'#/…'` literal in `WebSource` is canonical; only
     `LEGACY` keeps old ones. A bare `#/mac` is This Mac's overview now; a session on this Mac named like a reserved word lost
     its old deep link. `make dashboard-walk` (`Scripts/dashboard-walk.mjs`, standalone like css-perf, on `spawnChrome`): a
     scratch store, settings and Chrome profile under `/tmp/doz-dashboard-walk`, `--headless=new`, `--remote-debugging-port=0`,
@@ -268,7 +268,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
     live ones, the test guard and css-perf's seams, chat off, no VM: Home with no workspace (the definition, the loose
     count), then `demo` and a bot (its row "setting up" · "you"), the sidebar's parts in order, `demo` unfolding to its agent,
     every old address → its canonical address and view with a page and no error, every This Mac link, Loose agents and
-    Agents / Bots against `doz workspace ls --loose --json` and `doz bot ls --json`, and with the daemon stopped no
+    Agents against `doz workspace ls --loose --json` and `doz agent ls --json`, and with the daemon stopped no
     `daemon.pid` after opening Home. The sandbox page: `lifecycleBar` (the group + Shut down) + ⋯ + the status
     slot + the details toggle; the terminal strip's actions (`termUI.acts`, `paintStripActs`) on the rightmost
     pane; the inspector's tabs `INSP_TABS` (635: no Sessions tab — the sessions are Home's; 644: Files after Overview), the chosen tab per sandbox
@@ -547,7 +547,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   `WebWorkspacesTests.testEveryReadRouteIsExactlyOneReadOnlyHostOp` pins it): `GET /api/v1/workspaces` → `workspace-ls`
   (`doz workspace ls`), `GET /api/v1/workspaces/{w}` → `workspace-show` (`doz workspace show W`; the name by the store's rule
   — `WorkspaceName` — else 400 with a fixed message before any call; unknown → 404), `GET /api/v1/loose` → `workspace-ls`
-  with `loose` (`doz workspace ls --loose`), `GET /api/v1/bots` → `bot-ls` (`doz bot ls`). Answered in-process when no daemon
+  with `loose` (`doz workspace ls --loose`), `GET /api/v1/bots` → `bot-ls` (`doz agent ls`). Answered in-process when no daemon
   runs: looking never starts one.
 - **Four actions.** Filing (below, "Filing agents") and **`workspace-brief`** `{workspace, brief, ifBrief}` → exactly `workspace-edit` with only the name, the brief
   and `ifBrief` (the sha256 the page read; a brief changed since → `invalid-phase` "changed since you opened it", nothing
@@ -558,7 +558,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   action's word, never the brief). `WebActionTests` pins it: the `workspace-*`/`worker-*` HostOps that are actions are
   `workspace-edit` (through `workspace-brief`), the three filing HostOps, `workspace-start` (the wizard's, "The New
   workspace wizard" below), `worker-add` / `worker-end` ("Adding a worker" below) and the eight lifecycle verbs ("Lifecycle
-  actions" below); no rename for any browser. The `bot-*` actions are the five of "Agents / Bots
+  actions" below); no rename for any browser. The `bot-*` actions are the five of "Agents
   in the dashboard", below.
 - **Projections** (`WebModels`: `WebWorkspaceListing`, `WebWorkspaceRow`, `WebWorkspaceManager`, `WebLooseAgent`,
   `WebWorkspaceDetail` — the brief's size and its references' count, never its text or hash —, `WebWorkspaceAgent` with
@@ -581,7 +581,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   `{param: NAME, tab: 'home'|'room', room: LABEL|null}` (NAME by `WorkspaceName`, LABEL by the room rule). `LEGACY`:
   `#/w/NAME/` and `#/w/NAME/home` → `#/w/NAME`; `#/w/NAME/room/` → `#/w/NAME/room`. An unknown label opens the main room
   with the line "no room LABEL in NAME". `#/chat[/ROOM]` is unchanged. `workspaceHash(name)` is Home (the sidebar's name,
-  Home's row, the crumbs, "Open W", Agents / Bots); `roomHash(name, label)` is the Room tab — every link that means the
+  Home's row, the crumbs, "Open W", Agents); `roomHash(name, label)` is the Room tab — every link that means the
   room (Home's `# room` and Open room, the sidebar's `# label`s, "the room, with this agent", a bot's Open room, the room
   strip's own addresses); `workspaceHash(name, label)` with a label is `roomHash`'s.
 - **One chat client** (`views/chat.js`): `build()` makes the room surface ONCE — `#chat-surface` (the head, the notice,
@@ -679,7 +679,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   `agents` — the room is hidden, not torn down, and `main-chat` / `main-ws` apply to the room only): no read of its own —
   the workspace's detail (`workspace-show`, additive `startedBy`, `startedAt`, a sandbox place's `session`) and its log
   (ended workers: the `worker-ended` lines, folded below). One table for every kind of agent: the agent (name, role, its
-  program from Agents / Bots, its bot, its session), where (`this Mac` / `⇢ elsewhere` and the isolation chip; "acts as
+  program from Agents, its bot, its session), where (`this Mac` / `⇢ elsewhere` and the isolation chip; "acts as
   you" for an unfenced one), state and activity, task ("runs the workspace", or "adopted"), uses · control (a VM's CPUs and
   RAM from the sandbox list when it was read; the `control` line; "not run by Dozable · token only" elsewhere), started by ·
   when, Watch / Open and ⋯ (`agentMenuItems`: its screen; Open in Terminal — a sandbox's; a session's `doz attach @mac S` to
@@ -806,7 +806,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
 
 - **The address** `#/new-workspace[?bot=NAME|?template=ID]` (`core/routes.js`: a modal, in `MODAL_VIEWS`; `?bot=` by the chat
   rule, `?template=` a plain id) — a modal over the page beneath. Entry points: Home's **New workspace**, the sidebar's
-  Workspaces **+** (`#nav-ws-new`), an Agent / Bot's ⋯ **New workspace with this bot** (`?bot=`: Custom at Manager, the bot
+  Workspaces **+** (`#nav-ws-new`), an agent's ⋯ **New workspace with this bot** (`?bot=`: Custom at Manager, the bot
   chosen). **Every entry is fresh** (`openNewWorkspace` forgets the draft); the draft (`sessionStorage` `doz.wsnew`, the
   choices only) is kept only for a reload of the wizard's own address and the browser's Back and Forward. `?bot=` and
   `?template=` are read while the wizard is open (`openWizardModal` draws it again). Nothing leaves the wizard: no link to
@@ -972,19 +972,19 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   what it is, For, Not for (elsewhere: "Not isolated by Dozable."), today's commands as `cmdLine`s; the closing callout: keys
   never go inside. The card the address names is highlighted (`.is-current`) and scrolled to.
 - **Every isolation chip links here**: `components/iso-chip.js` (`isolationChip`) is THE chip — `agentChips` (an agent's
-  screen, the Agents tab), the side panel, Agents / Bots (`isolationChips`), Add a worker's headings; a word that names no
+  screen, the Agents tab), the side panel, Agents (`isolationChips`), Add a worker's headings; a word that names no
   choice ("on this Mac") stays a plain chip. `WebModulesTests.testTheIsolationGuide` refuses a `ws-iso` chip built by hand
   anywhere else.
 
-## Agents / Bots in the dashboard
+## Agents in the dashboard
 
 The rule (CLAUDE.md): **the dashboard never carries, shows or stores a bot token.** Every bot write is this Mac's own
 browser only and `heldOnly`.
 
 - **Reads** (`WebBots.swift`, `WebBotReads.request(for:)` — `WebWorkspaceReads.request(for:)` hands the bot routes there), each
-  EXACTLY ONE read-only HostOp the CLI sends, answered in-process with no daemon: `GET /api/v1/bots` → `bot-ls` (`doz bot ls`),
-  `GET /api/v1/bots?retired=1` → `bot-ls` with `retired` (`doz bot ls --retired`; any other query is not a route),
-  `GET /api/v1/bots/{name}` → `bot-show` with `withInstructions` (`doz bot show NAME --instructions`; the name by the chat rule
+  EXACTLY ONE read-only HostOp the CLI sends, answered in-process with no daemon: `GET /api/v1/bots` → `bot-ls` (`doz agent ls`),
+  `GET /api/v1/bots?retired=1` → `bot-ls` with `retired` (`doz agent ls --retired`; any other query is not a route),
+  `GET /api/v1/bots/{name}` → `bot-show` with `withInstructions` (`doz agent show NAME --instructions`; the name by the chat rule
   first, 400 never echoed; unknown 404). Projections (`WebModels`): `WebBotRow` gains `avatar`, `account` and `keeper`
   (who keeps its token: `dozable | elsewhere | none` — never a fingerprint in the list); `WebBotDetail` field by field — who
   (name, avatar, `createdAt`, origin, kind, `inChat`), what (agent, model, account, skills, the instructions' TEXT, size and
@@ -996,19 +996,19 @@ browser only and `heldOnly`.
   session on this Mac) and every note naming one (`ServeHTTPTests.testABotIsReadRemotelyWithoutThisMacsSessions`).
 - **Five actions**, each EXACTLY the CLI's HostOp (the pinned set in `WebActionTests` gains exactly these; never `bot-ls` or
   `bot-show`): `bot-new` `{name, agent, isolation, model?, account?, avatar?, deliver?, webhookEntry?, session?, skills?,
-  instructions?}` (`doz bot new`), `bot-set` `{name, + any of model, account, avatar, skills, instructions, isolation,
-  deliver, webhookEntry, session}` (`doz bot set`), `bot-retire` `{name, confirm}`, `bot-adopt` `{name, agent, model?,
-  isolation?, deliver?, confirm}` (`doz bot adopt --yes`), `bot-token` `{name, confirm}` (`doz bot token --new`). Strictly
+  instructions?}` (`doz agent new`), `bot-set` `{name, + any of model, account, avatar, skills, instructions, isolation,
+  deliver, webhookEntry, session}` (`doz agent set`), `bot-retire` `{name, confirm}`, `bot-adopt` `{name, agent, model?,
+  isolation?, deliver?, confirm}` (`doz agent adopt --yes`), `bot-token` `{name, confirm}` (`doz agent token --new`). Strictly
   decoded by the CLI's rules (`ChatNames`, `AgentRef.resolve`, the account name or `mac`, `ModelSelection.isModelID`,
   `BotFields`), anything else 400 with a fixed message; `isolation: elsewhere` is refused AT DECODE with the terminal's
   command; a new bot's isolation is required (the page never assumes unfenced); retire, adopt and token carry `confirm` =
   the name (`confirmationTarget`, the page's tick); `dedupeKey` is `op|bot:NAME` (a bot request leaves `name` empty). The
   instructions are text (line breaks and tabs) within the actions' 16 KiB body — the page refuses over 15 KiB and shows
-  `doz bot set NAME --instructions-file F`.
+  `doz agent set NAME --instructions-file F`.
 - **`heldOnly`** (`BotRequest.heldOnly`, additive; every bot action sets it in `WebAction.botRequest`, the CLI never does):
   the daemon refuses — under the `bots` gate, BEFORE the keychain or the chat server is touched — whatever would make a
   token to show once: new or adopt elsewhere, `bot-token` for a bot elsewhere, `set` to or from elsewhere
-  (`BotGuards.heldOnlyRefusal`: "a bot elsewhere gets its token in a terminal on this Mac: doz bot token far --new --to-file
+  (`BotGuards.heldOnlyRefusal`: "a bot elsewhere gets its token in a terminal on this Mac: doz agent token far --new --to-file
   F"). A bot elsewhere is made and re-keyed only in a terminal; the page shows the command, never a token (an asynchronous
   operation's result is kept and broadcast, a clipboard leaks to its history, and the other machine needs a file anyway).
   `BotTokenTests.testHeldOnlyRefusesEveryTokenToShowOnce`, `BotAdoptTests`.
@@ -1023,19 +1023,19 @@ browser only and `heldOnly`.
   from an older daemon (which ignores `heldOnly`) is dropped unread and the line says "a new token was made but is never
   shown here; make another in a terminal" (`WebOperationsTests.testABotChangesOneTimeTokenLeavesNoTrace`: the line, SSE,
   `ui.operations.json`).
-- **The page**: `views/bots.js` (`#/bots`, the roster), `views/bot.js` (`#/bots/NAME` — Across workspaces, its rooms and what
+- **The page**: `views/bots.js` (`#/agents`, the roster; `#/bots…`, its address before 0.60.11, redirects through `routes.js`'s `LEGACY`), `views/bot.js` (`#/agents/NAME` — Across workspaces, its rooms and what
   it said last, read from chat only while `chat/status` runs and this browser may: `GET /api/v1/chat/state` and
-  `…/rooms/R/messages?limit=20` for ≤ 12 rooms; `#/bots/NAME/identity|runs|reached|instructions|account` the edit tabs, each
-  ONE `bot-set` of what changed on it; `roles` read only; `#/bots/~new` the same form, fenced and poll by default; a running
+  `…/rooms/R/messages?limit=20` for ≤ 12 rooms; `#/agents/NAME/identity|runs|reached|instructions|account` the edit tabs, each
+  ONE `bot-set` of what changed on it; `roles` read only; `#/agents/~new` the same form, fenced and poll by default; a running
   bot's tab says its instructions, model and account apply from its next session and its room is told), `components/bot-form.js`
   (`state.botForm.dirty`: a live refresh leaves unsaved changes — and a refused save — as they are), `components/bot-invite.js`
   ("Add to a room…": `/invite @NAME` posted as you through the chat post route, `serve.chat`'s to allow — no action, no token
-  step). The roster's and the screen's ⋯: Open, Edit, Duplicate (`#/bots/~new` filled, its name empty), New workspace with
+  step). The roster's and the screen's ⋯: Open, Edit, Duplicate (`#/agents/~new` filled, its name empty), New workspace with
   this bot (the command), Include in a room…, Pause it everywhere (disabled: later), New token…, Retire….
 - **The walk** (`make dashboard-walk`, after the agents, chat on): `far` (elsewhere, `--to-file`), `tmp1` and the participant
   `olda` (`doz chat add --to-file`) made with the CLI, their tokens read from their files (never printed). 1 the roster equals
-  `doz bot ls --json`, keeper and isolation per row; 2 `#/bots/~new` makes `nova` (fenced by default, unfenced not
-  preselected, elsewhere disabled with its command; inbox says it polls with dozchat) and its screen's fingerprint is `doz bot
+  `doz agent ls --json`, keeper and isolation per row; 2 `#/agents/~new` makes `nova` (fenced by default, unfenced not
+  preselected, elsewhere disabled with its command; inbox says it polls with dozchat) and its screen's fingerprint is `doz agent
   show nova --json`'s; 3 an instructions edit changes the CLI's sha256 ("applies from its next session"); 4 a crafted
   `bot-new` elsewhere is 400, a crafted `bot-token` for `far` is refused by the daemon (`heldOnly`), its fingerprint unchanged;
   5 New token… with the tick changes nova's fingerprint, nothing shown; 6 adopting `olda` shows Q9's words, `chat who` marks
