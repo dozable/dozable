@@ -230,6 +230,29 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   a workspace that keeps agents; a "network answers again" card when it clears. Nothing restarts for it. `make
   test-cli-host` N1–N4 (`DOZ_TEST_HEALTH_DNS`/`_API` as `file:` switches).
 
+### Folder trust: pre-trust and the answer verb (792)
+
+The owner's rule: whoever may start an agent the way it runs may trust its folder (rule 2's ceiling). Fenced agents
+and sandboxes are never asked (their first-run file, the image). For a **No-fence** Claude Code agent,
+`HostCore.macPreTrust` (`HostCore+PreTrust.swift`) runs right before `mac.open` — a new open and a restart's reopen —
+when `agent.pre_trust` is on (default; `DOZ_AGENT_PRE_TRUST`), the program is Claude, a folder is named (never the home
+by default) and the caller `actsAsYou` (you, an agent that runs as you, a trusted agent; else a line, nothing written).
+`ClaudeFolderTrust.preTrust` writes ONLY `projects[<real folder>].hasTrustDialogAccepted = true` into the person's
+`~/.claude.json`: read through `O_NOFOLLOW` (a regular file of yours, ≤ 64 MB, a JSON object — else skipped and
+untouched; a missing file is never created), the whole document re-serialised with every other key kept, written to a
+new `O_EXCL|O_NOFOLLOW` file beside it with the same mode, fsynced, and renamed over it only while the file's
+dev/inode/size/mtime are still the ones read (Claude writes it too — else read again, three tries). A guarded run reaches
+only `DOZ_TEST_CLAUDE_JSON`. Written → Done for you ("pre-trusted ~/w/x for Claude, for gm") and the session's notice;
+doctor's "folder pre-trust" row says the setting. `ClaudeFolderTrustTests`, `make test-cli-host` CW9–CW10.
+
+**The answer verb** — the ONE exception to "never answers Claude's questions": `session-answer` (`@mac` only;
+`doz sessions answer @mac S trust|bypass|continue`, `doz worker answer W NAME …`, the relay's `health-act` `answer`)
+reads the live screen (`ClaudeScreenSignals`), and `ClaudeAnswer.keys` gives keys only for the question SHOWING (trust:
+Enter on "Yes, proceed"; bypass: down then Enter on "Yes, I accept"; continue: Enter) — any other is refused, nothing
+typed. Typed under the feeds' per-session gate, then looked at for up to 3 s (`cleared`). Classified `agent.health` on
+the place (a trusted agent holds everything; a manager over its helpers); recorded in Done for you. Never automatic.
+`ClaudeFolderTrustTests.testOnlyTheShowingQuestionIsAnswered`, `ActionClassTests`, `make test-cli-host` CW10–CW11.
+
 ### Watching Claude Code (790c)
 
 `HostCore+ClaudeWatch` reads each running Claude Code agent's live screen (this store's records only) every 5 s;

@@ -591,7 +591,13 @@ struct UIRunner {
         for sig in [SIGINT, SIGTERM, SIGHUP] {
             signal(sig, SIG_IGN)
             let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-            src.setEventHandler { stop() }
+            // 792 (W-F5): which stop it was goes into ui.log — a dashboard that stops while a page is open is then explained.
+            src.setEventHandler {
+                if !stopping.started {
+                    Out.stderr("doz ui: \(sig == SIGINT ? "SIGINT" : sig == SIGTERM ? "SIGTERM" : "SIGHUP") — stopping (\(server.inUse.reasons.isEmpty ? "nothing in use" : server.inUse.reasons.joined(separator: ", ")))\n")
+                }
+                stop()
+            }
             src.resume()
             sources.append(src)
         }

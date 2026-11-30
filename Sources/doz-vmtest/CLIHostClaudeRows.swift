@@ -19,6 +19,10 @@ import DozableHost
 //       nothing typed; answered (its screen moves on): it clears
 //  CW8. 791m: Claude's first-run "Security notes … Press enter to continue" (kept): waiting for you with why, in this
 //       Mac's Needs you, nothing typed; answered: it clears
+//  CW9. 792 pre-trust: each No-fence claude's folder marked trusted in a SCRATCH .claude.json (DOZ_TEST_CLAUDE_JSON), its
+//       other keys kept; in Done for you
+//  CW10. agent.pre_trust false: not written; the trust question waits; `sessions answer @mac S trust` types its answer
+//  CW11. an answer the screen does not ask for (bypass on the trust question): refused, nothing typed
 let fakeClaudeScreen = #"""
 #!/bin/sh
 exec 3<&0
@@ -67,7 +71,11 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     _ = t.waitFor(20) { !t.hostRunning }
     t.env["DOZ_TEST_CLAUDE_WATCH_GRACE"] = "1"
     t.env["DOZ_TEST_CLAUDE_WATCH_INTERVAL"] = "0.5"
-    defer { t.env["DOZ_TEST_CLAUDE_WATCH_GRACE"] = nil; t.env["DOZ_TEST_CLAUDE_WATCH_INTERVAL"] = nil }
+    // 792: pre-trust writes only into this scratch file (a test never reaches ~/.claude.json).
+    let claudeJSON = root.appendingPathComponent("scratch-claude.json").resolvingSymlinksInPath()
+    try? #"{"numStartups": 3, "theme": "dark", "projects": {"/elsewhere": {"allowedTools": ["Bash"]}}}"#.write(to: claudeJSON, atomically: true, encoding: .utf8)
+    t.env["DOZ_TEST_CLAUDE_JSON"] = claudeJSON.path
+    defer { t.env["DOZ_TEST_CLAUDE_WATCH_GRACE"] = nil; t.env["DOZ_TEST_CLAUDE_WATCH_INTERVAL"] = nil; t.env["DOZ_TEST_CLAUDE_JSON"] = nil }
 
     // CW1
     var r = run("cwa", fixture: "idle-bypass")
@@ -153,7 +161,42 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     show("cwf", "idle-bypass")
     check(t.waitFor(10) { row("cwf")?.keep?.waiting == nil }, "CW8 answered in the agent: it clears")
 
-    for s in ["cwa", "cwb", "cwc", "cwd", "cwe"] {
+    // CW9
+    func claudeConfig() -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(contentsOf: claudeJSON))) as? [String: Any] ?? [:]
+    }
+    func trusted(_ s: String) -> Bool {
+        let real = realpath(folder(s).path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? folder(s).path
+        return (((claudeConfig()["projects"] as? [String: Any])?[real] as? [String: Any])?["hasTrustDialogAccepted"] as? Bool) == true
+    }
+    let c9 = claudeConfig()
+    check(trusted("cwa") && trusted("cwe") && c9["numStartups"] as? Int == 3 && c9["theme"] as? String == "dark"
+          && ((c9["projects"] as? [String: Any])?["/elsewhere"] as? [String: Any])?["allowedTools"] as? [String] == ["Bash"],
+          "CW9 pre-trust: each No-fence claude's folder trusted in the scratch .claude.json, every other key kept (\(c9.keys.sorted()))")
+    let dfy = t.json(["daemon", "done-for-you"], DoneForYouList.self)?.entries ?? []
+    check(dfy.contains { $0.act.hasPrefix("pre-trusted ") && $0.act.contains(" for Claude, for ") }, "CW9 …recorded in Done for you (\(dfy.map(\.act).prefix(3)))")
+
+    // CW10
+    t.run(["config", "set", "agent.pre_trust", "false"])
+    r = run("cwg", fixture: "trust")
+    check(r.code == 0 && !trusted("cwg"), "CW10 agent.pre_trust false: its folder is not written (\(r.code))")
+    check(t.waitFor(8) { row("cwg")?.claudeMarks?.contains { $0.contains("trust its folder") } == true }, "CW10 …the trust question waits (a mark)")
+    func typedRaw(_ s: String) -> String { (try? String(contentsOf: folder(s).appendingPathComponent("typed.log"), encoding: .utf8)) ?? "" }
+    let before = typedRaw("cwg")
+    r = t.run(["sessions", "answer", "@mac", "cwg", "trust", "--json"], timeout: 30)
+    check(r.code == 0 && t.waitFor(5) { typedRaw("cwg").count > before.count },
+          "CW10 …sessions answer @mac cwg trust types its answer (\(r.code) \(r.err.prefix(160)))")
+    check((t.json(["daemon", "done-for-you"], DoneForYouList.self)?.entries ?? []).contains { $0.act.hasPrefix("answered trust to Claude in cwg") },
+          "CW10 …recorded in Done for you")
+    // CW11
+    let typedBefore = typedRaw("cwg")
+    r = t.run(["sessions", "answer", "@mac", "cwg", "bypass"], timeout: 30)
+    Thread.sleep(forTimeInterval: 1)
+    check(r.code != 0 && r.err.contains("it shows: Claude asks whether to trust the folder") && typedRaw("cwg") == typedBefore,
+          "CW11 an answer the screen does not ask for: refused, nothing typed (\(r.code) \(r.err.prefix(160)))")
+    t.run(["config", "unset", "agent.pre_trust"])
+
+    for s in ["cwa", "cwb", "cwc", "cwd", "cwe", "cwf", "cwg"] {
         t.run(["sessions", "unkeep", "@mac", s], timeout: 30)
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }
