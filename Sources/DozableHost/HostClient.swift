@@ -194,9 +194,14 @@ public final class HostClient {
     /// own `ping` (which daemon answers, its version) is not narrowed: it asks nothing of Dozable an agent would.
     nonisolated(unsafe) public static var narrowTo: String?
 
+    /// 791m: who this process acts as, as its environment says (a Claude Code tool shell's marker) — recorded by the daemon
+    /// in "kept by …", never trusted to widen anything. nil: no marker (a person at a terminal, or a script).
+    nonisolated(unsafe) public static var actor: RequestActor? = RequestActor.fromEnvironment(ProcessInfo.processInfo.environment)
+
     public func send(_ r: HostRequest) throws {
         var r = r
         if r.actAs == nil, r.op != .ping, let a = Self.narrowTo { r.actAs = a }
+        if r.actor == nil, r.op != .ping { r.actor = Self.actor }
         var d = try HostWire.encoder.encode(r)
         d.append(10)
         guard UnixSocket.writeAll(fd, d) else { throw HostError(.unavailable, "the daemon closed the connection") }

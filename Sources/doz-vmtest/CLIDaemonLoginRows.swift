@@ -10,14 +10,16 @@ import DozableHost
 //
 //   13a. daemon status --json: login dead, loginSession 100; the text says "login: dead"; doctor's live login row warns
 //        with what to do
-//   13b. a standing consent is refused off a terminal; given on a pseudo-terminal with the name typed (consents.json)
+//   13b. 791m: keeping is consenting — no consent is needed; the old consent command keeps it, off a terminal, writing no
+//        consents.json
 //   13c. doz daemon stop's hold written in the old login (asid 100) does not stop the replacement
 //   13d. the job: replace-survivor logged; the old daemon gone; a new daemon with a new pid, parent 1, login live, 200
-//   13e. the kept agent with consent resumed with the SAME conversation (fake claude --resume ID), lastRestartBy login
-//   13f. the kept No-fence bypass agent without consent is not started: "start at login needs your consent"
+//   13e. the kept agent resumed with the SAME conversation (fake claude --resume ID), lastRestartBy login
+//   13f. 791m: the other kept No-fence bypass agent is started at login too (no consent step)
 //   13g. the agent that was not kept is left in the old login (still its pid), listed (sessions, status); restarting it
 //        brings it into the new login
-//   13i. the consent listed (sessions consent ls) and revoked from the CLI
+//   13i. the old consent ls lists nothing new; consent revoke is the unkeep's alias
+//   13j. K-LOGIN: five simulated reboots in a row start the kept agent at once each time — no backoff, never the cap
 //   13h. a second store's daemon in the same dead login is never touched by this store's job (never a survivor of ours)
 func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store: DozableStore,
                               killDaemon: () -> Void, pidFile: () -> Int32?,
@@ -73,26 +75,13 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "kn", "--folder", work.path, "--", "/bin/sleep", "600"], timeout: 60)
     if r.code == 0 { started("kn") }
     check(h.waitFor(10) { ["ka", "kb", "kn"].allSatisfy { row($0)?.pid != nil } }, "13 three agents run in the old login (ka, kb kept; kn not)")
-    check(row("ka")?.consentNeeded == true && row("ka")?.consent == nil, "13 a kept No-fence bypass agent needs a consent, and has none")
+    check(row("ka")?.consentNeeded == nil && row("ka")?.keep?.keptBy != nil, "13 a kept No-fence bypass agent needs no consent; it says who kept it (\(row("ka")?.keep?.keptBy ?? "nil"))")
     let kaPid = row("ka")?.pid, knPid = row("kn")?.pid
 
     // 13b
     r = h.run(["sessions", "consent", "@mac", "ka", "--start-at-login"], timeout: 30)
-    check(r.code != 0 && r.err.contains("only at a terminal on this Mac") && !fm.fileExists(atPath: StartConsent.url(store).path),
-          "13b a consent off a terminal is refused, nothing written (\(r.code) \(r.err.prefix(140)))")
-    if let pty = try? PTYClient(h, ["sessions", "consent", "@mac", "ka", "--start-at-login"]) {
-        let asked = pty.wait(20) { $0.text.contains("Type ka to agree") }
-        if asked { pty.type("ka\r") }
-        let code = pty.exited(within: 20)
-        let text = pty.text
-        pty.close()
-        let c = StartConsent.read(store).consents.first { $0.subject == "@mac/ka" }
-        check(asked && code == 0 && c?.by == "terminal" && c?.command.permissionMode == "bypassPermissions" && c?.fence == "no-fence",
-              "13b on a terminal, the name typed: the consent is given (\(code.map(String.init) ?? "running"), \(text.suffix(160)))")
-    } else {
-        check(false, "13b a pseudo-terminal for the consent")
-    }
-    check(row("ka")?.consent != nil && row("kb")?.consent == nil, "13b sessions @mac --json lists ka's consent, none for kb")
+    check(r.code == 0 && r.out.contains("keeping is consenting") && !fm.fileExists(atPath: StartConsent.url(store).path),
+          "13b the old consent command keeps it, off a terminal, nothing written (\(r.code) \(r.out.prefix(140)) \(r.err.prefix(140)))")
 
     // 13h: a second store's daemon in the same dead login.
     let root2 = URL(fileURLWithPath: base.path + "-2")
@@ -140,16 +129,14 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
           "13e …its record is of the new login (\(recA?.loginSession.map(String.init) ?? "nil")) and the same conversation id")
 
     // 13f
-    let kbWaits = h.waitFor(15) { row("kb")?.keep?.waiting == "consent" }
-    check(kbWaits && row("kb")?.ended == true, "13f without a consent it is not started at login (waiting \(row("kb")?.keep?.waiting ?? "nil"))")
-    check(h.run(["sessions", "@mac"]).out.contains("start at login needs your consent"), "13f …and sessions @mac says why")
+    let kbBack = h.waitFor(20) { row("kb")?.ended == false && row("kb")?.oldLogin != true }
+    check(kbBack && row("kb")?.keep?.waiting == nil, "13f the other kept No-fence bypass agent is started at login too (waiting \(row("kb")?.keep?.waiting ?? "nil"))")
 
-    // 13i: listed, and revoked from the CLI.
+    // 13i: the old consent commands.
     let ls = h.json(["sessions", "consent", "ls"], [StartConsent.Record].self) ?? []
-    check(ls.map(\.subject) == ["@mac/ka"], "13i sessions consent ls lists ka's consent (\(ls.map(\.subject)))")
+    check(ls.isEmpty, "13i sessions consent ls: nothing written now (\(ls.map(\.subject)))")
     r = h.run(["sessions", "consent", "revoke", "@mac", "ka"], timeout: 30)
-    check(r.code == 0 && r.out.contains("revoked") && StartConsent.read(store).consents.isEmpty && h.waitFor(5) { row("ka")?.consent == nil },
-          "13i sessions consent revoke @mac ka: gone from consents.json and the row (\(r.out.prefix(120)))")
+    check(r.code == 0 && h.waitFor(5) { row("ka")?.keep == nil }, "13i sessions consent revoke @mac ka unkeeps it (\(r.out.prefix(120)))")
 
     // 13g
     let kn = row("kn")
@@ -162,6 +149,26 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     // 13h
     let o = other.json(["daemon", "status"], HostStatus.self)
     check(otherPid != nil && o?.pid == otherPid && o?.login == "dead", "13h another store's daemon in the dead login was not touched (pid \(otherPid ?? -1) → \(o?.pid ?? -1))")
+
+    // 13j (K-LOGIN): five simulated reboots in a row — each a new login, kb's program gone, a new daemon — start the kept
+    // agent at once every time, as a login start: nothing counted toward its restarts, no backoff, never the cap.
+    var fast = 0
+    for i in 0..<5 {
+        h.run(["daemon", "stop"], timeout: 60)
+        _ = h.waitFor(20) { !h.hostRunning }
+        if let p = row("kb")?.pid { kill(pid_t(p), SIGKILL) }
+        let boot = CLIHarness(binary: binary, store: store.root)
+        boot.env = h.env
+        boot.env["DOZ_TEST_LOGIN_SESSION"] = String(300 + i)
+        let t0 = Date()
+        boot.run(["daemon", "start"], timeout: 60)
+        let back = h.waitFor(20) { row("kb")?.ended == false && row("kb")?.keep?.lastRestartBy == "login" }
+        let k = row("kb")?.keep
+        if back, Date().timeIntervalSince(t0) < 20, k?.nextAt == nil, k?.state == "kept", k?.stoppedWhy == nil { fast += 1 }
+    }
+    let kbKeep = row("kb")?.keep
+    check(fast == 5 && kbKeep?.state == "kept" && kbKeep?.stoppedWhy == nil,
+          "13j five reboots in a row: started at once each time, never backed off or stopped (\(fast) of 5; \(kbKeep?.state ?? "nil") \(kbKeep?.stoppedWhy ?? ""))")
 
     for s in ["ka", "kb", "kn"] {
         h.run(["sessions", "unkeep", "@mac", s], timeout: 30)

@@ -584,6 +584,10 @@ final class WebOperations: @unchecked Sendable {
         case .macSessionConsent(let session, _):
             let r = try? v.decode(ConsentAnswer.self)
             return (r?.given == true ? "\(session) starts at login with your consent" + (r?.notice.map { " (\($0))" } ?? "") : (r?.notice ?? "not given"))
+        case .serviceStart(let n), .serviceStop(let n), .servicePause(let n, _):
+            return (try? v.decode(ServiceDone.self)).map { $0.service.map { "\(n): \($0.state)" } ?? "\(n)" } ?? n
+        case .schedulePause(let n), .scheduleResume(let n), .scheduleRunNow(let n):
+            return (try? v.decode(ScheduleDone.self)).map { d in "\(n): " + (d.notice ?? d.schedule?.state ?? "done") } ?? n
         case .needsYouDismiss:
             return (try? v.decode(NeedsYouDismissed.self)).map { "dismissed: \($0.title)" } ?? "dismissed"
         case .macSessionConsentRevoke(let session):

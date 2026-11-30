@@ -452,7 +452,6 @@ struct Doctor: AsyncParsableCommand {
             case .live:
                 var d = "the daemon (pid \(st.pid)) is in your live login" + (st.loginSession.map { " (login \($0))" } ?? "")
                 var status: DoctorCheck.Status = .ok
-                if let h = st.health, h.verdict == "network-trouble" { status = .warn; d += " — " + h.words }
                 if let old = st.oldLoginSessions, !old.isEmpty {
                     status = .warn
                     d += " — left in the old login (not kept): \(old.joined(separator: ", ")): restart them (" + old.map { "doz sessions restart @mac \($0)" }.joined(separator: ", ") + ")"
@@ -468,6 +467,17 @@ struct Doctor: AsyncParsableCommand {
             out.append(DoctorCheck(check: "live login", status: mine == .live ? .ok : .warn,
                                    detail: mine == .live ? "no daemon runs; this command runs in your live login"
                                        : "no daemon runs; this command runs \(mine == .dead ? "in a login that has ended — open a new Terminal after logging in again" : "outside your desktop login (ssh?)")"))
+        }
+        // 791m: the network, as the daemon's probes saw it last (DNS and the model's API; nothing restarts for it).
+        if let st, let h = st.health {
+            let f2 = DateFormatter(); f2.dateFormat = "HH:mm"
+            if let t = h.troubleLine {
+                out.append(DoctorCheck(check: "network", status: .warn, detail: t + " (DNS \(h.dns), the model's API \(h.api)); agents may not reach their model"))
+            } else {
+                out.append(DoctorCheck(check: "network", status: .ok, detail: "DNS \(h.dns), the model's API \(h.api) (looked at \(f2.string(from: h.at)))"))
+            }
+        } else if st != nil {
+            out.append(DoctorCheck(check: "network", status: .ok, detail: "the daemon has not looked yet (every 5 minutes)"))
         }
         if let stranded, !stranded.isEmpty {
             let list = stranded.prefix(8).map { "pid \($0.pid), \($0.what), since \(f.string(from: $0.startedAt)) — \($0.todo)" }.joined(separator: "; ")

@@ -80,8 +80,10 @@ final class LoginItemStateTests: XCTestCase {
         let i = items.firstIndex { $0.action == .loginOn }!
         XCTAssertEqual(items[i - 2].action, .restart)
         XCTAssertEqual(items[i - 1].kind, .separator)
-        XCTAssertEqual(items[i + 1].kind, .separator)
-        XCTAssertEqual(items[i + 2].action, .dashboard)
+        // 791.B4: Open Menu at Login sits under it (a copy in Applications), then the dashboard's section.
+        let j = items[i + 1].action == .appLoginOn || items[i + 1].action == .appLoginOff ? i + 1 : i
+        XCTAssertEqual(items[j + 1].kind, .separator)
+        XCTAssertEqual(items[j + 2].action, .dashboard)
     }
 
     func testNoDozNoRow() {
@@ -123,6 +125,8 @@ final class LoginItemStateTests: XCTestCase {
         }
         func unregister() -> (lines: [String], error: String?) { calls.append("unregister"); current = .none; return (["unregistered"], nil) }
         func openSystemSettings() -> [String] { calls.append("settings"); return ["opened"] }
+        func registerApp() -> (lines: [String], error: String?) { calls.append("registerApp"); current.mainApp = .enabled; return (["registered app"], nil) }
+        func unregisterApp() -> (lines: [String], error: String?) { calls.append("unregisterApp"); current.mainApp = .notRegistered; return (["unregistered app"], nil) }
     }
 
     /// A launchctl stand-in: `print` succeeds (exit 0) once `marker` exists.

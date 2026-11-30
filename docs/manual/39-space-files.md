@@ -129,7 +129,56 @@ agents:
   file extends only `space-defaults/3` files.
 
 A brief written in the file is kept with the workspace and posted at the first up; `doz workspace show W --brief` reads
-it. `doz workspace doc W` (37) prints any workspace as a space/3.1 file.
+it. `doz workspace doc W` (37) prints any workspace as a space/3.2 file (below).
+
+### space/3.2: who owns what, places, kept agents, schedules
+
+**`doz: space/3.2`** reads every 3.1 key the same and adds these, first-class:
+
+```yaml
+doz: space/3.2
+space: team
+owner: ada
+lives: workspace              # who owns what it makes: workspace (kept from up to down; --purge forgets it) or run
+brief:
+  text: Keep the release green.
+  criteria:                   # each run's default "how we know it is done"
+    - { id: ci-green, text: CI is green on main, check: "gh run list --branch main --limit 1" }
+places:                       # as x-dozable.places was (below)
+  lab: { isolation: vm }
+  scratch: { isolation: vm, lives: run }
+agent_defaults:
+  instructions: [Use the headless shell only., Helpers never push.]
+agents:
+  keeper: { kind: claude-code, prompt: Watch the release., restart: always, keep: { at_login: true }, folders: [app], home: true }
+  reviewer: { kind: claude-code, prompt: Review the diff., where: scratch, lives: run }
+schedules:
+  morning: { to: keeper, every: 1d, prompt: Post the morning summary., quiet: "20:00-06:00" }
+```
+
+- **`lives`** says who owns a thing: `workspace` (it stays from `up` to `down`; `--purge` retires it) or `run` (the run's
+  `finish` removes it, archived first). At the top it is the default; a folder, agent, room or place can say otherwise.
+  **A file that says none:** space/3.2 lives with the workspace; space/3 and 3.1 files keep their meaning, the run's. Never
+  on anything `external:` (65: nobody here owns it). `lifetime:` is not a 3.2 key (65, with the fix).
+- **The dependency rule:** nothing that lives with the workspace may need something that lives with the run — an agent
+  `where:` a place that lives with the run, a room whose members include an agent that lives with the run → 65 with the
+  fix. The reverse is fine (a run's reviewer in the workspace's place).
+- **`restart: always`** restarts an agent on any exit, `/exit` included; **`restart: on-failure`** only when it fails
+  (never after exit 0). **`keep:`** (`{ at_login: true }`) is first-class. A kept agent with No fence that bypasses
+  its permissions is kept by whoever ups the file, when they may keep it (keeping is consenting: [Keep an agent running](45-keep-an-agent-running.md)).
+- **`directs: [NAME…]`** on an agent names the helpers it directs (agents of the file; not itself; never in a circle).
+  Recorded; directing comes in a later version.
+- **`brief.criteria`**: `[{ id, text, check? }]`. A `check:` is a command, so the plan lists it as a risk (runs-commands).
+- Recorded and named in the plan, applied in a later version: `schedules:` (`{NAME: {to: AGENT, every: 15m|2h|1d` or
+  `at: ":04,:19,:34,:49"` (minutes past each hour) or `"09:00,17:30"` (times of day) — one of the two —, `prompt |
+  prompt_file, quiet?: "HH:MM-HH:MM", zone?: Australia/Sydney}}`; times and quiet hours are in `zone`, else this Mac's,
+  and the plan names it), an agent's `folders: [NAME…]` and `home: true`,
+  `agent_defaults.instructions`, the criteria.
+- **Moving a file to 3.2** (`doz workspace doc W --write` does it): `x-dozable.lifetime: standing` → `lives: workspace`,
+  `runs` (or none) → `lives: run`; a resource's `x-dozable.lifetime: run` → `lives: run`; each `persist:` entry that names
+  something the space owns → `lives: workspace` on it (a path entry stays); `x-dozable.places`, `.keep`, `.schedules` →
+  first-class; a layout entry's `sandboxes:` → `places:`. In a 3.2 file the held forms and `persist:` are still read this
+  release, each with a note.
 
 ### Dozable's other keys: `x-dozable`
 

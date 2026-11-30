@@ -22,7 +22,7 @@ public enum MacPlace {
     /// The host operations `@mac` takes; anything else is refused (`refusal`).
     public static let operations: Set<HostOp> = [.openSession, .sessions, .sessionScreen, .sessionLive, .sessionSend, .sessionEnd,
                                                  .sessionRestart, .sessionWait, .attach, .sessionGrids, .sessionResume, .sessionQuarantine,
-                                                 .sessionBridges, .sessionTranscripts, .sessionForget, .sessionKeep,
+                                                 .sessionBridges, .sessionTranscripts, .sessionForget, .sessionKeep, .sessionFindConversation,
                                                  // A FENCED session's network (`--session S`): its permissions, policy, log.
                                                  .netPermissions, .netPolicy, .netLog]
 
@@ -271,17 +271,108 @@ public enum MacPlace {
         return claudeHeldSessionID(json: d)
     }
 
+    /// 791m (M2): the display name Claude shows for the process (`name` in `<sessions>/<pid>.json` — what `/rename` sets;
+    /// nil: none, or not readable). Never the `<pid>.<hash>.key` beside it: that is a secret, and never opened.
+    public static func claudeHeldName(sessions: String, pid: Int) -> (name: String, source: String?)? {
+        let dir = MacFencePaths.resolve(sessions) ?? sessions
+        guard pid > 0, let d = try? MacFenceHostFS.readRegular(dir + "/\(pid).json", maximum: 64 << 10) else { return nil }
+        return claudeHeldName(json: d)
+    }
+
+    static func claudeHeldName(json d: Data) -> (name: String, source: String?)? {
+        guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let n = o["name"] as? String else { return nil }
+        let t = n.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 200, !t.unicodeScalars.contains(where: { $0.value < 0x20 }) else { return nil }
+        return (t, o["nameSource"] as? String)
+    }
+
+    /// 791m (M6): the conversation `argv` asks Claude Code to open (`--resume ID`, `--session-id ID`, `=` forms), else nil.
+    public static func askedConversation(_ argv: [String]) -> String? {
+        guard isClaude(argv), let p = programIndex(argv) else { return nil }
+        var i = p + 1
+        while i < argv.count {
+            let w = argv[i]
+            if w == "--" { return nil }
+            if ["--resume", "-r", "--session-id"].contains(w), i + 1 < argv.count, let id = claudeSessionID(argv[i + 1]) { return id }
+            for pre in ["--resume=", "--session-id="] where w.hasPrefix(pre) { if let id = claudeSessionID(String(w.dropFirst(pre.count))) { return id } }
+            i += 1
+        }
+        return nil
+    }
+
+    /// The display name `argv` gives Claude Code (`--name X`, `-n X`, `--name=X`), else nil.
+    public static func displayName(_ argv: [String]) -> String? {
+        guard isClaude(argv), let p = programIndex(argv) else { return nil }
+        var i = p + 1
+        while i < argv.count {
+            let w = argv[i]
+            if w == "--" { return nil }
+            if w == "--name" || w == "-n" { return i + 1 < argv.count ? argv[i + 1] : nil }
+            if w.hasPrefix("--name=") { return String(w.dropFirst(7)) }
+            i += claudeValueFlags.contains(w) ? 2 : 1
+        }
+        return nil
+    }
+
+    /// 791m (M2): whether a name Claude shows should be carried into the next start: it differs from the command's, and the
+    /// command named one or the name was given (a `/rename`) rather than made up by Claude itself (`nameSource` saying auto).
+    public static func carriesName(_ argv: [String], held: (name: String, source: String?)) -> Bool {
+        let mine = displayName(argv)
+        guard mine != held.name else { return false }
+        if mine != nil { return true }
+        return !(held.source ?? "auto").lowercased().contains("auto")
+    }
+
+    /// 791m (M2): `argv` with Claude Code's display name (`--name X` / `-n X` / `--name=X`) set to `name` — replaced where
+    /// it is, else added (pure; only for `claude`).
+    public static func withDisplayName(_ argv: [String], _ name: String) -> [String] {
+        guard isClaude(argv) else { return argv }
+        return onProgram(argv) { a in
+            var out: [String] = []
+            var i = 0
+            var done = false
+            while i < a.count {
+                let w = a[i]
+                if w == "--" { break }
+                if !done, (w == "--name" || w == "-n"), i + 1 < a.count { out += [w, name]; i += 2; done = true; continue }
+                if !done, w.hasPrefix("--name=") { out.append("--name=" + name); i += 1; done = true; continue }
+                out.append(w)
+                if claudeValueFlags.contains(w), i + 1 < a.count { out.append(a[i + 1]); i += 2; continue }
+                i += 1
+            }
+            let rest = Array(a[i...])
+            if !done { out += ["--name", name] }
+            return out + rest
+        }
+    }
+
     static func claudeHeldSessionID(json d: Data) -> String? {
         guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
         return claudeSessionID(o["sessionId"] as? String)
     }
 
+    /// `path` and its resolved form (791m: also for a folder that is gone — its nearest existing parent resolved, the rest
+    /// appended: a moved `/tmp/x`'s conversations are under `/private/tmp/x`'s name).
+    public static func folderForms(_ path: String) -> [String] {
+        var out = [path]
+        var head = path, tail: [String] = []
+        while head.count > 1 {
+            if let r = realpath(head, nil) {
+                let full = ([String(cString: r)] + tail.reversed()).joined(separator: "/")
+                free(r)
+                if !out.contains(full) { out.append(full) }
+                break
+            }
+            tail.append((head as NSString).lastPathComponent)
+            head = (head as NSString).deletingLastPathComponent
+        }
+        return out
+    }
+
     /// Conversation `id` has a transcript in `workdir`'s projects folder (as given, or resolved).
     public static func claudeTranscriptExists(id: String, workdir: String, projects: String) -> Bool {
         guard claudeSessionID(id) != nil else { return false }
-        var dirs = [workdir]
-        if let r = realpath(workdir, nil) { dirs.append(String(cString: r)); free(r) }
-        for d in Set(dirs) {
+        for d in Set(folderForms(workdir)) {
             var st = stat()
             if lstat(projects + "/" + claudeProjectFolderName(d) + "/" + id.lowercased() + ".jsonl", &st) == 0, (st.st_mode & S_IFMT) == S_IFREG { return true }
         }

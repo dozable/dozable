@@ -23,6 +23,9 @@
 //      never asked. Then the real doz: a fresh store → "No workspaces yet"; Open through the browser seam (in 7).
 //   7. Open Dashboard through the browser seam: exactly one `open http://127.0.0.1:N` line, no link or token anywhere —
 //      not in the seam's file, the app's output or its log (os_log, when `log show` can read it); `doz ui stop`.
+//  7c. The dashboard watches the app it was started for (W-F2, `--for-app` a stand-in pid): killed → it stops once no
+//      page is open; a page keeps it until closed; Open in Browser's dashboard too; a relaunch adopts; one started by
+//      hand is never stopped (CLIAppWatchChecks.swift).
 //   8. doz in a scratch prefix replaced BY RENAME (a new file and VERSION) → the next dump shows the new version, and a
 //      newer copy of the app beside it → "Update Menu Bar App (X → Y)".
 //  10. Start at Login, guarded (the recording service — never SMAppService; a FAKE launchctl standing in for launchd,
@@ -327,8 +330,49 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(r.code == 0 && wsOpened.count == 1 && wsOpened[0].range(of: #"^open http://127\.0\.0\.1:[0-9]+  page w/alpha$"#, options: .regularExpression) != nil
           && !wsOpened.joined().contains("cap=") && !r.out.contains("http"),
           "app 7: Open on a workspace → `doz ui open NAME` → one `open http://127.0.0.1:N  page w/alpha`, no link (\(wsOpened))")
+    // 7b (791, DASH-WINDOW): the app's window signs in with `doz ui link --to-app` — the link into a PIPE only (the
+    // app's), never a file, a terminal or --json; `ui status --json` names the origin and the open pages.
+    r = h.run(["ui", "status", "--json"], timeout: 30)
+    let uiStatus = (try? JSONSerialization.jsonObject(with: r.outData)) as? [String: Any] ?? [:]
+    check(r.code == 0 && uiStatus["running"] as? Bool == true && (uiStatus["origin"] as? String)?.hasPrefix("http://127.0.0.1:") == true
+          && uiStatus["pages"] is Int, "app 7b: ui status --json → running, its origin and its pages (\(r.out.prefix(120)))")
+    r = h.run(["ui", "link", "--to-app"], timeout: 30)
+    let toApp = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+    check(r.code == 0 && toApp.range(of: #"^http://127\.0\.0\.1:[0-9]+/#cap=[A-Za-z0-9_-]{16,256}$"#, options: .regularExpression) != nil
+          && !r.out.contains("open this link"), "app 7b: ui link --to-app into a pipe → the one-use link alone, one line")
+    let linkFile = base.appendingPathComponent("link-out.txt")
+    fm.createFile(atPath: linkFile.path, contents: nil)
+    let intoFile: Int32 = {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = ["ui", "link", "--to-app"]
+        p.environment = h.env
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle(forWritingAtPath: linkFile.path)
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return 127 }
+        p.waitUntilExit()
+        return p.terminationStatus
+    }()
+    let fileText = (try? String(contentsOf: linkFile, encoding: .utf8)) ?? ""
+    check(intoFile == 64 && !fileText.contains("cap="), "app 7b: ui link --to-app into a FILE is refused, nothing written (exit \(intoFile))")
+    r = h.run(["ui", "link", "--to-app", "--json"], timeout: 30)
+    check(r.code == 64 && !r.out.contains("cap="), "app 7b: --to-app with --json is refused (\(r.code))")
+    // W-F2: the app's quit hands its dashboard to `doz ui stop --when-unused` — with no page open it stops by itself.
+    r = h.run(["ui", "stop", "--when-unused"], timeout: 30)
+    // ui status says it was asked, and what keeps it (nothing here: it stops within its grace of 10 s).
+    let asked = (try? JSONSerialization.jsonObject(with: h.run(["ui", "status", "--json"], timeout: 15).outData)) as? [String: Any] ?? [:]
+    check(asked["stopWhenUnused"] as? Bool == true && (asked["waiting"] as? [String]) == [] && asked["inUse"] is [String: Any],
+          "app 7b: ui status --json while it waits → stopWhenUnused, nothing waiting, what is in use (\(asked["waiting"] ?? "none"))")
+    let stoppedByItself = h.waitFor(30) {
+        ((try? JSONSerialization.jsonObject(with: h.run(["ui", "status", "--json"], timeout: 15).outData)) as? [String: Any])?["running"] as? Bool == false
+    }
+    check(r.code == 0 && r.out.contains("no page is open") && stoppedByItself,
+          "app 7b: ui stop --when-unused with no page open → it stops by itself within its grace (\(r.out.prefix(100)))")
     r = h.run(["ui", "stop"], timeout: 30)
     check(r.code == 0, "app 7: doz ui stop")
+    // 7c (791, W-F2): the dashboard watches the app it was started for (CLIAppWatchChecks.swift).
+    cliAppWatchChecks(h: h, base: base) { args, extra in appRun(args, doz: binary, extra: extra) }
     h.run(["daemon", "stop"], timeout: 120)
     _ = h.waitFor(30) { !h.hostRunning }
 

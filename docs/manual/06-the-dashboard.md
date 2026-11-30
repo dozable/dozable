@@ -28,6 +28,7 @@ doz ui restart            # restart the running dashboard as the doz installed n
 doz ui --new-link         # sign every page out and make a new link
 doz ui --detach           # run it in the background (no terminal needed), open it, and return
 doz ui stop               # stop the running dashboard — a detached one, or one in another terminal
+doz ui stop --when-unused # stop it once nothing of it has been in use for a few seconds (doz ui status says what it waits for)
 ```
 
 Stop it with **Ctrl-C** in its terminal, or `doz ui stop` from any terminal. `doz ui --detach` keeps it running

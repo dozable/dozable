@@ -277,6 +277,15 @@
 # (off | on; applies to sessions opened from now on)
 # fence_loopback_listen = "off"
 
+[trust]
+
+# Whether an agent that runs as you (No fence, on your own login) counts as you: it may keep
+# agents running — No fence and bypassed ones included — and confirm on your behalf, each recorded
+# as done for you (true). False: it counts as any other agent and keeps only Fenced agents. Only a
+# person changes this.
+# (boolean; applies at once (the UI re-reads it))
+# agents_act_as_you = true
+
 [network]
 
 # Whether doz net allow NAME host:PORT may open a port of this Mac to a sandbox or a fenced

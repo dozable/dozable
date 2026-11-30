@@ -594,7 +594,7 @@ struct MetricsCommand: AsyncParsableCommand {
 struct HostCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "daemon",
         abstract: "Dozable's background process: it owns every running sandbox and the sessions' proxies (started for you; it keeps running — daemon.always_on).",
-        subcommands: [HostRun.self, HostStop.self, HostRestart.self, HostStatusCommand.self, HostLoginItemCommand.self, HostUpgradeCheck.self, HostDismiss.self],
+        subcommands: [HostRun.self, HostStop.self, HostRestart.self, HostStatusCommand.self, HostLoginItemCommand.self, HostUpgradeCheck.self, HostDismiss.self, HostDoneForYou.self],
         defaultSubcommand: HostRun.self)
 }
 
@@ -719,7 +719,7 @@ func loginLine(_ st: HostStatus) -> String {
     f.dateFormat = "d MMM HH:mm"
     var s = "login: \(l)" + (st.loginSince.map { " (since \(f.string(from: $0)))" } ?? "") + "\n"
     if let state = LoginGeneration.State(rawValue: l), let a = LoginGeneration.advice(state) { s += "  " + a + "\n" }
-    if let h = st.health, h.verdict == "network-trouble" { s += "health: " + h.words + "\n" }
+    if let h = st.health, let t = h.troubleLine { s += "network: " + t + "\n" }
     for n in (st.needsYou ?? []).prefix(5) {
         s += (n.dismissible == true ? "notice: " : "needs you: ") + n.title + (n.text.map { " — \($0)" } ?? "")
             + (n.dismissible == true ? (n.id.map { " (\(CommandName.current) daemon dismiss \($0))" } ?? "") : "") + "\n"
@@ -833,6 +833,27 @@ struct HostDismiss: AsyncParsableCommand {
         r.v = HostProtocol.keepVersion
         let a = try decode(try call(r, g, autostart: false), NeedsYouDismissed.self, g)
         if g.json { Out.json(a) } else { Out.stdout("dismissed: \(a.title)\n") }
+    }
+}
+
+/// 791m: what agents did as you, newest first — each undoable where it can be (one action: unkeep, or take a role back).
+struct HostDoneForYou: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "done-for-you",
+        abstract: "What agents did as you — kept an agent running, granted a role, confirmed an unfenced start — newest first; --undo ID undoes one.")
+    @OptionGroup var g: GlobalOptions
+    @Option(name: .long, help: "Undo this one (its id, from the list).") var undo: String?
+    @Option(name: .long, help: "At most this many (default 30).") var limit = 30
+    func run() async throws {
+        var r = HostRequest(.doneForYou)
+        r.needsYouID = undo
+        let l = try decode(try call(r, g, autostart: undo != nil), DoneForYouList.self, g)
+        if g.json { Out.json(l); return }
+        if let n = l.notice, l.entries.isEmpty || undo != nil { Out.stdout(n + "\n"); return }
+        let f = DateFormatter(); f.dateFormat = "d MMM HH:mm"
+        for e in l.entries.prefix(max(1, limit)) {
+            let undo = e.undoneAt != nil ? "  (undone)" : (e.undoable ? "  · \(CommandName.current) daemon done-for-you --undo \(e.id)" : "")
+            Out.stdout("\(f.string(from: e.at))  \(e.by): \(e.act)\(undo)\n")
+        }
     }
 }
 

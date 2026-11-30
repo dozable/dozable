@@ -685,8 +685,8 @@ final class WebHTTPIntegrationTests: XCTestCase {
         let back = try s.read(until: "\"previousVersion\":\"0.12.0-rc.3\"", seconds: 5)
         XCTAssertTrue(back.contains("\"state\":\"running\""))
         let recent = try get("/api/v1/events", ["Cookie": cookie]).text
-        XCTAssertTrue(recent.contains("daemon died — 1 sandbox was running, now shut down: demo"), recent)
-        XCTAssertTrue(recent.contains("daemon started (pid 42, doz 0.12.0-rc.4) — was doz 0.12.0-rc.3"), recent)
+        XCTAssertTrue(recent.contains("Dozable stopped unexpectedly — 1 sandbox was running, now shut down: demo"), recent)
+        XCTAssertTrue(recent.contains("Dozable started (pid 42, doz 0.12.0-rc.4) — was doz 0.12.0-rc.3"), recent)
     }
 
     func testAStreamThatFallsBehindGetsResyncAndCloses() async throws {

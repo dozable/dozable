@@ -53,6 +53,8 @@ extension HostCore {
             return try JSONValue(encoding: try await macForgetSessions(r))
         case .sessionKeep:
             return try JSONValue(encoding: try await macKeep(r))
+        case .sessionFindConversation:
+            return try JSONValue(encoding: try macFindConversation(r))
         default:
             throw MacPlace.refusal(r.op.rawValue)
         }
@@ -77,6 +79,8 @@ extension HostCore {
         let recs = mac.records().sessions
         // A fenced one's proxy: the socket its holder holds (connections made while no host ran wait in its backlog).
         for s in live { if let f = recs[s]?.fence { adoptFenceProxy(s, f) } }
+        // 791-fix (K-LOGIN): what this daemon adopted running is a program it runs — its exits count.
+        for s in live { if let p = recs[s]?.pid { keeperSeenPid[s] = p } }
         for s in live where macFenceWatches[s] == nil {
             guard let rec = recs[s], let f = rec.fence else { continue }
             let w = makeFenceWatch(s, workdir: rec.workdir, roots: [rec.workdir] + f.writable, gitCommon: f.gitCommon ?? [], sentinel: f.sentinel, anti: f.antiSentinel)
@@ -693,22 +697,15 @@ extension HostCore {
         // 790b: a holder still in an older login than this daemon's; a kept agent's standing consent (when it needs one).
         let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
         let loginRecs = mac.records().sessions
-        let consents = StartConsent.read(store)
         for i in rows.indices {
             let s = rows[i].name
             if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
                loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
             // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
             if let rec = loginRecs[s], rec.keep != nil {
-                let (needed, cmd, eff) = consentFacts(rec)
-                rows[i].consentNeeded = needed ? true : nil
+                // 791m: keeping is consenting — no consent is ever "needed" now (the fields stay, empty, for older pages).
+                let (_, _, eff) = consentFacts(rec)
                 if eff.bypass { rows[i].bypassed = true; rows[i].bypassFrom = eff.from == "command" ? nil : eff.words }
-                if needed {
-                    let subject = consentSubject(session: s)
-                    rows[i].consent = consents.consents.last { $0.subject == subject }
-                    rows[i].consentQuestion = StartConsent.question(subject.hasPrefix(MacPlace.name + "/") ? s : String(subject.split(separator: "/").last ?? ""), cmd)
-                    rows[i].consentCommand = cmd.sha256
-                }
             }
             if !rows[i].ended, let w = claudeWatch[s], !w.marks.isEmpty { rows[i].claudeMarks = w.marks }
             if let rec = loginRecs[s], rec.keep == nil, !rows[i].ended {
@@ -764,6 +761,12 @@ extension HostCore {
         guard !readOnly else { throw HostError(.unavailable, "open-session needs the daemon") }
         // 790a: a kept session is restarted from its record, which never holds an -e value.
         if given.keep == true, given.environment?.isEmpty == false { throw Self.keepWithEnvironmentRefusal }
+        // 791m (rule 2): who may keep it as it will run.
+        let who = acting(given)
+        if given.keep == true, let why = ActingFor.keepRefusal(who, agent: given.session ?? "it", fenced: given.macFence != nil,
+                                                               bypass: given.argv.map(MacPlace.bypassesPermissions) ?? false, agentsActAsYou: agentsActAsYou) {
+            throw HostError(.notPermitted, why)
+        }
         let keepOnOpen: MacSessions.KeepOnOpen = .set(given.keep == true ? MacKeep(since: Date()).startedNow() : nil)
         var r = given
         // 771: a session opened in a workspace's place on this Mac reaches THIS store's chat server; an adopted agent's gets
@@ -780,6 +783,14 @@ extension HostCore {
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         let size = TermSize(cols: r.cols ?? 80, rows: r.rows ?? 24)
+        // 791m (M6): a Claude started into a conversation another live Claude holds is refused, naming it.
+        if let argv = r.argv, MacPlace.isClaude(argv), let id = MacPlace.askedConversation(argv) {
+            let projects = MacPlace.claudeSessions(mac.hostEnvironment)
+            if let pid = ClaudeConversations.holders(sessions: projects)[id]?.first {
+                let owner = mac.records().sessions.first { $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? "process \(pid)"
+                throw HostError(.conflict, "conversation \(id) is open in another Claude (\(owner)): not started into it, so two Claudes don't write one conversation — end that one first")
+            }
+        }
         if let req = r.macFence {
             let name = try mac.sessionName(r.session, argv: r.argv)
             // A session of that name runs already: it is not opened twice (and its folder is not re-seeded under it).
@@ -795,6 +806,7 @@ extension HostCore {
                                                                      recordedArgv: nil, previous: mac.records().sessions[name]?.fence, size: size,
                                                                      extra: r.environment, secrets: r.secrets ?? [], botSecrets: botSecrets,
                                                                      managerStart: managerStart, startFolder: startFolder, keep: keepOnOpen)
+            if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p }
             note(MacPlace.name, "session \(o.session) opened on this Mac, fenced" + (f.keychain ? " (Keychain open)" : "")
                  + (o.bypassed ? " — its own argv bypasses permissions" : ""))
             metrics?.record(run: metricsRun, action: "mac session open", sandbox: MacPlace.name, image: "", startedAt: Date(), durationMs: 0,
@@ -808,7 +820,7 @@ extension HostCore {
             s.fenceLine = f.line()
             s.fenceNotes = notes.isEmpty ? nil : notes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
-            if o.created, given.keep == true { s.kept = true; syncLoginItemForKeepers() }
+            if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
             return s
         }
         let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(r.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
@@ -821,10 +833,10 @@ extension HostCore {
             macSessionRowOpened(o.session, argv: r.argv)
         }
         await watchStatus(MacPlace.name, session: o.session)
-        if o.created { macScheduleLearn(o.session) }
+        if o.created { macScheduleLearn(o.session); if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p } }
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
-        if o.created, given.keep == true { s.kept = true; syncLoginItemForKeepers() }
+        if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
         return s
     }
 
@@ -1132,10 +1144,145 @@ extension HostCore {
         if case .info(let line) = await mac.state(s), let was = SessionInfo.parseList(line).first?.size, r.cols == nil { size = was }
         // 685 M1: the conversation its Claude Code holds NOW — read before its program ends (and recorded).
         let held = await macLearnClaudeID(s)
+        // 791m: a chosen conversation (`--conversation ID`, one find-conversation listed) and, for a moved folder, its new
+        // folder (`--folder DIR`) — both checked before anything ends.
+        let chosen = try macChosenConversation(s, rec, r)
+        let ownPid: Int?
+        if case .info(let line) = await mac.state(s) { ownPid = SessionInfo.parseList(line).first?.pid } else { ownPid = nil }
+        // 791m (M5): what the restart needs is checked BEFORE anything ends — its folder, and the conversation it would
+        // resume. Either gone: refused, the agent left running, and said in this Mac's Needs you.
+        if chosen?.folder == nil, let why = macRestartRefusal(s, rec, held: held, fresh: r.fresh == true) {
+            await keeperNeedsYou(s, kind: "health.conversation-gone", title: "\(keptName(s)): its folder or conversation is gone", text: why)
+            throw HostError(.invalid, why)
+        }
+        // 791m (M6): never into a conversation another live process holds — two Claudes would write one conversation.
+        if r.fresh != true, let why = macHeldElsewhere(s, rec, id: chosen?.id ?? held ?? rec.claudeSessionID, ownPid: ownPid) {
+            throw HostError(.conflict, why)
+        }
+        var notes: [String] = []
+        var reopenRec = rec
+        if let c = chosen, let f = c.folder {
+            // The folder moved: the record follows it, and Claude finds the conversation under the new folder's name.
+            if let copied = try macCarryConversation(c.id, from: rec.workdir, to: f, rec: rec) { notes.append(copied) }
+            await mac.updateRecord(s) { $0.workdir = f }
+            reopenRec.workdir = f
+            notes.append("its folder is now \(DisplayPath.tilde(f))")
+        }
         let how = try await mac.end(s)
         if how == .stuck { throw HostError(.failed, "session \(s) on this Mac did not end, even after SIGKILL") }
-        return try await macReopen(s, rec: mac.records().sessions[s] ?? rec, holder: holder, fresh: r.fresh == true, size: size,
-                                   knownID: held, ended: how.rawValue, request: r)
+        var out = try await macReopen(s, rec: mac.records().sessions[s] ?? reopenRec, holder: holder, fresh: r.fresh == true, size: size,
+                                      knownID: chosen?.id ?? held, ended: how.rawValue, request: r)
+        if !notes.isEmpty { out.notice = (notes + (out.notice.map { [$0] } ?? [])).joined(separator: "; ") }
+        return out
+    }
+
+    /// 791m: `--conversation ID` (and `--folder DIR`) of a restart, checked: a Claude Code agent, an id, a folder that is there
+    /// and the conversation found in its folder (or, with a new folder, in its old one). nil: none chosen.
+    func macChosenConversation(_ s: String, _ rec: MacSessionRecord, _ r: HostRequest) throws -> (id: String, folder: String?)? {
+        guard let given = r.conversation else {
+            if r.folder != nil { throw HostError(.invalid, "--folder goes with --conversation ID: which conversation does it resume there? (\(CommandName.current) sessions find-conversation @mac \(s))") }
+            return nil
+        }
+        guard MacPlace.isClaude(rec.argv) else { throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id") }
+        guard r.fresh != true else { throw HostError(.invalid, "--conversation and --fresh contradict each other") }
+        guard let id = MacPlace.claudeSessionID(given) else { throw HostError(.invalid, "\(given.prefix(40)) is not a conversation id (\(CommandName.current) sessions find-conversation @mac \(s) lists them)") }
+        let projects = macClaudeFolders(rec).projects
+        var folder: String?
+        if let f = r.folder {
+            guard f.hasPrefix("/") else { throw HostError(.invalid, "--folder takes an absolute path") }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: f, isDirectory: &isDir), isDir.boolValue else {
+                throw HostError(.invalid, "\(DisplayPath.tilde(f)) is not a folder")
+            }
+            guard rec.fence == nil else {
+                throw HostError(.invalid, "a Fenced agent's folder is part of its fence: start it again in its new folder with \(CommandName.current) run @mac")
+            }
+            folder = URL(fileURLWithPath: f).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        let found = [folder, rec.workdir].compactMap { $0 }.contains { MacPlace.claudeTranscriptExists(id: id, workdir: $0, projects: projects) }
+        guard found else {
+            throw HostError(.notFound, "no conversation \(id) in \(DisplayPath.tilde(folder ?? rec.workdir))'s conversations — \(CommandName.current) sessions find-conversation @mac \(s) lists them")
+        }
+        return (id, folder)
+    }
+
+    /// 791m: a conversation kept under an agent's OLD folder, copied (never moved, never over a file) to where Claude keeps
+    /// its NEW folder's — Claude resumes a conversation only from the folder it belongs to. The copy is a regular file of
+    /// this user's read with no link in its path, written exclusively 0600. nil: nothing to copy (it is there already).
+    func macCarryConversation(_ id: String, from old: String, to new: String, rec: MacSessionRecord) throws -> String? {
+        let projects = MacFencePaths.resolve(macClaudeFolders(rec).projects) ?? macClaudeFolders(rec).projects
+        if MacPlace.claudeTranscriptExists(id: id, workdir: new, projects: projects) { return nil }
+        guard let src = MacPlace.folderForms(old).map({ projects + "/" + MacPlace.claudeProjectFolderName($0) + "/" + id + ".jsonl" })
+            .first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+            throw HostError(.notFound, "its conversation \(id) is not under its old folder's conversations")
+        }
+        let data: Data
+        do { data = try MacFenceHostFS.readRegular(src, maximum: 256 << 20) } catch {
+            throw HostError(.failed, "its conversation could not be read from its old folder's: \(error)")
+        }
+        let dir = projects + "/" + MacPlace.claudeProjectFolderName(MacPlace.folderForms(new).last ?? new)
+        if mkdir(dir, 0o700) != 0, errno != EEXIST { throw HostError(.failed, "cannot make Claude's folder for \(DisplayPath.tilde(new)): \(String(cString: strerror(errno)))") }
+        let fd = Darwin.open(dir + "/" + id + ".jsonl", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw HostError(.failed, "cannot write its conversation for its new folder: \(String(cString: strerror(errno)))") }
+        defer { close(fd) }
+        let ok = data.withUnsafeBytes { b -> Bool in
+            var off = 0
+            while off < b.count { let n = write(fd, b.baseAddress! + off, b.count - off); if n <= 0 { return false }; off += n }
+            return true
+        }
+        guard ok else { throw HostError(.failed, "its conversation could not be written for its new folder") }
+        return "its conversation was copied for its new folder (its old folder's copy is kept)"
+    }
+
+    /// 791m (M6): who else holds conversation `id` now — another live Claude Code process (nil: no one, or no id).
+    func macHeldElsewhere(_ s: String, _ rec: MacSessionRecord, id: String?, ownPid: Int?) -> String? {
+        guard let id, MacPlace.isClaude(rec.argv) else { return nil }
+        let others = (ClaudeConversations.holders(sessions: macClaudeFolders(rec).sessions)[id] ?? []).filter { $0 != ownPid }
+        guard let pid = others.first else { return nil }
+        let owner = mac.records().sessions.first { $0.key != s && $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? "process \(pid)"
+        return "\(s)'s conversation \(id) is open in another Claude (\(owner)): not restarted into it, so two Claudes don't write one conversation — end that one first, or \(CommandName.current) sessions restart @mac \(s) --fresh"
+    }
+
+    /// `session-find-conversation`: the conversations of a session's folder (and `folder`), newest first — read-only.
+    func macFindConversation(_ r: HostRequest) throws -> ClaudeConversations.Listing {
+        var folders: [String] = []
+        var rec: MacSessionRecord?
+        if let s = r.session {
+            try MacPlace.validateSessionName(s)
+            guard let x = mac.records().sessions[s] else { throw HostError(.notFound, "no session \(s) on this Mac was opened by doz") }
+            guard MacPlace.isClaude(x.argv) else { throw HostError(.invalid, "\(s) does not run Claude Code: it has no Claude conversations") }
+            rec = x
+            folders.append(x.workdir)
+        }
+        if let f = r.folder {
+            guard f.hasPrefix("/") else { throw HostError(.invalid, "--folder takes an absolute path") }
+            if !folders.contains(f) { folders.append(f) }
+        }
+        guard !folders.isEmpty else { throw HostError(.invalid, "whose conversations? \(CommandName.current) sessions find-conversation @mac SESSION, or --folder DIR") }
+        let where_: (projects: String, sessions: String) = rec.map(macClaudeFolders) ?? (MacPlace.claudeProjects(mac.hostEnvironment), MacPlace.claudeSessions(mac.hostEnvironment))
+        let list = ClaudeConversations.list(folders: folders, projects: where_.projects, holders: ClaudeConversations.holders(sessions: where_.sessions),
+                                            current: rec?.claudeSessionID)
+        var out = ClaudeConversations.Listing(session: r.session, folders: folders, candidates: list)
+        if let s = r.session {
+            out.resume = "\(CommandName.current) sessions restart @mac \(s) --conversation ID" + (r.folder != nil && r.folder != rec?.workdir ? " --folder \(r.folder!)" : "")
+        }
+        if list.isEmpty { out.notice = "Claude keeps no conversation for " + folders.map { DisplayPath.tilde($0) }.joined(separator: " or ") }
+        return out
+    }
+
+    /// 791m (M5): why session `s` can't be restarted as it is (nil: it can) — its folder is gone, or the conversation it would
+    /// resume is no longer where Claude keeps that folder's conversations (a moved folder, a pruned file). Checked before
+    /// anything ends. The fix names `find-conversation`.
+    func macRestartRefusal(_ s: String, _ rec: MacSessionRecord, held: String?, fresh: Bool) -> String? {
+        var isDir: ObjCBool = false
+        if !FileManager.default.fileExists(atPath: rec.workdir, isDirectory: &isDir) || !isDir.boolValue {
+            return "\(s)'s folder \(DisplayPath.tilde(rec.workdir)) is gone (moved or removed): not restarted, it is left as it is — "
+                + "\(CommandName.current) sessions find-conversation @mac \(s) lists its conversations; start it again from its new folder"
+        }
+        // A conversation not yet written (a new session, or one that has said nothing) is normal: the restart starts its id
+        // afresh (`MacPlace.restartArgv`) — only a gone FOLDER is refused here.
+        _ = (held, fresh)
+        return nil
     }
 
     /// 685 M1: open session `s` again from its record — the restart's second half (the program has ended). Claude Code
@@ -1210,6 +1357,7 @@ extension HostCore {
             }
             // It came up: the screen of the run before is not its screen.
             await mac.removeSavedScreen(s)
+            if let p = mac.records().sessions[s]?.pid { keeperSeenPid[s] = p }
             macScheduleLearn(s)
         }
         let what: String
@@ -1268,6 +1416,11 @@ extension HostCore {
               case .info(let line) = await mac.state(s), let pid = SessionInfo.parseList(line).first?.pid,
               let id = MacPlace.claudeHeldSessionID(sessions: macClaudeFolders(rec).sessions, pid: pid) else { return nil }
         macLearnedAt[s] = Date()
+        // 791m (M2): a `/rename` survives a restart — the name Claude shows is carried into the command it restarts with.
+        if let held = MacPlace.claudeHeldName(sessions: macClaudeFolders(rec).sessions, pid: pid), MacPlace.carriesName(rec.argv, held: held) {
+            await mac.updateRecord(s) { $0.argv = MacPlace.withDisplayName($0.argv, held.name) }
+            HostLog.line("\(MacPlace.name): session \(s): its Claude name is now \(held.name) — kept at its next restart")
+        }
         if rec.claudeSessionID != id || !(rec.claudeSessionIDs ?? []).contains(id) {
             await mac.updateRecord(s) { r in
                 r.claudeSessionID = id

@@ -125,7 +125,8 @@ func bringBrowserForward(_ origin: String) {
 /// `ui.open_browser` (auto: a page already open is reused, no new tab); else a new link opens straight on that page.
 /// 789: also a workspace's page (`w/NAME`) and the Workspaces page (`workspaces`) — `doz ui open`; `words` names the page
 /// in what it prints ("the Quick try" for `doz try --ui`, unchanged).
-func showDashboardPage(_ page: String, _ g: GlobalOptions, words: String = "the Quick try", titleCue: String? = "Quick try") async throws {
+func showDashboardPage(_ page: String, _ g: GlobalOptions, words: String = "the Quick try", titleCue: String? = "Quick try",
+                       forApp: Int32? = nil) async throws {
     let store = g.dozableStore
     guard store.socketPathFits else { throw fail(HostError(.unavailable, UnixSocket.Failure.pathTooLong(store.socket.path).localizedDescription), g) }
     let mode = WebSettingsStore(environment: ProcessInfo.processInfo.environment, flags: configFlags(g)).current.string(SettingKey.openBrowser) ?? "auto"
@@ -136,7 +137,8 @@ func showDashboardPage(_ page: String, _ g: GlobalOptions, words: String = "the 
         let pid: pid_t
         do {
             pid = try DetachedLauncher.spawnViaIntermediate(
-                DetachedLauncher.uiIntermediateArgs(executable: StableExecutable.path(), store: store.root.path, extra: []), log: log)
+                DetachedLauncher.uiIntermediateArgs(executable: StableExecutable.path(), store: store.root.path,
+                                                    extra: forApp.map { ["--for-app", String($0)] } ?? []), log: log)
         } catch let e as HostError { throw fail(e, g) }
         let end = Date().addingTimeInterval(20)
         while Date() < end {
@@ -146,6 +148,9 @@ func showDashboardPage(_ page: String, _ g: GlobalOptions, words: String = "the 
         }
         guard running != nil else { throw fail(HostError(.unavailable, "doz ui did not start in the background — its log: \(log.path)"), g) }
         if !g.quiet { Out.stdout("doz ui is running in the background on \(running!.origin) — stop it: doz ui stop\(g.store.map { " --store \($0)" } ?? "")\n") }
+    } else if let forApp {
+        // 791 (W-F2): the app that asks takes over a dashboard started for an app (one started by hand: refused).
+        _ = WebControl.requestAdopt(store, pid: forApp)
     }
     let ui = running!
     if ui.pages > 0, mode != "always", let n = WebControl.requestShow(store, page: page), n > 0 {
@@ -185,12 +190,15 @@ struct UIOpen: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @Argument(help: "The workspace whose page opens.") var workspace: String?
     @Flag(name: .long, help: "The Workspaces page (every workspace).") var workspaces = false
+    /// 791 (W-F2): as `doz ui --for-app` — the menu bar app's workspace items.
+    @Option(name: .customLong("for-app"), help: .hidden) var forApp: Int32?
 
     /// The page's address after `#/` — the one `WebControl.showPage` allows.
     var page: String { workspace.map { "w/" + $0 } ?? "workspaces" }
 
     func validate() throws {
         if (workspace != nil) == workspaces { throw ValidationError("a workspace's name or --workspaces, one of them") }
+        if let forApp, forApp <= 1 { throw ValidationError("--for-app is a process id") }
         if let w = workspace, !UIOpen.isWorkspaceName(w) { throw ValidationError("\(w) is not a workspace's name (a-z, 0-9 and -, at most 40)") }
     }
 
@@ -198,7 +206,7 @@ struct UIOpen: AsyncParsableCommand {
 
     func run() async throws {
         let words = workspace.map { "workspace \($0)'s page" } ?? "the Workspaces page"
-        try await showDashboardPage(page, g, words: words, titleCue: nil)
+        try await showDashboardPage(page, g, words: words, titleCue: nil, forApp: forApp)
     }
 }
 
@@ -220,9 +228,13 @@ struct UIStartOptions: ParsableArguments {
     @Flag(name: .customLong("no-lan"), help: "This Mac only, whatever ui.lan says.") var noLAN = false
     @Option(name: .long, help: "With --lan, where to listen for the other browsers: lan, loopback, or this Mac's addresses separated by commas (default: the setting serve.bind).") var bind: String?
     @Flag(name: .customLong("no-invite"), help: "With the LAN option, do not print an invite at start (doz ui share makes one).") var noInvite = false
+    /// 791 (W-F2): the menu bar app's pid — the dashboard is started for it (and stops once it is gone and nothing is in
+    /// use); a running one started for an app is adopted by it (`adopt-app`). Never a person's flag.
+    @Option(name: .customLong("for-app"), help: .hidden) var forApp: Int32?
 
     func validate() throws {
         try delivery.validate(json: g.json)
+        if let forApp, forApp <= 1 { throw ValidationError("--for-app is a process id") }
         if let port, port != 0, !(1024...65_535).contains(port) { throw ValidationError("--port is 0 (automatic) or a port 1024–65535") }
         if lan && noLAN { throw ValidationError("--lan or --no-lan, not both") }
         if let bind, !ServeSettingValues.isBind(bind) { throw ValidationError("--bind is lan, loopback, or this Mac's own addresses separated by commas") }
@@ -245,6 +257,7 @@ struct UIStartOptions: ParsableArguments {
         if lan { a.append("--lan") }
         if noLAN { a.append("--no-lan") }
         if let bind { a += ["--bind", bind] }
+        if let forApp { a += ["--for-app", String(forApp)] }
         return a
     }
 }
@@ -316,9 +329,18 @@ struct UIStop: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "stop",
         abstract: "Stop the running UI of this store (a detached one, or one in another terminal); its open pages say it stopped.")
     @OptionGroup var g: GlobalOptions
+    @Flag(name: .customLong("when-unused"), help: "Stop it once no page has been open for a few seconds, instead of now.") var whenUnused = false
 
     func run() async throws {
         let store = g.dozableStore
+        if whenUnused {
+            guard let pages = WebControl.requestStopWhenUnused(store) else {
+                if !g.quiet { Out.stdout("no doz ui is running for \(store.root.path)\n") }
+                return
+            }
+            if !g.quiet { Out.stdout(pages == 0 ? "doz ui stops in a few seconds (no page is open)\n" : "doz ui stops once its \(pages == 1 ? "open page closes" : "\(pages) open pages close")\n") }
+            return
+        }
         // 715: the person's word — a published dashboard is not started again by the daemon until doz ui starts it.
         PublishedDashboard.markStopped(store)
         guard let pid = WebControl.lockHolder(store) else {
@@ -338,6 +360,13 @@ struct UIStop: AsyncParsableCommand {
 
 /// The body of `doz ui start` (and `serve`).
 struct UIRunner {
+    /// 791 (W-F2): how long nothing is open before a dashboard asked to stop when unused stops.
+    static let unusedGrace: Double = 10
+    /// 791 (W-F2): the longest a stop's close may take before the process exits anyway (`doz ui stop` waits 10 s).
+    static let stopDeadline: Double = 8
+    /// 791 (W-F2): how often a dashboard started for an app looks whether the app still runs.
+    static let appWatchTick: Double = 2
+
     let o: UIStartOptions
     var g: GlobalOptions { o.g }
     var delivery: LinkDelivery { o.delivery }
@@ -392,6 +421,8 @@ struct UIRunner {
         // 594 W19: one UI per store — a running one is reused, never a second started; and a tab is
         // opened only when none of its pages is open (owner: "a new web page opening up every time").
         if let running = WebControl.requestStatus(store) {
+            // 791 (W-F2): the app that asks takes over a dashboard started for an app (one started by hand: refused).
+            if let pid = o.forApp { _ = WebControl.requestAdopt(store, pid: pid) }
             if o.newLink, let url = WebControl.requestRotate(store) {
                 if mode == "never" && !delivery.printURL {
                     Out.stdout("doz ui is running at \(running.origin) — every page signed out; open a page: doz ui link\(g.store.map { " --store \($0)" } ?? "")\n")
@@ -478,6 +509,11 @@ struct UIRunner {
             Out.stderr("doz ui: this store's last port, 127.0.0.1:\(remembered), is taken (by \(PortHolder.describe(remembered) ?? "another program")) — listening on 127.0.0.1:\(server.origin.port) instead. A page or an installed app of the old port needs a new link (doz ui link); a fixed port: doz config set ui.port N\n")
         }
         WebControl.rememberPort(store, server.origin.port)
+        // 791 (W-F2): started for an app (the menu bar app's `--for-app PID`): watched below.
+        if let pid = o.forApp {
+            server.startedFor = WebAppOwner.identify(pid)
+            if server.startedFor == nil { Out.stderr("doz ui: --for-app \(pid): no such process — started as by hand\n") }
+        }
         let fds = ControlFDs(lock: lockFD)
         let flags = o.flags, json = g.json
         let restarter = WebControl.Restarter(check: {
@@ -500,7 +536,7 @@ struct UIRunner {
                 lanSide?.cleanUp()
                 WebControl.cleanUp(store, listenFD: fds.listen, lockFD: fds.lock)
                 if !json { Out.stderr("\ndoz ui restarting…\n") }
-                UIRunner.reexec()
+                UIRunner.reexec(forApp: server.startedFor?.pid)
             }
         })
         let listenFD: Int32
@@ -532,6 +568,15 @@ struct UIRunner {
             guard stopping.first(), !fds.restarting else { return }
             // 715: Ctrl-C of a dashboard in a terminal is the person's stop too (the daemon does not start it again).
             if foreground { PublishedDashboard.markStopped(store) }
+            // 791 (W-F2): a stop always ends the process — a close held up (a terminal's last frame to a page that reads
+            // nothing, a host call under way) must never leave a dashboard that answers `status` but serves nothing.
+            Task.detached {
+                try? await Task.sleep(for: .seconds(UIRunner.stopDeadline))
+                lanSide?.cleanUp()
+                WebControl.cleanUp(store, listenFD: listenFD, lockFD: lockFD)
+                Out.stderr("\ndoz ui stopped (its close took over \(Int(UIRunner.stopDeadline)) s)\n")
+                Darwin.exit(0)
+            }
             Task {
                 await redirectNow?.close()
                 lanSide?.recordStop()
@@ -582,12 +627,25 @@ struct UIRunner {
                     try? await Task.sleep(for: .seconds(every))
                     if fds.restarting || stopping.started { return }
                     let stable = StableExecutable.path(for: identity.path)
-                    guard UIRunner.programReplaced(identity, stable: stable), server.isIdle, restarter.check() == nil else { continue }
+                    // 791 (W-F2): asked to stop when unused, it stops rather than restart (a restart would forget it).
+                    guard !server.stopWhenUnused, UIRunner.programReplaced(identity, stable: stable), server.isIdle,
+                          restarter.check() == nil else { continue }
                     if !json { Out.stderr("doz ui: a new doz was installed at \(stable) and no page is open — restarting from it\n") }
                     restarter.restart()
                     return
                 }
             }
+        }
+        // 791 (W-F2): asked to stop once unused (`doz ui stop --when-unused`): it stops when nothing has been in use for
+        // `unusedGrace` seconds — a page reloading or reconnecting in between keeps it (`DozableWebServer.watchUnused`).
+        // 791 (W-F2): started for an app — once it is gone (quit, killed, crashed), stop when unused, as its quit asks.
+        server.onAppGone = { owner in
+            Out.stderr("doz ui: \(owner.app) (pid \(owner.pid)), which this dashboard was started for, is gone — stopping once nothing is in use\n")
+        }
+        let appWatch = server.watchApp(tick: UIRunner.appWatchTick, cancelled: { fds.restarting || stopping.started })
+        let unused = server.watchUnused(grace: UIRunner.unusedGrace, cancelled: { fds.restarting || stopping.started }) {
+            if !json { Out.stderr("doz ui: nothing is in use — stopping, as asked\n") }
+            stop()
         }
         // 611: doz ui looks for an update when it starts (whatever the day's check said), then once a day while it runs;
         // the dashboard's banner reads what was found (UpdateChecker.remembered) — the page never asks the network.
@@ -639,7 +697,7 @@ struct UIRunner {
         // 605: the listener closed for `doz ui restart` — the restart replaces this process (exec); never
         // return (that would exit before it does). Nor while a stop is under way (it exits by itself).
         while fds.restarting || stopping.started { try? await Task.sleep(for: .seconds(1)) }
-        withExtendedLifetime((sources, lanSide, redirect)) {}
+        withExtendedLifetime((sources, lanSide, redirect, unused, appWatch)) {}
     }
 
     /// 714: how often a running dashboard looks at its program (60 s; a guarded test run may set
@@ -712,8 +770,8 @@ struct UIRunner {
     /// 605: become `doz ui start` again — the same arguments (but never a tab, a printed link or a new
     /// link), through the PATH when started by name, so an upgrade's new `doz` is the one that runs.
     /// The same process (pid, terminal); every descriptor but stdin/stdout/stderr is closed by the exec.
-    static func reexec() -> Never {
-        let args = restartArguments(CommandLine.arguments, executable: HostLauncher.executablePath)
+    static func reexec(forApp: Int32? = nil) -> Never {
+        let args = restartArguments(CommandLine.arguments, executable: HostLauncher.executablePath, forApp: forApp)
         for sig in [SIGINT, SIGTERM, SIGHUP, SIGPIPE] { signal(sig, SIG_DFL) }
         fflush(stdout)
         fflush(stderr)
@@ -729,10 +787,15 @@ struct UIRunner {
     /// formula's `opt` link, so a restart after `brew upgrade` runs the new keg, not the one this process came from (the
     /// owner's dashboard stayed 0.51.8 through two upgrades); a `make install-cli` or tarball install keeps its own path
     /// (its folder is swapped in place). Started by name (`doz`), it is looked up through the PATH as before.
-    static func restartArguments(_ argv: [String], executable: String) -> [String] {
+    /// 791 (W-F2): `forApp` — the app it watches NOW (an adoption may have moved it): any `--for-app` of the argv is
+    /// replaced by it, or dropped when it has none.
+    static func restartArguments(_ argv: [String], executable: String, forApp: Int32? = nil) -> [String] {
         var args = argv
         if let p = args.first, p.contains("/") { args[0] = StableExecutable.path(for: executable) }
         args.removeAll { ["--open", "--print-url", "--new-link", "--restarted"].contains($0) }
+        while let i = args.firstIndex(of: "--for-app") { args.removeSubrange(i..<min(i + 2, args.count)) }
+        args.removeAll { $0.hasPrefix("--for-app=") }
+        if let forApp { args += ["--for-app", String(forApp)] }
         if let i = args.firstIndex(of: "ui") {
             if i + 1 < args.count, args[i + 1] == "start" || args[i + 1] == "serve" { args[i + 1] = "start" } else { args.insert("start", at: i + 1) }
         } else if let i = args.firstIndex(of: "serve") {
@@ -775,15 +838,34 @@ struct UILink: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @OptionGroup var delivery: LinkDelivery
     @Flag(name: .long, help: "First end every signed-in page's session (each is told to use the new link).") var rotate = false
+    /// 791 (DASH-WINDOW): the menu bar app's own window signs in with this — the link written into a PIPE only (never a
+    /// terminal, a file or --json): the app's, which loads it in its window and never logs, keeps or shows it.
+    @Flag(name: .customLong("to-app"), help: .hidden) var toApp = false
 
     func validate() throws {
+        if toApp {
+            if delivery.open || delivery.noOpen || delivery.printURL || rotate || g.json { throw ValidationError("--to-app goes alone") }
+            if !Self.stdoutIsPipe() { throw ValidationError("--to-app writes only into a pipe (the menu bar app's) — the link is a key to the UI") }
+            return
+        }
         try delivery.validate(json: g.json)
         if delivery.noOpen && !delivery.printURL { throw ValidationError("doz ui link hands a link over: --no-open would drop it (--print-url prints it)") }
+    }
+
+    /// stdout is a pipe (a FIFO) — never a terminal or a file.
+    static func stdoutIsPipe() -> Bool {
+        var st = stat()
+        guard fstat(STDOUT_FILENO, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFIFO
     }
 
     func run() async throws {
         guard let url = rotate ? WebControl.requestRotate(g.dozableStore) : WebControl.requestLink(g.dozableStore) else {
             throw fail(HostError(.unavailable, WebControl.holderNote(g.dozableStore) ?? "no doz ui is running for \(g.dozableStore.root.path) — start one: doz ui"), g)
+        }
+        if toApp {
+            Out.stdout(url.absoluteString + "\n")
+            return
         }
         try delivery.deliver(url, g)
     }

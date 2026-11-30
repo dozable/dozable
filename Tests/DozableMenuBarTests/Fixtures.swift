@@ -62,10 +62,13 @@ final class FakeRunner: CommandRunning, @unchecked Sendable {
     private let lock = NSLock()
     var answers: [String: CommandResult] = [:]
     private(set) var calls: [(label: String, doz: String)] = []
+    private var argvs: [[String]] = []
+    var arguments: [[String]] { lock.lock(); defer { lock.unlock() }; return argvs }
 
     func run(_ command: DozCommand, doz: String) -> CommandResult {
         lock.lock(); defer { lock.unlock() }
         calls.append((command.label, doz))
+        argvs.append(command.arguments)
         return answers[command.label] ?? CommandResult(exit: 1)
     }
 

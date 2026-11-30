@@ -42,6 +42,7 @@ sessions
 sessions/bridges
 sessions/consent
 sessions/end
+sessions/find-conversation
 sessions/keep
 sessions/ls
 sessions/restart
@@ -49,6 +50,7 @@ sessions/resume
 sessions/screen
 sessions/send
 sessions/unkeep
+sessions/status
 sessions/wait
 attach
 run
@@ -141,6 +143,7 @@ daemon/status
 daemon/login-item
 daemon/upgrade-check
 daemon/dismiss
+daemon/done-for-you
 app
 app/install
 app/status
@@ -249,6 +252,23 @@ space/plan
 space/up
 space/down
 space/config
+service
+service/add
+service/ls
+service/show
+service/start
+service/stop
+service/pause
+service/rm
+schedule
+schedule/add
+schedule/ls
+schedule/show
+schedule/edit
+schedule/pause
+schedule/resume
+schedule/run-now
+schedule/rm
 bot
 bot/new
 bot/ls
@@ -262,6 +282,7 @@ bot/consent
 worker
 worker/add
 worker/ls
+worker/status
 worker/end
 worker/reset
 skill

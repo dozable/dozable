@@ -152,6 +152,10 @@ public struct SpacePlan: Codable, Equatable, Sendable {
         public var op: String?
         /// worker-add's request (never a token: a worker's token is made by the daemon).
         public var worker: WorkerRequest?
+        /// 791e: a `service` step's service (the workspace's, added and started by up).
+        public var service: ServiceSpec?
+        /// 791f: a `schedule` step's schedule (the workspace's, added or changed by up).
+        public var schedule: ScheduleSpec?
         /// worker-add's permission mode (`bypass`: in the worker's own argv, marked).
         public var permissionMode: String?
     }
@@ -247,7 +251,8 @@ public enum SpaceUp {
 
         // The owner: the person deciding must be this Mac's owner.
         if let o = f.owner, o != i.owner {
-            refuse("owner: \(i.owner) is not this Mac's owner — the chat server knows you as \(o)", .invalid)
+            // 791d-fix (G5): say exactly what to write, and where the name comes from.
+            refuse("owner: \(i.owner) is not this Mac's owner: write owner: \(o) — your name in chat on this Mac (given when chat was turned on, \(CommandName.current) chat on --name NAME; a space file's owner is that name, not your display name)", .invalid)
         } else if f.owner == nil {
             p.notes.append("owner: \(i.owner) — chat has no one yet, so it is not checked")
         }
@@ -488,8 +493,25 @@ public enum SpaceUp {
             let bypass = a.permissions?.value == "bypass"
             if bypass { w.permissionMode = "bypass" }
             var text = "start \(a.name) " + whereText
-            if w.keep == true { text += ", kept running (restarted when it dies)" }
+            if w.keep == true {
+                // 791d-fix (G1): on-failure restarts it when it fails (not after /exit); always, whenever it exits.
+                text += a.restart == "on-failure" ? ", kept running (restarted when it fails, not after it exits by itself)"
+                    : ", kept running (restarted whenever it exits)"
+                // G4: No fence and bypassed permissions — the keeper restarts it only with your standing consent.
+                if iso == "unfenced" {
+                    let session = WorkerLaunch.placeName(workspace: i.space, name: a.name)
+                    let consent = StartConsent.agreeCommand(MacPlace.name + "/" + session, command: CommandName.current)
+                    if bypass || a.bypassFromSettings == true {
+                        text += " once you give consent (\(consent))"
+                    } else {
+                        text += "; if it runs with bypass permissions, it needs your consent (\(consent))"
+                    }
+                }
+            }
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
+            // 791e: its lasting folders, read-write in its fence.
+            if a.home == true { text += "; its own folder \(DisplayPath.tilde(f.projectsDir + "/" + i.space))/agents/\(a.name) (kept)" }
+            if let fs = a.folders { text += "; its own folders \(fs.joined(separator: ", "))" }
             if let m = a.memory { text += "; its memory persisted (\(m.source)): it continues its conversation" }
             let entry = rec?.agents.last { $0.name == a.name && $0.isWorker && $0.endedAt == nil }
             var action = "run", why: String?, lifetime = a.memory == nil ? i.downLifetime("agent", a.name, declared: "run") : "persisted"
@@ -515,6 +537,37 @@ public enum SpaceUp {
                                    lifetime: lifetime, text: text, why: why, down: down, op: HostOp.workerAdd.rawValue)
             s.worker = w
             s.permissionMode = bypass ? "bypass" : (a.permissions?.value ?? nil)
+            steps.append(s)
+        }
+        // 791e: each owned service, added to the workspace and started (Fenced; a folder of the workspace).
+        for x in i.ownedServices ?? [] {
+            var q = ServiceSpec(name: x.name)
+            q.workspace = i.space
+            q.command = ServicePolicy.shellArgv(x.command)
+            q.folder = x.folder
+            q.port = x.port
+            q.health = x.health
+            q.lives = x.lives
+            var text = "start the service \(x.name), Fenced, kept running"
+            if let fo = x.folder { text += ", from the folder \(fo)" }
+            text += x.port.map { ", on port \($0)" } ?? ", no port"
+            if let h = x.health { text += " (health \(h))" }
+            let run = x.lives == "run" || (x.lives == nil && !i.isStanding)
+            var s = SpacePlan.Step(n: steps.count + 1, kind: "service", subject: "service \(x.name)", action: "run",
+                                   lifetime: run ? "run" : "persisted", text: text, why: nil,
+                                   down: run ? "stopped and removed at the run's finish" : "kept running with the workspace (doz service stop stops it)",
+                                   op: HostOp.serviceAdd.rawValue)
+            s.service = q
+            steps.append(s)
+        }
+        // 791f: each schedule, added to the workspace (or changed to what the file says now).
+        for q in i.ownedSchedules ?? [] {
+            let run = q.lives == "run" || (q.lives == nil && !i.isStanding)
+            var s = SpacePlan.Step(n: steps.count + 1, kind: "schedule", subject: "schedule \(q.name)", action: "run",
+                                   lifetime: run ? "run" : "persisted", text: SchedulePolicy.planText(q), why: nil,
+                                   down: run ? "removed at the run's finish" : "kept with the workspace (doz schedule rm removes it)",
+                                   op: HostOp.scheduleAdd.rawValue)
+            s.schedule = q
             steps.append(s)
         }
         if !i.requests.isEmpty {
@@ -610,8 +663,9 @@ public enum SpaceUp {
                 if i.downLifetime("folder", x.name, declared: "run") == "run" { goes.append("scratch folder \(x.name)") } else { standing.append("scratch folder \(x.name)") }
             }
             let all = standing + kept
-            var line = "Standing (x-dozable.lifetime): down stops the run and keeps " + (all.isEmpty ? "the workspace and its record" : all.joined(separator: ", "))
-            line += goes.isEmpty ? "." : "; it removes only what says lifetime: run (" + goes.joined(separator: ", ") + ")" + (i.archive.value == "off" ? ", with no copy (archive: off)." : ", archived first.")
+            let v32 = i.format == SpaceFormat.doz32
+            var line = (v32 ? "Owned by the workspace (lives: workspace): down stops the run and keeps " : "Standing (x-dozable.lifetime): down stops the run and keeps ") + (all.isEmpty ? "the workspace and its record" : all.joined(separator: ", "))
+            line += goes.isEmpty ? "." : "; it removes only what says \(v32 ? "lives" : "lifetime"): run (" + goes.joined(separator: ", ") + ")" + (i.archive.value == "off" ? ", with no copy (archive: off)." : ", archived first.")
             out.append(line)
         } else {
             out.append(kept.isEmpty ? "Nothing persisted: down removes everything the space made." : "Persisted: " + kept.joined(separator: ", ") + ".")

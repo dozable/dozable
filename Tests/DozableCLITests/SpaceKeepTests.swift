@@ -39,7 +39,7 @@ final class SpaceKeepTests: XCTestCase {
         XCTAssertEqual(i.agents.first { $0.name == "w" }?.keep, true)
         let l = intent(Self.v31 + "agents:\n  w: { prompt: x, x-dozable: { keep: { at_login: true } } }\n")
         XCTAssertEqual(l.agents.first { $0.name == "w" }?.keepAtLogin, true)
-        XCTAssertTrue(l.notes.contains { $0.contains("at_login is recorded") }, "\(l.notes)")
+        XCTAssertTrue(l.notes.contains { $0.contains("at_login — it starts again at login when the daemon does") }, "\(l.notes)")
         XCTAssertFalse(errors(Self.v31 + "agents:\n  w: { prompt: x, x-dozable: { keep: { at_login: yes } } }\n").isEmpty, "at_login is a boolean")
         XCTAssertFalse(errors(Self.v31 + "agents:\n  w: { prompt: x, x-dozable: { keep: { other: true } } }\n").isEmpty, "keep's keys are strict")
         XCTAssertFalse(errors(Self.v31 + "agents:\n  w: { prompt: x, keep: {} }\n").isEmpty, "keep is held: x-dozable only in 3.1")

@@ -4,10 +4,8 @@ import Foundation
 import DozableKit
 import DozableHost
 
-/// 790b: standing consent — a kept agent with No fence whose command bypasses its permissions starts by itself (at login,
-/// after a lost login) only with it. Given ONLY at a terminal on this Mac, with the agent's name typed (never with --yes,
-/// never from an environment value or a space file); listed and revoked here or on the agent's page. A person's own start
-/// still confirms every time.
+/// 790b's standing consent, kept one release as an alias (791m: keeping is consenting): `give` keeps the agent, `revoke`
+/// stops keeping it, `ls` lists 790b's consents as they were folded into "kept, by you".
 ///
 ///   doz sessions consent @mac S --start-at-login      doz bot consent W/NAME --start-at-login
 ///   doz sessions consent ls                           doz bot consent ls
@@ -21,38 +19,17 @@ enum ConsentCLI {
         return nil
     }
 
-    /// Give `c`'s subject its consent: what it is for is shown, then the name typed.
+    /// 791m: keeping is consenting — "give" keeps the agent (an alias for one release), by whoever runs it (rule 2 decides).
+    /// No terminal or typed name: a terminal was never proof of a person.
     static func give(_ c: ConsentRequest, typed name: String, _ g: GlobalOptions) throws {
-        var preview = c
-        preview.preview = true
-        var r = HostRequest(.consentGive)
-        r.consent = preview
-        r.v = HostProtocol.keepVersion
-        let p = try decode(try call(r, g), ConsentAnswer.self, g)
-        guard let cmd = p.command, let sha = p.commandSHA256 else { throw fail(HostError(.failed, "the daemon did not say what the consent would be for"), g) }
-        guard p.needed == true else {
-            if g.json { Out.json(p) } else {
-                Out.stdout("\(name) needs no consent: it is Fenced, or its command does not bypass its permissions — when kept, it starts at login without one\n")
-            }
-            return
-        }
-        if let why = notATerminalOnThisMac() {
-            throw fail(HostError(.needsConfirmation, "a standing consent is given only at a terminal on this Mac (\(why)) — or with the Start at login switch in this Mac's own browser"), g)
-        }
-        FileHandle.standardError.write(Data((StartConsent.question(name, cmd) + "\nType \(name) to agree: ").utf8))
-        let answer = (readLine(strippingNewline: true) ?? "").trimmingCharacters(in: .whitespaces)
-        guard answer == name else { throw fail(HostError(.needsConfirmation, "not given (the name typed was not \(name))"), g) }
         var give = c
         give.from = "terminal"
-        give.ifCommand = sha
         var gr = HostRequest(.consentGive)
         gr.consent = give
         gr.v = HostProtocol.keepVersion
         let a = try decode(try call(gr, g), ConsentAnswer.self, g)
         if g.json { Out.json(a); return }
-        Out.stdout("\(name) starts at login with your standing consent — for: \(cmd.words)\n"
-                   + "a change to its program, permission mode, model, folder or fence voids it\n")
-        if let n = a.notice { Out.stdout(n + "\n") }
+        Out.stdout((a.notice ?? "\(name) is kept running") + "\n")
     }
 
     static func list(_ g: GlobalOptions, onlyWorkspaces: Bool?) throws {
@@ -76,7 +53,7 @@ enum ConsentCLI {
         r.v = HostProtocol.keepVersion
         let a = try decode(try call(r, g), ConsentAnswer.self, g)
         if g.json { Out.json(a); return }
-        Out.stdout(a.revoked == true ? "\(name): standing consent revoked — it no longer starts by itself at login\n" : (a.notice ?? "nothing to revoke") + "\n")
+        Out.stdout((a.notice ?? "\(name) is no longer kept running") + "\n")
     }
 
     /// `W/NAME` → (W, NAME).
@@ -89,18 +66,18 @@ enum ConsentCLI {
 
 struct SessionsConsent: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "consent",
-        abstract: "Standing consent for a kept agent on this Mac with No fence that bypasses its permissions to start by itself at login.",
+        abstract: "The old name of keeping an agent on this Mac running (keeping is consenting): give keeps it, revoke stops keeping it.",
         subcommands: [SessionsConsentGive.self, SessionsConsentList.self, SessionsConsentRevoke.self],
         defaultSubcommand: SessionsConsentGive.self)
 }
 
 struct SessionsConsentGive: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "give",
-        abstract: "Give it (\(CommandName.current) sessions consent @mac SESSION --start-at-login): only at a terminal on this Mac, its name typed.",
+        abstract: "Keep it running — keeping is consenting now (\(CommandName.current) sessions keep @mac SESSION does the same; this alias goes in a later release).",
         discussion: """
-            It covers only Dozable's own starts — at login, and after a lost login. Your own start still asks. It is for the \
-            command's program, permission mode, model, folder and fence: a change to any voids it. Its conversation id, a \
-            resume and its display name are not part of it.
+            A kept agent is restarted when it dies and started at login, with no second step. Who may keep an agent with No \
+            fence or bypassed permissions: you, an agent that runs as you, or a trusted agent (superadmin). A change that \
+            makes it more powerful (a looser fence, a bypass, another program or folder) clears "kept".
             """)
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
@@ -132,14 +109,14 @@ struct SessionsConsentRevoke: AsyncParsableCommand {
 
 struct BotConsent: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "consent",
-        abstract: "Standing consent for a workspace's kept agent on this Mac with No fence that bypasses its permissions to start by itself at login.",
+        abstract: "The old name of keeping a workspace's agent on this Mac running (keeping is consenting): give keeps it, revoke stops keeping it.",
         subcommands: [BotConsentGive.self, BotConsentList.self, BotConsentRevoke.self],
         defaultSubcommand: BotConsentGive.self)
 }
 
 struct BotConsentGive: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "give",
-        abstract: "Give it (\(CommandName.current) bot consent WORKSPACE/AGENT --start-at-login): only at a terminal on this Mac, its name typed.")
+        abstract: "Keep it running — keeping is consenting now (\(CommandName.current) workspace edit W --keep-agent NAME does the same).")
     @OptionGroup var g: GlobalOptions
     @Argument(help: "WORKSPACE/AGENT") var agent: String
     @Flag(name: .customLong("start-at-login"), help: "What the consent is for: starting at login (the only kind).") var startAtLogin = false

@@ -567,6 +567,9 @@ public enum SettingKey {
     /// 790c: a kept Claude Code agent with Remote Control whose Remote Control did not come back or dropped gets
     /// `/remote-control` typed when it is idle (`reconnect`), or nothing (`off`).
     public static let macRemoteControl = "mac.remote_control"
+    /// 791m (rule 5 of the consent model): an agent that runs as you (No fence) counts as you for what a person would
+    /// otherwise be asked (on, the default), or as any other agent (off). Set by a person only.
+    public static let agentsActAsYou = "trust.agents_act_as_you"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
     public static let macFenceLoopbackListen = "mac.fence_loopback_listen"
     /// 691: `doz net allow NAME host:PORT` opens a port of this Mac to a running sandbox or session (on), or this Mac's
@@ -926,6 +929,9 @@ public struct DozableSettings: Sendable {
             .init("mac", "fence_loopback_listen", .choice(["off", "on"]), .string("off"),
                   "Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server to this Mac's loopback: one that listens on every address is reachable from your network too (your firewall decides). The program still cannot connect to its own server from inside (its only way out is Dozable's proxy) — use --local-port N for that. From the next session (or restart).",
                   applies: .nextSession, ui: false),
+            .init("trust", "agents_act_as_you", .bool, .bool(true),
+                  "Whether an agent that runs as you (No fence, on your own login) counts as you: it may keep agents running — No fence and bypassed ones included — and confirm on your behalf, each recorded as done for you (true). False: it counts as any other agent and keeps only Fenced agents. Only a person changes this.",
+                  applies: .now, ui: false),
             .init("network", "host_ports_live", .bool, .bool(true),
                   "Whether doz net allow NAME host:PORT may open a port of this Mac to a sandbox or a fenced session while it runs (true), or this Mac's ports are fixed when it starts — doz create/run --host-port PORT (false). Taking a port away (doz net deny NAME host:PORT) always works.",
                   applies: .nextCommand, ui: false),

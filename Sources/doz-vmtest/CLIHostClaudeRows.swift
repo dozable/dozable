@@ -17,6 +17,8 @@ import DozableHost
 //       killed: not restarted
 //  CW7. F9: Claude's bypass question at its start (kept): waiting for you with why, in this Mac's Needs you, a mark,
 //       nothing typed; answered (its screen moves on): it clears
+//  CW8. 791m: Claude's first-run "Security notes … Press enter to continue" (kept): waiting for you with why, in this
+//       Mac's Needs you, nothing typed; answered: it clears
 let fakeClaudeScreen = #"""
 #!/bin/sh
 exec 3<&0
@@ -138,6 +140,18 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     check(t.waitFor(10) { row("cwe")?.keep?.waiting == nil }, "CW7 answered in the agent: it clears")
     check(t.waitFor(5) { !(t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "claude.question" && $0.source == "this Mac · cwe" } },
           "CW7 …and leaves Needs you")
+
+    // CW8
+    r = run("cwf", fixture: "security-notes", keep: true)
+    check(r.code == 0 && t.waitFor(12) { row("cwf")?.keep?.waiting == "question" },
+          "CW8 the first-run security notes: a kept agent waits for you (\(row("cwf")?.keep?.waitingWhy ?? "nil"))")
+    check(row("cwf")?.keep?.waitingWhy?.contains("security notes") == true, "CW8 …with why")
+    check((t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "claude.question" && $0.source == "this Mac · cwf" },
+          "CW8 …in this Mac's Needs you")
+    Thread.sleep(forTimeInterval: 2)
+    check(typed("cwf").isEmpty, "CW8 …never answered (\(typed("cwf")))")
+    show("cwf", "idle-bypass")
+    check(t.waitFor(10) { row("cwf")?.keep?.waiting == nil }, "CW8 answered in the agent: it clears")
 
     for s in ["cwa", "cwb", "cwc", "cwd", "cwe"] {
         t.run(["sessions", "unkeep", "@mac", s], timeout: 30)

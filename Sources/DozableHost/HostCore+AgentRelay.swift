@@ -30,6 +30,14 @@ extension HostCore {
                 body?.attach = attach.isEmpty ? nil : attach
                 body?.attachRef = attachRef.isEmpty ? nil : attachRef
             }
+            // 791m: a helper named by its name in the workspace is its session on this Mac.
+            if a.route == "health-act", body?.session == nil, let agent = body?.agent {
+                guard let rec = try workspaces.read(w), let s = rec.agents.last(where: { $0.name == agent && $0.endedAt == nil })?.place,
+                      s.mac == true, let sess = s.session else {
+                    throw HostError(.notFound, "\(w) has no agent \(agent.prefix(40)) on this Mac")
+                }
+                body?.session = sess
+            }
             let inner = try AgentRelay.request(a, workspace: w, name: name, body: body)
             // The ONE gate, as for `--as W/NAME`: decided, logged, refused in its own words.
             if case .refused(let e, let d) = PermissionGate.check(inner, caller: .agent(workspace: w, name: name), reader: { GrantFactsReader(store: self.store) }) {

@@ -100,6 +100,18 @@ public enum WebAction: Equatable, Sendable {
     /// 790c (F7): an informational notice of this Mac's Needs you dismissed — exactly `needs-you-dismiss`; this Mac's own
     /// browser only (`isMacConsent`'s family: `WebExposure.decideMacConsentAction`).
     case needsYouDismiss(id: String)
+    /// 791e: a service's Start, Stop and Pause on the workspace's Home — exactly `service-start`, `service-stop`,
+    /// `service-pause` (`--for`, 60 s to a day) with its name. This Mac's own browser only (`isService`,
+    /// `WebExposure.decideMacKeepAction`'s rule): a service is a program on this Mac, kept running with nobody there.
+    case serviceStart(name: String)
+    case serviceStop(name: String)
+    case servicePause(name: String, seconds: Int)
+    /// 791f: a schedule's Pause, Resume and Run now on the workspace's Home — exactly `schedule-pause`, `schedule-resume`,
+    /// `schedule-run-now` with its name. This Mac's own browser only (`isSchedule`, `WebExposure.decideMacKeepAction`'s
+    /// rule): a schedule types into an agent with nobody there.
+    case schedulePause(name: String)
+    case scheduleResume(name: String)
+    case scheduleRunNow(name: String)
     /// 683 M5: a fenced session stopped for a git config change continues (`doz sessions resume @mac S` — the host refuses
     /// while a change outside the allowlist is there again); its bridges switched live (`doz sessions bridges @mac S …`,
     /// each nil: as it is — the next open-URL, open-file or copy follows). Neither OPENS anything nor widens a grant made
@@ -224,6 +236,8 @@ public enum WebAction: Equatable, Sendable {
              .resourcesRemove, .resourcesClean, .resourcesKernel, .hostStart, .hostRestart, .builderStart, .builderInstall,
              .macSessionEnd, .macSessionRestart, .macSessionResume, .macSessionBridges, .macNetPolicy,   // this Mac is no sandbox
              .macSessionForget, .macSessionsForgetEnded, .macSessionKeep, .macSessionConsent, .macSessionConsentRevoke, .needsYouDismiss,
+             .serviceStart, .serviceStop, .servicePause,                                  // nor is a service
+             .schedulePause, .scheduleResume, .scheduleRunNow,                            // nor a schedule
              .workspaceBrief, .workspaceAdopt, .workspaceNew, .workspaceFromTemplate, .workspaceRelease, .workspaceStart,   // nor is a workspace
              .botNew, .botSet, .botRetire, .botAdopt, .botToken,                          // nor is a bot
              .workerAdd, .workerEnd,                                                      // nor a worker (its place is the daemon's)
@@ -265,6 +279,16 @@ public enum WebAction: Equatable, Sendable {
     /// 790a: an agent on this Mac kept running or no longer: this Mac's own browser only (`WebExposure.decideMacKeepAction`).
     public var isMacKeep: Bool {
         if case .macSessionKeep = self { true } else { false }
+    }
+
+    /// 791e: a service started, stopped or paused: this Mac's own browser only (`WebExposure.decideMacKeepAction`).
+    public var isService: Bool {
+        switch self { case .serviceStart, .serviceStop, .servicePause: true; default: false }
+    }
+
+    /// 791f: a schedule paused, resumed or sent now: this Mac's own browser only (`WebExposure.decideMacKeepAction`).
+    public var isSchedule: Bool {
+        switch self { case .schedulePause, .scheduleResume, .scheduleRunNow: true; default: false }
     }
 
     /// 790b: a standing consent given or revoked: this Mac's own browser only (`WebExposure.decideMacConsentAction`).
@@ -383,6 +407,12 @@ public enum WebAction: Equatable, Sendable {
         case .macSessionConsent(let s, _): return "let \(s) start at login"
         case .macSessionConsentRevoke(let s): return "stop \(s) starting at login"
         case .needsYouDismiss: return "dismiss a notice on this Mac"
+        case .serviceStart(let n): return "start the service \(n)"
+        case .serviceStop(let n): return "stop the service \(n)"
+        case .servicePause(let n, let s): return "pause the service \(n) for \(s / 60) min"
+        case .schedulePause(let n): return "pause the schedule \(n)"
+        case .scheduleResume(let n): return "resume the schedule \(n)"
+        case .scheduleRunNow(let n): return "send the schedule \(n) now"
         case .macSessionsForgetEnded(let ss): return "remove \(ss.count) ended session\(ss.count == 1 ? "" : "s") on this Mac"
         case .macSessionRestart(let s, _): return "restart session \(s) on this Mac"
         case .macSessionResume(let s): return "resume session \(s) on this Mac"
@@ -589,6 +619,20 @@ public enum WebAction: Equatable, Sendable {
         case .macSessionConsent(let s, let sha):
             var r = HostRequest(.consentGive)
             r.consent = ConsentRequest(session: s, from: "browser", ifCommand: sha)
+            r.v = HostProtocol.keepVersion
+            return r
+        case .serviceStart(let n), .serviceStop(let n), .servicePause(let n, _):
+            let op: HostOp = { if case .serviceStart = self { return .serviceStart }; if case .serviceStop = self { return .serviceStop }; return .servicePause }()
+            var r = HostRequest(op)
+            var q = ServiceSpec(name: n)
+            if case .servicePause(_, let s) = self { q.forSeconds = s }
+            r.service = q
+            r.v = HostProtocol.keepVersion
+            return r
+        case .schedulePause(let n), .scheduleResume(let n), .scheduleRunNow(let n):
+            let op: HostOp = { if case .schedulePause = self { return .schedulePause }; if case .scheduleResume = self { return .scheduleResume }; return .scheduleRunNow }()
+            var r = HostRequest(op)
+            r.schedule = ScheduleSpec(name: n)
             r.v = HostProtocol.keepVersion
             return r
         case .needsYouDismiss(let id):
@@ -815,6 +859,12 @@ public enum WebAction: Equatable, Sendable {
             "agent-consent": ["session", "ifCommand"],
             "agent-consent-revoke": ["session"],
             "needs-you-dismiss": ["id"],
+            "service-start": ["name"],
+            "service-stop": ["name"],
+            "service-pause": ["name", "seconds"],
+            "schedule-pause": ["name"],
+            "schedule-resume": ["name"],
+            "schedule-run-now": ["name"],
             "mac-sessions-forget-ended": ["sessions"],
             "mac-session-restart": ["session", "fresh", "confirm"],
             "mac-session-resume": ["session"],
@@ -1050,6 +1100,19 @@ public enum WebAction: Equatable, Sendable {
             }
             guard let keep = try f.bool("keep") else { throw Invalid("keep: true (keep it running) or false") }
             a = .macSessionKeep(session: s, keep: keep)
+        case "service-start", "service-stop", "service-pause":
+            guard let n = try f.string("name", max: 40), ServicePolicy.nameRefusal(n) == nil else {
+                throw Invalid("name: a service's name (a lower-case letter, then lower-case letters, digits and -)")
+            }
+            if verb == "service-pause" {
+                guard let s = try f.int("seconds", 60...86_400) else { throw Invalid("seconds: how long, 60 to 86400") }
+                a = .servicePause(name: n, seconds: s)
+            } else { a = verb == "service-start" ? .serviceStart(name: n) : .serviceStop(name: n) }
+        case "schedule-pause", "schedule-resume", "schedule-run-now":
+            guard let n = try f.string("name", max: 40), SchedulePolicy.nameRefusal(n) == nil else {
+                throw Invalid("name: a schedule's name (a lower-case letter, then lower-case letters, digits and -)")
+            }
+            a = verb == "schedule-pause" ? .schedulePause(name: n) : verb == "schedule-resume" ? .scheduleResume(name: n) : .scheduleRunNow(name: n)
         case "needs-you-dismiss":
             guard let id = try f.string("id", max: 40), !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
                 throw Invalid("id: the notice's id (letters, digits, -)")
@@ -1198,7 +1261,7 @@ public enum WebAction: Equatable, Sendable {
         case "workspace-space-save":
             let sha = try f.required(f.matching("ifMatch", "^[0-9a-f]{64}$", "the space file's sha256 as read, 64 lower-case hex digits"), "ifMatch")
             let text = try WebSpace.spaceText(f, "text")
-            guard SpaceRecordFile.formatRefusal(text) == nil else { throw Invalid("text: a space file starts with doz: space/3.1 or doz: space/3") }
+            guard SpaceRecordFile.formatRefusal(text) == nil else { throw Invalid("text: a space file starts with doz: space/3.2, doz: space/3.1 or doz: space/3") }
             a = .workspaceSpaceSave(workspace: try f.workspaceName("workspace"), text: text, ifMatch: sha)
         default:
             guard let op = lifecycleOps[verb] else { throw Invalid("unknown action") }

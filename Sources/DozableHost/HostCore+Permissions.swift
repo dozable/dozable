@@ -23,13 +23,41 @@ extension HostCore {
             defer { botGate.unlock("bots") }
             return try JSONValue(encoding: try permissionsCeiling(p))
         }
+        // 791m (rule 5): making an agent trusted, or untrusted, is a person's alone.
+        let who = acting(r)
+        let trustedWord = (p.words ?? []).contains("superadmin")
+        if trustedWord, (r.op == .permissionsGrant || r.op == .permissionsRevoke),
+           let why = ActingFor.personOnlyRefusal(who, what: "make an agent trusted (superadmin) or take it away") {
+            throw HostError(.notPermitted, why)
+        }
         await workspaceGate.lock("workspaces")
-        defer { workspaceGate.unlock("workspaces") }
         switch r.op {
-        case .permissionsGrant: return try JSONValue(encoding: try permissionsGrant(p))
-        case .permissionsRevoke: return try JSONValue(encoding: try permissionsRevoke(p))
-        case .permissionsCeiling: return try JSONValue(encoding: try permissionsCeiling(p))
-        default: throw HostError(.invalid, "not a permissions operation: \(r.op.rawValue)")
+        case .permissionsGrant:
+            defer { workspaceGate.unlock("workspaces") }
+            let out = try permissionsGrant(p)
+            if who.isAgent {
+                for word in p.words ?? [] {
+                    let role = RoleTable.isRole(word) ? word : nil
+                    var e = DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
+                                            act: "granted \(p.agent ?? "?") \(word)", subject: p.agent ?? "?")
+                    e.highImpact = role != nil ? true : nil
+                    if let role, p.everywhere == true { e.undoOp = HostOp.permissionsRevoke.rawValue; e.undoAgent = p.agent; e.undoRole = role }
+                    DoneForYou.append(store, e)
+                }
+            }
+            return try JSONValue(encoding: out)
+        case .permissionsRevoke:
+            let out: PermissionsChanged
+            do { out = try permissionsRevoke(p) } catch { workspaceGate.unlock("workspaces"); throw error }
+            workspaceGate.unlock("workspaces")
+            if trustedWord, let a = p.agent, let subject = try? grantSubject(a, scope: .everywhere) { await trustedRoleRevoked(subject) }
+            return try JSONValue(encoding: out)
+        case .permissionsCeiling:
+            defer { workspaceGate.unlock("workspaces") }
+            return try JSONValue(encoding: try permissionsCeiling(p))
+        default:
+            workspaceGate.unlock("workspaces")
+            throw HostError(.invalid, "not a permissions operation: \(r.op.rawValue)")
         }
     }
 

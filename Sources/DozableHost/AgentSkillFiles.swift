@@ -12,9 +12,10 @@ import Foundation
 /// A skill this install does not carry is said plainly in START (`ManagerKickoff.skillLines`).
 public enum AgentSkillFiles {
     /// The chat skills doz carries for its agents.
-    public static let chatSkills = ["chat-room-member", "chat-worker"]
+    public static let chatSkills = ["chat-room-member", "chat-worker", "agent-health"]
     /// A manager's and a worker's, in START's order.
-    public static let manager = ["chat-room-member"]
+    /// 791m: a manager also reads the health runbook (its helpers' health is its job).
+    public static let manager = ["chat-room-member", "agent-health"]
     public static let worker = ["chat-worker", "chat-room-member"]
     /// Where they are copied in a VM, under the image user's home.
     public static let vmFolder = ManagerLaunch.vmStartFolder + "/skills"

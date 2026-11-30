@@ -108,8 +108,9 @@ func cliSpaceActRows(_ h: CLIHarness, root: URL, store: DozableStore) {
     let unf = dir.appendingPathComponent("su.space.yaml")
     try? "doz: space/3\nspace: su\nbrief: BRIEF.md\nowner: ada\nagents:\n  u1: { kind: claude-code, isolation: unfenced, prompt: hi }\nchat:\n  rooms:\n    su: { members: [owner, u1] }\n"
         .write(to: unf, atomically: true, encoding: .utf8)
-    r = h.run(["workspace", "up", "-f", unf.path, "--yes"], timeout: 120)
-    check(r.code == 5 && r.err.contains("u1") && !ws.exists("su"), "S2 an unfenced agent and no terminal: exit 5, nothing made (\(r.code) \(r.err.prefix(200)))")
+    // 791m: --yes confirms it by anyone allowed (recorded); with neither a terminal nor --yes, nothing is made.
+    r = h.run(["workspace", "up", "-f", unf.path], timeout: 120)
+    check(r.code == 5 && r.err.contains("u1") && !ws.exists("su"), "S2 an unfenced agent, no terminal and no --yes: exit 5, nothing made (\(r.code) \(r.err.prefix(200)))")
 
     // S3/S5. up, a step failing, then up again
     let file = dir.appendingPathComponent("sa.space.yaml")

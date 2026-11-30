@@ -6,7 +6,7 @@ import DozableMenuBarCore
 // arguments below are modes that never start NSApplication, never draw anything and exit:
 //
 //   --dump-menu            the menu it would show now, as JSON (what a person over ssh, or a test, can look at)
-//   --run-action ACTION    run one item's doz command (start|stop|restart|dashboard|all-workspaces, and
+//   --run-action ACTION    run one item's doz command (start|stop|restart|dashboard|open-in-browser|all-workspaces, and
 //                          open-workspace|sleep-workspace|wake-workspace NAME) or Start at Login's click
 //                          (login-on|login-off) and print the outcome — a TEST seam: guarded runs only (DOZ_TEST_GUARD=1),
 //                          where Start at Login is the recording service (it never calls SMAppService or launchctl)
@@ -51,15 +51,21 @@ let usage = """
     """
 
 func loginContext() -> SnapshotSource.LoginContext {
+    // 791.B4: the choice of Open Menu at Login is kept in this app's own preferences — never in a test run (the recording
+    // service, nothing chosen by itself) and never by the dev app.
     SnapshotSource.LoginContext(service: loginService(env: env, flavour: flavour), look: LaunchdLook(env: env),
-                                stablePlace: LoginPlace.isStable(bundlePath: Bundle.main.bundlePath, env: env))
+                                stablePlace: LoginPlace.isStable(bundlePath: Bundle.main.bundlePath, env: env),
+                                openAtLogin: MenuBarSeams.testRun(env) || flavour.isDev ? nil : UserDefaultsOpenAtLogin())
 }
 
-func source() -> SnapshotSource {
+/// `appPid`: the menu itself (791, W-F2: its dashboards are started for it). A one-shot mode (`--run-action`) passes none
+/// — a dashboard it starts is not tied to a process that exits at once.
+func source(appPid: Int32? = nil) -> SnapshotSource {
     let bundlePath = Bundle.main.bundlePath
     return SnapshotSource(locator: .standard(flavour: flavour, env: env),
                           runner: CommandRunner(extraEnvironment: flavour.childEnvironment(env: env)), appVersion: appVersion,
-                          login: loginContext(), installedAppVersion: { AppOnDisk.version(bundlePath: bundlePath) }, flavour: flavour)
+                          login: loginContext(), installedAppVersion: { AppOnDisk.version(bundlePath: bundlePath) }, flavour: flavour,
+                          appPid: appPid)
 }
 
 func jsonLine(_ dict: [String: Any]) -> String {
@@ -76,7 +82,7 @@ case nil:
         complain("a test run never shows the menu bar app (DOZ_TEST_GUARD=1) — use --dump-menu or --run-action")
         exit(70)
     }
-    runMenuBarApp(source: source(), flavour: flavour)
+    runMenuBarApp(source: source(appPid: getpid()), flavour: flavour)
 case "--dump-menu"?:
     say(MenuDump(source().snapshot()).json())
     exit(0)
@@ -87,9 +93,9 @@ case "--run-action"?:
     }
     guard let i = arguments.firstIndex(of: "--run-action"), i + 1 < arguments.count,
           let action = MenuAction(rawValue: arguments[i + 1]),
-          [.start, .stop, .restart, .dashboard, .loginOn, .loginOff, .allWorkspaces, .openWorkspace, .sleepWorkspace, .wakeWorkspace]
-            .contains(action) else {
-        complain("--run-action start|stop|restart|dashboard|login-on|login-off|all-workspaces|open-workspace NAME|sleep-workspace NAME|wake-workspace NAME")
+          [.start, .stop, .restart, .dashboard, .openInBrowser, .loginOn, .loginOff, .allWorkspaces, .openWorkspace, .sleepWorkspace,
+           .wakeWorkspace].contains(action) else {
+        complain("--run-action start|stop|restart|dashboard|open-in-browser|login-on|login-off|all-workspaces|open-workspace NAME|sleep-workspace NAME|wake-workspace NAME")
         exit(64)
     }
     var workspace: String?
@@ -106,7 +112,9 @@ case "--run-action"?:
                       "needsApproval": o.needsApproval]))
         exit(o.error == nil ? 0 : 1)
     }
-    let error = source().perform(action, workspace: workspace)
+    // 791 (W-F2): DOZ_TEST_FOR_APP_PID (guarded, as this whole mode) stands in for the menu's own pid — the dashboard is
+    // started for that process, as the menu's is for the app.
+    let error = source(appPid: env["DOZ_TEST_FOR_APP_PID"].flatMap(Int32.init)).perform(action, workspace: workspace)
     say(jsonLine(["action": action.rawValue, "ok": error == nil, "error": error ?? NSNull()]))
     exit(error == nil ? 0 : 1)
 case "--launch-daemon"?:

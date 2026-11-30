@@ -61,7 +61,8 @@ extension HostCore {
             guard await mac.isRunning(s), let screen = await mac.liveScreen(s) else { continue }
             var st = claudeWatch[s] ?? ClaudeWatchState(openedAt: rec.openedAt)
             if st.openedAt != rec.openedAt { st = ClaudeWatchState(openedAt: rec.openedAt) }
-            let r = ClaudeScreenSignals.read(screen.text)
+            // 791 (S-F1): a suggestion in its prompt box (dim) is an empty box — read from the cells when it holds text.
+            let r = ClaudeScreenSignals.read(screen.text, grid: await claudePromptGrid(MacPlace.name, s, text: screen.text))
             let settled = now.timeIntervalSince(rec.openedAt) >= claudeWatchGrace
             // F6: bypass seen on its screen, its command saying nothing of it.
             if r.bypassOn, rec.bypassFrom == nil, ClaudePermissionMode.commandMode(rec.argv) == nil {
@@ -115,6 +116,7 @@ extension HostCore {
         if let d = r.loginExpiresInDays { m.append("Claude's login expires in \(d) day\(d == 1 ? "" : "s") — sign in again on the Mac before then") }
         if r.trustPrompt { m.append("asks whether to trust its folder — answer it in the agent (Dozable never does)") }
         if r.bypassQuestion { m.append("waiting for you: Claude asks you to accept bypass permissions — answer it in the agent (Dozable never does)") }
+        if r.securityNotes { m.append("waiting for you: Claude shows its first-run security notes — press Enter in the agent (Dozable never does)") }
         if r.rcPolicyOff { m.append("Remote Control turned off by its organisation") }
         else if r.rcDropped { m.append("Remote Control disconnected") }
         else if r.rcUnavailable { m.append("Remote Control did not come back") }

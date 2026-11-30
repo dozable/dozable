@@ -230,6 +230,7 @@ public enum ChatNoticeCommand {
         ["doz", "account", "ls"], ["doz", "account", "verify"],
         ["doz", "workspace", "show"], ["doz", "workspace", "state"], ["doz", "workspace", "feeds"], ["doz", "workspace", "journal"],
         ["doz", "workspace", "log"], ["doz", "workspace", "reach"], ["doz", "workspace", "runs"],
+        ["doz", "worker", "status"], ["doz", "worker", "ls"], ["doz", "sessions", "status"],
         ["doz", "net", "log"], ["doz", "net", "show"], ["doz", "ls"], ["doz", "resources"], ["doz", "doctor"],
         ["doz", "chat", "read"], ["doz", "chat", "rooms"], ["doz", "chat", "who"], ["doz", "chat", "status"],
         ["dozchat", "receive"], ["dozchat", "rooms"], ["dozchat", "journal"], ["dozchat", "ask-show"], ["dozchat", "protocol"],

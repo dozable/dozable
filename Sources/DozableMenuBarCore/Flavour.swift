@@ -91,5 +91,7 @@ public struct RefusingLoginItemService: LoginItemService {
     public func state() -> LoginServiceState { .none }
     public func register() -> (lines: [String], error: String?) { (["refused: \(Self.refusal)"], Self.refusal) }
     public func unregister() -> (lines: [String], error: String?) { (["nothing to unregister: \(Self.refusal)"], nil) }
+    public func registerApp() -> (lines: [String], error: String?) { (["refused: \(Self.refusal)"], Self.refusal) }
+    public func unregisterApp() -> (lines: [String], error: String?) { (["nothing to unregister: \(Self.refusal)"], nil) }
     public func openSystemSettings() -> [String] { ["refused: \(Self.refusal)"] }
 }

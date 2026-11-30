@@ -329,16 +329,23 @@ extension HostCore {
         workspaceGate.unlock("workspaces")
         defer { lifecycleWorkspaces.remove(n) }
         note(nil, "workspace \(n): \(verb.rawValue) — \(plan.queue.changes) change\(plan.queue.changes == 1 ? "" : "s"), at most \(plan.queue.width) at once")
+        let changed: WorkspaceChanged
         switch verb {
-        case .stop: return try await lifecycleStop(rec, plan)
-        case .sleep: return try await lifecycleSleep(rec, plan)
-        case .wake: return try await lifecycleWake(rec, plan)
-        case .finish: return try await lifecycleFinish(rec, plan, o)
-        case .reopen: return try await lifecycleReopen(rec, noRun: w.noRun == true)
-        case .archive: return try await lifecycleArchive(rec, plan, o)
-        case .restore: return try await lifecycleRestore(rec)
-        case .delete: return try await lifecycleDelete(rec, plan, o)
+        case .stop: changed = try await lifecycleStop(rec, plan)
+        case .sleep: changed = try await lifecycleSleep(rec, plan)
+        case .wake: changed = try await lifecycleWake(rec, plan)
+        case .finish: changed = try await lifecycleFinish(rec, plan, o)
+        case .reopen: changed = try await lifecycleReopen(rec, noRun: w.noRun == true)
+        case .archive: changed = try await lifecycleArchive(rec, plan, o)
+        case .restore: changed = try await lifecycleRestore(rec)
+        case .delete: changed = try await lifecycleDelete(rec, plan, o)
         }
+        // 791e: its services — a finish removes those that live with the run, a delete all of them (they are held by the
+        // daemon, not by its agents: a stop or a sleep leaves them running).
+        await servicesAfterLifecycle(n, verb)
+        // 791f: its schedules, the same way (held by the daemon for the workspace, never by its agents).
+        await schedulesAfterLifecycle(n, verb)
+        return changed
     }
 
     /// The plan's changes, in its order, two agents of one place one change.

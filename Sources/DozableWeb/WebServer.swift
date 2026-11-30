@@ -307,10 +307,107 @@ public final class DozableWebServer: @unchecked Sendable {
     /// 594 W19: pages connected now (their event streams).
     public var openPages: Int { hub.count }
 
+    /// 791 (W-F2): stop once nothing is open (`doz ui stop --when-unused` — the menu bar app's dashboard at its quit
+    /// with a page still open elsewhere): `doz ui`'s idle loop stops it after `isIdle` has held a few seconds.
+    private let unusedLock = NSLock()
+    private var _stopWhenUnused = false
+    public var stopWhenUnused: Bool {
+        get { unusedLock.withLock { _stopWhenUnused } }
+        set { unusedLock.withLock { _stopWhenUnused = newValue } }
+    }
+
+    /// 791 (W-F2): the app this dashboard was started for (`doz ui --for-app PID`); nil: started by hand.
+    private var _startedFor: WebStartedFor?
+    /// The owner the watch last found gone (so it asks to stop once, and a relaunch's adoption starts it over).
+    private var goneNoted: WebStartedFor?
+    public var startedFor: WebStartedFor? {
+        get { unusedLock.withLock { _startedFor } }
+        set { unusedLock.withLock { _startedFor = newValue; goneNoted = nil } }
+    }
+
+    /// 791 (W-F2): a relaunched app takes over a dashboard started for an app (`adopt-app PID`): the watch moves to it
+    /// and an earlier "stop when unused" — the old app's quit, or the watch finding it gone — is lifted (the app is back).
+    /// One started by hand is never adopted.
+    public func adoptApp(_ pid: Int32, identify: (Int32) -> WebStartedFor? = WebAppOwner.identify) -> WebAppOwner.Adoption {
+        unusedLock.withLock {
+            let a = WebAppOwner.adopt(current: _startedFor, new: identify(pid))
+            if case .adopted(let s) = a {
+                _startedFor = s
+                goneNoted = nil
+                _stopWhenUnused = false
+            }
+            return a
+        }
+    }
+
+    /// 791 (W-F2): one look at the app: gone → `stopWhenUnused` is set (once per owner). Answers the decision.
+    @discardableResult
+    public func checkApp(isRunning: (WebStartedFor) -> Bool = WebAppOwner.isRunning) -> WebAppOwner.Decision {
+        let owner = startedFor
+        let d = WebAppOwner.decide(owner, isRunning: isRunning)
+        guard d == .stopWhenUnused, let owner else { return d }
+        unusedLock.withLock {
+            guard _startedFor == owner, goneNoted != owner else { return }
+            goneNoted = owner
+            _stopWhenUnused = true
+            onAppGone?(owner)
+        }
+        return d
+    }
+
+    /// Told once when the app is found gone (`doz ui` logs it).
+    public var onAppGone: (@Sendable (WebStartedFor) -> Void)?
+
+    /// 791 (W-F2): look at the app every `tick` seconds (`checkApp`) until `cancelled` says so.
+    public func watchApp(tick: Double = 2, cancelled: @escaping @Sendable () -> Bool,
+                         isRunning: @escaping @Sendable (WebStartedFor) -> Bool = WebAppOwner.isRunning) -> Task<Void, Never> {
+        Task.detached { [self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(Int(tick * 1000)))
+                if cancelled() { return }
+                checkApp(isRunning: isRunning)
+            }
+        }
+    }
+
     /// 714: nothing is open or under way — no page, file-watch or chat stream, no terminal, no operation running or
     /// waiting. Only then may a dashboard whose program was replaced restart itself unasked.
-    public var isIdle: Bool {
-        hub.count == 0 && filesHub.count == 0 && chatHub.count == 0 && terminals.count == 0 && !operations.busy
+    public var isIdle: Bool { inUse.isIdle }
+
+    /// 791 (W-F2): what is open or under way now — what `isIdle` reads, and what `doz ui status` says keeps a dashboard
+    /// that was asked to stop when unused.
+    public var inUse: WebInUse {
+        WebInUse(pages: hub.count, fileWatches: filesHub.count, chatStreams: chatHub.count, terminals: terminals.attachedCount,
+                 operations: operations.busy)
+    }
+
+    /// 791 (W-F2): every open stream is pinged now. A browser that went away is noticed only when a write to it fails
+    /// (the event stream's own heartbeat is 15 s, so a closed tab could count as open for half a minute); while the
+    /// dashboard waits to stop when unused, each tick pings, so a stream whose browser is gone ends within a few seconds.
+    func pingStreams() {
+        for c in hub.all + filesHub.all + chatHub.all { c.send(SSEFrame(comment: "ping")) }
+    }
+
+    /// 791 (W-F2): `doz ui stop --when-unused`'s wait — every `tick` seconds, while `stopWhenUnused` is set, the open
+    /// streams are pinged and, once nothing has been in use (`inUse.isIdle`) for `grace` seconds, `onUnused` runs once.
+    /// A page that reloads or reconnects within the grace starts it again. Ends when `cancelled` says so.
+    public func watchUnused(tick: Double = 2, grace: Double, cancelled: @escaping @Sendable () -> Bool,
+                            onUnused: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+        Task.detached { [self] in
+            var idleFor = 0.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(Int(tick * 1000)))
+                if cancelled() { return }
+                guard stopWhenUnused else { idleFor = 0; continue }
+                pingStreams()
+                guard isIdle else { idleFor = 0; continue }
+                idleFor += tick
+                if idleFor >= grace {
+                    onUnused()
+                    return
+                }
+            }
+        }
     }
 
     /// 594 W19: a live session was kept from the last UI (a page of it may be open, retrying).
@@ -1011,6 +1108,10 @@ public final class DozableWebServer: @unchecked Sendable {
             if request.action.isMacForget, let r = WebExposure.decideMacForgetAction(ctx.principal) { throw r }
             // 790a: an agent kept running, or no longer: this Mac's own browser only (it is started again with nobody there).
             if request.action.isMacKeep, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
+            // 791e: a service started, stopped or paused: this Mac's own browser only (kept running with nobody there).
+            if request.action.isService, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
+            // 791f: a schedule paused, resumed or sent now: this Mac's own browser only (it types into an agent).
+            if request.action.isSchedule, let r = WebExposure.decideMacKeepAction(ctx.principal) { throw r }
             // 790b: a standing consent: this Mac's own browser only (it lets an agent with No fence start by itself, as you).
             if request.action.isMacConsent, let r = WebExposure.decideMacConsentAction(ctx.principal) { throw r }
             // An Agent / Bot changed: this Mac's own browser only, whatever the serve settings (a token made, replaced or revoked).

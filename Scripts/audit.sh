@@ -55,8 +55,9 @@ fail() {
 # The chat server: + DozableChat (its own target), confined in step 1d: Foundation, Darwin, CryptoKit, the system SQLite3
 # and swift-nio's NIOCore, NIOPosix and NIOHTTP1 only — none of the VM parts.
 # The menu bar app: + AppKit and ServiceManagement (Start at Login — SMAppService; its executable target only) and its
-# own core module — confined in step 1c.
-ALLOWED='Foundation|Darwin|os|CryptoKit|Security|AppKit|ServiceManagement|DozableMenuBarCore|NIOCore|NIOEmbedded|NIOPosix|NIOSSL|X509|SwiftASN1|Virtualization|Containerization|ContainerizationArchive|ContainerizationEXT4|SystemPackage|ContainerizationError|ContainerizationExtras|ContainerizationOCI|ContainerizationOS|DozableKit|DozableHost|DozableCLI|SQLite3|ArgumentParser|DozableWeb|NIOHTTP1|NIOWebSocket|CoreServices|Yams|dnssd|DozableCloud|DozableTUI|AVFoundation|DozableChat'
+# own core module — confined in step 1c. 791: + WebKit, the dashboard's own window — in
+# Sources/DozableMenuBar/DashboardWindowController.swift alone (step 1c).
+ALLOWED='Foundation|Darwin|os|CryptoKit|Security|AppKit|ServiceManagement|WebKit|DozableMenuBarCore|NIOCore|NIOEmbedded|NIOPosix|NIOSSL|X509|SwiftASN1|Virtualization|Containerization|ContainerizationArchive|ContainerizationEXT4|SystemPackage|ContainerizationError|ContainerizationExtras|ContainerizationOCI|ContainerizationOS|DozableKit|DozableHost|DozableCLI|SQLite3|ArgumentParser|DozableWeb|NIOHTTP1|NIOWebSocket|CoreServices|Yams|dnssd|DozableCloud|DozableTUI|AVFoundation|DozableChat'
 BAD=$(grep -rhoE --include='*.swift' '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(public[[:space:]]+)?import[[:space:]]+[A-Za-z_][A-Za-z0-9_.]*' \
         "$PACKAGE/Sources" \
       | sed -E 's/.*import[[:space:]]+//' \
@@ -148,6 +149,10 @@ UI=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+(AppKit|Swift
       | grep -vE "/Sources/DozableMenuBar/" || true)
 [[ -z "$UI" ]] || fail "AppKit, SwiftUI or ServiceManagement is imported outside Sources/DozableMenuBar:
 $UI"
+WK=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+WebKit([[:space:]]|$)' "$PACKAGE/Sources" \
+      | grep -vE "/Sources/DozableMenuBar/DashboardWindowController\.swift$" || true)
+[[ -z "$WK" ]] || fail "WebKit is imported outside Sources/DozableMenuBar/DashboardWindowController.swift:
+$WK"
 SMS=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+ServiceManagement([[:space:]]|$)' "$PACKAGE/Sources" \
       | grep -vE "/Sources/DozableMenuBar/LoginService\.swift$" || true)
 [[ -z "$SMS" ]] || fail "ServiceManagement is imported outside Sources/DozableMenuBar/LoginService.swift:
@@ -157,8 +162,8 @@ MBC=$(grep -rhoE --include='*.swift' '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(pu
 [[ -z "$MBC" ]] || fail "Sources/DozableMenuBarCore imports more than Foundation, Security and os:
 $MBC"
 MBA=$(grep -rhoE --include='*.swift' '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(public[[:space:]]+)?import[[:space:]]+[A-Za-z_][A-Za-z0-9_.]*' \
-        "$PACKAGE/Sources/DozableMenuBar" | sed -E 's/.*import[[:space:]]+//' | sort -u | grep -vE '^(Foundation|AppKit|ServiceManagement|os|Security|DozableMenuBarCore)$' || true)
-[[ -z "$MBA" ]] || fail "Sources/DozableMenuBar imports a module of the engine or a package (it may use AppKit, ServiceManagement, Foundation, os, Security and DozableMenuBarCore only):
+        "$PACKAGE/Sources/DozableMenuBar" | sed -E 's/.*import[[:space:]]+//' | sort -u | grep -vE '^(Foundation|AppKit|ServiceManagement|WebKit|os|Security|DozableMenuBarCore)$' || true)
+[[ -z "$MBA" ]] || fail "Sources/DozableMenuBar imports a module of the engine or a package (it may use AppKit, ServiceManagement, WebKit, Foundation, os, Security and DozableMenuBarCore only):
 $MBA"
 MBX=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+DozableMenuBarCore([[:space:]]|$)' "$PACKAGE/Sources" | grep -vE "/Sources/DozableMenuBar/" || true)
 [[ -z "$MBX" ]] || fail "DozableMenuBarCore is imported outside the menu bar app:
@@ -208,7 +213,8 @@ if [[ -n "$ALTS" ]]; then
     # is refused there as everywhere.
     DENIED=$(grep -rnE --include='*.swift' \
         "^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+(${ALTS})([[:space:]]|$|\.)" \
-        "$PACKAGE/Sources" | grep -vE "^$PACKAGE/Sources/DozableMenuBar/[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+AppKit[[:space:]]*$" | head -20 || true)
+        "$PACKAGE/Sources" | grep -vE "^$PACKAGE/Sources/DozableMenuBar/[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+AppKit[[:space:]]*$" \
+        | grep -vE "^$PACKAGE/Sources/DozableMenuBar/DashboardWindowController\.swift:[0-9]+:[[:space:]]*import[[:space:]]+WebKit[[:space:]]*$" | head -20 || true)
     [[ -z "$DENIED" ]] || fail "denylisted import:
 $DENIED"
 fi

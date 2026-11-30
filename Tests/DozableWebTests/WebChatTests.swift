@@ -477,6 +477,50 @@ final class WebChatHTTPTests: XCTestCase {
         st2.close()
     }
 
+    /// 791 (W-F2): `doz ui stop --when-unused` with a page open that has its event stream, a chat stream and a terminal:
+    /// nothing fires while they are open; the browser goes (every socket closed, no close frame, nothing more sent) and
+    /// the dashboard is unused within a few ticks — the streams are pinged, the terminal counted only while attached —
+    /// and `inUse` said what held it meanwhile.
+    func testAPageWithChatAndATerminalClosedLetsTheDashboardStopWhenUnused() async throws {
+        try await start(chatOn: true)
+        try plantFakeServer()
+        let (cookie, csrf) = try signIn()
+        let s = server!
+        let headers = ["Host": s.origin.authority, "Cookie": cookie]
+        let events = try RawStream(port: s.origin.port, path: "/api/v1/stream", headers: headers)
+        _ = try events.read(until: "event: hello", seconds: 5)
+        let chat = try RawStream(port: s.origin.port, path: "/api/v1/chat/stream", headers: headers)
+        _ = try chat.read(until: #""kind":"message""#, seconds: 5)
+        fake.script(FakeAttachment(.attached(session: "shell")))
+        let t = try RawHTTP.request(port: s.origin.port, method: "POST", path: "/api/v1/sandboxes/demo/terminal-ticket",
+                                    headers: headers.merging(["Origin": s.origin.value, "X-Doz-CSRF": csrf, "Content-Type": "application/json"]) { $1 },
+                                    body: #"{"mode":"interactive","cols":80,"rows":24}"#)
+        XCTAssertEqual(t.status, 200, t.text)
+        let ticket = try XCTUnwrap((try JSONSerialization.jsonObject(with: t.body) as? [String: Any])?["ticket"] as? String)
+        let ws = try RawWebSocket(port: s.origin.port, path: "/api/v1/sandboxes/demo/terminal-socket",
+                                  headers: headers.merging(["Origin": s.origin.value, "Sec-WebSocket-Protocol": "doz-terminal.v1, doz-ticket.\(ticket)"]) { $1 })
+        XCTAssertEqual(ws.status, 101, ws.body)
+        for _ in 0..<50 where s.inUse.terminals == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(s.inUse, WebInUse(pages: 1, fileWatches: 0, chatStreams: 1, terminals: 1, operations: false))
+        XCTAssertEqual(s.inUse.reasons, ["1 page open", "1 terminal still attached", "1 chat stream open"])
+
+        let fired = Fired()
+        s.stopWhenUnused = true
+        let watch = s.watchUnused(tick: 0.2, grace: 0.6, cancelled: { false }) { fired.set() }
+        defer { watch.cancel() }
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertFalse(fired.value, "a page, a chat stream and a terminal open: it waits")
+        XCTAssertFalse(s.isIdle)
+
+        // The browser quits: its sockets close and nothing more is read or sent.
+        ws.close()
+        chat.close()
+        events.close()
+        for _ in 0..<80 where !fired.value { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(fired.value, "nothing in use: it stops within a few ticks of the grace (in use: \(s.inUse.reasons))")
+        XCTAssertEqual(s.inUse, WebInUse(pages: 0, fileWatches: 0, chatStreams: 0, terminals: 0, operations: false))
+    }
+
     func testTheUpstreamsEndsReachTheBrowser() async throws {
         try await start(chatOn: true)
         let (cookie, _) = try signIn()
@@ -584,4 +628,12 @@ final class WebChatRealServerTests: XCTestCase {
         for _ in 0..<100 where try humanState() != "away" { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(try humanState(), "away", "the browser gone: the upstream closed, the person away")
     }
+}
+
+/// A flag set once from another task.
+private final class Fired: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = false
+    var value: Bool { lock.withLock { _value } }
+    func set() { lock.withLock { _value = true } }
 }

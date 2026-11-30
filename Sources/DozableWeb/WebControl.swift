@@ -13,6 +13,41 @@ import DozableHost
 /// or `refused WHY` (the UI then restarts itself: `onRestart`). That URL is a bearer
 /// credential (for the UI only, for a few minutes, once): the only other place it goes is a
 /// browser (LaunchServices, never a process argument) or the TTY the user asked it be printed on.
+/// 791 (W-F2): what keeps a dashboard in use now — `ui.sock`'s `usage` answer, and what `doz ui status` says keeps one
+/// that was asked to stop when unused. Counts only: no address, cookie or key.
+public struct WebInUse: Codable, Sendable, Equatable {
+    public var pages: Int
+    public var fileWatches: Int
+    public var chatStreams: Int
+    public var terminals: Int
+    public var operations: Bool
+    /// Set on the `usage` answer: the dashboard was asked to stop once nothing is in use.
+    public var stopWhenUnused: Bool?
+
+    public init(pages: Int, fileWatches: Int, chatStreams: Int, terminals: Int, operations: Bool, stopWhenUnused: Bool? = nil) {
+        self.pages = pages
+        self.fileWatches = fileWatches
+        self.chatStreams = chatStreams
+        self.terminals = terminals
+        self.operations = operations
+        self.stopWhenUnused = stopWhenUnused
+    }
+
+    public var isIdle: Bool { pages == 0 && fileWatches == 0 && chatStreams == 0 && terminals == 0 && !operations }
+
+    /// What is still in use, in words ("1 terminal still attached"); empty when nothing is.
+    public var reasons: [String] {
+        func n(_ k: Int, _ one: String, _ many: String) -> String { "\(k) \(k == 1 ? one : many)" }
+        var out: [String] = []
+        if pages > 0 { out.append(n(pages, "page", "pages") + " open") }
+        if terminals > 0 { out.append(n(terminals, "terminal", "terminals") + " still attached") }
+        if chatStreams > 0 { out.append(n(chatStreams, "chat stream", "chat streams") + " open") }
+        if fileWatches > 0 { out.append(n(fileWatches, "file watch", "file watches") + " open") }
+        if operations { out.append("an operation running or waiting") }
+        return out
+    }
+}
+
 public enum WebControl {
     public static func lockFile(_ store: DozableStore) -> URL { store.root.appendingPathComponent("ui.lock") }
     public static func socket(_ store: DozableStore) -> URL { store.root.appendingPathComponent("ui.sock") }
@@ -157,6 +192,38 @@ public enum WebControl {
             _ = UnixSocket.writeAll(fd, Data("shown \(server.openPages)\n".utf8))
             return
         }
+        // 791 (W-F2): stop once nothing is open — `stopping-when-unused PAGES`.
+        if command == "stop-when-unused" {
+            server.stopWhenUnused = true
+            _ = UnixSocket.writeAll(fd, Data("stopping-when-unused \(server.openPages)\n".utf8))
+            return
+        }
+        // 791 (W-F2): `usage` → `usage {JSON}` — what is in use now (counts only), and whether it was asked to stop when
+        // unused. A new line: an older doz ui answers nothing, and `status`'s line is unchanged for older clients.
+        if command == "usage" {
+            var u = server.inUse
+            u.stopWhenUnused = server.stopWhenUnused
+            let json = (try? JSONEncoder().encode(u)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            _ = UnixSocket.writeAll(fd, Data("usage \(json)\n".utf8))
+            return
+        }
+        // 791 (W-F2): `started-for` → `started-for {JSON}` | `started-for none` (started by hand) — the app this dashboard
+        // watches; `adopt-app PID` → `adopted {JSON}` | `refused WHY` — a relaunched app takes it over.
+        if command == "started-for" {
+            let json = server.startedFor.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "none"
+            _ = UnixSocket.writeAll(fd, Data("started-for \(json)\n".utf8))
+            return
+        }
+        if let pid = WebAppOwner.adoptLine(command) {
+            switch server.adoptApp(pid) {
+            case .adopted(let s):
+                let json = (try? JSONEncoder().encode(s)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+                _ = UnixSocket.writeAll(fd, Data("adopted \(json)\n".utf8))
+            case .refused(let why):
+                _ = UnixSocket.writeAll(fd, Data("refused \(why)\n".utf8))
+            }
+            return
+        }
         guard ["link", "rotate", "status", "restart"].contains(command) else { return }
         if command == "restart" {
             guard let restarter else { _ = UnixSocket.writeAll(fd, Data("refused this doz ui cannot restart itself\n".utf8)); return }
@@ -214,6 +281,37 @@ public enum WebControl {
     public static func requestShow(_ store: DozableStore, page: String) -> Int? {
         guard showPage("show " + page) != nil, let line = ask(store, "show " + page), line.hasPrefix("shown ") else { return nil }
         return Int(line.dropFirst(6))
+    }
+
+    /// 791 (W-F2): ask the running UI to stop once nothing is open; the pages open now, or nil when no UI runs (or an
+    /// older one that does not know the line).
+    public static func requestStopWhenUnused(_ store: DozableStore) -> Int? {
+        guard let line = ask(store, "stop-when-unused"), line.hasPrefix("stopping-when-unused ") else { return nil }
+        return Int(line.dropFirst("stopping-when-unused ".count))
+    }
+
+    /// 791 (W-F2): what the running UI has in use now; nil when no UI runs (or an older one that does not know the line).
+    public static func requestUsage(_ store: DozableStore) -> WebInUse? {
+        guard let line = ask(store, "usage"), line.hasPrefix("usage ") else { return nil }
+        return try? JSONDecoder().decode(WebInUse.self, from: Data(line.dropFirst("usage ".count).utf8))
+    }
+
+    /// 791 (W-F2): the app the running UI was started for. `.none`: no UI answers (or an older one); `.some(nil)`: started by hand.
+    public static func requestStartedFor(_ store: DozableStore) -> WebStartedFor?? {
+        guard let line = ask(store, "started-for"), line.hasPrefix("started-for ") else { return .none }
+        let rest = line.dropFirst("started-for ".count)
+        if rest == "none" { return .some(nil) }
+        guard let s = try? JSONDecoder().decode(WebStartedFor.self, from: Data(rest.utf8)) else { return .none }
+        return .some(s)
+    }
+
+    /// 791 (W-F2): a relaunched app takes over the running UI (`adopt-app PID`). nil: no UI answers (or an older one).
+    public static func requestAdopt(_ store: DozableStore, pid: Int32) -> WebAppOwner.Adoption? {
+        guard let line = ask(store, "adopt-app \(pid)") else { return nil }
+        if line.hasPrefix("refused ") { return .refused(String(line.dropFirst("refused ".count))) }
+        guard line.hasPrefix("adopted "),
+              let s = try? JSONDecoder().decode(WebStartedFor.self, from: Data(line.dropFirst("adopted ".count).utf8)) else { return nil }
+        return .adopted(s)
     }
 
     /// Ask the store's running UI for a new link; nil when no UI runs for this store.

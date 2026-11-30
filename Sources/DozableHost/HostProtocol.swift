@@ -206,6 +206,37 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// 790c (F7): an informational notice of this Mac's Needs you dismissed (`needsYouID`) — `NeedsYouDismissed`. One
     /// that needs you clears only with its cause.
     case needsYouDismiss = "needs-you-dismiss"
+    /// 791e: services — a program on this Mac the daemon holds for a workspace or the Mac (`service`: a `ServiceSpec`).
+    /// `service-add` records it (and starts it unless `start` false) — `ServiceDone`; `service-ls` lists them (`ServiceList`;
+    /// read-only, in-process with no daemon); `service-start`, `-stop` (a person's stop: never a crash), `-pause` (a deploy
+    /// window, `forSeconds`), `-rm` (stopped, its tailnet mapping cleared, its record removed) — each `ServiceDone`.
+    case serviceAdd = "service-add"
+    case serviceList = "service-ls"
+    case serviceStart = "service-start"
+    case serviceStop = "service-stop"
+    case servicePause = "service-pause"
+    case serviceRemove = "service-rm"
+    /// 791f: schedules — a prompt the daemon types into an agent on a timer, for a workspace or this Mac (`schedule`: a
+    /// `ScheduleSpec`). `schedule-add` records it — `ScheduleDone`; `schedule-ls` lists them (`ScheduleList`; read-only,
+    /// in-process with no daemon); `schedule-edit` (its prompt, times, quiet hours, zone or agent: used at the next send),
+    /// `-pause`, `-resume`, `-rm` and `-run-now` (a send due now: typed when the agent is idle) — each `ScheduleDone`.
+    case scheduleAdd = "schedule-add"
+    case scheduleList = "schedule-ls"
+    case scheduleEdit = "schedule-edit"
+    case schedulePause = "schedule-pause"
+    case scheduleResume = "schedule-resume"
+    case scheduleRemove = "schedule-rm"
+    case scheduleRunNow = "schedule-run-now"
+    /// 791m: an agent's health (`statusQuery`): a workspace's agents, one of them, or a loose session on this Mac —
+    /// `AgentStatusList`. Read-only, in-process with no daemon.
+    case agentStatus = "agent-status"
+    /// 791m, `@mac` only: the conversations Claude Code keeps for a session's folder (or `folder`), newest first, each with
+    /// its first and last lines and its name — `ClaudeConversations.Listing`. Read-only (Claude's files are only read),
+    /// in-process with no daemon.
+    case sessionFindConversation = "session-find-conversation"
+    /// 791m: what agents did as you, newest first (`DoneForYouList`); with `needsYouID`, undo that one — exactly the one
+    /// HostOp it names, as you. This Mac only (the dashboard's This Mac; 403 `mac-only` for another computer).
+    case doneForYou = "done-for-you"
     /// 617 (616.03 §6 2b): what a create would make (`plan`: a `PlanRequest`) — `CreatePlan`: the command, the project
     /// file, what it can reach, the image's readiness, the problems. Read-only; answered in-process when no host runs.
     case plan
@@ -442,7 +473,8 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
         case .ping, .ls, .inspect, .pointList, .imageList, .keyList, .accountList, .imageTree, .prepareStatus, .sessionScreen, .sessionLive, .terminalLayout, .bootLog, .buildLog, .resources,
              .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
-             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention: true
+             .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou,
+             .scheduleList: true
         case .netPolicy: false        // decided per request (a change needs the host)
         default: false
         }
@@ -713,6 +745,11 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var warnings: Bool?
     /// 608 `session-restart`: a new conversation instead of continuing the last one.
     public var fresh: Bool?
+    /// 791m `session-restart`: resume THIS Claude conversation (an id `session-find-conversation` listed). Additive.
+    public var conversation: String?
+    /// 791m: who is acting, as the CLI knows it (a Claude Code tool shell's marker) — recorded, never trusted to widen
+    /// anything: a request with no `actAs` is the owner's whatever this says. Additive.
+    public var actor: RequestActor?
     /// `session-forget`: these sessions (with `session`, or alone), or `forgetEnded` every ended or gone one.
     public var sessions: [String]?
     public var forgetEnded: Bool?
@@ -754,6 +791,12 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var handoverReason: String?
     /// 790c (F7): `needs-you-dismiss`'s notice id.
     public var needsYouID: String?
+    /// 791e: the service of a `service-*` request.
+    public var service: ServiceSpec?
+    /// 791f: the schedule of a `schedule-*` request.
+    public var schedule: ScheduleSpec?
+    /// 791m: `agent-status`'s question.
+    public var statusQuery: AgentStatusQuery?
     /// 691: `doz run NAME --host-port PORT[:tag]` for a sandbox — ports of this Mac added to it (kept in its record).
     public var hostPorts: [HostPort]?
     /// 692: `doz create` / `doz run NAME` / `doz run @mac` (fenced) `--secret …` — each secret's record, its value (sent ONCE,
@@ -2303,6 +2346,10 @@ public struct WorkspaceDetail: Codable, Equatable, Sendable {
     public var state: String
     public var driver: String
     public var createdAt: Date
+    /// 791e: its services (`doz service ls --in W`): name, state, port, health, the folder each runs from. nil: none.
+    public var services: [ServiceRow]? = nil
+    /// 791f: its schedules (`doz schedule ls --in W`): to whom, when, quiet hours and zone, the last outcome, the next. nil: none.
+    public var schedules: [ScheduleRow]? = nil
     public var brief: WorkspaceBrief
     /// The brief's text (`show --brief`, and the answer to new).
     public var briefText: String?

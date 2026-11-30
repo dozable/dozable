@@ -168,9 +168,9 @@ doz workspace doc demo --write ~/work/demo/demo.workspace.yaml          # keep i
 ```
 
 The document never holds a secret's value (a secret is a reference: a keychain item or a file), never a grant (a file
-only asks for one) and never the workspace's state. It is a `doz: space/3.1` file (39): a brief written in the file
+only asks for one) and never the workspace's state. It is a `doz: space/3.2` file (39): a brief written in the file
 itself, the main folder, the network default and an agent in a sandbox that already exists are keys of the format; what it
-cannot say yet — the lifetime — is written under `x-dozable`, Dozable's part of the file. `--write` writes under your home, never into Dozable's store, `~/.claude` or `~/Library`, and never over a file
+who owns what is the top-level `lives:` (`workspace` for a workspace made here). `--write` writes under your home, never into Dozable's store, `~/.claude` or `~/Library`, and never over a file
 that is there unless you add `--force` (exit 4 otherwise; 65 for a place it may not write). Looking starts no daemon.
 
 ### What it can reach, hold and change

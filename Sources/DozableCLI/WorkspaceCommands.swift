@@ -91,6 +91,11 @@ func workspaceRequest(_ op: HostOp, _ w: WorkspaceRequest) -> HostRequest {
 
 func stateWords(_ raw: String) -> String { WorkspaceState(rawValue: raw)?.words ?? raw }
 
+/// A service's or schedule's `ls` line under its workspace: its "owner W" said once already, by the heading.
+func workspaceRollUpLine(_ line: String, owner: String) -> String {
+    line.replacingOccurrences(of: "  owner \(owner == "mac" ? "this Mac" : owner)", with: "")
+}
+
 /// The workspace as a person reads it.
 func printWorkspace(_ d: WorkspaceDetail) {
     var s = "\(d.name) — \(stateWords(d.state)) · \(d.driver)\n"
@@ -117,6 +122,14 @@ func printWorkspace(_ d: WorkspaceDetail) {
     // 776: the lasting identities kept with no session.
     for (i, x) in (d.identities ?? []).filter({ !$0.hasSession }).enumerated() {
         s += (i == 0 ? "  kept     " : "           ") + "\(x.name) (lasting identity, no session; memory \(identityMemoryWords(x.memory)))\n"
+    }
+    // 791 (S6): its services and schedules, as `doz service ls` / `doz schedule ls --in W` word them (the owner is this
+    // workspace, so not repeated).
+    for (i, v) in (d.services ?? []).enumerated() {
+        s += (i == 0 ? "  services " : "           ") + workspaceRollUpLine(ServicePolicy.line(v), owner: v.owner) + "\n"
+    }
+    for (i, v) in (d.schedules ?? []).enumerated() {
+        s += (i == 0 ? "  schedules " : "            ") + workspaceRollUpLine(SchedulePolicy.line(v), owner: v.owner) + "\n"
     }
     if let o = d.origin.project { s += "  from     \(DisplayPath.tilde(o))\n" }
     if let gaps = d.gaps, !gaps.isEmpty {

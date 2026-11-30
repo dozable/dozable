@@ -23,6 +23,13 @@ struct SessionsKeep: AsyncParsableCommand {
         guard MacPlace.isPlace(name) else {
             throw fail(HostError(.usage, "only a session on this Mac is kept running in this version — \(CommandName.current) sessions \(keep ? "keep" : "unkeep") @mac SESSION"), g)
         }
+        if let v = try AgentHealthRelay.act(keep ? "keep" : "unkeep", session: session, g) {
+            let got = try decode(v, SessionKept.self, g)
+            if g.json { Out.json(got); return }
+            Out.stdout("session \(session) on this Mac is \(got.kept ? "kept running" : "no longer kept running")\n")
+            if let n = got.notice { Out.stdout("\(n)\n") }
+            return
+        }
         var r = HostRequest(.sessionKeep, name: name)
         r.session = session
         r.keep = keep
@@ -42,4 +49,19 @@ struct SessionsUnkeep: AsyncParsableCommand {
     @Argument var name: String
     @Argument var session: String
     func run() async throws { try SessionsKeep.send(name, session, keep: false, g) }
+}
+
+/// `doz sessions status @mac NAME`: a loose agent's health (a workspace's agent: its workspace's too).
+struct SessionsStatus: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "status",
+        abstract: "A session on this Mac, as a manager looks after it: state, kept, restarts and last exit, its last line, what was lost, its conversation and the fix (\(CommandName.current) sessions status @mac SESSION).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var name: String
+    @Argument var session: String
+    func run() async throws {
+        guard MacPlace.isPlace(name) else { throw fail(HostError(.usage, "a session on this Mac: \(CommandName.current) sessions status @mac SESSION"), g) }
+        let l = try agentStatusQuery(AgentStatusQuery(session: session), g)
+        if g.json { Out.json(l.agents.first); return }
+        for s in l.agents { Out.stdout(AgentStatusRules.detail(s) + "\n") }
+    }
 }

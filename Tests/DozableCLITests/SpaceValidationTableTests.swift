@@ -53,6 +53,28 @@ final class SpaceValidationTableTests: XCTestCase {
         }
     }
 
+    /// 791d: Dozable's own vectors for space/3.2 (`lives:`, the dependency rule, schedules, criteria, …):
+    /// `Fixtures/space32/validation-errors-3.2.json`, the same row shape through the same two passes.
+    static func rows32() throws -> [Row] {
+        let f = Pins.packageRoot.appendingPathComponent("Tests/DozableCLITests/Fixtures/space32/validation-errors-3.2.json")
+        return try JSONDecoder().decode([Row].self, from: Data(contentsOf: f))
+    }
+
+    func testEveryRowOfTheSpace32Vectors() throws {
+        let rows = try Self.rows32()
+        XCTAssertEqual(rows.count, 28)
+        for r in rows {
+            let (got, _) = try problems(r)
+            guard let p = got.first(where: { $0.message == r.message }) else {
+                XCTFail("3.2 #\(r.n): no \"\(r.message)\" — got:\n" + got.map { "  \($0.pointer) \($0.text)" }.joined(separator: "\n"))
+                continue
+            }
+            XCTAssertEqual("\(p.severity) \(p.pointer) \(p.file):\(p.line) \(p.hint ?? "-")",
+                           "\(r.severity) \(r.path) \(r.file ?? "space.yaml"):\(r.line) \(r.hint ?? "-")", "3.2 #\(r.n) \(r.message)")
+            XCTAssertTrue(p.isError, "3.2 #\(r.n)")
+        }
+    }
+
     var dir: URL!
 
     override func setUpWithError() throws {
@@ -85,12 +107,20 @@ final class SpaceValidationTableTests: XCTestCase {
         return (resolved.check().problems, d.standardizedFileURL.path)
     }
 
+    /// Rows of the reference (at its PIN) that Dozable has since outgrown, each with why: the problem must be ABSENT now.
+    static let outgrown: [Int: String] = [49: "791e: Dozable has services — an owned service is planned and upped"]
+
     func testEveryRowOfTheReference() throws {
         let rows = try Self.rows()
         XCTAssertEqual(rows.count, 68, "the reference's 68 cases")
         var passed = 0
         for r in rows {
             let (got, folder) = try problems(r)
+            if let why = Self.outgrown[r.n] {
+                XCTAssertFalse(got.contains { $0.message == r.message }, "#\(r.n) is outgrown (\(why)): \(got.map(\.text))")
+                passed += 1
+                continue
+            }
             let hint = r.hint?.replacingOccurrences(of: "/s/", with: folder + "/")
             guard let p = got.first(where: { $0.message == r.message }) else {
                 XCTFail("#\(r.n): no \"\(r.message)\" — got:\n" + got.map { "  \($0.pointer) \($0.text)" }.joined(separator: "\n"))

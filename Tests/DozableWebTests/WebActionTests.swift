@@ -73,6 +73,12 @@ final class WebActionTests: XCTestCase {
         "agent-consent": #"{"action":"agent-consent","session":"admin","ifCommand":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
         "agent-consent-revoke": #"{"action":"agent-consent-revoke","session":"admin"}"#,
         "needs-you-dismiss": #"{"action":"needs-you-dismiss","id":"a1b2c3d4"}"#,
+        "service-start": #"{"action":"service-start","name":"bridge"}"#,
+        "service-stop": #"{"action":"service-stop","name":"bridge"}"#,
+        "service-pause": #"{"action":"service-pause","name":"bridge","seconds":600}"#,
+        "schedule-pause": #"{"action":"schedule-pause","name":"review-loop"}"#,
+        "schedule-resume": #"{"action":"schedule-resume","name":"review-loop"}"#,
+        "schedule-run-now": #"{"action":"schedule-run-now","name":"review-loop"}"#,
         "mac-sessions-forget-ended": #"{"action":"mac-sessions-forget-ended","sessions":["old","older"]}"#,
         // 644: the Files panel's changes.
         "files-mkdir": #"{"action":"files-mkdir","sandbox":"web","path":"/workspace/src/new"}"#,
@@ -192,6 +198,10 @@ final class WebActionTests: XCTestCase {
         .consentGive, .consentRevoke,
         // 790c: a notice of this Mac's Needs you dismissed, this Mac's own browser only.
         .needsYouDismiss,
+        // 791e: a service's Start, Stop and Pause on the workspace's Home — this Mac's own browser only.
+        .serviceStart, .serviceStop, .servicePause,
+        // 791f: a schedule's Pause, Resume and Run now on the workspace's Home — this Mac's own browser only.
+        .schedulePause, .scheduleResume, .scheduleRunNow,
         // Owner, 2026-10-23: a shut-down sandbox's new name (nothing is lost).
         .rename,
         // 669: a sandbox's own value of a per-sandbox setting, or Follow the Mac (doz config set|unset --sandbox).
@@ -340,7 +350,7 @@ final class WebActionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let data = HostWebData(store: store, version: "0.12.0") { [] }
         do { _ = try await data.restartHost { _ in }; XCTFail("no daemon") } catch {
-            XCTAssertTrue(HostError.from(error).message.contains("no daemon is running"))
+            XCTAssertTrue(HostError.from(error).message.contains("Dozable is not running"))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.socket.path), "nothing started")
     }
@@ -558,7 +568,8 @@ final class WebActionTests: XCTestCase {
             XCTAssertTrue(Self.allowedOps.contains(a.hostOp), "\(name) → \(a.hostOp)")
             XCTAssertEqual(a.hostRequest.op, a.hostOp)
             // 790a: a keep carries keepVersion, so an older daemon refuses it rather than not keeping.
-            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke, .needsYouDismiss].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
+            XCTAssertEqual(a.hostRequest.v, [.sessionKeep, .consentGive, .consentRevoke, .needsYouDismiss, .serviceStart, .serviceStop, .servicePause,
+                                                  .schedulePause, .scheduleResume, .scheduleRunNow].contains(a.hostOp) ? HostProtocol.keepVersion : HostProtocol.version, name)
             XCTAssertNil(a.hostRequest.secret, "no action ever carries a secret")
             ops.append(a.hostOp)
             // The sessions on this Mac have their own two actions: the same HostOp, on the place @mac.
@@ -680,6 +691,34 @@ final class WebActionTests: XCTestCase {
                     #"{"action":"agent-consent","session":"../x","ifCommand":"\#(String(repeating: "a", count: 64))"}"#,
                     #"{"action":"agent-consent","session":"admin","ifCommand":"\#(String(repeating: "a", count: 64))","from":"terminal"}"#,
                     #"{"action":"agent-consent-revoke"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
+    /// 791e: a service's Start, Stop and Pause are exactly their HostOp with its name; strictly decoded; this Mac's own.
+    func testTheServiceActions() throws {
+        let p = try decode(Self.samples["service-pause"]!)
+        XCTAssertEqual(p.hostRequest.op, .servicePause)
+        XCTAssertEqual(p.hostRequest.service?.name, "bridge")
+        XCTAssertEqual(p.hostRequest.service?.forSeconds, 600)
+        XCTAssertTrue(p.isService)
+        XCTAssertEqual(try decode(Self.samples["service-stop"]!).hostRequest.op, .serviceStop)
+        for bad in [#"{"action":"service-start"}"#, #"{"action":"service-start","name":"../x"}"#, #"{"action":"service-pause","name":"b","seconds":5}"#,
+                    #"{"action":"service-stop","name":"b","command":"rm -rf"}"#] {
+            XCTAssertThrowsError(try decode(bad), bad)
+        }
+    }
+
+    /// 791f: a schedule's Pause, Resume and Run now are exactly their HostOp with its name; strictly decoded; this Mac's own.
+    func testTheScheduleActions() throws {
+        let r = try decode(Self.samples["schedule-run-now"]!)
+        XCTAssertEqual(r.hostRequest.op, .scheduleRunNow)
+        XCTAssertEqual(r.hostRequest.schedule, ScheduleSpec(name: "review-loop"), "its name and nothing else: never a prompt, an agent or a time")
+        XCTAssertTrue(r.isSchedule)
+        XCTAssertEqual(try decode(Self.samples["schedule-pause"]!).hostRequest.op, .schedulePause)
+        XCTAssertEqual(try decode(Self.samples["schedule-resume"]!).hostRequest.op, .scheduleResume)
+        for bad in [#"{"action":"schedule-pause"}"#, #"{"action":"schedule-run-now","name":"../x"}"#,
+                    #"{"action":"schedule-run-now","name":"loop","prompt":"rm -rf ~"}"#, #"{"action":"schedule-add","name":"loop"}"#] {
             XCTAssertThrowsError(try decode(bad), bad)
         }
     }

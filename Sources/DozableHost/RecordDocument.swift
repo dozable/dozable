@@ -191,7 +191,8 @@ public enum RecordDocument {
             }
         }
         if !rooms.isEmpty { top.append(JMember("chat", .object([JMember("rooms", .object(rooms))]))) }
-        return Generated(document: .object(top), notes: notes, subjects: subjects, macAgents: macAgents)
+        // 791d: written as space/3.2 (`lives: workspace` first-class; the rest as built).
+        return Generated(document: SpaceDozable.lift32(.object(top)), notes: notes, subjects: subjects, macAgents: macAgents)
     }
 
     /// One agent of the record as the document says it (nil: nothing the document can say — an agent elsewhere).
@@ -243,12 +244,12 @@ public enum RecordDocument {
     /// session or its sandbox — and its lifetime written (`runs` when the file says none). Pure.
     public static func merge(spec: JValue, record: WorkspaceRecord, host: String = "this-mac") -> Generated {
         var notes: [String] = []
-        let lifted = SpaceDozable.lift(spec)
+        // 791d: in its space/3.2 form (`SpaceDozable.lift32`): who owns it always written as `lives:`.
+        let lifted = SpaceDozable.lift32(spec)
         var top = SpaceDoc.members(lifted)
-        // The lifetime, always written (under x-dozable: not a space/3.1 key).
-        if SpaceDozable.lifetime(lifted) == nil {
-            top = SpaceDoc.members(withLifetime(.object(top), SpaceDozable.defaultLifetime))
-            notes.append("the space file says no lifetime: it is read as runs")
+        if SpaceDozable.lifetime(spec) == nil {
+            notes.append(SpaceDozable.isV32(spec) ? "the space file says no lives: it is read as workspace (space/3.2's default)"
+                                                  : "the space file says no lifetime: it is read as lives: run (\(SpaceDoc.string(SpaceDoc.member(spec, "doz")) ?? "space/3")'s default)")
         }
         // The record's extras.
         let declared = SpaceDoc.members(SpaceDoc.member(spec, "agents"))
@@ -328,7 +329,7 @@ public enum RecordDocument {
     /// What `doc --json` shows: the document with its lifetime always said — `x-dozable.lifetime` (758, option A: the
     /// lifetime is not a space/3.1 key; never a top-level `lifetime`).
     public static func view(_ doc: JValue) -> JValue {
-        if SpaceDozable.lifetime(doc) != nil { return doc }
+        if SpaceDozable.lifetime(doc) != nil || SpaceDozable.isV32(doc) { return doc }
         return withLifetime(doc, SpaceDozable.effectiveLifetime(doc))
     }
 

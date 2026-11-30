@@ -51,6 +51,21 @@ public struct MacKeep: Codable, Equatable, Sendable {
     public var lastLine: String?
     /// 790a-fix: what its last automatic restart lost, in words, and when.
     public var lost: String?
+    /// 791d-fix (G1): when it restarts — `on-failure` (not after exit 0: `/exit` ends it) or `always` (any exit). nil:
+    /// `always` (every keep before, `doz sessions keep`).
+    public var restart: String?
+    /// 791d-fix (G1): it ended with exit 0 under `restart: on-failure` — left ended, not restarted, until a person starts it.
+    public var exitedCleanly: Date?
+    /// 791m (rule 4): who kept it, in words — "you", "gm for you", "a Claude Code agent (session …) for you", "diag (trusted)
+    /// for you"; "you (given … through …)" for a 790b consent folded in. nil: kept before this version (by you).
+    public var keptBy: String?
+    /// 791m: the agent that kept it by its token (`W/NAME`) — revoking its trusted role suspends this keep (rule 5).
+    public var keptByAgent: String?
+    /// 791m (rule 3): the command it was kept for, normalised; a more powerful one clears "kept". nil: recorded at the next look.
+    public var keptCommand: StartConsent.Command?
+    /// 791m (rule 5): suspended — the trusted agent that kept it lost its role; one keep (by you, or one allowed) brings it back.
+    public var suspendedAt: Date?
+    public var suspendedWhy: String?
 
     public init(since: Date = Date(), workspace: String? = nil, atLogin: Bool? = nil) {
         self.since = since
@@ -66,12 +81,14 @@ public struct MacKeep: Codable, Equatable, Sendable {
     }
 
     /// It counts as kept now: it keeps the daemon up and is restarted when it dies.
-    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil }
+    public var active: Bool { stoppedAt == nil && endedByYou == nil && waiting == nil && exitedCleanly == nil && suspendedAt == nil }
 
     /// Its state in a word: `running`, `restarting`, `stopped-restarting`, `waiting` or `ended-by-you` (`running` is
     /// "kept"; the caller knows whether its program runs).
     public var state: String {
         if endedByYou != nil { return "ended-by-you" }
+        if suspendedAt != nil { return "suspended" }
+        if exitedCleanly != nil { return "exited" }
         if stoppedAt != nil { return "stopped-restarting" }
         if waiting != nil { return "waiting" }
         if nextAt != nil { return "restarting" }
@@ -96,8 +113,13 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
     public var waitingWhy: String?
     public var lastLine: String?
     public var lost: String?
+    /// 791m: who kept it, and why it is suspended.
+    public var keptBy: String?
+    public var suspendedWhy: String?
 
     public init(_ k: MacKeep) {
+        keptBy = k.keptBy ?? "you"
+        suspendedWhy = k.suspendedWhy
         waitingWhy = k.waitingWhy
         lastLine = k.lastLine
         lost = k.lost
@@ -128,9 +150,11 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
             case "login": t = "kept · waiting for a daemon from your login"
             case "account": t = "kept · " + (waitingWhy ?? "waiting for you: its account")
             case "question": t = "kept · " + (waitingWhy ?? "waiting for you: Claude asks a question")
+            case "paused": t = "kept · " + (waitingWhy ?? "paused for a deploy")
             default: t = "kept · waiting for you" + (waiting.map { " (\($0))" } ?? "")
             }
         case "ended-by-you": t = "kept · ended by you (not restarted until you start it)"
+        case "exited": t = "kept · it exited (exit 0) — restarted only when it fails; start it to run it again"
         default: t = "kept"
         }
         if total > 0, state != "stopped-restarting" {
@@ -145,7 +169,8 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
     }
 }
 
-/// The restart policy, pure (790a; KeepPolicyTests). On death only — any exit, `/exit` (exit 0) included; never on silence.
+/// The restart policy, pure (790a; KeepPolicyTests). On death only — any exit, `/exit` (exit 0) included (`restart: always`;
+/// 791d-fix: `on-failure` leaves an exit 0 ended); never on silence.
 /// Backoff 2 s, 10 s, 60 s, then 300 s for each restart of a streak; a run longer than 10 minutes ends the streak. A streak's
 /// sixth death (five automatic restarts, none of whose runs lasted 10 minutes) stops it: "stopped restarting". You ending it
 /// is never a death; your restart clears everything and is not counted.
@@ -196,6 +221,11 @@ public enum KeepPolicy {
             return (k, .stop(why: why))
         }
         k.quickExit = quick
+        // G1: `restart: on-failure` — exit 0 (`/exit`) is no failure: it stays ended.
+        if k.restart == "on-failure", code == 0 {
+            k.exitedCleanly = now
+            return (k, .none)
+        }
         // A long run ends the streak.
         if let up = k.upSince, now.timeIntervalSince(up) >= resetAfter { k.restarts = [] }
         let streak = k.restarts ?? []
@@ -234,6 +264,7 @@ public enum KeepPolicy {
         k.waitingWhy = nil
         k.quickExit = nil
         k.endedByYou = nil
+        k.exitedCleanly = nil
         k.nextAt = nil
         k.askID = nil
         k.askRoom = nil
@@ -244,11 +275,15 @@ public enum KeepPolicy {
 
     /// 790b: the login start resumed it at `now` (after a lost login or a restart of the Mac): counted in the total, never in
     /// the streak (it is no death).
-    public static func resumedAtLogin(_ k: MacKeep, now: Date) -> MacKeep {
+    public static func resumedAtLogin(_ k: MacKeep, now: Date, by: String = "login") -> MacKeep {
         var k = k
         k.total = (k.total ?? 0) + 1
         k.lastRestartAt = now
-        k.lastRestartBy = "login"
+        k.lastRestartBy = by
+        // 791-fix (K-LOGIN): a start at login or after a daemon's replacement is not a death of a program this daemon ran —
+        // it ends the streak (no backoff, nothing toward the cap), and no restart carried across a reboot is still due.
+        k.restarts = []
+        k.quickExit = nil
         k.upSince = now
         k.nextAt = nil
         k.loginResume = nil

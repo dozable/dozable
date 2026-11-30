@@ -23,9 +23,9 @@ import DozableHost
 //  KR13. 790c (F7): this Mac's Needs you holds only what still holds — an agent unkept and ended leaves none; an
 //        informational one is dismissed (`daemon dismiss ID`); one that needs you is not dismissible
 //  KR8 is also A10: kept → unkeep and end → the daemon exits after its timeout (chat off)
-//  KR12. 790a-fix: consent covers the keeper — a kept No-fence agent that bypasses its permissions, killed, is NOT restarted:
-//        "stopped: restarting it needs your consent (<invoked name> sessions consent @mac … --start-at-login)", in its row and
-//        this Mac's Needs you; consent given on a terminal → started again
+//  KR12. 791m: keeping is consenting — a kept No-fence agent that bypasses its permissions, killed, IS restarted; kept by
+//        whom; trust.agents_act_as_you off refuses an agent acting as you; the old consent command is the keep's alias;
+//        Done for you lists it, high impact, and its undo unkeeps it
 func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, started: (String) -> Void) {
     print("cli: kept sessions on this Mac (--keep)")
     func rows(_ h: CLIHarness = t) -> [SessionRow] { h.json(["sessions", "@mac"], [SessionRow].self) ?? [] }
@@ -183,28 +183,35 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     t.run(["sessions", "unkeep", "@mac", "kz"], timeout: 30)
     t.run(["sessions", "end", "@mac", "kz", "--yes"], timeout: 30)
 
-    // KR12: consent covers the keeper.
+    // KR12 (791m): keeping is consenting — a kept No-fence agent that bypasses its permissions, killed, IS restarted; who
+    // kept it is recorded; the switch off refuses an agent acting as you; the old consent command keeps it; Done for you.
     r = run("kw", ["/bin/sh", "-c", "exec /bin/sleep 600", "sh", "--dangerously-skip-permissions"])
     check(r.code == 0 && t.waitFor(5) { row("kw")?.pid != nil }, "KR12 a kept No-fence agent whose command bypasses its permissions")
+    check(row("kw")?.keep?.keptBy?.hasPrefix("a Claude Code agent") == true,
+          "KR12 …kept by a Claude Code agent for you (this harness runs with CLAUDECODE=1): \(row("kw")?.keep?.keptBy ?? "nil")")
     let kb0 = row("kw")?.pid
     if let p = kb0 { kill(pid_t(p), SIGKILL) }
-    let waits = t.waitFor(8) { row("kw")?.keep?.waiting == "consent" }
-    Thread.sleep(forTimeInterval: 2)
-    let kb = row("kw")
-    check(waits && kb?.ended == true && kb?.keep?.waitingWhy == "stopped: restarting it needs your consent (doz-kr sessions consent @mac kw --start-at-login)",
-          "KR12 killed with no consent: not restarted, and says so by the invoked name (\(kb?.keep?.waitingWhy ?? "nil"))")
-    if !waits { why("kw") }
-    check(t.run(["sessions", "@mac"]).out.contains("restarting it needs your consent"), "KR12 …sessions @mac says it")
-    check((t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "health.waiting-consent" && $0.source == "this Mac · kw" },
-          "KR12 …and this Mac's Needs you has it")
-    if let pty = try? PTYClient(t, ["sessions", "consent", "@mac", "kw", "--start-at-login"]) {
-        if pty.wait(20, { $0.text.contains("Type kw to agree") }) { pty.type("kw\r") }
-        _ = pty.exited(within: 20)
-        pty.close()
-    }
     let kbBack = restartPid("kw", from: kb0, within: 10)
-    check(kbBack != nil && row("kw")?.keep?.waiting == nil, "KR12 consent given on a terminal: started again (\(kb0 ?? -1) → \(kbBack?.pid ?? -1))")
+    check(kbBack != nil && row("kw")?.keep?.waiting == nil, "KR12 killed: restarted with no consent step (\(kb0 ?? -1) → \(kbBack?.pid ?? -1))")
+    if kbBack == nil { why("kw") }
+    check(!(t.json(["daemon", "status"], HostStatus.self)?.needsYou ?? []).contains { $0.kind == "health.waiting-consent" }, "KR12 …nothing waits for consent")
+    let dfy = t.json(["daemon", "done-for-you"], DoneForYouList.self)?.entries.first { $0.undoSession == "kw" }
+    check(dfy?.highImpact == true && dfy?.act.contains("No fence, permissions bypassed") == true, "KR12 …in Done for you, high impact (\(dfy?.act ?? "nil"))")
     t.run(["sessions", "unkeep", "@mac", "kw"], timeout: 30)
+    t.run(["config", "set", "trust.agents_act_as_you", "false"])
+    r = t.run(["sessions", "keep", "@mac", "kw"], timeout: 30)
+    check(r.code != 0 && r.err.contains("only you, an agent that runs as you, or a trusted agent (superadmin) may keep it"),
+          "KR12 trust.agents_act_as_you off: an agent acting as you may not keep it, and is told who may (\(r.code) \(r.err.prefix(200)))")
+    t.run(["config", "unset", "trust.agents_act_as_you"])
+    r = t.run(["sessions", "consent", "@mac", "kw", "--start-at-login"], timeout: 30)
+    check(r.code == 0 && r.out.contains("keeping is consenting") && row("kw")?.keep != nil,
+          "KR12 the old consent command is an alias that keeps it, off a terminal (\(r.code) \(r.out.prefix(160)) \(r.err.prefix(160)))")
+    if let id = t.json(["daemon", "done-for-you"], DoneForYouList.self)?.entries.first(where: { $0.undoSession == "kw" && $0.undoable })?.id {
+        r = t.run(["daemon", "done-for-you", "--undo", id], timeout: 30)
+        check(r.code == 0 && t.waitFor(5) { row("kw")?.keep == nil }, "KR12 Done for you: its undo unkeeps it (\(r.out.prefix(120)) \(r.err.prefix(120)))")
+    } else {
+        check(false, "KR12 Done for you lists the keep with an undo")
+    }
     t.run(["sessions", "end", "@mac", "kw", "--yes"], timeout: 30)
 
     // KR13 (F7)

@@ -35,18 +35,33 @@ public enum SpaceDozable {
         /// What `x-dozable` holds here (the x-dozable form: every 3.1 key, first-class or held).
         public var dozableKeys: [String] {
             switch self {
-            case .top: ["lifetime", "brief", "network", "about", "layout", "permissions", "places", "feeds"]
+            case .top: ["lifetime", "brief", "network", "about", "layout", "permissions", "places", "feeds", "schedules"]
             case .folder: ["main", "lifetime"]
             case .agent: ["restart", "network", "external", "lifetime", "keep"]
             case .room, .sandbox: ["lifetime"]
-            case .agentDefaults: ["isolation"]
+            case .agentDefaults: ["isolation", "instructions"]
             }
         }
+
+        /// 791d: what space/3.2 adds first-class here (on top of 3.1's): persistence by owner (`lives`), places, schedules,
+        /// kept agents, an agent's named folders and its lasting home, the instructions every agent shares.
+        public var firstClass32: [String] {
+            switch self {
+            case .top: ["lives", "places", "schedules"]
+            case .folder: ["lives", "worktrees"]
+            case .room, .sandbox: ["lives"]
+            case .agent: ["lives", "keep", "folders", "home", "directs"]
+            case .agentDefaults: ["instructions"]
+            }
+        }
+
+        /// The first-class keys of a file of this version.
+        public func firstClass(v32: Bool) -> [String] { v32 ? firstClass31 + firstClass32 : firstClass31 }
 
         /// The keys space/3.1 has first-class here. HELD (x-dozable only): the lifetime (top level and the per-resource
         /// `lifetime: run` — persistence is not a 3.1 key), `agent_defaults.isolation: vm`. An agent's `external` is a space/3
         /// key already; its `{ sandbox: NAME }` form is the 3.1 one (checked in `SpaceValidator.Schema.agent`).
-        public var firstClass: [String] {
+        public var firstClass31: [String] {
             switch self {
             case .top: ["brief", "about", "layout", "network"]
             case .folder: ["main"]
@@ -54,6 +69,9 @@ public enum SpaceDozable {
             case .room, .sandbox, .agentDefaults: []
             }
         }
+
+        /// Every key a READER takes first-class here (any version: a file the validator accepted says only its own).
+        public var firstClass: [String] { firstClass31 + firstClass32 }
 
         /// What a note calls the place.
         func words(_ name: String?) -> String {
@@ -92,11 +110,50 @@ public enum SpaceDozable {
     public static let aboutKeys = ["title", "summary", "description", "icon", "tags", "category", "needs"]
     public static let externalKeys = ["sandbox"]
 
+    /// 791d: a schedule's period in seconds (`15m`, `2h`, `1d`, `90s`; nil: not one).
+    public static func everySeconds(_ s: String) -> Int? {
+        guard let u = s.last, let n = Int(s.dropLast()), n > 0 else { return nil }
+        switch u { case "s": return n; case "m": return n * 60; case "h": return n * 3600; case "d": return n * 86400; default: return nil }
+    }
+
+    /// 791d-fix (G2): `at:` — `:MM` (that minute of every hour) or `HH:MM` (that time each day), comma-separated, as
+    /// (hour or nil, minute) pairs (nil: not that, or none).
+    public static func clockTimes(_ s: String) -> [(hour: Int?, minute: Int)]? {
+        var out: [(hour: Int?, minute: Int)] = []
+        for part in s.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if part.hasPrefix(":"), part.count == 3, let m = Int(part.dropFirst()), (0...59).contains(m) { out.append((nil, m)); continue }
+            let hm = part.split(separator: ":")
+            guard part.count == 5, hm.count == 2, let h = Int(hm[0]), let m = Int(hm[1]), (0...23).contains(h), (0...59).contains(m) else { return nil }
+            out.append((h, m))
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    /// 791d: quiet hours `HH:MM-HH:MM` as minutes of the day (nil: not that).
+    public static func quietHours(_ s: String) -> (from: Int, to: Int)? {
+        let p = s.split(separator: "-").map(String.init)
+        func minutes(_ t: String) -> Int? {
+            let hm = t.split(separator: ":").compactMap { Int($0) }
+            guard hm.count == 2, (0...23).contains(hm[0]), (0...59).contains(hm[1]), t.count == 5 else { return nil }
+            return hm[0] * 60 + hm[1]
+        }
+        guard p.count == 2, let a = minutes(p[0]), let b = minutes(p[1]), a != b else { return nil }
+        return (a, b)
+    }
+
     /// `standing`: every owned thing persists (scratch folders too); `runs`: the format's run model.
     public static let lifetimes = ["standing", "runs"]
     /// A read document with no lifetime is read as `runs` (today's meaning of a space file).
     public static let defaultLifetime = "runs"
     public static let restarts = ["no", "on-failure"]
+    /// 791d: space/3.2's `restart: always` (any exit, `/exit` included — what a kept agent does).
+    public static let restarts32 = ["no", "on-failure", "always"]
+    /// 791d: who owns a resource — the workspace (lives `up` → `down`, its data until `--purge`) or the run (`finish`).
+    public static let lives = ["workspace", "run"]
+    /// 791d: a schedule's keys (`schedules: {NAME: {to, every, prompt | prompt_file, quiet?}}`, 791f's shape).
+    public static let scheduleKeys = ["to", "every", "at", "prompt", "prompt_file", "quiet", "zone"]
+    /// 791d: a standing criterion of the brief (`brief.criteria`).
+    public static let criterionKeys = ["id", "text", "check"]
     /// 790a: `x-dozable.keep` (held — a space/3.2 key later): `{ at_login?: bool }` keeps the agent running.
     public static let keepKeys = ["at_login"]
     public static let networks = ["locked", "standard", "open"]
@@ -104,9 +161,16 @@ public enum SpaceDozable {
 
     // MARK: the version line
 
+    /// The file is space/3.1 OR LATER: its first-class 3.1 keys are the format's.
     public static func isV31(_ doc: JValue?) -> Bool {
         let d = SpaceDoc.string(SpaceDoc.member(doc, "doz"))
-        return d == SpaceFormat.doz31 || d == SpaceFormat.defaultsDoz31
+        return d == SpaceFormat.doz31 || d == SpaceFormat.defaultsDoz31 || isV32(doc)
+    }
+
+    /// 791d: the file is space/3.2.
+    public static func isV32(_ doc: JValue?) -> Bool {
+        let d = SpaceDoc.string(SpaceDoc.member(doc, "doz"))
+        return d == SpaceFormat.doz32 || d == SpaceFormat.defaultsDoz32
     }
 
     // MARK: reading — both forms
@@ -120,16 +184,35 @@ public enum SpaceDozable {
         return SpaceDoc.member(of(v), k)
     }
 
-    /// The document's lifetime as written (nil: it says none).
-    public static func lifetime(_ doc: JValue?) -> String? { SpaceDoc.string(member(doc, "lifetime", at: .top)) }
-    /// What a reader takes it to be: as written, else `runs`.
-    public static func effectiveLifetime(_ doc: JValue?) -> String { lifetime(doc) ?? defaultLifetime }
+    /// The document's lifetime as written (nil: it says none): 3.2's `lives:` (workspace → `standing`, run → `runs`), else
+    /// the held `x-dozable.lifetime`.
+    public static func lifetime(_ doc: JValue?) -> String? {
+        if let l = SpaceDoc.string(SpaceDoc.member(doc, "lives")) { return l == "workspace" ? "standing" : l == "run" ? "runs" : l }
+        return SpaceDoc.string(member(doc, "lifetime", at: .top))
+    }
+    /// What a reader takes it to be: as written, else the version's default — space/3 and 3.1 `runs`, space/3.2 `standing`
+    /// (an old file never changes meaning: the format author's per-version default).
+    public static func effectiveLifetime(_ doc: JValue?) -> String { lifetime(doc) ?? (isV32(doc) ? "standing" : defaultLifetime) }
+
+    /// 791d: what a resource's own map says of who owns it — `lives:` (3.2), else the held `x-dozable.lifetime: run` (nil:
+    /// it says nothing; the document's default applies).
+    public static func lives(_ def: JValue?) -> String? {
+        if let l = SpaceDoc.string(SpaceDoc.member(def, "lives")) { return l }
+        return SpaceDoc.string(SpaceDoc.member(of(def), "lifetime")) == "run" ? "run" : nil
+    }
 
     /// The brief's map form (`{text}` / `{file}`, with `refs`): the first-class `brief:` when it is a map, else
     /// `x-dozable.brief`. A first-class string brief is space/3's brief file (`SpaceDoc.string(member(doc, "brief"))`).
     public static func briefMap(_ doc: JValue?) -> JValue? {
         if let b = SpaceDoc.member(doc, "brief"), SpaceDoc.isMap(b) { return b }
         return SpaceDoc.member(of(doc), "brief")
+    }
+
+    /// 791d: the document's declared places — space/3.2's first-class `places:`, else the held `x-dozable.places` — and
+    /// the pointer they are at.
+    public static func declaredPlaces(_ doc: JValue?) -> (map: JValue?, base: String) {
+        if let p = SpaceDoc.member(doc, "places") { return (p, "/places") }
+        return (SpaceDoc.member(of(doc), "places"), "/" + key + "/places")
     }
 
     // MARK: the places of a document
@@ -157,10 +240,10 @@ public enum SpaceDozable {
     /// file's top-level `title:` (space/3.1's `about.title`). `x-dozable.lifetime` is no such use: the lifetime is not a
     /// 3.1 key, so it gets no note.
     public static func deprecatedUses(_ doc: JValue?) -> [String] {
-        let v31 = isV31(doc)
+        let v31 = isV31(doc), v32 = isV32(doc)
         var out: [String] = []
         for p in places(doc) {
-            for m in SpaceDoc.members(of(p.map)) where p.place.firstClass.contains(m.key) {
+            for m in SpaceDoc.members(of(p.map)) where p.place.firstClass(v32: v32).contains(m.key) {
                 let at = p.place == .top ? "at the top level" : "on \(p.place.words(p.name))"
                 out.append("\(p.place == .top ? "" : "\(p.place.words(p.name)): ")x-dozable.\(m.key) is read for this release only: write \(m.key): \(at)"
                            + (v31 ? "" : ", with the version line doz: space/3.1"))
@@ -174,6 +257,17 @@ public enum SpaceDozable {
         if v31, SpaceDoc.member(doc, "title") != nil, SpaceDoc.member(SpaceDoc.member(doc, "about"), "title") == nil {
             out.append("title is read for this release only: space/3.1 writes it as about.title (about: { title: … })")
         }
+        // 791d: space/3.2's persistence is `lives:` — the held lifetime and `persist:` are read for this release, each said.
+        if v32 {
+            for p in places(doc) where SpaceDoc.member(of(p.map), "lifetime") != nil {
+                let v = SpaceDoc.string(SpaceDoc.member(of(p.map), "lifetime")) ?? ""
+                let say = p.place == .top ? (v == "standing" ? "workspace" : "run") : "run"
+                out.append("\(p.place == .top ? "" : "\(p.place.words(p.name)): ")x-dozable.lifetime is read for this release only: space/3.2 writes lives: \(say)")
+            }
+            if SpaceDoc.member(doc, "persist") != nil {
+                out.append("persist: is read for this release only: space/3.2 writes lives: workspace on each resource it keeps")
+            }
+        }
         return out
     }
 
@@ -186,9 +280,9 @@ public enum SpaceDozable {
     public static func lift(_ doc: JValue) -> JValue {
         func liftMap(_ v: JValue, _ place: Place) -> JValue {
             guard case .object(let ms) = v, let x = of(v), case .object(let xs) = x else { return v }
-            let lifted = xs.filter { place.firstClass.contains($0.key) }
+            let lifted = xs.filter { place.firstClass31.contains($0.key) }
             guard !lifted.isEmpty else { return v }
-            let kept = xs.filter { !place.firstClass.contains($0.key) }
+            let kept = xs.filter { !place.firstClass31.contains($0.key) }
             var out: [JMember] = []
             for m in ms {
                 if m.key == key {
@@ -239,6 +333,167 @@ public enum SpaceDozable {
     }
 }
 
+// MARK: 791d — space/3.2's forms
+
+extension SpaceDozable {
+    /// One map with `edit` applied to its members (nil: not a map).
+    static func editMap(_ v: JValue?, _ edit: (inout [JMember]) -> Void) -> JValue? {
+        guard case .object(var ms)? = v else { return v }
+        edit(&ms)
+        return .object(ms)
+    }
+
+    /// Each resource map of a section edited (`x-` keys kept as they are).
+    static func editSection(_ v: JValue?, _ edit: (inout [JMember]) -> Void) -> JValue? {
+        guard case .object(let ms)? = v else { return v }
+        return .object(ms.map { m in m.key.hasPrefix("x-") ? m : JMember(m.key, editMap(m.value, edit) ?? m.value) })
+    }
+
+    /// Move `key` out of a map's `x-dozable` to the map itself (first-class wins when both are written); an emptied
+    /// `x-dozable` goes.
+    static func liftKey(_ ms: inout [JMember], _ k: String, as newKey: String? = nil, map: (JValue) -> JValue? = { $0 }) {
+        guard let xi = ms.firstIndex(where: { $0.key == key }), case .object(var x) = ms[xi].value,
+              let i = x.firstIndex(where: { $0.key == k }) else { return }
+        let v = x.remove(at: i).value
+        if x.isEmpty { ms.remove(at: xi) } else { ms[xi].value = .object(x) }
+        let name = newKey ?? k
+        guard !ms.contains(where: { $0.key == name }), let nv = map(v) else { return }
+        ms.insert(JMember(name, nv), at: xi)   // where the held map was (before it, when it stays)
+    }
+
+    /// Put `k: v` into a map's `x-dozable` (made after the map's last key when missing).
+    static func holdKey(_ ms: inout [JMember], _ k: String, _ v: JValue) {
+        if let xi = ms.firstIndex(where: { $0.key == key }), case .object(var x) = ms[xi].value {
+            x.removeAll { $0.key == k }
+            x.append(JMember(k, v))
+            ms[xi].value = .object(x)
+        } else { ms.append(JMember(key, .object([JMember(k, v)]))) }
+    }
+
+    /// The document in its space/3.2 form (what `doz workspace doc` writes): the version line `space/3.2`; every 3.1 key
+    /// lifted (`lift`); the 3.2 keys lifted out of `x-dozable` — the lifetime as `lives:` (standing → workspace, runs →
+    /// run; always written at the top, per resource only `lives: run` where it differs), places, schedules, an agent's
+    /// keep, agent_defaults' instructions. `persist:` stays as written (read with a note). Pure.
+    public static func lift32(_ doc: JValue) -> JValue {
+        guard case .object = doc else { return doc }
+        let topLives = effectiveLifetime(doc) == "standing" ? "workspace" : "run"
+        guard case .object(var ms) = lift(doc) else { return doc }
+        for i in ms.indices where ms[i].key == "doz" {
+            let d = SpaceDoc.string(ms[i].value)
+            if d == SpaceFormat.doz31 || d == SpaceFormat.doz { ms[i].value = .string(SpaceFormat.doz32) }
+            if d == SpaceFormat.defaultsDoz31 || d == SpaceFormat.defaultsDoz { ms[i].value = .string(SpaceFormat.defaultsDoz32) }
+        }
+        // The top: lives (always), places, schedules.
+        liftKey(&ms, "lifetime", as: "lives") { _ in nil }
+        if !ms.contains(where: { $0.key == "lives" }) {
+            let at = (["network", "layout", "about", "brief", "owner", "space"].lazy.compactMap { k in ms.firstIndex { $0.key == k } }.first).map { $0 + 1 } ?? ms.count
+            ms.insert(JMember("lives", .string(topLives)), at: at)
+        }
+        liftKey(&ms, "places")
+        liftKey(&ms, "schedules")
+        // persist: → lives: workspace on each resource it names (an entry naming a path, or nothing owned, stays).
+        var keep: [String: Set<String>] = [:]   // section → names
+        if let pi = ms.firstIndex(where: { $0.key == "persist" }), case .object(var entries) = ms[pi].value {
+            let sections = ["folder": "folders", "agent": "agents", "room": "rooms", "sandbox": "sandboxes"]
+            func owned(_ section: String, _ name: String) -> Bool {
+                let sec = section == "rooms" ? SpaceDoc.member(SpaceDoc.member(doc, "chat"), "rooms") : SpaceDoc.member(doc, section)
+                guard let d = SpaceDoc.member(sec, name) else { return false }
+                return SpaceDoc.member(d, "external") == nil
+            }
+            entries.removeAll { e in
+                let ms = SpaceDoc.members(e.value)
+                guard ms.count == 1, let sec = sections[ms[0].key], let n = SpaceDoc.string(ms[0].value), owned(sec, n) else { return false }
+                keep[sec, default: []].insert(n)
+                return true
+            }
+            if entries.isEmpty { ms.remove(at: pi) } else { ms[pi].value = .object(entries) }
+        }
+        // layout entries: `sandboxes:` → `places:`.
+        if let li = ms.firstIndex(where: { $0.key == "layout" }) {
+            ms[li].value = editSection(ms[li].value) { e in
+                if let i = e.firstIndex(where: { $0.key == "sandboxes" }), !e.contains(where: { $0.key == "places" }) { e[i] = JMember("places", e[i].value) }
+            } ?? ms[li].value
+        }
+        func resource(_ m: inout [JMember]) {
+            liftKey(&m, "lifetime", as: "lives") { SpaceDoc.string($0) == "run" ? .string("run") : nil }
+            if topLives == "run", let i = m.firstIndex(where: { $0.key == "lives" }), SpaceDoc.string(m[i].value) == "run" { m.remove(at: i) }
+        }
+        /// Each resource of a section, with `lives: workspace` written where persist: kept it (and it differs).
+        func section(_ v: JValue?, _ name: String, _ more: @escaping (inout [JMember]) -> Void = { _ in }) -> JValue? {
+            guard case .object(let rs)? = v else { return v }
+            return .object(rs.map { r in
+                guard !r.key.hasPrefix("x-") else { return r }
+                return JMember(r.key, editMap(r.value) { m in
+                    resource(&m); more(&m)
+                    if topLives == "run", keep[name]?.contains(r.key) == true, !m.contains(where: { $0.key == "lives" }) {
+                        let at = m.firstIndex { $0.key == key } ?? m.count
+                        m.insert(JMember("lives", .string("workspace")), at: at)
+                    }
+                } ?? r.value)
+            })
+        }
+        for i in ms.indices {
+            switch ms[i].key {
+            case "folders", "sandboxes": ms[i].value = section(ms[i].value, ms[i].key) ?? ms[i].value
+            case "agents": ms[i].value = section(ms[i].value, "agents") { m in liftKey(&m, "keep") } ?? ms[i].value
+            case "agent_defaults": ms[i].value = editMap(ms[i].value) { m in liftKey(&m, "instructions") } ?? ms[i].value
+            case "chat":
+                ms[i].value = editMap(ms[i].value) { c in
+                    if let r = c.firstIndex(where: { $0.key == "rooms" }) { c[r].value = section(c[r].value, "rooms") ?? c[r].value }
+                } ?? ms[i].value
+            default: break
+            }
+        }
+        return .object(ms)
+    }
+
+    /// A space/3.2 document in the 3.1 form (the picture's renderer, at its pin, reads 3.1): its 3.2 keys held under
+    /// `x-dozable` where 3.1 holds them, the rest it has no word for left out (an agent's folders and home, the brief's
+    /// criteria, shared instructions); `restart: always` drawn as on-failure. Pure; never planned or saved.
+    public static func lower32(_ doc: JValue) -> JValue {
+        guard isV32(doc), case .object(var ms) = doc else { return doc }
+        for i in ms.indices where ms[i].key == "doz" {
+            ms[i].value = .string(SpaceDoc.string(ms[i].value) == SpaceFormat.defaultsDoz32 ? SpaceFormat.defaultsDoz31 : SpaceFormat.doz31)
+        }
+        let top = effectiveLifetime(doc)
+        ms.removeAll { $0.key == "lives" }
+        holdKey(&ms, "lifetime", .string(top))
+        for k in ["places", "schedules"] {
+            if let i = ms.firstIndex(where: { $0.key == k }) { let v = ms.remove(at: i).value; holdKey(&ms, k, v) }
+        }
+        func resource(_ m: inout [JMember]) {
+            if let i = m.firstIndex(where: { $0.key == "lives" }) {
+                let v = SpaceDoc.string(m.remove(at: i).value)
+                if v == "run" { holdKey(&m, "lifetime", .string("run")) }
+            }
+        }
+        for i in ms.indices {
+            switch ms[i].key {
+            case "layout":
+                ms[i].value = editSection(ms[i].value) { e in
+                    if let p = e.firstIndex(where: { $0.key == "places" }), !e.contains(where: { $0.key == "sandboxes" }) { e[p] = JMember("sandboxes", e[p].value) }
+                } ?? ms[i].value
+            case "brief": ms[i].value = editMap(ms[i].value) { b in b.removeAll { $0.key == "criteria" } } ?? ms[i].value
+            case "folders", "sandboxes": ms[i].value = editSection(ms[i].value, resource) ?? ms[i].value
+            case "agents":
+                ms[i].value = editSection(ms[i].value) { m in
+                    resource(&m)
+                    m.removeAll { $0.key == "folders" || $0.key == "home" || $0.key == "directs" }
+                    if let k = m.firstIndex(where: { $0.key == "keep" }) { let v = m.remove(at: k).value; holdKey(&m, "keep", v) }
+                    if let r = m.firstIndex(where: { $0.key == "restart" }), SpaceDoc.string(m[r].value) == "always" { m[r].value = .string("on-failure") }
+                } ?? ms[i].value
+            case "agent_defaults": ms[i].value = editMap(ms[i].value) { m in m.removeAll { $0.key == "instructions" } } ?? ms[i].value
+            case "chat":
+                ms[i].value = editMap(ms[i].value) { c in
+                    if let r = c.firstIndex(where: { $0.key == "rooms" }) { c[r].value = editSection(c[r].value, resource) ?? c[r].value }
+                } ?? ms[i].value
+            default: break
+            }
+        }
+        return .object(ms)
+    }
+}
+
 extension SpaceValidator.Schema {
     /// A map with only these keys (an unknown one named, with a suggestion); `label` is what the message calls the map.
     mutating func strictMap(_ v: JValue, _ p: String, _ known: [String], _ label: String) -> Bool {
@@ -267,7 +522,14 @@ extension SpaceValidator.Schema {
                 err(r, "\"\(m.key)\" can't be a place's name: where: reads it as a keyword", "pick another name (mac is this Mac; sandbox is the workspace's own VM)", key: true)
                 continue
             }
-            guard strictMap(v, r, WorkspacePlace.keys, "place \"\(m.key)\"") else { continue }
+            guard strictMap(v, r, WorkspacePlace.keys + (v32 ? ["lives"] : []), "place \"\(m.key)\"") else { continue }
+            // 791d: a place's owner (space/3.2) — a VM place that lives with the run is removed at the run's end.
+            if let l = SpaceDoc.member(v, "lives") {
+                oneOf(l, SpaceDozable.lives, r + "/lives")
+                if SpaceDoc.member(v, "external") != nil {
+                    err(r + "/lives", "place \"\(m.key)\" is an external sandbox, so nobody here owns it: lives can't apply", "remove lives:")
+                }
+            }
             if let e = SpaceDoc.member(v, "external") {
                 guard strictMap(e, r + "/external", SpaceDozable.externalKeys, "an external place") else { continue }
                 guard let s = SpaceDoc.member(e, "sandbox") else { err(r + "/external", "an external place is { sandbox: NAME }"); continue }
@@ -329,9 +591,66 @@ extension SpaceValidator.Schema {
         if let a = SpaceDoc.array(v), a.isEmpty { err(p, "\(label) can't be empty", hint) }
     }
 
+    /// 791d: `schedules: {NAME: {to: AGENT, every: 15m, prompt: TEXT | prompt_file: F, quiet?: "20:00-06:00"}}` — a prompt
+    /// sent to an agent on a timer (791f's shape; the agent is checked against `agents:` in the rules).
+    mutating func schedules(_ x: JValue, _ q: String) {
+        guard type(x, "object", q) else { return }
+        for m in SpaceDoc.members(x) where !m.key.hasPrefix("x-") {
+            let r = SpaceDoc.join(q, m.key), v = m.value
+            if !SpaceFormat.isName(m.key) { err(r, "\"\(m.key)\" can't be a schedule's name", "names are a lower-case letter, then lower-case letters, digits and -", key: true); continue }
+            guard strictMap(v, r, SpaceDozable.scheduleKeys, "schedule \"\(m.key)\"") else { continue }
+            if let t = SpaceDoc.member(v, "to") { text(t, r + "/to", nonEmpty: true) } else { err(r, "schedule \"\(m.key)\" needs to: — the agent it prompts") }
+            // 791d-fix (G2): how often (`every: 15m`) or at clock times (`at: ":04,:19,:34,:49"`, `"09:00"`) — one of them.
+            let when = ["every", "at"].filter { SpaceDoc.member(v, $0) != nil }
+            if when.count != 1 {
+                err(r, when.isEmpty ? "schedule \"\(m.key)\" needs every: or at: — how often (15m, 2h, 1d) or at what times (\":04,:34\", \"09:00\")"
+                                    : "schedule \"\(m.key)\" is every: or at:, not both")
+            }
+            if let e = SpaceDoc.member(v, "every") {
+                if let s = SpaceDoc.string(e), let secs = SpaceDozable.everySeconds(s) {
+                    if secs < 60 { err(r + "/every", "every \(s) is too often: at least 1m") }
+                } else { err(r + "/every", "\"\(SpaceDoc.string(e) ?? SpaceDoc.typeName(e))\" is not a period", "a number and a unit: 15m, 2h, 1d") }
+            }
+            if let a = SpaceDoc.member(v, "at"), SpaceDoc.string(a).flatMap(SpaceDozable.clockTimes) == nil {
+                err(r + "/at", "\"\(SpaceDoc.string(a) ?? SpaceDoc.typeName(a))\" is not clock times",
+                    "minutes past each hour (\":04,:19,:34,:49\") or times of day (\"09:00,17:30\"), comma-separated")
+            }
+            // G3: the zone its times and quiet hours are in (nil: this Mac's).
+            if let z = SpaceDoc.member(v, "zone"), SpaceDoc.string(z).flatMap({ TimeZone(identifier: $0) }) == nil {
+                err(r + "/zone", "\"\(SpaceDoc.string(z) ?? SpaceDoc.typeName(z))\" is not a time zone", "a zone's name, e.g. Australia/Sydney or Europe/London")
+            }
+            let forms = ["prompt", "prompt_file"].filter { SpaceDoc.member(v, $0) != nil }
+            if forms.count != 1 { err(r, forms.isEmpty ? "schedule \"\(m.key)\" needs its prompt or its prompt_file" : "schedule \"\(m.key)\" is its prompt or its prompt_file, not both") }
+            for k in forms { if let f = SpaceDoc.member(v, k) { text(f, r + "/" + k, nonEmpty: true) } }
+            if let qh = SpaceDoc.member(v, "quiet"), SpaceDoc.string(qh).flatMap(SpaceDozable.quietHours) == nil {
+                err(r + "/quiet", "\"\(SpaceDoc.string(qh) ?? SpaceDoc.typeName(qh))\" is not quiet hours", "HH:MM-HH:MM in the owner's time zone, e.g. 20:00-06:00")
+            }
+        }
+    }
+
     /// The brief's map form; `label` is how the file writes it (`brief`, `x-dozable.brief`).
     mutating func briefMap(_ x: JValue, _ q: String, _ label: String) {
-        guard strictMap(x, q, SpaceDozable.briefKeys, label) else { return }
+        if !v32, SpaceDoc.member(x, "criteria") != nil {
+            err(SpaceDoc.join(q, "criteria"), "\"criteria\" is a space/3.2 key: change the version line to doz: \(SpaceFormat.doz32)",
+                "space/3.2 reads every key of the versions before it the same", key: true)
+        }
+        guard strictMap(x, q, SpaceDozable.briefKeys + ["criteria"], label) else { return }
+        // 791d: the standing criteria — each run's default "how we know it is done": {id, text, check?}.
+        if v32, let cr = SpaceDoc.member(x, "criteria"), type(cr, "array", q + "/criteria"), case .array(let items) = cr {
+            if items.isEmpty { err(q + "/criteria", "criteria can't be empty", "list at least one, or leave it out") }
+            var ids: Set<String> = []
+            for (k, item) in items.enumerated() {
+                let r = q + "/criteria/\(k)"
+                guard strictMap(item, r, SpaceDozable.criterionKeys, "a criterion") else { continue }
+                if let i = SpaceDoc.member(item, "id") {
+                    if let s = SpaceDoc.string(i), SpaceFormat.isName(s) {
+                        if !ids.insert(s).inserted { err(r + "/id", "criterion \"\(s)\" is written twice", "each criterion's id is its own") }
+                    } else { err(r + "/id", "\"\(SpaceDoc.string(i) ?? SpaceDoc.typeName(i))\" is not a criterion's id", "a lower-case letter, then lower-case letters, digits and -") }
+                } else { err(r, "a criterion needs its id") }
+                if let t = SpaceDoc.member(item, "text") { text(t, r + "/text", nonEmpty: true) } else { err(r, "a criterion needs its text") }
+                if let c = SpaceDoc.member(item, "check") { text(c, r + "/check", nonEmpty: true) }
+            }
+        }
         let forms = ["text", "file"].filter { SpaceDoc.member(x, $0) != nil }
         if forms.count != 1 {
             err(q, forms.isEmpty ? "\(label) needs its text or its file" : "\(label) is its text or its file, not both",
@@ -393,14 +712,48 @@ extension SpaceValidator.Schema {
             for p in FeedRoutes.problems(x) { err(q + p.at, p.what) }
         case (.folder, "main"): _ = type(x, "boolean", q)
         case (.folder, "lifetime"), (.agent, "lifetime"), (.room, "lifetime"), (.sandbox, "lifetime"): oneOf(x, ["run"], q)
-        case (.agent, "restart"): oneOf(x, SpaceDozable.restarts, q)
+        case (.agent, "restart"):
+            // 791d: space/3.2 adds `always` (any exit restarts it, /exit included); a 3.1 file reads as it did.
+            oneOf(x, v32 ? SpaceDozable.restarts32 : SpaceDozable.restarts, q)
+        // 791d: who owns it — the workspace or the run; never said of something external (only referenced: nobody owns it).
+        case (.top, "lives"), (.folder, "lives"), (.agent, "lives"), (.room, "lives"), (.sandbox, "lives"):
+            oneOf(x, SpaceDozable.lives, q)
+            if place != .top, SpaceDoc.member(owner, "external") != nil || SpaceDoc.member(SpaceDozable.of(owner), "external") != nil {
+                let name = SpaceDoc.parts(ownerPointer).last ?? ""
+                err(q, "\"\(name)\" is external, so nobody here owns it: lives can't apply", "remove lives: — an external thing outlives every run and every down")
+            }
+        case (.top, "schedules"): schedules(x, q)
+        case (.agent, "folders"):
+            // 791d: the folders of `folders:` this agent works in (its own clone, beside the main folder).
+            strings(x, q, nonEmpty: true)
+            notEmpty(x, q, "folders")
+            for (k, f) in (SpaceDoc.array(x) ?? []).enumerated() {
+                if let n = SpaceDoc.string(f), !n.isEmpty, !SpaceFormat.isName(n) { err(q + "/\(k)", "\"\(n)\" is not a folder's name", "name a folder of folders:") }
+            }
+            if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent's folders are its own: folders can't apply", "remove folders:") }
+        case (.folder, "worktrees"):
+            // 791e: `worktrees: allow` — its agents' fences may write `<it>-worktrees/` beside it and its `.git/worktrees`.
+            oneOf(x, ["allow"], q)
+        case (.agent, "home"):
+            // 791d: `home: true` — a folder of its own that lasts across its runs and restarts (made by the next version).
+            _ = type(x, "boolean", q)
+            if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent's home is its own: home can't apply", "remove home:") }
+        case (.agent, "directs"):
+            // 791d-fix (G7): the helpers this agent directs (names of agents:; checked across the file in the rules).
+            strings(x, q, nonEmpty: true)
+            notEmpty(x, q, "directs")
+            if SpaceDoc.member(owner, "external") != nil { err(q, "an external agent directs no one here: directs can't apply", "remove directs:") }
+        case (.agentDefaults, "instructions"):
+            // 791d: rules every agent's prompt carries ("headless shell only", "helpers never push").
+            strings(x, q, nonEmpty: true)
+            notEmpty(x, q, "instructions")
         case (.agent, "keep"):
             // 790a: held. `{}` or `{ at_login: true|false }`; beside `restart: no` it says two opposite things.
             guard strictMap(x, q, SpaceDozable.keepKeys, label) else { break }
             if let a = SpaceDoc.member(x, "at_login") { _ = type(a, "boolean", q + "/at_login") }
             let restart = SpaceDoc.string(SpaceDozable.member(owner, "restart", at: .agent))
             if restart == "no" {
-                err(q, "keep says to restart this agent and restart: no says never to", "remove restart: no, or remove x-dozable.keep")
+                err(q, "keep says to restart this agent and restart: no says never to", v32 && SpaceDoc.member(owner, "keep") != nil ? "remove restart: no, or remove keep" : "remove restart: no, or remove x-dozable.keep")
             }
         case (.agent, "external"):
             guard strictMap(x, q, SpaceDozable.externalKeys, label) else { return }
@@ -430,7 +783,7 @@ extension SpaceValidator.Schema {
             if dozableMap(x, q, place.dozableKeys) {
                 for m in SpaceDoc.members(x) where place.dozableKeys.contains(m.key) {
                     dozValue(place, m.key, m.value, SpaceDoc.join(q, m.key), owner: v, ownerPointer: p, form: "x-dozable")
-                    if place.firstClass.contains(m.key), SpaceDoc.member(v, m.key) != nil, !(place == .top && m.key == "brief"),
+                    if place.firstClass(v32: v32).contains(m.key), SpaceDoc.member(v, m.key) != nil, !(place == .top && m.key == "brief"),
                        !(place == .agent && m.key == "external") {   // external twice: `dozValue`'s own words
                         err(SpaceDoc.join(q, m.key), "\"\(m.key)\" is written twice: \(m.key): and x-dozable.\(m.key)",
                             "keep \(m.key): — the x-dozable form is read for this release only", key: true)
@@ -440,7 +793,7 @@ extension SpaceValidator.Schema {
         }
         guard v31 else { return }
         // The brief and an agent's external are space/3 keys too: their 3.1 forms are checked where the key is.
-        for k in place.firstClass where !(place == .top && k == "brief") && !(place == .agent && k == "external") {
+        for k in place.firstClass(v32: v32) where !(place == .top && k == "brief") && !(place == .agent && k == "external") {
             if let x = SpaceDoc.member(v, k) { dozValue(place, k, x, SpaceDoc.join(p, k), owner: v, ownerPointer: p, form: "first-class") }
         }
     }
@@ -448,11 +801,17 @@ extension SpaceValidator.Schema {
     /// A first-class 3.1 key in a `doz: space/3` file, whose value 3.1 would take: the refusal that names the fix (nil: it
     /// is not one — the key is unknown as before, with its old hint).
     func versionFix(_ place: SpaceDozable.Place, _ k: String, _ x: JValue, _ q: String, owner: JValue) -> (String, String)? {
-        guard !v31, place.firstClass.contains(k) else { return nil }
-        var probe = SpaceValidator.Schema(defaults: defaults, v31: true)
+        // 791d: a 3.2 key in a 3.1 (or 3) file names 3.2; a 3.1 key in a space/3 file names 3.1.
+        let is32 = place.firstClass32.contains(k) && !place.firstClass31.contains(k)
+        guard !v32, is32 || (!v31 && place.firstClass31.contains(k)) else { return nil }
+        var probe = SpaceValidator.Schema(defaults: defaults, v31: true, v32: is32)
+        probe.placeNames = placeNames
         probe.dozValue(place, k, x, q, owner: owner, ownerPointer: "", form: "first-class")
         guard probe.out.isEmpty else { return nil }
-        return ("\"\(k)\" is a space/3.1 key: change the version line to doz: \(defaults ? SpaceFormat.defaultsDoz31 : SpaceFormat.doz31)",
-                "this file says doz: \(defaults ? SpaceFormat.defaultsDoz : SpaceFormat.doz), which has no \"\(k)\" here; space/3.1 reads every space/3 key the same")
+        let want = is32 ? (defaults ? SpaceFormat.defaultsDoz32 : SpaceFormat.doz32) : (defaults ? SpaceFormat.defaultsDoz31 : SpaceFormat.doz31)
+        let has = v31 ? (defaults ? SpaceFormat.defaultsDoz31 : SpaceFormat.doz31) : (defaults ? SpaceFormat.defaultsDoz : SpaceFormat.doz)
+        return ("\"\(k)\" is a \(is32 ? "space/3.2" : "space/3.1") key: change the version line to doz: \(want)",
+                is32 ? "this file says doz: \(has), which has no \"\(k)\" here; space/3.2 reads every key of the versions before it the same"
+                     : "this file says doz: \(has), which has no \"\(k)\" here; space/3.1 reads every space/3 key the same")
     }
 }

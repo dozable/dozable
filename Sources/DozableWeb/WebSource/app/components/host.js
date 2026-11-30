@@ -54,17 +54,17 @@ export function renderHostFoot() {
 /// Restart host (`doz host restart`): stop it (its sandboxes hibernate, and wake when used) and start this UI's build.
 /// 594 W20 offered it for an OLDER host (the banner); 647 (owner) on the status card for any running host.
 function restartHostButton(host, opts = {}) {
-  return btn(opts.label || 'Restart daemon', () => {
+  return btn(opts.label || 'Restart Dozable', () => {
     // What runs NOW (the banner may be older than the last overview).
     host = (state.overview && state.overview.host) || host;
     const live = host.liveSandboxes || [];
     const same = !host.uiVersion || host.uiVersion === host.version;
-    dialog('Restart the daemon?',
-      'The daemon (doz ' + host.version + ') stops and ' + (same ? 'starts again' : 'doz ' + host.uiVersion + ' starts in its place') + '. ' +
+    dialog('Restart Dozable?',
+      'Dozable (doz ' + host.version + ') stops and ' + (same ? 'starts again' : 'doz ' + host.uiVersion + ' starts in its place') + '. ' +
       (live.length ? 'Its running sandboxes (' + live.join(', ') + ') hibernate first — sessions kept — and wake when you use them.'
                    : 'No sandbox is running.'),
-      [], 'Restart daemon', async () => { await actOrThrow({ action: 'daemon-restart' }); dropBanner('version'); }, { icon: 'rotate-ccw' });
-  }, { small: true, primary: !opts.quiet, quiet: !!opts.quiet, icon: 'rotate-ccw', title: 'Stop the daemon (its running sandboxes hibernate) and start doz ' + (host.uiVersion || host.version) });
+      [], 'Restart Dozable', async () => { await actOrThrow({ action: 'daemon-restart' }); dropBanner('version'); }, { icon: 'rotate-ccw' });
+  }, { small: true, primary: !opts.quiet, quiet: !!opts.quiet, icon: 'rotate-ccw', title: 'Stop Dozable (its running sandboxes hibernate) and start doz ' + (host.uiVersion || host.version) });
 }
 /// 714: Restart dashboard — this doz ui restarts as `doz ui restart` does (the doz installed now, the same port); the page
 /// waits for it and reloads. Offered only in this Mac's own browser: the server refuses another computer's (mac-only).
@@ -86,10 +86,10 @@ function restartDashboardButton(opts = {}) {
        title: 'Restart doz ui as the doz installed now (doz ui restart) — open pages reconnect and terminals reattach' });
 }
 function startHostButton(opts = {}) {
-  return btn(opts.label || 'Start daemon', async (ev) => {
+  return btn(opts.label || 'Start Dozable', async (ev) => {
     ev.currentTarget.disabled = true;
     await act({ action: 'daemon-start' });
-  }, { small: true, primary: !opts.quiet, quiet: !!opts.quiet, icon: 'play', title: 'Starts the store’s daemon the normal way (detached, as the CLI does)' });
+  }, { small: true, primary: !opts.quiet, quiet: !!opts.quiet, icon: 'play', title: 'Starts Dozable the normal way (in the background, as the CLI does)' });
 }
 
 // ── 647 (owner: "make the footer popup interactive"): the status card's actions ─────────────────────────────────────
@@ -105,7 +105,7 @@ function paintHostCard(host) {
   }
   const vn = host && !state.uiDown ? host.versionNote : null;
   const differ = !!vn || !!(host && host.running && host.uiVersion && host.version && host.uiVersion !== host.version);
-  const text = differ ? (vn && vn.text) || ('The daemon runs doz ' + host.version + '; this dashboard is doz ' + host.uiVersion + '.') : '';
+  const text = differ ? (vn && vn.text) || ('Dozable runs doz ' + host.version + '; this dashboard is doz ' + host.uiVersion + '.') : '';
   // 714: an older dashboard (than the daemon, or than the doz installed now) — Restart dashboard, in this Mac's browser.
   const offer = !!(vn && vn.older === 'ui' && canRestartDashboard());
   note.hidden = !differ;
@@ -161,20 +161,20 @@ export function hostChanged(c) {
   if (c.state === 'running') {
     dropBanner('host-stopped');
     if (c.previousVersion) {
-      banner('host-build', '', ['The daemon is now ', h('code', null, 'doz ' + c.version), ' (was ', h('code', null, c.previousVersion), ').']);
+      banner('host-build', '', ['Dozable is now ', h('code', null, 'doz ' + c.version), ' (was ', h('code', null, c.previousVersion), ').']);
     }
   } else if (c.state === 'stopped') {
     const why = c.reason ? ' (' + c.reason + ')' : '';
     banner('host-stopped', 'warn', n
-      ? ['The doz daemon stopped' + why + ' — your sandboxes were hibernated: ', ...sandboxLinks(c.sandboxes),
-         h('span', { class: 'muted' }, ' Waking one starts the daemon again, as the CLI does.')]
-      : ['The doz daemon stopped' + why + '. Nothing was running. ', h('span', { class: 'muted' }, 'Any action starts the daemon again, as the CLI does.')],
+      ? ['Dozable stopped' + why + ' — your sandboxes were hibernated: ', ...sandboxLinks(c.sandboxes),
+         h('span', { class: 'muted' }, ' Waking one starts Dozable again, as the CLI does.')]
+      : ['Dozable stopped' + why + '. Nothing was running. ', h('span', { class: 'muted' }, 'Any action starts Dozable again, as the CLI does.')],
       [startHostButton()]);
   } else {
     banner('host-died', 'bad', n
-      ? ['The doz daemon died — ' + plural(n, 'sandbox was', 'sandboxes were') + ' running; ' + (n === 1 ? 'it is' : 'they are') +
+      ? ['Dozable stopped unexpectedly — ' + plural(n, 'sandbox was', 'sandboxes were') + ' running; ' + (n === 1 ? 'it is' : 'they are') +
          ' shut down (restart ' + (n === 1 ? 'it' : 'them') + '): ', ...sandboxLinks(c.sandboxes)]
-      : ['The doz daemon died (killed or crashed). No sandbox was running.'],
+      : ['Dozable stopped unexpectedly (killed or crashed). No sandbox was running.'],
       state.overview && state.overview.host.running ? [] : [startHostButton()]);
   }
   // Every page's phases follow at once (the grid and the sandbox pages too).

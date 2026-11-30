@@ -502,7 +502,7 @@ public final class HostWebData: DozableWebData, @unchecked Sendable {
     public func restartHost(onEvent: @escaping @Sendable (HostEvent) -> Void) async throws -> JSONValue {
         let store = self.store
         guard store.hostIsRunning(), await hostStatus() != nil else {
-            throw HostError(.invalid, "no daemon is running — Start daemon starts one")
+            throw HostError(.invalid, "Dozable is not running — Start Dozable starts it")
         }
         // 594 W22: each sandbox's hibernation reaches the operation as it happens (`onEvent`).
         let stopped = try await blocking { try HostClient.request(HostRequest(.hostStop), store: store, autostart: false, onEvent: onEvent) }

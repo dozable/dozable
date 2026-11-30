@@ -1,0 +1,39 @@
+# 791d: a space/3.2 workspace using every key 3.2 adds. Owned by the workspace (the version's default: nothing said),
+# one reviewer per run, a kept agent, a schedule, the brief's standing criteria.
+doz: space/3.2
+space: team
+owner: ada
+brief:
+  text: Keep the release green.
+  criteria:
+    - { id: ci-green, text: CI is green on main, check: "gh run list --branch main --limit 1" }
+    - { id: notes, text: The release notes say what changed }
+places:
+  lab: { isolation: vm, view: { app: rw } }
+  scratch: { isolation: vm, lives: run }
+agent_defaults:
+  instructions:
+    - Use the headless shell only.
+    - Helpers never push.
+folders:
+  app: { external: /Users/ada/work/app, main: true }
+  notes: { external: /Users/ada/work/notes }
+agents:
+  manager: { external: { bot: mira }, role: manager }
+  keeper:
+    kind: claude-code
+    prompt: Watch the release.
+    restart: always
+    keep: { at_login: true }
+    folders: [app, notes]
+    home: true
+    directs: [builder, reviewer]
+  builder: { kind: claude-code, prompt: Build it., where: lab }
+  reviewer: { kind: claude-code, prompt: Review the diff., where: scratch, lives: run }
+schedules:
+  morning: { to: keeper, every: 1d, prompt: "Post the morning summary.", quiet: "20:00-06:00" }
+  review-loop: { to: keeper, at: ":04,:19,:34,:49", prompt_file: loop.md, quiet: "20:00-06:00", zone: Australia/Sydney }
+chat:
+  rooms:
+    team: { main: true, members: [owner, manager, keeper, builder] }
+    review: { lives: run, members: [owner, reviewer] }

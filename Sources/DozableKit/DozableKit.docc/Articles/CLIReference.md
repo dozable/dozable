@@ -213,6 +213,9 @@ doz builder start [--yes]      # container system start --enable-kernel-install 
 | `sessions @mac --forget-ended [--dry-run] [--yes]` · `--forget SESSION` | Forget ended and gone sessions on this Mac (asked once): each one's conversations carried back first; never a running session or a workspace's (kept, with why); a gone one can no longer be restarted. `--dry-run` says what would go, with no daemon. A second run forgets nothing. `--forget SESSION --discard-transcripts` also removes its conversations — each only while it is the copy a closed run's verified archive holds (a finished workspace's session too: it starts fresh on wake); a changed one is kept, with why. |
 | `sessions consent @mac SESSION --start-at-login` · `sessions consent ls` · `sessions consent revoke @mac SESSION`; `bot consent WORKSPACE/AGENT --start-at-login` · `bot consent ls` · `bot consent revoke WORKSPACE/AGENT` | Standing consent: a kept agent with No fence whose command bypasses its permissions starts by itself — at login, after a lost login — only with it. Given only at a terminal on this Mac, the agent's name typed (refused off a terminal or over ssh; never `--yes`, an environment value or a space file), or with the Start at login switch in this Mac's own browser. It covers every start Dozable makes by itself — the keeper's restart after a death too (without one it is not restarted: "stopped: restarting it needs your consent (…)") —; your own start still confirms. It is for the command's program, permission mode, model, folder and fence — a change to any voids it; its conversation id, `--resume` and display name are not part of it. Without one the agent waits: `sessions @mac` says "start at login needs your consent" (`--json`: `keep.waiting` `consent`, `consentNeeded`, `consent`). Kept in `<store>/consents.json`. |
 | `run @mac --keep …` · `sessions keep @mac SESSION` · `sessions unkeep @mac SESSION` | Keep an agent on this Mac running: Dozable restarts its program when it exits or dies — quitting it (`/exit`) included — and never when it is quiet. After 2 s, then 10 s, 60 s and 300 s for quick deaths in a row (a run of 10 minutes starts the count again); a sixth quick death stops it ("stopped restarting after 5 restarts in N min"), and `sessions restart` starts it again. `sessions end` ends it with no restart ("it stays kept"); `unkeep` stops keeping it. A kept agent keeps the daemon running, and turns on the login item's rule (`daemon login-item on`). `--keep` with `-e` is refused: a restart never has an `-e` value. A command that can't start (the same non-zero exit twice, each within 5 s of its start) stops at once: "stopped: it can't start …", with its last line (`keep.lastLine`). An agent in no workspace that stops, or waits for your consent, and each restart with what it lost, are in `daemon status --json` `needsYou`. A workspace's agent too (or `workspace edit W --keep-agent NAME`). `sessions @mac` shows `kept · restarted 2× (last 09:02, after exit 137)`; `--json`: `keep` {state — `kept`, `restarting`, `stopped-restarting`, `waiting`, `ended-by-you` —, total, lastExit, lastExitAt, lastRestartAt, lastRestartBy, nextAt, stoppedWhy}. An older daemon refuses a keep (version) rather than not keeping. |
+| `sessions status @mac SESSION [--json]` | A session on this Mac as a manager looks after it (read-only): state (`running`, `restarting`, `stopped-restarting`, `waiting`, `exited`, `ended-by-you`, `ended`, `gone`, `old-login`), kept, restarts and last exit, its last line, what its last restart lost, its conversation id and display name, what it waits for and why, and the fix with the exact command — the manager's, or the owner's (consent, a login, an account). `--json`: `AgentStatus`. A workspace's agents: `worker status W NAME`, `worker ls W --health`. |
+| `sessions find-conversation @mac [SESSION] [--folder DIR] [--limit N] [--json]` | Re-discovery: the Claude conversations of an agent's folder (and `DIR`), newest first, each with its name, first and last lines, and whether another Claude holds it now; Claude's files are only read. `--json`: `ClaudeConversations.Listing`. Resume one with `sessions restart @mac SESSION --conversation ID [--folder NEW]` (a moved folder: its conversation is copied, never moved, for the new folder). |
+| `daemon done-for-you [--undo ID] [--limit N] [--json]` | What agents did as you (kept an agent, granted a role, confirmed an unfenced start), newest first, who did it; `--undo ID` undoes one with exactly one action (unkeep, or the role taken back). This Mac only. |
 | `sessions resume @mac SESSION` · `sessions @mac --quarantine SESSION` | A fenced session that changed a git config in a way it may not (a hook path, an fsmonitor, a pager, an unknown key) is stopped at once and the change taken out: `--quarantine` shows what was taken out; `resume` continues it (refused while such a change is there again). |
 | `ls` · `inspect NAME` | Every sandbox: image, phase, RAM held, disk, sessions, network · everything as JSON. |
 
@@ -1042,9 +1045,40 @@ doz workspace up [-f FILE] [--profile P]… [--yes] [--no-run] [--dry-run] [--js
 doz workspace down [W] [-f FILE] [--purge] [--no-archive] [--yes] [--dry-run] [--if-plan SHA] [--json]  # the same as finish, for every workspace; a runs space removes what the run made (archived and hash-checked first); --purge: what persists too (a workspace made without a space file: its lasting identities retired, their kept memory removed after its copy); --json: kind WorkspaceFinish, removed, kept, purged, archive
 doz workspace config [FILE] [--profile P]… [--json]    # a space file merged (its defaults files, the file, its override, ${VAR}), each value with its source
 doz workspace state W [--json]                  # any workspace now: each thing's state and each agent's condition (a space workspace: beside its file), what waits for you, the sha; --json: kind WorkspaceState, schema 1, agents.NAME.condition, identities[] {name, lifetime, memory, token.issuedAt}, sessions[] {identity, place, state, since}
-doz workspace doc W [--json]                    # any workspace's document: what should exist, as a space file (YAML); --json: kind Document, schema 1, document.x-dozable.lifetime always present
+doz workspace doc W [--json]                    # any workspace's document: what should exist, as a space/3.2 file (YAML); --json: kind Document, schema 1, document.lives always present
 doz workspace doc W --write FILE [--force]      # the document written as a space file you keep (under your home; never the store, ~/.claude or ~/Library) — nothing applied
 doz space plan|up|down|config …                 # the same: doz space is the space-file commands under a shorter name
+```
+
+### Services
+
+```
+doz service add NAME --in W|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
+                [--secret-file FILE]… [--env-file VAR=FILE]… [--no-fence [--yes]] [--no-start] -- COMMAND …
+                                                 # a program the daemon keeps running from a folder of its owner, Fenced unless named;
+                                                 # a port another program or service holds is refused, naming it
+doz service add NAME --in W|--mac --launchd LABEL [--port N]   # a program launchd already runs: shown as managed elsewhere, never started or stopped
+doz service ls [--in W] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
+doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value)
+doz service start|stop NAME                      # a person's start (the restart count starts again) or stop (never a crash: not restarted until started)
+doz service pause NAME --for 10m                 # a deploy window: nothing restarts it meanwhile; after it, started if it is not running
+doz service rm NAME                              # stopped, its tailnet mapping cleared, forgotten
+```
+
+### Schedules
+
+```
+doz schedule add NAME --in W|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
+                 (--prompt TEXT | --prompt-file FILE) [--quiet-hours 20:00-06:00] [--zone Area/City]
+                                                 # a prompt the daemon types into the agent (a workspace's, or a session on this Mac) when due
+                                                 # and it is idle; sends due while it works collapse to one; quiet hours and --at in its zone
+doz schedule ls [--in W] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
+doz schedule show NAME [--json]                  # one in full, with its last outcomes (delivered, collapsed, skipped-busy, skipped-quiet, agent-down, prompt-missing)
+doz schedule edit NAME [--to A] [--every … | --at …] [--prompt … | --prompt-file …] [--quiet-hours … | --no-quiet-hours] [--zone …]
+                                                 # changed; used at its next send, nothing restarted
+doz schedule pause|resume NAME                   # nothing sent until resumed; a resume starts from now
+doz schedule run-now NAME                        # sent now: quiet hours and a pause do not hold it, the agent being idle does
+doz schedule rm NAME                             # forgotten
 ```
 
 `doc W` (`workspace-doc`) answers for every workspace and starts no daemon: a workspace made with `new` or the dashboard's
@@ -1203,6 +1237,8 @@ doz worker add W [NAME] --task "…" [--agent claude-code|codex] [--isolation fe
                [--cpus N --memory M] [--from-bot BOT] [--room LABEL]… [--allow-tool T]… [--keep] [--dry-run] [--request-id ID]
                # --keep: its program on this Mac is restarted when it dies, never when it is quiet (not with --isolation sandbox)
 doz worker ls W [--all] [--json]                # NAME  ROLE  LIFETIME  BOT  PLACE  ISOLATION  CONTROL  NETWORK  STATE  TASK — every agent
+doz worker ls W --health [--json]               # each agent's health, problems first: state, kept, restarts, its conversation, the fix (read-only)
+doz worker status W NAME [--json]               # one agent's health: state, kept, restarts and last exit, its last line, what was lost, its conversation id and display name, what it waits for and why, the fix — the manager's or the owner's, with the exact command
 doz worker end W NAME [--rm]                    # its session (or its own sandbox) ends; the run's identity leaves chat, a lasting one is kept
 doz worker reset W NAME [--yes]                 # a lasting identity's kept memory cleared (refused while its session runs)
 ```

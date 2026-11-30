@@ -122,6 +122,16 @@ public actor HostCore {
     var loginState: LoginGeneration.State = .live
     var loginSince: Date?
     var healthReport: HealthReport?
+    /// 791m: when a keeper action last asked for a health look.
+    var healthLookAskedAt = Date.distantPast
+    /// 791m: when the daily digest of what was done for you was last made.
+    var lastDigestAt = Date.distantPast
+    /// 791-fix (K-LOGIN): the program of each kept session THIS daemon saw running (its pid) — only such a program's exit
+    /// counts toward the backoff and the cap.
+    var keeperSeenPid: [String: Int] = [:]
+    /// 791-fix (K-LOGIN): when this daemon's core began — a program opened after it is always this daemon's (its exits count,
+    /// whichever start path ran it), so a crash loop can never pass for a login start.
+    let keeperCoreStartedAt = Date()
     var handingOver = false
     var keeperChildren: [String: [ChildProgram]] = [:]
     var keeperWorking: Set<String> = []
@@ -190,6 +200,9 @@ public actor HostCore {
     /// TESTS ONLY: a session's look and typing for a critical notice (nil: the daemon's own, through deckhold).
     var feedSessionPortOverride: (any FeedSessionPort)?
     public func setFeedSessionPort(_ p: (any FeedSessionPort)?) { feedSessionPortOverride = p }
+    /// TESTS ONLY (791f): a schedule's look at its agent and its typing (nil: the daemon's own, through deckhold).
+    var schedulePortOverride: (any SchedulePort)?
+    public func setSchedulePort(_ p: (any SchedulePort)?) { schedulePortOverride = p }
     /// The bots' changes, one at a time (the key `bots`) — `HostCore+Bots`.
     let botGate = KeyedGate()
     /// The chat server's participants as the bots change them (the daemon sets it; nil: a bot cannot be changed).
@@ -897,6 +910,10 @@ public actor HostCore {
             throw HostError(.invalid, "only a fenced session on this Mac has these (doz sessions bridges @mac SESSION, doz sessions @mac --transcripts SESSION) — a sandbox's bridges are doz config set --sandbox NAME")
         case .sessionForget:
             throw HostError(.invalid, "only a session on this Mac is forgotten this way (doz sessions @mac --forget-ended) — a sandbox's sessions end with it")
+        case .doneForYou:
+            return try JSONValue(encoding: try await doneForYouList(r))
+        case .sessionFindConversation:
+            throw HostError(.invalid, "only a session on this Mac has Claude conversations to find (doz sessions find-conversation @mac SESSION)")
         case .sessionKeep:
             throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
         case .consentGive:
@@ -907,6 +924,16 @@ public actor HostCore {
             return try JSONValue(encoding: consentList())
         case .needsYouDismiss:
             return try JSONValue(encoding: try needsYouDismiss(r))
+        case .agentStatus:
+            return try JSONValue(encoding: try await agentStatus(r.statusQuery ?? AgentStatusQuery()))
+        case .serviceList:
+            return try JSONValue(encoding: await serviceList(r))
+        case .serviceAdd, .serviceStart, .serviceStop, .servicePause, .serviceRemove:
+            return try JSONValue(encoding: try await serviceAct(r))
+        case .scheduleList:
+            return try JSONValue(encoding: scheduleList(r))
+        case .scheduleAdd, .scheduleEdit, .schedulePause, .scheduleResume, .scheduleRemove, .scheduleRunNow:
+            return try JSONValue(encoding: try await scheduleAct(r))
         case .daemonHandover:
             throw HostError(.invalid, "daemon-handover is answered by a running daemon only (the login item asks it)")
         case .bootLog:
@@ -977,7 +1004,7 @@ public actor HostCore {
         case .workspaceUpPlan:
             return try JSONValue(encoding: try await spaceUpPlan(r.space))
         case .workspaceUp:
-            return try JSONValue(encoding: try await spaceUp(r.space))
+            return try JSONValue(encoding: try await spaceUp(r.space, by: acting(r)))
         case .workspaceDownPlan:
             return try JSONValue(encoding: try spaceDownPlan(r.spaceDown))
         case .workspaceDown:

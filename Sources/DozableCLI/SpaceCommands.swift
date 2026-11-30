@@ -345,7 +345,8 @@ struct SpaceUpCommand: AsyncParsableCommand {
         space is down — a new run each time none is open; --no-run opens none, and doz workspace run W opens one later), \
         its scratch folders and each agent. A second up in an open run makes only what is missing. An \
         unfenced agent acts with full access to your user: up asks you to confirm it on the terminal at every up, \
-        whatever set it — --yes answers that question on a terminal, and with no terminal up stops (exit 5). Up records \
+        whatever set it — --yes confirms it (also with no terminal: an agent acting as you, recorded as done for you; an \
+        agent that is not trusted is refused); with neither, up stops (exit 5). Up records \
         what the file requests for its agents and grants nothing (doz permissions grant does). With --dry-run, the plan \
         only: nothing is started or written. Exit codes: 0 done · 75 a step failed after others were done (the rest not \
         run; up again makes what is missing — --json's partial names what remains and the command) · 1 a step failed \
@@ -356,7 +357,7 @@ struct SpaceUpCommand: AsyncParsableCommand {
     @Option(name: [.customShort("f"), .customLong("file")], help: "The space file (default: the one *.workspace.yaml in this folder).") var file: String?
     @Option(name: .customLong("profile"), help: "Include the resources of this profile (repeatable).") var profiles: [String] = []
     @Flag(name: .customLong("dry-run"), help: "Show the plan and stop: nothing is started or written.") var dryRun = false
-    @Flag(name: .long, help: "Answer the unfenced agents' question yes — on a terminal only.") var yes = false
+    @Flag(name: .long, help: "Confirm the unfenced agents — recorded with who confirmed them.") var yes = false
     @Flag(name: .customLong("no-run"), help: "Set it up and start its agents, but open no run (doz workspace run W opens one).") var noRun = false
 
     func run() async throws {
@@ -378,16 +379,17 @@ struct SpaceUpCommand: AsyncParsableCommand {
             if g.json { Out.json(WithError(value: plan, error: e)) }
             throw ExitCode(DozableExit.code(for: e))
         }
-        // Every unfenced agent, at every up: asked on the terminal — never stdin, never without one.
+        // Every unfenced agent, at every up: confirmed — on the terminal when one asks, or by --yes (791m: anyone the daemon
+        // lets confirm it, a person or an agent acting as you; the daemon records who, and refuses anyone else).
         var confirmed: [String] = []
         if !plan.confirm.isEmpty {
-            let fd = open("/dev/tty", O_RDWR)
-            guard fd >= 0 else {
-                throw fail(HostError(.needsConfirmation, "\(plan.confirm.joined(separator: ", ")) would run unfenced, with full access to your user — up asks you on a terminal, and there is none: nothing was done"),
-                           g)
-            }
-            defer { close(fd) }
             if !yes {
+                let fd = open("/dev/tty", O_RDWR)
+                guard fd >= 0 else {
+                    throw fail(HostError(.needsConfirmation, "\(plan.confirm.joined(separator: ", ")) would run unfenced, with full access to your user — confirm it on a terminal, or with --yes: nothing was done"),
+                               g)
+                }
+                defer { close(fd) }
                 let prompt = "Start \(plan.confirm.joined(separator: ", ")) unfenced, with full access to your user? [y/N] "
                 _ = prompt.withCString { write(fd, $0, strlen($0)) }
                 var buf = [UInt8](repeating: 0, count: 64)

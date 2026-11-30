@@ -24,6 +24,8 @@ import { gapsList } from '../components/ws-gaps.js';
 import { lifecycleCommand, lifecycleRefusal, openLifecycle, transitional } from '../components/ws-lifecycle.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks.js';
 import { agentsBox, foldersBox, networkBox } from '../components/ws-panel.js';
+import { servicesBox } from '../components/ws-services.js';
+import { schedulesBox } from '../components/ws-schedules.js';
 
 const ACTIVITY_LINES = 5;
 let cur = null;          // {name, host, heroSlot, needs, cards, o, asks, last, asOf}
@@ -71,7 +73,9 @@ function paint() {
   cur.needs.replaceChildren(...(needs ? [needs] : []));
   cur.cards.replaceChildren(stateCard(d), whoCard(d), roomCard(d), activityCard(d), wsCard({ id: 'folders', title: 'Folders', icon: 'folder',
     href: foldersHash(d.name), linkLabel: 'Folders & points', count: d.folders.length, body: foldersBox(d, { compact: true }) }),
-  wsCard({ id: 'network', title: 'Network', icon: 'shield', href: networkHash(d.name), linkLabel: 'Network & secrets', body: networkBox(d, { compact: true }) }));
+  wsCard({ id: 'network', title: 'Network', icon: 'shield', href: networkHash(d.name), linkLabel: 'Network & secrets', body: networkBox(d, { compact: true }) }),
+  ...(d.services && d.services.length ? [wsCard({ id: 'services', title: 'Services', icon: 'activity', count: d.services.length, body: servicesBox(d.services) })] : []),
+  ...(d.schedules && d.schedules.length ? [wsCard({ id: 'schedules', title: 'Schedules', icon: 'hourglass', count: d.schedules.length, body: schedulesBox(d.schedules) })] : []));
 }
 
 /// Needs you: what waits on you here — null when nothing does (the card is not drawn).

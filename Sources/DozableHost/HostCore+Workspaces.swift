@@ -339,6 +339,18 @@ extension HostCore {
         d.lifetime = SpaceRecordRef.lifetime(of: rec)
         d.declaredWorkers = rec.declaredWorkers.isEmpty ? nil : rec.declaredWorkers
         d.identities = workspaceIdentities(rec)
+        var svc = HostRequest(.serviceList)
+        var q = ServiceSpec(name: "")
+        q.workspace = rec.name
+        svc.service = q
+        let services = await serviceList(svc).services
+        d.services = services.isEmpty ? nil : services
+        var sch = HostRequest(.scheduleList)
+        var sq = ScheduleSpec(name: "")
+        sq.workspace = rec.name
+        sch.schedule = sq
+        let schedules = scheduleList(sch).schedules
+        d.schedules = schedules.isEmpty ? nil : schedules
         return d
     }
 

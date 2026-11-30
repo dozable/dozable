@@ -54,10 +54,12 @@ final class WorkspaceDocumentTests: XCTestCase {
         r.permissions = WorkspaceGrants()
         let g = generate(r)
         let d = g.document
-        XCTAssertEqual(SpaceDoc.members(d).map(\.key), ["doz", "space", "owner", "brief", "x-dozable", "folders", "chat"])
-        XCTAssertEqual(str(d, "/doz"), "space/3.1")
-        XCTAssertNil(at(d, "/lifetime"), "the lifetime is not a space/3.1 key")
-        XCTAssertEqual(str(d, "/x-dozable/lifetime"), "standing")
+        // 791d: written as space/3.2 — who owns it is `lives:`, first-class.
+        XCTAssertEqual(SpaceDoc.members(d).map(\.key), ["doz", "space", "owner", "brief", "lives", "folders", "chat"])
+        XCTAssertEqual(str(d, "/doz"), "space/3.2")
+        XCTAssertNil(at(d, "/lifetime"), "lifetime is not a space/3.2 key")
+        XCTAssertEqual(str(d, "/lives"), "workspace")
+        XCTAssertNil(at(d, "/x-dozable"), "nothing held here")
         XCTAssertNil(at(d, "/x-dozable/brief"))
         XCTAssertEqual(str(d, "/brief/text"), "Fix the build")
         XCTAssertEqual(SpaceDoc.strings(at(d, "/brief/refs")), ["https://example.com/issue/1"])
@@ -65,7 +67,6 @@ final class WorkspaceDocumentTests: XCTestCase {
         XCTAssertEqual(SpaceDoc.bool(at(d, "/folders/app-folder/main")), true)
         XCTAssertEqual(SpaceDoc.bool(at(d, "/chat/rooms/app/main")), true)
         XCTAssertNil(at(d, "/chat/rooms/app/external"))
-        XCTAssertEqual(SpaceDoc.members(at(d, "/x-dozable")).map(\.key), ["lifetime"], "the one held key here")
         let text = SpaceDoc.text(d)
         for never in ["startedAt", "flags", "runs", "permissions", "grant", "running", "setting-up"] {
             XCTAssertFalse(text.contains(never), "never the phase or a grant: \(never)")
@@ -199,7 +200,7 @@ final class WorkspaceDocumentTests: XCTestCase {
             let d = generate(r, brief: what == "no folder, no room, empty brief" ? "" : "Fix the build").document
             XCTAssertEqual(problems(d).filter(\.isError).map(\.text), [], what)
             XCTAssertEqual(SpaceDozable.lifetime(d), "standing", what)
-            XCTAssertEqual(str(RecordDocument.view(d), "/x-dozable/lifetime"), "standing", what)
+            XCTAssertEqual(str(RecordDocument.view(d), "/lives"), "workspace", what)
             XCTAssertNil(at(RecordDocument.view(d), "/lifetime"), what)
         }
     }
@@ -291,22 +292,22 @@ final class WorkspaceDocumentTests: XCTestCase {
         let doc = SpaceResolver.parse(Self.head + "brief: B.md\n", name: "t").0!
         let i = SpaceIntent.compile(m, doc, SpaceLocator(sources: [], origins: [:]))
         XCTAssertEqual(i.effectiveLifetime, "runs")
-        // A space file's document: `runs` written under x-dozable (not a space/3.1 key); a written one kept.
+        // A space file's document (791d: space/3.2): `lives: run` written (space/3's default); a written one kept.
         let g = RecordDocument.merge(spec: doc, record: record())
         XCTAssertEqual(SpaceDozable.lifetime(g.document), "runs")
-        XCTAssertEqual(str(RecordDocument.view(g.document), "/x-dozable/lifetime"), "runs")
+        XCTAssertEqual(str(RecordDocument.view(g.document), "/lives"), "run")
         XCTAssertNil(at(RecordDocument.view(g.document), "/lifetime"))
-        XCTAssertTrue(g.notes.contains { $0.contains("read as runs") })
+        XCTAssertTrue(g.notes.contains { $0.contains("read as lives: run") }, "\(g.notes)")
         XCTAssertEqual(problems(g.document).filter(\.isError).map(\.text), [])
         let standing = SpaceResolver.parse(Self.head + "x-dozable: { lifetime: standing, brief: { text: x } }\n", name: "t").0!
         let s = RecordDocument.merge(spec: standing, record: record())
-        XCTAssertEqual(str(RecordDocument.view(s.document), "/x-dozable/lifetime"), "standing")
-        XCTAssertEqual(SpaceDoc.members(SpaceDozable.of(s.document)).map(\.key), ["lifetime"], "lifted: only the held key stays")
-        XCTAssertEqual(SpaceDoc.members(s.document).map(\.key), ["doz", "space", "owner", "brief", "x-dozable"], "nothing added twice")
-        XCTAssertEqual(str(s.document, "/doz"), "space/3.1")
+        XCTAssertEqual(str(RecordDocument.view(s.document), "/lives"), "workspace")
+        XCTAssertNil(SpaceDozable.of(s.document), "lifted: nothing held stays")
+        XCTAssertEqual(SpaceDoc.members(s.document).map(\.key), ["doz", "space", "owner", "brief", "lives"], "nothing added twice")
+        XCTAssertEqual(str(s.document, "/doz"), "space/3.2")
         XCTAssertEqual(str(s.document, "/brief/text"), "x")
         // The file holds the same document.
-        XCTAssertEqual(str(RecordDocument.fileForm(RecordDocument.view(s.document)), "/x-dozable/lifetime"), "standing")
+        XCTAssertEqual(str(RecordDocument.fileForm(RecordDocument.view(s.document)), "/lives"), "workspace")
         XCTAssertEqual(problems(s.document).filter(\.isError).map(\.text), [])
     }
 
@@ -337,10 +338,10 @@ final class WorkspaceDocumentTests: XCTestCase {
         XCTAssertEqual(str(j, "/kind"), "Document")
         XCTAssertEqual(SpaceDoc.int(at(j, "/schema")), 1)
         XCTAssertNil(at(j, "/document/lifetime"))
-        XCTAssertEqual(str(j, "/document/x-dozable/lifetime"), "standing")
+        XCTAssertEqual(str(j, "/document/lives"), "workspace")
         XCTAssertNil(at(j, "/document/x-dozable/brief"))
         XCTAssertEqual(SpaceDoc.members(at(j, "/document")).map(\.key).prefix(4), ["doz", "space", "owner", "brief"])
-        XCTAssertEqual(str(j, "/document/doz"), "space/3.1")
+        XCTAssertEqual(str(j, "/document/doz"), "space/3.2")
         // Through the wire: the answer's struct round-trips.
         let back = try JSONDecoder().decode(WorkspaceDocumentAnswer.self, from: JSONEncoder().encode(a))
         XCTAssertEqual(back, a)
@@ -357,7 +358,7 @@ final class WorkspaceDocumentTests: XCTestCase {
         let a = WorkspaceDocumentAnswer(workspace: "app", from: "record", document: SpaceDoc.text(view), notes: ["a note"])
         let text = WorkspaceDocYAML.text(a, view)
         XCTAssertTrue(text.hasPrefix("# The document of the workspace app"))
-        XCTAssertTrue(text.contains("\ndoz: space/3.1\n") && text.contains("\nx-dozable:\n  lifetime: standing\n") && !text.contains("\nlifetime:"), text)
+        XCTAssertTrue(text.contains("\ndoz: space/3.2\n") && text.contains("\nlives: workspace\n") && !text.contains("\nlifetime:"), text)
         XCTAssertNil(SpaceRecordFile.formatRefusal(text), "a space file's format line first")
         let (back, _, problems) = SpaceResolver.parse(text, name: "out.space.yaml")
         XCTAssertEqual(problems.map(\.text), [])
@@ -446,7 +447,7 @@ extension WorkspaceLifecycleHostTests {
                 let a = try XCTUnwrap(m.result).decode(WorkspaceDocumentAnswer.self)
                 XCTAssertEqual(a.from, "record")
                 let doc = try ChatJSON.parse(Data(a.document.utf8))
-                XCTAssertEqual(SpaceDoc.string(SpaceDoc.at(doc, "/x-dozable/lifetime")), "standing")
+                XCTAssertEqual(SpaceDoc.string(SpaceDoc.at(doc, "/lives")), "workspace")
                 XCTAssertNil(SpaceDoc.member(doc, "lifetime"))
                 XCTAssertEqual(SpaceDoc.string(SpaceDoc.at(doc, "/brief/text")), "Make the launch video.\n")
                 XCTAssertNotNil(SpaceDoc.at(doc, "/agents/mira/external"))
@@ -489,11 +490,11 @@ extension WorkspaceLifecycleHostTests {
             let a = try XCTUnwrap(m.result).decode(WorkspaceDocumentAnswer.self)
             XCTAssertEqual(a.from, "space-file")
             let doc = try ChatJSON.parse(Data(a.document.utf8))
-            XCTAssertEqual(SpaceDoc.string(SpaceDoc.at(doc, "/x-dozable/lifetime")), "standing")
+            XCTAssertEqual(SpaceDoc.string(SpaceDoc.at(doc, "/lives")), "workspace")
             XCTAssertNil(SpaceDoc.member(doc, "lifetime"))
             XCTAssertNil(SpaceDoc.at(doc, "/x-dozable/brief"))
-            XCTAssertEqual(SpaceDoc.bool(SpaceDoc.at(doc, "/folders/app/main")), true, "the x-dozable form lifted: space/3.1")
-            XCTAssertEqual(SpaceDoc.string(SpaceDoc.member(doc, "doz")), "space/3.1")
+            XCTAssertEqual(SpaceDoc.bool(SpaceDoc.at(doc, "/folders/app/main")), true, "the x-dozable form lifted: space/3.2")
+            XCTAssertEqual(SpaceDoc.string(SpaceDoc.member(doc, "doz")), "space/3.2")
         }
     }
 }

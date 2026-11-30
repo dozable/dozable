@@ -23,6 +23,9 @@ final class WebTerminalHub: @unchecked Sendable {
     init(maximum: Int = 16) { self.maximum = maximum }
 
     var count: Int { lock.withLock { bridges.count } }
+    /// 791 (W-F2): the terminals a page still holds — not ended and their socket still open. A bridge whose socket went
+    /// (or that was ended) but whose run has not returned yet (a host call still under way) holds nothing for anyone.
+    var attachedCount: Int { all.filter(\.isAttached).count }
     var all: [WebTerminalBridge] { lock.withLock { Array(bridges.values) } }
 
     func hasRoom() -> Bool { count < maximum }
@@ -165,6 +168,8 @@ final class WebTerminalBridge: @unchecked Sendable {
     }
 
     private var isEnded: Bool { lock.withLock { ended } }
+    /// 791 (W-F2): a page holds this terminal now (see `WebTerminalHub.attachedCount`).
+    var isAttached: Bool { !isEnded && channel.isActive }
 
     // MARK: running
 

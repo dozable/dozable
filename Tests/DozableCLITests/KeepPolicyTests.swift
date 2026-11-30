@@ -65,6 +65,25 @@ final class KeepPolicyTests: XCTestCase {
         XCTAssertEqual(KeepPolicy.onExit(k, pid: 1, code: 0, now: t0).1, .restart(after: 2), "/exit restarts it")
     }
 
+    /// 791d-fix (G1): `restart: on-failure` leaves an exit 0 (`/exit`) ended; a failure restarts it; `always` restarts any.
+    func testOnFailureLeavesExitZeroEndedAndAlwaysDoesNot() {
+        var f = MacKeep(since: t0).startedNow(t0)
+        f.restart = "on-failure"
+        let t = t0.addingTimeInterval(700)
+        let (after, d) = KeepPolicy.onExit(f, pid: 1, code: 0, now: t)
+        XCTAssertEqual(d, .none)
+        XCTAssertEqual(after.exitedCleanly, t)
+        XCTAssertEqual(after.state, "exited")
+        XCTAssertFalse(after.active, "an ended on-failure agent keeps nothing up")
+        XCTAssertTrue(MacKeepRow(after).words().contains("restarted only when it fails"))
+        XCTAssertEqual(KeepPolicy.startedByPerson(after, now: t).exitedCleanly, nil, "your start runs it again")
+        guard case .restart = KeepPolicy.onExit(f, pid: 1, code: 1, now: t).1 else { return XCTFail("a failure restarts it") }
+        guard case .restart = KeepPolicy.onExit(f, pid: 1, code: nil, now: t).1 else { return XCTFail("a holder gone is a failure") }
+        var a = MacKeep(since: t0).startedNow(t0)
+        a.restart = "always"
+        guard case .restart = KeepPolicy.onExit(a, pid: 1, code: 0, now: t).1 else { return XCTFail("always restarts exit 0") }
+    }
+
     func testOneExitIsHandledOnce() {
         let k = MacKeep(since: t0)
         let (after, d) = KeepPolicy.onExit(k, pid: 42, code: 1, now: t0)
@@ -189,5 +208,29 @@ final class KeepPolicyTests: XCTestCase {
         MacSessions.fill(&row, MacSessionRecord(argv: ["x"], workdir: "/tmp", openedAt: t0, keep: k))
         XCTAssertEqual(row.keep?.state, "kept")
         XCTAssertNil(row.keep?.nextAt)
+    }
+
+    /// K-LOGIN (0.60.9): five reboots of a never-failing agent took it to "restarted 7×, restarting in 252 s". A start at login
+    /// (or after a daemon's replacement) ends the streak: the next death is the first of a new one, no backoff carried over.
+    func testALoginStartResetsTheStreakAndCarriesNoBackoff() {
+        var k = MacKeep(since: t0)
+        k.upSince = t0
+        for i in 0..<4 {
+            let at = t0.addingTimeInterval(Double(i) * 30)
+            k = KeepPolicy.onExit(k, pid: 100 + i, code: 1, now: at).0
+            k = KeepPolicy.restarted(k, now: at)
+        }
+        XCTAssertEqual(k.restarts?.count, 4)
+        k.nextAt = t0.addingTimeInterval(9999)
+        k.quickExit = 1
+        for n in 0..<7 { k = KeepPolicy.resumedAtLogin(k, now: t0.addingTimeInterval(200 + Double(n))) }
+        XCTAssertEqual(k.restarts ?? [], [], "login starts count toward nothing")
+        XCTAssertNil(k.nextAt, "no backoff carried across a reboot")
+        XCTAssertNil(k.quickExit)
+        XCTAssertEqual(k.lastRestartBy, "login")
+        XCTAssertEqual(KeepPolicy.resumedAtLogin(k, now: t0, by: "daemon").lastRestartBy, "daemon")
+        // The next death of a program this daemon ran is the first of a new streak: the first backoff step, never the cap.
+        let (_, d) = KeepPolicy.onExit(k, pid: 999, code: 1, now: t0.addingTimeInterval(300))
+        XCTAssertEqual(d, .restart(after: 2))
     }
 }

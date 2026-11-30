@@ -50,10 +50,16 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         public var keep: Bool? = nil
         /// 790a: `x-dozable.keep.at_login` (790b's; recorded only).
         public var keepAtLogin: Bool? = nil
+        /// 791d-fix (G4): Claude's own settings for its folder say bypass (`ClaudePermissionMode`, read where the plan is
+        /// made; nil: not known or not bypass). Optional (an older plan decodes).
+        public var bypassFromSettings: Bool? = nil
         /// 774: where it runs — a place's name (x-dozable.places, a sandbox's), or `mac`. Optional (an older plan decodes).
         public var place: String? = nil
         /// 774: its own network as written (an agent of a fenced place: it narrows its own fence's). Optional.
         public var network: WorkspacePlace.Policy? = nil
+        /// 791e: space/3.2's `home: true` (its own lasting folder) and `folders:` (its own folders of `folders:`). Optional.
+        public var home: Bool? = nil
+        public var folders: [String]? = nil
     }
 
     public struct Room: Codable, Equatable, Sendable {
@@ -74,6 +80,8 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
         public var trust: Bool
         public var optional: Bool
         public var persisted: Sourced?
+        /// 791e: `worktrees: allow` (space/3.2) — its agents' fences may write its worktrees. Optional.
+        public var worktrees: Bool? = nil
     }
 
     public struct Sandbox: Codable, Equatable, Sendable {
@@ -122,6 +130,8 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     /// 756: the owned resources whose own `x-dozable.lifetime` is `run` — inside a standing workspace, the ones its finish
     /// removes (archived first): `agent:NAME`, `room:CHATROOM`, `sandbox:PLACE`, `folder:NAME`. Optional (an older plan decodes).
     public var runLifetime: [String]? = nil
+    /// 791d: the file's version line (`space/3.2` says who owns what as `lives:`). Optional (an older plan decodes).
+    public var format: String? = nil
     public var agents: [Agent] = []
     public var rooms: [Room] = []
     public var folders: [Folder] = []
@@ -131,6 +141,22 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     public var places: [WorkspacePlace]? = nil
     /// External services, by name and what they are (`session: S`, `url: U`, a full name).
     public var services: [String] = []
+    /// 791e: the owned services `up` adds and starts (the workspace's: `doz service`). Optional (an older plan decodes).
+    public var ownedServices: [OwnedService]? = nil
+    /// 791f: the schedules `up` adds or changes (the workspace's: `doz schedule`). Optional (an older plan decodes).
+    public var ownedSchedules: [ScheduleSpec]? = nil
+
+    /// 791e: an owned service of the file: its command (a shell line), the folder of `folders:` it runs from, its port (the
+    /// first of `ports:`), its health in `doz service` words, Fenced unless `isolation: unfenced` (confirmed at up).
+    public struct OwnedService: Codable, Equatable, Sendable {
+        public var name: String
+        public var command: String
+        public var folder: String?
+        public var port: Int?
+        public var health: String?
+        public var isolation: String
+        public var lives: String?
+    }
     public var secrets: [String] = []
     /// `persist:` folders named by path (made on the first up if missing, recorded, never deleted).
     public var persistedPaths: [Sourced] = []
@@ -171,6 +197,7 @@ extension SpaceIntent {
         var i = SpaceIntent(space: model.space, title: model.title, owner: model.owner, brief: model.brief,
                             archive: Sourced(model.archiveOn ? "on" : "off", model.provenance["archive"] ?? "the default"))
         i.lifetime = model.lifetime
+        i.format = SpaceDozable.isV32(doc) ? SpaceFormat.doz32 : nil
         var run: [String] = []
         i.briefText = model.briefText
         i.briefRefs = model.briefRefs.isEmpty ? nil : model.briefRefs
@@ -197,6 +224,7 @@ extension SpaceIntent {
             i.folders.append(Folder(name: r.name, path: SpaceDoc.string(r.external), access: SpaceDoc.string(SpaceDoc.member(r.def, "access")) ?? "rw",
                                     trust: SpaceDoc.string(SpaceDoc.member(r.def, "trust")) == "before",
                                     optional: SpaceDoc.bool(SpaceDoc.member(r.def, "optional")) == true, persisted: persisted("folder", r.name)))
+            if SpaceDozable.isV32(doc), SpaceDoc.string(SpaceDoc.member(r.def, "worktrees")) == "allow" { i.folders[i.folders.count - 1].worktrees = true }
             if SpaceDoc.string(SpaceDoc.member(r.def, "trust")) == "before" {
                 i.notes.append("folder \(r.name): trust: before is not applied in this version (an agent answers its folder-trust question itself)")
             }
@@ -246,13 +274,17 @@ extension SpaceIntent {
             // 790a: `restart: on-failure` (or the held `x-dozable.keep`) keeps it running on this Mac; a Sandbox agent's is not
             // applied in this version.
             let keepMap = SpaceDozable.member(d, "keep", at: .agent)
-            if x.restart == "on-failure" || (keepMap != nil && x.restart != "no") {
+            // 791d: space/3.2's `restart: always` keeps it the same way (the keeper restarts any exit it did not ask for).
+            if x.restart == "on-failure" || x.restart == "always" || (keepMap != nil && x.restart != "no") {
                 if a.sandbox != nil {
-                    i.notes.append("agent \(a.name): \(x.restart == "on-failure" ? "restart: on-failure" : "x-dozable.keep") is not applied to an agent in a Sandbox in this version")
+                    i.notes.append("agent \(a.name): \(x.restart == "on-failure" || x.restart == "always" ? "restart: \(x.restart!)" : SpaceDozable.isV32(doc) ? "keep" : "x-dozable.keep") is not applied to an agent in a Sandbox in this version")
                 } else {
                     x.keep = true
                     x.keepAtLogin = SpaceDoc.bool(SpaceDoc.member(keepMap, "at_login"))
-                    if x.keepAtLogin == true { i.notes.append("agent \(a.name): x-dozable.keep.at_login is recorded; starting at login comes in a later version") }
+                    // 791d-fix: every kept agent on this Mac starts again at login when the daemon does (790b) — said, not "later".
+                    if x.keepAtLogin == true {
+                        i.notes.append("agent \(a.name): \(SpaceDozable.isV32(doc) ? "keep.at_login" : "x-dozable.keep.at_login") — it starts again at login when the daemon does, as every kept agent does (daemon login-item on)")
+                    }
                 }
             }
             if let sb = a.sandbox {
@@ -282,6 +314,11 @@ extension SpaceIntent {
             x.resume = SpaceDoc.string(SpaceDoc.member(d, "resume"))
             x.memory = persisted("agent", a.name)
             x.secrets = SpaceDoc.strings(SpaceDoc.member(d, "secrets"))
+            if SpaceDozable.isV32(doc) {
+                x.home = SpaceDoc.bool(SpaceDoc.member(d, "home")) == true ? true : nil
+                let fs = SpaceDoc.strings(SpaceDoc.member(d, "folders"))
+                x.folders = fs.isEmpty ? nil : fs
+            }
             if a.role == "manager" {
                 i.refusals.append(Refusal(pointer: p, message: "a manager is an Agent / Bot: write external: { bot: NAME } for \(a.name)", code: "invalid"))
             }
@@ -297,6 +334,13 @@ extension SpaceIntent {
             if let r = SpaceDoc.member(d, "requests") {
                 i.requests.append(Request(agent: a.name, role: SpaceDoc.string(SpaceDoc.member(r, "role")), grants: SpaceDoc.strings(SpaceDoc.member(r, "grants")),
                                           reason: SpaceDoc.string(SpaceDoc.member(r, "reason")) ?? "", source: src(p + "/requests")))
+            }
+            // 791d-fix (G4): a kept No-fence agent — its Claude settings for its folder (read only, as 790c reads them; a guarded
+            // run only through its seam) may say bypass, which needs your consent before the keeper restarts it.
+            if x.keep == true, x.isolation?.value == "unfenced",
+               let path = (x.folder.flatMap { f in i.folders.first { $0.name == f } } ?? i.folders.first(where: { $0.path != nil }))?.path,
+               ClaudePermissionMode.settingsMode(workdir: (path as NSString).expandingTildeInPath, configDir: ClaudePermissionMode.configDir(ProcessInfo.processInfo.environment)) == "bypassPermissions" {
+                x.bypassFromSettings = true
             }
             i.agents.append(x)
         }
@@ -318,24 +362,79 @@ extension SpaceIntent {
             i.rooms.append(Room(name: r.name, chatRoom: chatRoom, main: isMain, external: r.external != nil,
                                 members: SpaceDoc.strings(SpaceDoc.member(r.def, "members")).map { SpaceFormat.parseFullName($0)?.name ?? $0 },
                                 persisted: persisted("room", r.name)))
-            if r.external == nil, SpaceDoc.string(SpaceDozable.member(r.def, "lifetime", at: .room)) == "run" { run.append("room:" + chatRoom) }
+            if r.external == nil, SpaceDozable.lives(r.def) == "run" { run.append("room:" + chatRoom) }
         }
         // 756: what says `x-dozable.lifetime: run` of itself (the agents' maps carry `agent_defaults` beneath them).
         for r in model.resources where r.external == nil
-            && SpaceDoc.string(SpaceDozable.member(r.def, "lifetime", at: r.section == .folders ? .folder : .sandbox)) == "run" {
+            && SpaceDozable.lives(r.def) == "run" {
             switch r.section {
             case .folders: run.append("folder:" + r.name)
             case .sandboxes: if let x = i.sandboxes.first(where: { $0.name == r.name }) { run.append("sandbox:" + x.placeName) }
             default: break
             }
         }
-        for a in model.agents where a.external == nil && SpaceDoc.string(SpaceDozable.member(a.def, "lifetime", at: .agent)) == "run" { run.append("agent:" + a.name) }
+        for a in model.agents where a.external == nil && SpaceDozable.lives(a.def) == "run" { run.append("agent:" + a.name) }
         i.runLifetime = run.isEmpty ? nil : run
+        // 791d: space/3.2 keys this version reads and records but does not yet apply — each named, never silently.
+        if SpaceDozable.isV32(doc) {
+            // 791f: each schedule, added (or changed) by up — typed into its agent when due and the agent is idle. A
+            // `prompt_file:` is read by the CLI as the file is (its text arrives as `prompt:`); one it could not read stays
+            // a path, refused here (the daemon opens no file a space file names).
+            for s in SpaceDoc.members(SpaceDoc.member(doc, "schedules")) where !s.key.hasPrefix("x-") {
+                let v = s.value
+                var q = ScheduleSpec(name: s.key)
+                q.workspace = i.space
+                q.to = SpaceDoc.string(SpaceDoc.member(v, "to"))
+                q.every = SpaceDoc.string(SpaceDoc.member(v, "every")).flatMap(SpaceDozable.everySeconds)
+                q.at = SpaceDoc.string(SpaceDoc.member(v, "at"))
+                q.prompt = SpaceDoc.string(SpaceDoc.member(v, "prompt"))
+                q.quiet = SpaceDoc.string(SpaceDoc.member(v, "quiet"))
+                q.zone = SpaceDoc.string(SpaceDoc.member(v, "zone"))
+                q.lives = SpaceDozable.lives(v)
+                q.addedBy = "space"
+                if let f = SpaceDoc.string(SpaceDoc.member(v, "prompt_file")) {
+                    i.refusals.append(Refusal(pointer: "/schedules/\(s.key)/prompt_file",
+                                              message: "schedule \(s.key): its prompt_file \(DisplayPath.tilde(f)) could not be read (a UTF-8 file of yours, at most 64 KiB)",
+                                              code: "invalid"))
+                    continue
+                }
+                if (i.ownedSchedules ?? []).isEmpty { i.ownedSchedules = [] }
+                i.ownedSchedules?.append(q)
+            }
+            for a in model.agents where a.external == nil {
+                guard let d = SpaceDoc.member(a.def, "directs") else { continue }
+                i.notes.append("agent \(a.name): directs \(SpaceDoc.strings(d).joined(separator: ", ")) — recorded; directing comes in a later version")
+            }
+            if SpaceDoc.member(SpaceDoc.member(doc, "agent_defaults"), "instructions") != nil {
+                i.notes.append("agent_defaults.instructions is recorded; adding it to each agent's prompt comes in a later version")
+            }
+            if SpaceDoc.member(SpaceDozable.briefMap(doc), "criteria") != nil {
+                i.notes.append("brief.criteria is recorded; each run's criteria and their checks come in a later version")
+            }
+        }
 
         // Services and secrets: external only in this version.
         for r in model.resources where r.section == .services {
             if r.external == nil {
-                i.refusals.append(Refusal(pointer: r.pointer, message: "Dozable has no services yet: plan refuses an owned service (\"\(r.name)\")", code: "not-implemented"))
+                // 791e: an owned service is planned and upped (`doz service` under the workspace).
+                let d = r.def
+                guard let cmd = SpaceDoc.string(SpaceDoc.member(d, "command")) else {
+                    i.refusals.append(Refusal(pointer: r.pointer, message: "service \(r.name): an owned service needs its command", code: "invalid"))
+                    continue
+                }
+                let ports: [Int] = (SpaceDoc.array(SpaceDoc.member(d, "ports")) ?? []).compactMap { v in SpaceDoc.int(v).map { Int($0) } }
+                if ports.count > 1 { i.notes.append("service \(r.name): only its first port (\(ports[0])) is recorded in this version") }
+                var health: String?
+                let h = SpaceDoc.member(d, "health")
+                if let u = SpaceDoc.string(SpaceDoc.member(h, "http")), let url = URL(string: u) {
+                    health = "http:" + (url.path.isEmpty ? "/" : url.path)
+                } else if SpaceDoc.member(h, "tcp") != nil { health = "tcp" }
+                else if let c = SpaceDoc.string(SpaceDoc.member(h, "command")) { health = "command:" + c }
+                if SpaceDoc.member(d, "env") != nil { i.notes.append("service \(r.name): env: is not applied in this version (a secret is --env-file VAR=FILE)") }
+                let iso = SpaceDoc.string(SpaceDoc.member(d, "isolation")) == "unfenced" ? "unfenced" : "fenced"
+                if (i.ownedServices ?? []).isEmpty { i.ownedServices = [] }
+                i.ownedServices?.append(OwnedService(name: r.name, command: cmd, folder: SpaceDoc.string(SpaceDoc.member(d, "folder")),
+                                                     port: ports.first, health: health, isolation: iso, lives: SpaceDozable.lives(d)))
             } else if let s = SpaceDoc.string(SpaceDoc.member(r.external, "session")) {
                 i.services.append("\(r.name) (session: \(s))")
             } else if let u = SpaceDoc.string(SpaceDoc.member(r.external, "url")) {

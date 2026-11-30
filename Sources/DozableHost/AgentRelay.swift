@@ -33,7 +33,9 @@ public struct AgentRelayRequest: Codable, Equatable, Sendable {
         self.participant = participant; self.route = route; self.query = query; self.body = body; self.id = id
     }
 
-    public static let routes = ["journal", "journal-add", "journal-wait", "propose", "decide", "addendum"]
+    /// 791m: `health` (GET /agent/health: an agent's status) and `health-act` (POST /agent/health: restart, resume a chosen
+    /// conversation, end, keep, unkeep, find-conversation — `agent.health` in its workspace).
+    public static let routes = ["journal", "journal-add", "journal-wait", "propose", "decide", "addendum", "health", "health-act"]
 }
 
 /// `agent-relay`'s answer: the operation's own result, or its refusal in doz's words (code, exit, and the permission an
@@ -91,13 +93,24 @@ public struct AgentRelayBody: Decodable, Sendable {
     var run: String?
     var decision: String?
     var workspace: String?
+    // 791m health-act
+    var action: String?
+    var session: String?
+    var agent: String?
+    var conversation: String?
+    var folder: String?
+    var fresh: Bool?
 
     static let fields: [String: Set<String>] = [
         "journal-add": ["kind", "text", "data", "refs", "supersedes", "attach", "attachRef", "workspace"],
         "propose": ["addendum", "run", "workspace"],
         "decide": ["decision", "workspace"],
         "addendum": ["addendum", "run", "workspace"],
+        "health-act": ["action", "session", "agent", "conversation", "folder", "fresh", "workspace"],
     ]
+
+    /// 791m: what `health-act` does.
+    public static let healthActions = ["restart", "end", "keep", "unkeep", "find-conversation"]
 }
 
 public enum AgentRelay {
@@ -191,6 +204,37 @@ public enum AgentRelay {
             op = .workspaceAddendum
             wr.addendum = body?.addendum
             wr.run = body?.run
+        case "health":
+            var out = HostRequest(.agentStatus)
+            out.statusQuery = q["session"].map { AgentStatusQuery(session: $0) } ?? AgentStatusQuery(workspace: w, agent: q["agent"])
+            out.v = HostProtocol.keepVersion
+            out.actAs = w + "/" + name
+            return out
+        case "health-act":
+            guard let action = body?.action, AgentRelayBody.healthActions.contains(action) else {
+                throw HostError(.invalidValue, "which action? \(AgentRelayBody.healthActions.joined(separator: ", "))")
+            }
+            guard let session = body?.session else { throw HostError(.invalidValue, "which agent? its session, or its name in the workspace") }
+            try MacPlace.validateSessionName(session)
+            var out: HostRequest
+            switch action {
+            case "restart":
+                out = HostRequest(.sessionRestart, name: MacPlace.name)
+                out.conversation = body?.conversation
+                out.folder = body?.folder
+                out.fresh = body?.fresh
+            case "end": out = HostRequest(.sessionEnd, name: MacPlace.name)
+            case "find-conversation":
+                out = HostRequest(.sessionFindConversation, name: MacPlace.name)
+                out.folder = body?.folder
+            default:
+                out = HostRequest(.sessionKeep, name: MacPlace.name)
+                out.keep = action == "keep"
+                out.v = HostProtocol.keepVersion
+            }
+            out.session = session
+            out.actAs = w + "/" + name
+            return out
         default:
             throw HostError(.invalidValue, "\(r.route.prefix(40)) is not a call of the agent relay")
         }

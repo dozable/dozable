@@ -1,5 +1,6 @@
 import XCTest
 @testable import DozableHost
+import DozableKit
 
 /// 790c: what a Claude Code agent's screen says (`Tests/Fixtures/claude-screens/`, Claude Code 2.1.332), read from its
 /// bottom 15 rows; the Remote Control nudge's decision table; the effective permission mode (F6).
@@ -8,6 +9,39 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         .appendingPathComponent("Fixtures/claude-screens")
     func screen(_ name: String) throws -> ClaudeScreenSignals.Read {
         ClaudeScreenSignals.read(try String(contentsOf: Self.fixtures.appendingPathComponent(name + ".txt"), encoding: .utf8))
+    }
+
+    static func grid(_ name: String) throws -> ScreenGrid {
+        try JSONDecoder().decode(ScreenGrid.self, from: Data(contentsOf: fixtures.appendingPathComponent(name + ".grid.json")))
+    }
+
+    /// 791 (S-F1): after a reply Claude Code offers the next command in its empty box, drawn dim (the cursor, inverse, on
+    /// its first letter). Read from the cells, that box is empty — the agent is idle; the same words in normal intensity
+    /// are a typed draft. The text alone cannot tell them apart (it stays "unsent"), and cells of another moment's screen
+    /// are not read.
+    func testAPromptSuggestionInDimTextIsIdleAndATypedDraftIsNot() throws {
+        let text = try String(contentsOf: Self.fixtures.appendingPathComponent("suggestion-dim.txt"), encoding: .utf8)
+        XCTAssertFalse(ClaudeScreenSignals.read(text).idle, "the text alone: unsent input")
+        let dim = ClaudeScreenSignals.read(text, grid: try Self.grid("suggestion-dim"))
+        XCTAssertTrue(dim.promptFound && dim.promptEmpty && dim.idle, "a dim suggestion is an empty box")
+        XCTAssertTrue(ClaudeScreenSignals.read(text, grid: try Self.grid("suggestion-grey")).idle, "in the placeholder's grey, too")
+        let typed = ClaudeScreenSignals.read(text, grid: try Self.grid("draft-typed"))
+        XCTAssertTrue(typed.promptFound && !typed.promptEmpty && !typed.idle, "the same words typed: unsent input")
+        // A grid of another moment (its prompt row says something else): the text's rule.
+        var other = try Self.grid("suggestion-dim")
+        other.lines[3] = [ScreenGrid.Run(col: 0, text: "❯ ", cells: 2), ScreenGrid.Run(col: 2, text: "ls", flags: 8, cells: 2)]
+        XCTAssertFalse(ClaudeScreenSignals.read(text, grid: other).idle)
+        // A typed draft with a dim completion after it: still unsent.
+        var ghost = try Self.grid("draft-typed")
+        ghost.lines[3] = [ScreenGrid.Run(col: 0, text: "❯ ", cells: 2), ScreenGrid.Run(col: 2, text: "echo", cells: 4),
+                          ScreenGrid.Run(col: 6, text: #" "$(date +%H:%M) v2" >> notes.txt"#, flags: 8, cells: 33)]
+        XCTAssertFalse(ClaudeScreenSignals.read(text, grid: ghost).idle)
+        // Not a grey: a coloured run, the default colour, a near-white or a near-black.
+        for fg in ["#5f87ff", "#e0e0e0", "#202020"] {
+            XCTAssertFalse(ClaudeScreenSignals.isSuggestion(ScreenGrid.Run(col: 0, text: "x", fg: fg, cells: 1)), fg)
+        }
+        XCTAssertFalse(ClaudeScreenSignals.isSuggestion(ScreenGrid.Run(col: 0, text: "x", cells: 1)))
+        XCTAssertTrue(ClaudeScreenSignals.isSuggestion(ScreenGrid.Run(col: 0, text: "x", fg: "#808080", cells: 1)))
     }
 
     func testIdleIsTheScreenAlone() throws {
@@ -36,6 +70,17 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertNil(try screen("idle-bypass").question, "the footer alone asks nothing")
         var rc = r; rc.rcDropped = true
         XCTAssertEqual(RemoteControlNudge.decide(rc, mode: "reconnect", asked: true, settled: true, history: .init(), now: Date()), .wait("its prompt is not on screen"))
+    }
+
+    /// 791m: the first-run "Security notes … Press enter to continue" screen is a question: never answered, not idle.
+    func testTheFirstRunSecurityNotes() throws {
+        let r = try screen("security-notes")
+        XCTAssertTrue(r.securityNotes)
+        XCTAssertEqual(r.question, "Claude shows its first-run security notes and waits for Enter")
+        XCTAssertFalse(r.idle)
+        XCTAssertFalse(r.bypassQuestion)
+        XCTAssertFalse(try screen("idle-bypass").securityNotes)
+        XCTAssertFalse(try screen("trust").securityNotes)
     }
 
     func testBypassFromTheFooter() throws {

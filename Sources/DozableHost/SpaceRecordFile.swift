@@ -24,7 +24,7 @@ public enum SpaceRecordFile {
     }
 
     /// The formats a space file may declare on its first line that is not blank or a comment.
-    public static let formats = ["doz: space/3", "doz: space/3.1", "doz: space-defaults/3", "doz: space-defaults/3.1"]
+    public static let formats = ["doz: space/3", "doz: space/3.1", "doz: space/3.2", "doz: space-defaults/3", "doz: space-defaults/3.1", "doz: space-defaults/3.2"]
     public static let maximumBytes = WorkspaceStore.maximumBriefBytes
 
     /// The home a recorded file must be under: the person's real one — in a guarded test run, `DOZ_TEST_BRIEF_HOME` (a
@@ -70,7 +70,7 @@ public enum SpaceRecordFile {
         for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") || line == "---" { continue }
-            return formats.contains(line) ? nil : "it does not start with doz: space/3.1 or doz: space/3 (or a defaults file's doz: space-defaults/3.1)"
+            return formats.contains(line) ? nil : "it does not start with doz: space/3.2, doz: space/3.1 or doz: space/3 (or a defaults file's doz: space-defaults/3.2)"
         }
         return "it is empty"
     }

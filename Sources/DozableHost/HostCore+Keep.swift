@@ -40,7 +40,16 @@ extension HostCore {
         // 790b: a daemon whose login is not live starts nothing (it would start broken): it waits for one from your login.
         if loginState != .live, k.active {
             await mac.updateRecord(s) { r in r.keep?.waiting = "login"; r.keep?.handledPid = r.pid; r.keep?.lastExit = code; r.keep?.lastExitAt = now }
-            note(MacPlace.name, "kept agent \(s) on this Mac ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
+            note(MacPlace.name, "\(keptWho(s)) ended — this daemon's login is \(loginState.rawValue): it waits for a daemon from your login")
+            return KeepPolicy.Decision.none
+        }
+        // 791-fix (K-LOGIN): a program this daemon never saw running — from an older login (a reboot, a lost login), or one
+        // that ended while no daemon ran — is not a death in its streak: it starts at once, as at login, nothing counted.
+        if k.active, rec.pid != nil, keeperSeenPid[s] != rec.pid, rec.openedAt < keeperCoreStartedAt {
+            let older = LoginGeneration.differs(rec.loginSession, from: LoginGeneration.asid(environment: mac.hostEnvironment)) == true
+            await mac.updateRecord(s) { r in r.keep?.handledPid = r.pid; r.keep?.lastExit = code; r.keep?.lastExitAt = now; r.keep?.nextAt = nil }
+            note(MacPlace.name, "\(keptWho(s)): its program ended before this daemon ran it — started at once, not counted toward its restarts")
+            Task { [weak self] in await self?.keeperLoginStart(s, by: older ? "login" : "daemon") }
             return KeepPolicy.Decision.none
         }
         // F2: the last line its program left on screen (deckhold's `.final`), kept in the record and said.
@@ -50,14 +59,16 @@ extension HostCore {
         // What this death lost (the turn in progress, its child programs and their ports, what it scheduled in its session).
         let lost = lostWords(s)
         if case .restart = d { after.lost = lost }
+        // 791m (rule 3): a command more powerful than the one it was kept for is not restarted: no longer kept, said.
+        if case .restart = d, await keepVoidedIfRaised(s) { return KeepPolicy.Decision.none }
         // 790a-fix (consent covers the keeper): No fence + a bypass and no valid consent — never restarted by itself.
         if case .restart = d, let why = keeperConsentRefusal(s, rec) {
             after.nextAt = nil
             after.waiting = "consent"
             after.waitingWhy = why
             await mac.updateRecord(s) { $0.keep = after }
-            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(code.map { "exit \($0)" } ?? "its holder is gone")) — \(why)")
-            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) needs your consent to restart", text: why + " · " + lost)
+            note(MacPlace.name, "\(keptWho(s)) ended (\(code.map { "exit \($0)" } ?? "its holder is gone")) — \(why)")
+            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(keptName(s)) needs your consent to restart", text: why + " · " + lost)
             syncLoginItemForKeepers()
             return KeepPolicy.Decision.none
         }
@@ -67,14 +78,14 @@ extension HostCore {
         case .none:
             return nil
         case .restart(let delay):
-            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — restarting in \(Self.seconds(delay)) · \(lost)")
+            note(MacPlace.name, "\(keptWho(s)) ended (\(exit)) — restarting in \(Self.seconds(delay)) · \(lost)")
             metrics?.record(run: metricsRun, action: "mac session kept restart scheduled", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
                             detail: ["session": s, "exit": code.map(String.init) ?? "?", "after": Self.seconds(delay)])
             keeperSchedule(s, after: delay)
         case .stop(let why):
-            note(MacPlace.name, "kept agent \(s) on this Mac ended (\(exit)) — \(why); it stays stopped until you restart it")
+            note(MacPlace.name, "\(keptWho(s)) ended (\(exit)) — \(why); it stays stopped until you restart it")
             await keeperStopped(s, why: why)
-            await keeperNeedsYou(s, kind: "health.stopped-restarting", title: "\(s) stopped restarting",
+            await keeperNeedsYou(s, kind: "health.stopped-restarting", title: "\(keptName(s)) stopped restarting",
                                  text: why + " — \(CommandName.current) sessions restart @mac \(s) starts it again")
             syncLoginItemForKeepers()
         }
@@ -101,8 +112,15 @@ extension HostCore {
         // Consent revoked during the backoff: not restarted.
         if let why = keeperConsentRefusal(s, rec) {
             await mac.updateRecord(s) { $0.keep?.nextAt = nil; $0.keep?.waiting = "consent"; $0.keep?.waitingWhy = why }
-            note(MacPlace.name, "kept agent \(s) on this Mac — \(why)")
-            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(s) needs your consent to restart", text: why)
+            note(MacPlace.name, "\(keptWho(s)) — \(why)")
+            await keeperNeedsYou(s, kind: "health.waiting-consent", title: "\(keptName(s)) needs your consent to restart", text: why)
+            return
+        }
+        // 791m (M6): its conversation is open in another Claude — it waits ("held-elsewhere") until that one lets go.
+        if let why = macHeldElsewhere(s, rec, id: rec.claudeSessionID, ownPid: nil) {
+            await mac.updateRecord(s) { $0.keep?.nextAt = nil; $0.keep?.waiting = "held-elsewhere"; $0.keep?.waitingWhy = why }
+            note(MacPlace.name, "\(keptWho(s)) — \(why)")
+            await keeperNeedsYou(s, kind: "health.held-elsewhere", title: "\(keptName(s)): its conversation is open in another Claude", text: why)
             return
         }
         // F3: the restart is under way — no longer "restarting in 0 s" while it starts.
@@ -118,18 +136,24 @@ extension HostCore {
             failure = HostError.from(error).message
         }
         let now = Date()
+        // 791m: after any keeper action, a look at the network (a death may be the network's; nothing restarts for it).
+        healthLookSoon()
         await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.restarted($0, now: runStart) } }
         let total = mac.records().sessions[s]?.keep?.total ?? 0
         if let failure {
-            note(MacPlace.name, "kept agent \(s) on this Mac: the restart failed (\(failure.split(separator: "\n").first ?? ""))")
+            note(MacPlace.name, "\(keptWho(s)): the restart failed (\(failure.split(separator: "\n").first ?? ""))")
         } else {
             let lost = mac.records().sessions[s]?.keep?.lost
-            note(MacPlace.name, "kept agent \(s) on this Mac restarted (\(total)× since kept)" + (lost.map { " · " + $0 } ?? ""))
-            // A loose agent has no room: the owner hears of it (Needs you, daemon status).
-            if k.workspace == nil {
-                await keeperNeedsYou(s, kind: "health.restarted", title: "\(s) was restarted", text: "It is kept running and died; it was restarted"
-                                     + (lost.map { " — " + $0 } ?? "") + ".")
-            }
+            note(MacPlace.name, "\(keptWho(s)) restarted (\(total)× since kept)" + (lost.map { " · " + $0 } ?? ""))
+            // A loose agent: the owner hears of it (Needs you, daemon status); a workspace's: its manager, in its room (791m,
+            // H7: who it is, its state, its last line and what was lost — enough to act on).
+            let after = mac.records().sessions[s]?.keep
+            let who = k.workspace.flatMap { workspaceAgentName($0, session: s) } ?? keptName(s)
+            let exit = after?.lastExit.map { "exit \($0)" } ?? "its holder gone"
+            await keeperNeedsYou(s, kind: "health.restarted", title: "\(who) died (\(exit)) and was restarted",
+                                 text: "\(who) is kept running and died (\(exit)); it was restarted (\(total)× since kept)"
+                                     + (after?.lastLine.map { ". Its last line: " + $0 } ?? "")
+                                     + (lost.map { ". " + $0.prefix(1).uppercased() + $0.dropFirst() } ?? "") + ".")
             metrics?.record(run: metricsRun, action: "mac session kept restart", sandbox: MacPlace.name, image: "", startedAt: now, durationMs: 0,
                             detail: ["session": s, "total": String(total)])
         }
@@ -147,12 +171,23 @@ extension HostCore {
 
     /// A loose session opened again from its record, as `doz sessions restart` does (its program has ended).
     func keeperRestartLoose(_ s: String) async throws {
+        // 791e: a service's session starts from its service record (its --env-files read again; the record holds no value).
+        if let svc = ServiceStore.forSession(store, s) {
+            if await mac.isRunning(s) { return }
+            try await serviceLaunch(svc, byKeeper: true)
+            return
+        }
         guard let holder = MacDeckhold.locate().url else { throw HostError(.unavailable, "sessions on this Mac need deckhold-mac beside doz") }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "its record is gone") }
         if let why = rec.fence?.stoppedForGit { throw HostError(.invalid, "it is stopped for a git config change (\(why))") }
         if await mac.isRunning(s) { return }
+        // 791m (M5): its folder and its conversation first — a restart that cannot work is not tried.
+        if let why = macRestartRefusal(s, rec, held: nil, fresh: false) {
+            await keeperNeedsYou(s, kind: "health.conversation-gone", title: "\(keptName(s)): its folder or conversation is gone", text: why)
+            throw HostError(.invalid, why)
+        }
         let ended: String
         if case .ended(let code) = await mac.state(s) { ended = code.map { "exit \($0)" } ?? "ended" } else { ended = "gone" }
         _ = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? TermSize(cols: 80, rows: 24),
@@ -187,9 +222,14 @@ extension HostCore {
     /// and no valid standing consent — it comes back only once you consent (790a-fix; the owner's ruling: consent covers
     /// every automatic start, the keeper's and the login's).
     func keeperConsentRefusal(_ s: String, _ rec: MacSessionRecord) -> String? {
-        StartConsent.keeperRefusal(StartConsent.read(store), subject: consentSubject(session: s), argv: rec.argv, workdir: rec.workdir,
-                                   fenced: rec.fence != nil, command: CommandName.current, effective: effectiveMode(rec))
+        // 791m: keeping is consenting — nothing more is asked before an automatic start (rule 1).
+        _ = (s, rec)
+        return nil
     }
+
+    /// 791e (the peer's nit): a service's own name in what a person reads — never its session's (`svc-NAME`).
+    nonisolated func keptName(_ s: String) -> String { ServiceStore.forSession(store, s).map { "the service \($0.name)" } ?? s }
+    nonisolated func keptWho(_ s: String) -> String { ServiceStore.forSession(store, s).map { "the service \($0.name)" } ?? "kept agent \(s) on this Mac" }
 
     /// The command that gives `subject` its consent.
     nonisolated func consentCommand(_ subject: String) -> String { StartConsent.agreeCommand(subject, command: CommandName.current) }
@@ -201,13 +241,20 @@ extension HostCore {
         var item = FeedNeedsYou(at: Date(), feed: "health", kind: kind, title: title, text: text, source: "this Mac · " + s,
                                 id: String(UUID().uuidString.prefix(8)).lowercased())
         item.dismissible = Self.needsYouInformational(kind) ? true : nil
-        // One per agent and kind: the newest says it.
-        let kept = (feedNeedsYou[MacPlace.name] ?? []).filter { !($0.source == item.source && $0.kind == kind) }
-        feedNeedsYou[MacPlace.name] = Array((kept + [item]).suffix(20))
-        guard let w = mac.records().sessions[s]?.keep?.workspace, let name = workspaceAgentName(w, session: s), kind == "health.waiting-consent" else { return }
-        let notice = ChatNotice(kind: kind, severity: "critical", subject: ChatNoticeSubject(type: "identity", name: name),
+        // 791m (the Agents feed): a workspace's agent's notice goes to its workspace's room, where its manager reads it; This
+        // Mac's Needs you keeps only what needs a person (consent, an account, Claude's question, stopped restarting). A loose
+        // agent has no room: everything goes to Needs you.
+        let ws = mac.records().sessions[s]?.keep?.workspace ?? workspaces.membership()["mac:" + s]
+        if ws == nil || !Self.needsYouInformational(kind) {
+            // One per agent and kind: the newest says it.
+            let kept = (feedNeedsYou[MacPlace.name] ?? []).filter { !($0.source == item.source && $0.kind == kind) }
+            feedNeedsYou[MacPlace.name] = Array((kept + [item]).suffix(20))
+        }
+        guard let w = ws, let name = workspaceAgentName(w, session: s) else { return }
+        let notice = ChatNotice(kind: kind, severity: Self.needsYouInformational(kind) ? "warning" : "critical",
+                                subject: ChatNoticeSubject(type: "identity", name: name),
                                 source: ChatNoticeSource(name: "this Mac", log: "health"), text: text,
-                                action: ChatNoticeAction(label: "See", command: "doz", args: ["workspace", "state", w]),
+                                action: ChatNoticeAction(label: "Status", command: "doz", args: ["worker", "status", w, name]),
                                 dedupe: "\(kind):\(name):" + chatNewID(), title: title)
         _ = try? await postFeedNotice(w, feed: "health", notice: notice)
     }
@@ -220,13 +267,17 @@ extension HostCore {
     /// F7: whether a notice about an agent still holds — it clears when its cause does: unkept, ended by you, a person's
     /// restart, consent given, the agent gone. Information holds while the agent is still kept and not ended.
     func needsYouHolds(_ n: FeedNeedsYou, _ recs: [String: MacSessionRecord]) -> Bool {
+        if n.kind == "health.network-trouble" { return healthReport?.verdict == "network-trouble" }
         guard let src = n.source, src.hasPrefix("this Mac · ") else { return true }
+        // 791f: a schedule's skipped send holds while its last send was skipped (cleared by its next delivery, or its rm).
+        if n.kind == "schedule.skipped" { return ScheduleStore.read(store).schedules[String(src.dropFirst("this Mac · schedule ".count))]?.downSaid == true }
         let s = String(src.dropFirst("this Mac · ".count))
         guard let rec = recs[s] else { return false }
         let k = rec.keep
         switch n.kind {
         case "health.stopped-restarting": return k?.stoppedAt != nil && k?.endedByYou == nil
         case "health.waiting-consent": return k?.waiting == "consent" && k?.endedByYou == nil
+        case "health.held-elsewhere": return k?.waiting == "held-elsewhere" && k?.endedByYou == nil
         case "account.trouble": return k?.waiting == "account" || (k == nil && claudeWatch[s]?.account != nil)
         case "claude.question": return k?.waiting == "question" || claudeWatch[s]?.question != nil
         default: return k != nil && k?.endedByYou == nil
@@ -259,18 +310,15 @@ extension HostCore {
             guard let k = rec.keep, k.endedByYou == nil else { continue }
             let src = "this Mac · " + s
             if k.stoppedAt != nil, !out.contains(where: { $0.source == src && $0.kind == "health.stopped-restarting" }) {
-                out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(s) stopped restarting",
+                out.append(FeedNeedsYou(at: k.stoppedAt!, feed: "health", kind: "health.stopped-restarting", title: "\(keptName(s)) stopped restarting",
                                         text: (k.stoppedWhy ?? "") + " — \(CommandName.current) sessions restart @mac \(s) starts it again", source: src,
                                         id: "derived:stopped:" + s))
             } else if k.waiting == "question", !out.contains(where: { $0.source == src && $0.kind == "claude.question" }) {
-                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "claude.question", title: "\(s) needs you: Claude asks a question",
+                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "claude.question", title: "\(keptName(s)) needs you: Claude asks a question",
                                         text: k.waitingWhy ?? "answer it in the agent", source: src, id: "derived:question:" + s))
             } else if k.waiting == "account", !out.contains(where: { $0.source == src && $0.kind == "account.trouble" }) {
-                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "accounts", kind: "account.trouble", title: "\(s) needs you: its account",
+                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "accounts", kind: "account.trouble", title: "\(keptName(s)) needs you: its account",
                                         text: k.waitingWhy ?? "its account needs you", source: src, id: "derived:account:" + s))
-            } else if k.waiting == "consent", !out.contains(where: { $0.source == src && $0.kind == "health.waiting-consent" }) {
-                out.append(FeedNeedsYou(at: k.lastExitAt ?? k.since, feed: "health", kind: "health.waiting-consent", title: "\(s) needs your consent to restart",
-                                        text: k.waitingWhy ?? "it needs your consent", source: src, id: "derived:consent:" + s))
             }
         }
         return out.sorted { $0.at > $1.at }
@@ -313,7 +361,7 @@ extension HostCore {
             let restart = a.state == "decided" && a.decision.map { !$0.declined && $0.option == "restart" } == true
             await mac.updateRecord(s) { $0.keep?.askID = nil; $0.keep?.askRoom = nil }
             guard restart else {
-                note(MacPlace.name, "kept agent \(s) on this Mac: left stopped (its Ask was \(a.state == "decided" ? "answered Leave it stopped" : a.state))")
+                note(MacPlace.name, "\(keptWho(s)): left stopped (its Ask was \(a.state == "decided" ? "answered Leave it stopped" : a.state))")
                 continue
             }
             await keeperRestartByYou(s)
@@ -328,9 +376,9 @@ extension HostCore {
         guard let k = mac.records().sessions[s]?.keep else { return }
         do {
             if let w = k.workspace { try await keeperRestartWorkspaceAgent(w, session: s) } else { try await keeperRestartLoose(s) }
-            note(MacPlace.name, "kept agent \(s) on this Mac restarted by you")
+            note(MacPlace.name, "\(keptWho(s)) restarted by you")
         } catch {
-            note(MacPlace.name, "kept agent \(s) on this Mac: your restart failed (\(HostError.from(error).message))")
+            note(MacPlace.name, "\(keptWho(s)): your restart failed (\(HostError.from(error).message))")
         }
     }
 
@@ -358,6 +406,13 @@ extension HostCore {
                 continue
             }
             if running { keeperRemember(s, pid: rec.pid) }
+            // 791m (M6): waiting while another Claude held its conversation — that one let go: restarted now.
+            if let k = rec.keep, k.waiting == "held-elsewhere", !running, macHeldElsewhere(s, rec, id: rec.claudeSessionID, ownPid: nil) == nil {
+                await mac.updateRecord(s) { $0.keep?.waiting = nil; $0.keep?.waitingWhy = nil; $0.keep?.nextAt = now }
+                note(MacPlace.name, "\(keptWho(s)): its conversation is free again — restarting it")
+                keeperSchedule(s, after: 0)
+                continue
+            }
             guard let k = rec.keep, k.active else { continue }
             if let due = k.nextAt {
                 // A restart was due when no daemon ran (or its task was lost): now, or at its time.
@@ -377,6 +432,7 @@ extension HostCore {
             }
         }
         await keeperAsksAnswered()
+        doneForYouDigestTick(now: now)
     }
 
     // MARK: workspaces' policies
@@ -400,13 +456,14 @@ extension HostCore {
                     let running = await mac.isRunning(s)
                     await mac.updateRecord(s) { r in
                         var k = MacKeep(since: Date(), workspace: w.workspace, atLogin: w.keep.atLogin)
+                        k.restart = w.keep.restart
                         k.upSince = running ? r.openedAt : nil
                         k.handledPid = running ? nil : r.pid
                         r.keep = k
                     }
                     changed = true
-                } else if rec.keep?.workspace != w.workspace || rec.keep?.atLogin != w.keep.atLogin {
-                    await mac.updateRecord(s) { $0.keep?.workspace = w.workspace; $0.keep?.atLogin = w.keep.atLogin }
+                } else if rec.keep?.workspace != w.workspace || rec.keep?.atLogin != w.keep.atLogin || rec.keep?.restart != w.keep.restart {
+                    await mac.updateRecord(s) { $0.keep?.workspace = w.workspace; $0.keep?.atLogin = w.keep.atLogin; $0.keep?.restart = w.keep.restart }
                 }
             } else if rec.keep?.workspace != nil {
                 await mac.updateRecord(s) { $0.keep = nil }
@@ -439,11 +496,14 @@ extension HostCore {
         guard let s = r.session else { throw HostError(.invalid, "which session? \(CommandName.current) sessions keep @mac SESSION") }
         try MacPlace.validateSessionName(s)
         guard let want = r.keep else { throw HostError(.invalid, "keep or unkeep?") }
+        let who = acting(r)
+        if want, let rec = mac.records().sessions[s], let why = keepRefusal(who, session: s, rec: rec) { throw HostError(.notPermitted, why) }
         // A workspace's agent: its identity's policy (as doz workspace edit W --keep-agent NAME), then its session's record.
         if let w = workspaces.membership()["mac:" + s] {
             guard let name = workspaceAgentName(w, session: s) else { throw HostError(.notFound, "\(s) is not a running agent of \(w)") }
             _ = try await workspaceUpdate(w) { r in try Self.applyKeepEdits(&r, keep: want ? [name] : [], unkeep: want ? [] : [name]) }
             await syncWorkspaceKeeps()
+            if want { await recordKeep(s, by: who) }
             let now = mac.records().sessions[s]?.keep
             return SessionKept(session: s, kept: now != nil, keep: now.map(MacKeepRow.init),
                                notice: "\(name) of \(w) " + (want ? "is kept running" : "is no longer kept running")
@@ -471,7 +531,7 @@ extension HostCore {
                 }
             }
             if !running { notice = "it is not running: \(CommandName.current) sessions restart @mac \(s) starts it (it is kept from then on)" }
-            note(MacPlace.name, "session \(s) on this Mac is kept running")
+            await recordKeep(s, by: who)
         } else {
             await mac.updateRecord(s) { $0.keep = nil }
             keeperPending.remove(s)

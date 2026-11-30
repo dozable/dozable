@@ -8,6 +8,7 @@ import XCTest
 final class ActionClassTests: XCTestCase {
     /// The permissions each operation needs; every operation not here is Dozable's own (never for an agent).
     static let table: [HostOp: [String]] = [
+        .agentStatus: ["workspace.read"],
         .workspaceShow: ["workspace.read"], .workspaceLog: ["workspace.read"], .workspaceReach: ["workspace.read"],
         .workspaceFolders: ["workspace.read"], .workspaceRuns: ["workspace.read"], .workspaceRunChat: ["workspace.read"],
         .workspaceDoc: ["workspace.read"], .workspaceProposals: ["workspace.read"],
@@ -32,6 +33,8 @@ final class ActionClassTests: XCTestCase {
         .workspaceDelete: ["workspace.delete"],
         .botNew: ["bot.manage"], .botSet: ["bot.manage"], .botRetire: ["bot.manage"], .botAdopt: ["bot.manage"],
         .permissionsGrant: ["grant.give"], .permissionsRevoke: ["grant.give"],
+        // 791m: re-discovery is the health grant's (a session on this Mac's restart, end and keep are too — AgentHealthDriftTests).
+        .sessionFindConversation: ["agent.health"],
     ]
 
     /// Every HostOp has its class, and it is the table's: what the table does not name is Dozable's own. A new HostOp

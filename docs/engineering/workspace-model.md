@@ -13,13 +13,12 @@ line from coming to built without the code, and never describe coming behaviour 
 
 | Stage | What it brings | After |
 |---|---|---|
-| **SP32** | space/3.2: `lives: workspace \| run`, `places:`, `where: PLACE`, `brief.criteria`, `brief.addenda`, the migration notes | PLACE, IDSESS |
 | **LC2** | `down` ≠ `finish` (D4 reversed): `finish` closes the run and removes the run's things; `down` releases allocations and keeps data; `--purge` for every workspace; `WorkspaceDown`; the dashboard's Finish and Down | LC1, SP32 |
 | **UOW-MVP** | bring your own process: the run's primitives — part A, the work description's addenda, proposals and their permission ids, is built (0.52.47); part B, the run journal (journal/1) and evidence hashed when attached, is built (0.52.48) | LC1 |
 | **PLAYBOOKS** | the four recommended processes as playbooks (permission presets, journal kinds, a way to apply one; the quality loop's gates opt-in) — supported and tested, never required | UOW-MVP |
 | **HOOKS** (optional) | a workspace told of its run's events by a command or an address — a proposal only, to be reviewed again before any work | PLAYBOOKS |
 
-IDSESS, Identity and Session, is built (0.52.56): "Identity and Session" below. PLACE, Place as an entity, is built (0.52.54): "Place — a policy; the fence per session" below. COND, one condition per layer in `state`, is built (0.52.45): "One phase, and one condition per layer" below. LC1, the
+SP32, space/3.2, is built (0.60.10, 791d): "The space/3.2 keys" below. IDSESS, Identity and Session, is built (0.52.56): "Identity and Session" below. PLACE, Place as an entity, is built (0.52.54): "Place — a policy; the fence per session" below. COND, one condition per layer in `state`, is built (0.52.45): "One phase, and one condition per layer" below. LC1, the
 `run` verb, is built (0.52.46): `doz workspace run W [GOAL]`, one run at a time, `reopen` its old name, `up` opening a run
 each time none is open until LC2 (`--no-run` opens none) — L3 below and workspaces.md, "The run verb". UOW-MVP's part A,
 the work description, is built (0.52.47): addenda, proposals through Dozable's own Ask, `description.*` and the `reviewer`
@@ -161,7 +160,7 @@ A dependency rule: nothing that lives with the workspace may need something that
 `x-dozable.lifetime: run` inside a standing file, and `persist:` inside a runs file ("Lifetime", below). The lifetime is
 held under `x-dozable`, never required, and a top-level `lifetime:` in a 3.1 file is refused (`SpaceDozable.swift`).
 
-**Coming (SP32):** `lives: workspace | run` on any owned folder, identity, place or room (65 on an `external:` one), plus an
+**Built in 0.60.10 (791d, SP32):** `lives: workspace | run` on any owned folder, agent, place or room (65 on an `external:` one), plus an
 optional top-level default; the default is per version — space/3 with nothing is `run`, space/3.2 with nothing is
 `workspace`, so an old file never changes meaning. `doc` writes the top-level `lives:` always and a per-resource one only
 where it differs. Migration, read for one release with a note: `lifetime: standing` → `lives: workspace`, `lifetime: runs`
@@ -417,8 +416,8 @@ per run and never in the document (it would make every run a revision); coming (
 `standing | runs` — the default lifetime of what a workspace owns. **standing**: everything owned persists, scratch
 folders included; finish removes nothing. **runs**: the space file's run model (owned things last one run unless
 `persist:` keeps them). A record workspace (`new`, the wizard) is `standing`. A space file with no lifetime is read as
-`runs` (today's meaning); `doc` prints and writes `x-dozable: { lifetime: runs }` for it. A written document always says
-it, under `x-dozable` in either version; no file needs it. A top-level `lifetime:` is not a key of space/3 or 3.1 (in a
+`runs` (today's meaning); `doc` prints and writes `x-dozable: { lifetime: runs }` for it. No file needs it. Since 791d a written
+document is space/3.2 and says it as the top-level `lives:` (below). A top-level `lifetime:` is not a key of space/3 or 3.1 (in a
 3.1 file it is refused with the fix: write it under `x-dozable`). It is replaced by `lives:` in space/3.2 (SP32, above).
 
 The lifetime is recorded at `up` and acted on since 0.52.36 (756): `down` ≡ `finish`, a standing workspace's finish
@@ -437,7 +436,7 @@ Pure, in DozableHost; it produces the ordered merged JSON the daemon already han
 |---|---|
 | the name | `space:` (and the main room's key) |
 | the person in chat | `owner:` (`you` while chat has no one) |
-| — | `doz: space/3.1`, `x-dozable.lifetime: standing` |
+| — | `doz: space/3.2`, `lives: workspace` |
 | `brief.md` + `brief.refs` | `brief: {text, refs}` |
 | `defaults.network` (a preset) | `network:` |
 | `defaults.isolation` fenced / vm | `agent_defaults.isolation: fenced` / `agent_defaults.x-dozable.isolation: vm` (held) |
@@ -459,11 +458,11 @@ Names follow the format's rule (`[a-z][a-z0-9-]*`), one namespace across every s
 number (a folder `~/work/app` in workspace `app` is `app-folder`: the main room holds `app`); a renamed one is a note.
 
 A **space-file workspace**'s document is the spec its last `up` recorded (`space.json`: the file as the resolver merged it
-— `extends:`, the override, `${VAR}`), in its 3.1 form (`SpaceDozable.lift`: the version line `space/3.1`, each
-`x-dozable` spelling of a first-class key lifted to its place, a top-level `title:` moved into `about.title`; the rest —
-the lifetime among them — as they are), with the record's **extras** merged in: each agent the
+— `extends:`, the override, `${VAR}`), in its 3.2 form (`SpaceDozable.lift32` — 791d: the 3.1 form (`lift`: each `x-dozable` spelling of a first-class
+key lifted to its place, a top-level `title:` moved into `about.title`), then the version line `space/3.2`, the lifetime as
+`lives:` (always at the top, per resource only where it differs), the 3.2 keys lifted, the migration below), with the record's **extras** merged in: each agent the
 record holds (not ended) that the file names nowhere — by its name, bot, session or sandbox — mapped as above and added
-under `agents` (a note each). Its lifetime is the file's, `runs` when it says none. A space recorded by an older doz
+under `agents` (a note each). Who owns it is the file's: `lives: run` when a space/3 or 3.1 file says none (a note), `workspace` for a 3.2 one. A space recorded by an older doz
 (no `space.json`) is generated from its record, with a note.
 
 `generate` → validate passes for every record shape (`WorkspaceDocumentTests.testEveryRecordFixtureGeneratesAValidDocument`).
@@ -534,14 +533,63 @@ Rules (`SpaceValidator` + `SpaceDozable.swift`):
 - Vectors: the reference's rows (vendored, read-only) and Dozable's own `Fixtures/space31/validation-errors-3.1.json`,
   through the same harness (`SpaceValidationTableTests`); `Space31Tests`.
 
+## The space/3.2 keys
+
+`doz: space/3.2` (791d, SP32; the owner's "yes to all recommendations", 2026-11-29) reads every 3.1 key the same and adds,
+first-class (`SpaceDozable.Place.firstClass32`; `firstClass(v32:)` is a file's own table, `firstClass` every key a reader
+takes):
+
+| where | first-class in 3.2 (beyond 3.1) |
+|---|---|
+| top level | `lives: workspace\|run` (the default; none: `workspace`), `places: {NAME: {…, lives?}}` (was `x-dozable.places`), `schedules: {NAME: {to, every\|at, prompt\|prompt_file, quiet?, zone?}}` (791d-fix: `at: ":MM,…"` or `"HH:MM,…"`, one of every/at; `zone` an IANA name, else the Mac's) |
+| a folder, a room, a sandbox, a place | `lives:` |
+| an agent | `lives:`, `keep: {at_login?}` (was `x-dozable.keep`), `folders: [NAME…]`, `home: true`, `directs: [NAME…]` (791d-fix: agents of the file, not itself, no circle; recorded); `restart:` takes `always` |
+| `agent_defaults` | `instructions: [TEXT…]` |
+| `brief` | `criteria: [{id, text, check?}]` (ids unique; a `check` is a risk, `brief.criteria.ID.check (runs-commands)`) |
+
+Rules (`Schema.dozValue`/`schedules`/`briefMap`; `Rules.v32` in `SpaceValidator`):
+
+- **Per-version default:** `SpaceDozable.effectiveLifetime` — space/3 and 3.1 with nothing `runs`, 3.2 `standing`. A reader
+  asks `SpaceDozable.lifetime` (`lives:` → `standing`/`runs`, else the held `x-dozable.lifetime`) and, per resource,
+  `SpaceDozable.lives` (`lives:`, else the held `lifetime: run`). The intent, `down` and the record keep their
+  `standing`/`runs` words: 3.2 is a spelling, not a new model.
+- `lives: workspace` on a resource of a run-owned file keeps it as `persist:` did (a synthetic persist entry
+  `lives:POINTER`; its risk is `SECTION.NAME.lives`).
+- `lives:` on anything `external:` → 65. `lifetime:` in a 3.2 file (top or per resource) → 65 `"lifetime" is not a
+  space/3.2 key: who owns a resource is lives:` with the fix.
+- **The dependency rule:** an agent that lives with the workspace `where:` a place that lives with the run → 65 at
+  `/agents/A/where`; a room that lives with the workspace whose `members` include an agent that lives with the run → 65 at
+  the member. The reverse is fine.
+- A 3.2 key (or `restart: always`'s sibling keys) in a 3.1 or 3 file → 65 `"K" is a space/3.2 key: change the version
+  line to doz: space/3.2`; `restart: always` in a 3.1 file stays "not a valid restart" (a 3.1 file reads exactly as before).
+- In a 3.2 file the held forms (`x-dozable.places`, `.keep`, `.schedules`, `agent_defaults.x-dozable.instructions`) and
+  `persist:` are read this release, each a note (`SpaceDozable.deprecatedUses`).
+- A schedule's `to` names an agent of `agents:`; `every` is `Ns|Nm|Nh|Nd`, at least 1m; one of `prompt`/`prompt_file`;
+  `quiet` `HH:MM-HH:MM`. An agent's `folders:` name folders of `folders:`.
+- Recorded and named in the plan's notes, applied by a later step (791e–h): schedules, `folders:`, `home:`,
+  `instructions`, the criteria, `directs`. 791d-fix (G1): the keeper honours the difference — `AgentKeep.restart` /
+  `MacKeep.restart`: `on-failure` leaves an exit 0 ended (`MacKeep.exitedCleanly`, state `exited`, not active) until a
+  person starts it; `always` (and nil: every `--keep`) restarts any exit.
+
+**Migration** (`SpaceDozable.lift32`, what `doc` writes): `x-dozable.lifetime: standing` → `lives: workspace`, `runs` or
+none → `lives: run`; a resource's `x-dozable.lifetime: run` → `lives: run` (dropped where the top already says run); each
+`persist:` entry `{agent|room|folder|sandbox: NAME}` naming an owned resource → `lives: workspace` on it (written only in a
+run-owned file; a path entry stays in `persist:`); the held 3.2 keys lifted; a `layout` entry's `sandboxes:` → `places:`.
+`Space32Tests.testEveryOlderFileLiftsTo32AndPlansTheSame` lifts every canonical and reference file and checks it plans the
+same (lifetime, what down keeps and removes, kept agents). The picture's renderer, at its pin, reads 3.1: a 3.2 document
+is drawn from `SpaceDozable.lower32` (the held forms back; criteria, `folders`, `home`, `instructions` left out;
+`always` drawn as on-failure). The vendored space editor knows an older 3.2 draft (realms), not this one.
+
+Vectors: `Fixtures/space32/validation-errors-3.2.json` (21 rows, `SpaceValidationTableTests.testEveryRowOfTheSpace32Vectors`);
+`team.workspace.yaml` (every key), `from-3.1.workspace.yaml` → `from-3.1.expected-3.2.yaml`.
+
 ## `doz workspace doc`
 
 `workspace-doc` (read-only, `workspace.read` for an agent; in-process with no daemon) answers `WorkspaceDocumentAnswer
 {workspace, from: record|space-file, document (ordered JSON text), notes}`; the CLI prints `{kind: "Document", schema: 1,
-workspace, from, document, notes?}`. In the `--json` view `document.x-dozable.lifetime` is ALWAYS present (never a
-top-level `document.lifetime`) and
-`document.doz` is `space/3.1`; the YAML text and `--write` hold the same document (`RecordDocument.fileForm`), which
-validates as space/3.1. `--write FILE` (`SpaceRecordFile.writeNew`): `~` is the
+workspace, from, document, notes?}`. In the `--json` view `document.lives` is ALWAYS present (never `document.lifetime`; 791d) and
+`document.doz` is `space/3.2`; the YAML text and `--write` hold the same document (`RecordDocument.fileForm`), which
+validates as space/3.2. `--write FILE` (`SpaceRecordFile.writeNew`): `~` is the
 space file's home (`TestSafety.spaceHome`), the place rules of a recorded file (under the home, never the store,
 `~/.claude` or `~/Library`; no link in the path), temp-and-rename, never over an existing file without `--force`
 (`RENAME_EXCL`). Exits: 2 no workspace, 4 `already-exists`, 65 `invalid-value`.
