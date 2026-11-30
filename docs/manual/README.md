@@ -129,6 +129,12 @@ Every page, one line each: what it covers, so you can tell whether to read it. T
 > the new one. Also in 0.51: `daemon.idle_timeout_minutes` defaults to 5 again (it applies only when
 > `daemon.always_on` is off).
 
+## Words
+
+- **Pre-trust**: before a Claude Code agent with No fence starts in a folder, Dozable marks that folder trusted for
+  Claude in your `~/.claude.json`, so Claude does not stop to ask. Only for someone who may start it that way; the
+  setting `agent.pre_trust`; see [Keep an agent running](45-keep-an-agent-running.md).
+
 ## Conventions
 
 - Commands are shown as you type them: `doz up`. `NAME` is a sandbox's name; `my-app` is an example.

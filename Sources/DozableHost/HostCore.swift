@@ -917,6 +917,8 @@ public actor HostCore {
             return try JSONValue(encoding: try await doneForYouList(r))
         case .sessionFindConversation:
             throw HostError(.invalid, "only a session on this Mac has Claude conversations to find (doz sessions find-conversation @mac SESSION)")
+        case .sessionAnswer:
+            throw HostError(.invalid, "only a Claude Code agent on this Mac is answered this way (doz sessions answer @mac SESSION trust|bypass|continue) — a sandbox's image trusts its folder")
         case .sessionKeep:
             throw HostError(.notImplemented, "only an agent on this Mac is kept running in this version (doz sessions keep @mac SESSION)")
         case .consentGive:

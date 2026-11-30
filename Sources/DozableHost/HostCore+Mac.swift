@@ -55,12 +55,14 @@ extension HostCore {
             return try JSONValue(encoding: try await macKeep(r))
         case .sessionFindConversation:
             return try JSONValue(encoding: try macFindConversation(r))
+        case .sessionAnswer:
+            return try JSONValue(encoding: try await macAnswer(r))
         default:
             throw MacPlace.refusal(r.op.rawValue)
         }
     }
 
-    private func macSession(_ r: HostRequest, _ usage: String) throws -> String {
+    func macSession(_ r: HostRequest, _ usage: String) throws -> String {
         guard let s = r.session else { throw HostError(.invalid, "which session? \(usage)") }
         try MacPlace.validateSessionName(s)
         return s
@@ -835,6 +837,8 @@ extension HostCore {
             if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
             return s
         }
+        // 792: pre-trust its folder for Claude (No fence), for whoever may start it so.
+        let preTrusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
         let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(r.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
                                    size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen)
         if o.created {
@@ -848,6 +852,7 @@ extension HostCore {
         if o.created { macScheduleLearn(o.session); if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p } }
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
+        if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
         return s
     }
@@ -1342,6 +1347,8 @@ extension HostCore {
                                         recordedArgv: rec.argv, previous: f, size: openSize, extra: extra, claudeSessionID: carried,
                                         botSecrets: botSecrets, managerStart: managerStart, startFolder: startFolder).0
         } else {
+            // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start.
+            if let p = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r)) { notes.append(p) }
             o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
                                    holder: holder, recordedArgv: rec.argv, claudeSessionID: carried)
         }

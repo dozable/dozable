@@ -157,10 +157,23 @@ for the agent.
   see it on This Mac's page, in the menu bar ("1 agent needs you"), in the room and in `doz daemon status`. It clears by
   itself when the error leaves its screen or this Mac's Claude login is good again, or when you restart it.
 - **Claude's bypass question.** When Claude starts in Bypass Permissions mode it can ask you to accept that ("No, exit /
-  Yes, I accept"). A Fenced agent's home is fresh at each start, so Claude asks it every time. Dozable never answers:
-  a kept agent **waits for you** ("Claude asks you to accept bypass permissions"), shown on This Mac, in the menu bar and
-  in `doz daemon status`, until you answer it in the agent (`doz attach @mac NAME`). `doz doctor` names a kept Fenced
-  agent that will ask.
+  Yes, I accept"). A Fenced agent you keep has it answered in its own private Claude folder (keeping it is your
+  consent), so it is not asked at each start. Otherwise Dozable never answers by itself: the agent **waits for you**
+  ("Claude asks you to accept bypass permissions"), shown on This Mac, in the menu bar and in `doz daemon status`,
+  until you answer it in the agent (`doz attach @mac NAME`) or with `doz sessions answer @mac NAME bypass`.
+  `doz doctor` names a kept Fenced agent that will ask.
+- **Claude's folder question, and pre-trust.** The first time Claude runs in a folder it asks whether to trust it.
+  A Fenced agent and a sandbox are never asked. For an agent with **No fence**, Dozable **pre-trusts** the folder
+  before it starts: it marks that one folder trusted in your `~/.claude.json` (nothing else of the file changes), when
+  whoever starts it may start it that way — you, an agent that runs as you, or a trusted agent. Each pre-trust is in
+  Done for you ("pre-trusted ~/work/x for Claude, for gm"). `doz config set agent.pre_trust false` turns it off: then
+  such an agent waits at Claude's question (it reaches you, or its manager in the Agents feed), and
+  `doz worker answer W NAME trust` (or `doz sessions answer @mac NAME trust`) answers it.
+- **Answering Claude yourself, or by an agent.** `doz sessions answer @mac NAME trust|bypass|continue` and
+  `doz worker answer W NAME trust|bypass|continue` answer only the question the agent's screen shows: its folder,
+  bypass permissions, or its first-run security notes ("Press Enter to continue"). Any other answer is refused and
+  nothing is typed. You may always answer; an agent may only when it is trusted, or when it manages that agent with
+  the **agent.health** grant. It is never automatic, and each answer is in Done for you.
 - **Marks.** Claude's own question whether to trust a folder, a login that expires in a few days, and Remote Control's
   state are shown beside the agent in `doz sessions @mac` and on its card.
 - **Bypass.** When its footer says "bypass permissions on", or Claude's settings set it, the agent counts as bypassing

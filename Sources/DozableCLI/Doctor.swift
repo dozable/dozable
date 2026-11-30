@@ -53,6 +53,17 @@ struct Doctor: AsyncParsableCommand {
                                + (restored ? " — moved out of the background priority it inherited from the command that started it" : ""))
     }
 
+    /// 792: the "folder pre-trust" row — the setting, and where it writes (nothing is read or written here).
+    static func preTrustCheck(on: Bool, file: String?) -> DoctorCheck {
+        guard on else {
+            return DoctorCheck(check: "folder pre-trust", status: .ok,
+                               detail: "off — a No-fence Claude agent in a new folder waits at Claude's question (doz worker answer W NAME trust answers it)")
+        }
+        guard let file else { return DoctorCheck(check: "folder pre-trust", status: .ok, detail: "on — not looked at in a test run") }
+        return DoctorCheck(check: "folder pre-trust", status: .ok,
+                           detail: "on — before a No-fence Claude agent starts, its folder is marked trusted in \(DisplayPath.tilde(file)) (agent.pre_trust)")
+    }
+
     /// 792 (U-F2): the menu bar app row — warn when an installed copy is older than this doz's; nil when none is installed.
     static func menuBarAppCheck(stale: String?, installed: Int) -> DoctorCheck? {
         if let stale { return DoctorCheck(check: "menu bar app", status: .warn, detail: stale) }
@@ -326,6 +337,8 @@ struct Doctor: AsyncParsableCommand {
             }
             out.append(Self.keepaliveCheck(k, mode: KeepaliveMode.of(accounts), daemonRunning: daemonStatus != nil, inUse: inUse))
         }
+        // 792: pre-trust — whether a No-fence Claude agent's folder is marked trusted before it starts.
+        out.append(Self.preTrustCheck(on: DozableSettings.load().bool(SettingKey.agentPreTrust), file: ClaudeFolderTrust.configFile()))
         // 792 (U-F2): an installed menu bar app older than the copy that came with this doz (Homebrew never updates it).
         if let c = Self.menuBarAppCheck(stale: MenuBarAppInstall.staleLineNow(), installed: MenuBarAppInstall.installedCopies(MenuBarAppInstall.lookPlaces()).count) {
             out.append(c)

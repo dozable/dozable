@@ -25,7 +25,7 @@ struct WorkerCommand: AsyncParsableCommand {
         (--isolation sandbox, or when the workspace's or the agent's default is a Sandbox), in a running sandbox of the workspace \
         (--sandbox X), or unfenced — acting as you — only with --isolation unfenced. doz worker end ends it.
         """,
-        subcommands: [WorkerAdd.self, WorkerList.self, WorkerStatusCommand.self, WorkerEndCommand.self, WorkerResetCommand.self])
+        subcommands: [WorkerAdd.self, WorkerList.self, WorkerStatusCommand.self, WorkerAnswerCommand.self, WorkerEndCommand.self, WorkerResetCommand.self])
 }
 
 func workerRequest(_ op: HostOp, _ q: WorkerRequest) -> HostRequest {
@@ -193,6 +193,28 @@ struct WorkerStatusCommand: AsyncParsableCommand {
         let l = try agentStatusQuery(AgentStatusQuery(workspace: workspace, agent: name), g)
         if g.json { Out.json(l.agents.first); return }
         for s in l.agents { Out.stdout(AgentStatusRules.detail(s) + "\n") }
+    }
+}
+
+/// 792: answer the question a worker's Claude screen shows (its folder's trust, bypass, its security notes).
+struct WorkerAnswerCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "answer",
+        abstract: "Answer the question a worker's Claude Code screen shows: trust (its folder), bypass or continue — only that one, never automatically (\(CommandName.current) worker answer W NAME trust).")
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The workspace.") var workspace: String
+    @Argument(help: "The agent.") var name: String
+    @Argument(help: "trust, bypass or continue.") var answer: String
+    func run() async throws {
+        // Its session on this Mac (the relay names it by its name in the workspace).
+        var session: String?
+        if AgentHealthRelay.target() == nil {
+            let l = try agentStatusQuery(AgentStatusQuery(workspace: workspace, agent: name), g)
+            guard let p = l.agents.first?.place, p.hasPrefix("mac:") else {
+                throw fail(HostError(.notFound, "\(workspace) has no agent \(name) on this Mac (a sandbox's image trusts its folder)"), g)
+            }
+            session = String(p.dropFirst(4))
+        }
+        try SessionsAnswer.send(session: session, agent: (workspace, name), answer: answer, g)
     }
 }
 
