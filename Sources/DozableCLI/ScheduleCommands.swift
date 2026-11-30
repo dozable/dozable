@@ -71,16 +71,18 @@ struct ScheduleAdd: AsyncParsableCommand {
     @Argument var name: String
     @Option(name: .customLong("in"), help: "The workspace it belongs to (--to names one of its agents).") var workspace: String?
     @Flag(name: .customLong("mac"), help: "This Mac's own schedule (--to names a session on this Mac).") var mac = false
+    @Option(name: .long, help: "A workspace group's schedule (--to names its group manager).") var group: String?
     @Option(help: "The agent it prompts.") var to: String
     @OptionGroup var what: ScheduleWhat
 
     func run() async throws {
-        if mac && workspace != nil { throw fail(HostError(.usage, "--in W or --mac, not both"), g) }
-        if !mac && workspace == nil { throw fail(HostError(.usage, "whose schedule? --in W (a workspace's) or --mac (this Mac's)"), g) }
+        if [mac, workspace != nil, group != nil].filter({ $0 }).count > 1 { throw fail(HostError(.usage, "one of --in W, --group G or --mac"), g) }
+        if !mac && workspace == nil && group == nil { throw fail(HostError(.usage, "whose schedule? --in W (a workspace's), --group G (a group's) or --mac (this Mac's)"), g) }
         if what.every == nil && what.at == nil { throw fail(HostError(.usage, "when? --every 15m, or --at \":04,:34\" or \"09:00\""), g) }
         if what.prompt == nil && what.promptFile == nil { throw fail(HostError(.usage, "what does it say? --prompt TEXT or --prompt-file FILE"), g) }
         var q = try what.spec(name, g)
         q.workspace = workspace
+        q.group = group
         q.to = to
         q.addedBy = "you"
         var r = HostRequest(.scheduleAdd)
@@ -114,9 +116,11 @@ struct ScheduleList: AsyncParsableCommand {
         abstract: "List the schedules: to whom, when, quiet hours and their zone, the next send and the last outcome.")
     @OptionGroup var g: GlobalOptions
     @Option(name: .customLong("in"), help: "Only this workspace's.") var workspace: String?
+    @Option(name: .long, help: "Only this group's.") var group: String?
     func run() async throws {
         var r = scheduleRequest(.scheduleList, "")
         r.schedule?.workspace = workspace
+        r.schedule?.group = group
         let l = try decode(try await query(r, g), DozableHost.ScheduleList.self, g)
         if g.json { Out.json(l); return }
         if l.schedules.isEmpty { Out.stdout("no schedules\n"); return }

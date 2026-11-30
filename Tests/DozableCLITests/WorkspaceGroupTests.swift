@@ -363,4 +363,71 @@ final class WorkspaceGroupTests: BotTestCase {
         XCTAssertEqual(RoleTable.answer("group-manager", "worker.start"), .ask)
         XCTAssertEqual(RoleTable.answer("group-manager", "isolation.unfenced"), .never)
     }
+
+    // MARK: G11 — the group's own services and schedules
+
+    func testG11_AGroupServiceRunsFromTheGroupsOrAMembersFolderAndAScheduleGoesToTheGroupManager() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let outside = root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        func svc(_ folder: URL) async -> HostMessage {
+            var q = ServiceSpec(name: "web")
+            q.group = "studio"
+            q.folder = WorkspaceStore.resolved(folder.path)
+            q.command = ["/bin/sh", "-c", "sleep 60"]
+            q.start = false
+            var r = HostRequest(.serviceAdd)
+            r.service = q
+            r.v = HostProtocol.keepVersion
+            return await c.handle(r)
+        }
+        let refused = await svc(outside)
+        XCTAssertEqual(refused.error?.code, .invalid)
+        XCTAssertTrue(refused.error?.message.contains("neither the group studio's own folder") == true, refused.error?.message ?? "")
+        XCTAssertTrue(refused.error?.message.contains("engine, town, switch") == true, refused.error?.message ?? "")
+        let ok = await svc(root.appendingPathComponent("work-town"))
+        XCTAssertNil(ok.error, ok.error?.message ?? "")
+        let rec = try XCTUnwrap(ServiceStore.read(store).services["web"])
+        XCTAssertEqual(rec.owner, "group:studio")
+        XCTAssertEqual(rec.isolation, "fenced", "Fenced by default")
+        var l = HostRequest(.serviceList)
+        var ls = ServiceSpec(name: "")
+        ls.group = "studio"
+        l.service = ls
+        let listed = await c.handle(l)
+        let rows = try XCTUnwrap(listed.result).decode(ServiceList.self)
+        XCTAssertEqual(rows.services.map(\.name), ["web"])
+        XCTAssertEqual(ServicePolicy.line(rows.services[0]).contains("owner the group studio"), true)
+        // A member coming and going never touches it.
+        _ = try detail(await group(c, .groupRemove, "studio") { $0.members = ["town"] })
+        XCTAssertNotNil(ServiceStore.read(store).services["web"])
+        // The group's schedule: to its group manager only.
+        func sch(_ to: String) async -> HostMessage {
+            var q = ScheduleSpec(name: "tick")
+            q.group = "studio"
+            q.to = to
+            q.every = 180
+            q.prompt = "status?"
+            var r = HostRequest(.scheduleAdd)
+            r.schedule = q
+            r.v = HostProtocol.keepVersion
+            return await c.handle(r)
+        }
+        let wrong = await sch("isodiag")
+        XCTAssertTrue(wrong.error?.message.contains("prompts its group manager, gm") == true, wrong.error?.message ?? "")
+        let added = await sch("gm")
+        XCTAssertNil(added.error, added.error?.message ?? "")
+        let s = try XCTUnwrap(ScheduleStore.read(store).schedules["tick"])
+        XCTAssertEqual(s.owner, "group:studio")
+        let (place, why) = await c.scheduleTarget(s)
+        XCTAssertNil(place)
+        XCTAssertEqual(why, "gm has no session on this Mac to type into", "a Fenced gm made here has none until it runs in one")
+        // The group lists them, and is not deleted while it owns them.
+        let d = try detail(await group(c, .groupShow, "studio"))
+        XCTAssertEqual(d.services.map(\.name), ["web"])
+        XCTAssertEqual(d.schedules.map(\.name), ["tick"])
+        let busy = await group(c, .groupDelete, "studio") { $0.releaseMembers = true }
+        XCTAssertTrue(busy.error?.message.contains("still owns the service web, the schedule tick") == true, busy.error?.message ?? "")
+    }
 }

@@ -42,6 +42,7 @@ struct ServiceAdd: AsyncParsableCommand {
     @Argument var name: String
     @Option(name: .customLong("in"), help: "The workspace it belongs to.") var workspace: String?
     @Flag(name: .customLong("mac"), help: "This Mac's own service, not a workspace's.") var mac = false
+    @Option(name: .long, help: "A workspace group's service: it runs from the group's own folder or a member's, and outlives any member.") var group: String?
     @Option(help: "The folder it runs from: a folder of its owner.") var folder: String?
     @Option(help: "The port it listens on (refused when another program or service holds it).") var port: Int?
     @Option(help: "Its health: http:/PATH, tcp or command:CMD (none: the process alone).") var health: String?
@@ -55,10 +56,11 @@ struct ServiceAdd: AsyncParsableCommand {
     @Argument(parsing: .postTerminator, help: "What it runs.") var command: [String] = []
 
     func run() async throws {
-        if mac && workspace != nil { throw fail(HostError(.usage, "--in W or --mac, not both"), g) }
-        if !mac && workspace == nil { throw fail(HostError(.usage, "whose service? --in W (a workspace's) or --mac (this Mac's)"), g) }
+        if [mac, workspace != nil, group != nil].filter({ $0 }).count > 1 { throw fail(HostError(.usage, "one of --in W, --group G or --mac"), g) }
+        if !mac && workspace == nil && group == nil { throw fail(HostError(.usage, "whose service? --in W (a workspace's), --group G (a group's) or --mac (this Mac's)"), g) }
         var q = ServiceSpec(name: name)
         q.workspace = workspace
+        q.group = group
         q.command = command.isEmpty ? nil : command
         q.folder = folder.map { ($0 as NSString).expandingTildeInPath }.map { $0.hasPrefix("/") ? $0 : FileManager.default.currentDirectoryPath + "/" + $0 }
             .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
@@ -97,9 +99,11 @@ struct ServiceList: AsyncParsableCommand {
         abstract: "List the services: owner, state, port, health, the folder each runs from.")
     @OptionGroup var g: GlobalOptions
     @Option(name: .customLong("in"), help: "Only this workspace's.") var workspace: String?
+    @Option(name: .long, help: "Only this group's.") var group: String?
     func run() async throws {
         var r = serviceRequest(.serviceList, "")
         r.service?.workspace = workspace
+        r.service?.group = group
         let l = try decode(try call(r, g, autostart: false), DozableHost.ServiceList.self, g)
         if g.json { Out.json(l); return }
         if l.services.isEmpty { Out.stdout("no services\n"); return }

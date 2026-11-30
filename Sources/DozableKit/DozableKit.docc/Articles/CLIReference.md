@@ -1090,6 +1090,11 @@ doz group add G W …                               # members added: the group m
 doz group remove G W …                            # members taken out: the seat goes, nothing else of the workspace changes
 doz group rm G [--release-members]                # the group gone (its room stays, with its history); its members are untouched
 doz permissions grant NAME ROLE --group G         # a grant in every member; one in a workspace or a room overrides it
+doz service add NAME --group G --folder DIR -- COMMAND …   # the group's own service: Fenced unless named, from the group's own
+                                                  # folder or a member's folder (any other refused, saying why); it outlives any member
+doz schedule add NAME --group G --to MANAGER (--every … | --at …) (--prompt … | --prompt-file …)
+                                                  # a prompt typed into the group manager (its own session on this Mac) when
+                                                  # due and it is idle — the same rules as any schedule
 ```
 
 A grant on a group sits between everywhere and a workspace: `room > workspace > group > everywhere`. For a No-fence group
@@ -1101,12 +1106,12 @@ Exit codes: 0 ok · 2 not found · 4 exists (a second group, a taken name) · 6 
 ### Services
 
 ```
-doz service add NAME --in W|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
+doz service add NAME --in W|--group G|--mac --folder DIR [--port N] [--health http:/PATH|tcp|command:CMD] [--tailnet HTTPS_PORT]
                 [--secret-file FILE]… [--env-file VAR=FILE]… [--no-fence [--yes]] [--no-start] -- COMMAND …
                                                  # a program the daemon keeps running from a folder of its owner, Fenced unless named;
                                                  # a port another program or service holds is refused, naming it
 doz service add NAME --in W|--mac --launchd LABEL [--port N]   # a program launchd already runs: shown as managed elsewhere, never started or stopped
-doz service ls [--in W] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
+doz service ls [--in W | --group G] [--json]                 # each service: owner, state, port, health, Fenced or No fence, the folder it runs from
 doz service show NAME [--json]                   # one in full: what it runs (a secret is a file's path or a variable's name, never its value)
 doz service start|stop NAME                      # a person's start (the restart count starts again) or stop (never a crash: not restarted until started)
 doz service pause NAME --for 10m                 # a deploy window: nothing restarts it meanwhile; after it, started if it is not running
@@ -1116,11 +1121,11 @@ doz service rm NAME                              # stopped, its tailnet mapping 
 ### Schedules
 
 ```
-doz schedule add NAME --in W|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
+doz schedule add NAME --in W|--group G|--mac --to AGENT (--every 15m | --at ":04,:19,:34,:49" | --at "09:00,17:30")
                  (--prompt TEXT | --prompt-file FILE) [--quiet-hours 20:00-06:00] [--zone Area/City]
                                                  # a prompt the daemon types into the agent (a workspace's, or a session on this Mac) when due
                                                  # and it is idle; sends due while it works collapse to one; quiet hours and --at in its zone
-doz schedule ls [--in W] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
+doz schedule ls [--in W | --group G] [--json]                # each schedule: owner, agent, when, quiet hours, zone (this Mac's when none), next, last outcome
 doz schedule show NAME [--json]                  # one in full, with its last outcomes (delivered, collapsed, skipped-busy, skipped-quiet, agent-down, prompt-missing)
 doz schedule edit NAME [--to A] [--every … | --at …] [--prompt … | --prompt-file …] [--quiet-hours … | --no-quiet-hours] [--zone …]
                                                  # changed; used at its next send, nothing restarted

@@ -25,6 +25,7 @@ extension HostCore {
     func scheduleList(_ r: HostRequest) -> ScheduleList {
         let rows = ScheduleStore.read(store).schedules.values.sorted { $0.name < $1.name }.filter { s in
             if let w = r.schedule?.workspace, s.owner != w { return false }
+            if let g = r.schedule?.group, s.owner != OwnerWords.groupPrefix + g { return false }
             if let n = r.schedule?.name, !n.isEmpty, s.name != n { return false }
             return true
         }.map { SchedulePolicy.row($0) }
@@ -136,6 +137,12 @@ extension HostCore {
 
     /// Why `to` is no agent a schedule of `owner` can prompt (nil: it is).
     func scheduleTargetRefusal(owner: String, to: String) -> String? {
+        if let gname = OwnerWords.group(owner) {
+            // 792: a group's schedule prompts its group manager — who belongs to none of its workspaces.
+            guard let g = try? groups.read(gname) else { return "the group \(gname) does not exist" }
+            guard let m = g.manager else { return "the group \(gname) has no manager to prompt (doz group new \(gname) --manager AGENT)" }
+            return to == m.bot ? nil : "--to \(to): a group's schedule prompts its group manager, \(m.bot)"
+        }
         if owner == "mac" {
             return mac.records().sessions[to] == nil
                 ? "--to \(to): no session \(to) on this Mac (\(CommandName.current) sessions @mac) — a schedule of this Mac prompts one of its sessions" : nil
@@ -165,11 +172,13 @@ extension HostCore {
 
     func scheduleAdd(_ q: ScheduleSpec) throws -> ScheduleDone {
         if let why = SchedulePolicy.nameRefusal(q.name) { throw HostError(.invalid, why) }
-        let owner = q.workspace ?? "mac"
-        if owner != "mac" { _ = try workspaceRecord(owner) }
+        if q.group != nil && q.workspace != nil { throw HostError(.usage, "--in W or --group G, not both") }
+        if let g = q.group { _ = try groupRecord(g) }
+        let owner = q.group.map { OwnerWords.groupPrefix + $0 } ?? q.workspace ?? "mac"
+        if owner != "mac", q.group == nil { _ = try workspaceRecord(owner) }
         var f = ScheduleStore.read(store)
         if let have = f.schedules[q.name] {
-            throw HostError(.exists, "there is a schedule \(q.name) already (\(have.owner == "mac" ? "this Mac's" : "workspace \(have.owner)'s")) — "
+            throw HostError(.exists, "there is a schedule \(q.name) already (\(OwnerWords.of(have.owner))) — "
                             + "\(CommandName.current) schedule edit \(q.name), or rm it first")
         }
         guard let to = q.to, !to.isEmpty else { throw HostError(.usage, "to whom? --to AGENT") }
@@ -181,8 +190,9 @@ extension HostCore {
         s.nextAt = SchedulePolicy.next(s, after: now, zone: SchedulePolicy.zone(s))
         f.schedules[q.name] = s
         try ScheduleStore.write(store, f)
-        scheduleSaid(s, "schedule \(s.name) added (\(owner == "mac" ? "this Mac's" : "workspace \(owner)"), to \(s.to), \(SchedulePolicy.when(s)))")
-        if owner != "mac" { try? workspaces.append(owner, WorkspaceLogEntry(by: "doz", action: "schedule-added", reason: s.name)) }
+        scheduleSaid(s, "schedule \(s.name) added (\(OwnerWords.of(owner)), to \(s.to), \(SchedulePolicy.when(s)))")
+        if let g = OwnerWords.group(owner) { try? groups.append(g, GroupLogEntry(by: "doz", action: "schedule-added", reason: s.name)) }
+        else if owner != "mac" { try? workspaces.append(owner, WorkspaceLogEntry(by: "doz", action: "schedule-added", reason: s.name)) }
         return ScheduleDone(schedule: SchedulePolicy.row(s), notice: "typed into \(s.to) when due and it is idle")
     }
 
@@ -236,7 +246,7 @@ extension HostCore {
 
     /// Said: in the daemon's log, and in its workspace's log when it is one's.
     func scheduleSaid(_ s: ScheduleRecord, _ text: String) {
-        note(s.owner == "mac" ? MacPlace.name : nil, s.owner == "mac" ? text : "workspace \(s.owner): " + text)
+        note(s.owner == "mac" ? MacPlace.name : nil, s.owner == "mac" ? text : (OwnerWords.group(s.owner).map { "group \($0): " } ?? "workspace \(s.owner): ") + text)
     }
 
     // MARK: the agent
@@ -246,6 +256,14 @@ extension HostCore {
         if s.owner == "mac" {
             guard mac.records().sessions[s.to] != nil else { return (nil, "no session \(s.to) on this Mac") }
             return (.macSession(s.to), "")
+        }
+        if let gname = OwnerWords.group(s.owner) {
+            // 792: the group manager's own session on this Mac (an agent made from a conversation keeps its own).
+            guard let g = try? groups.read(gname) else { return (nil, "its group \(gname) is gone") }
+            guard let m = g.manager, m.bot == s.to else { return (nil, "\(s.to) is not the group \(gname)'s manager now") }
+            let session = bots.readOrEmpty().bot(m.bot)?.session ?? m.session
+            guard let session, mac.records().sessions[session] != nil else { return (nil, "\(s.to) has no session on this Mac to type into") }
+            return (.macSession(session), "")
         }
         guard let rec = try? workspaceRecord(s.owner) else { return (nil, "its workspace \(s.owner) is gone") }
         guard let a = rec.agents.last(where: { ($0.name == s.to || $0.bot == s.to) && $0.endedAt == nil }) else {
