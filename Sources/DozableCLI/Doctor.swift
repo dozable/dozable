@@ -53,6 +53,12 @@ struct Doctor: AsyncParsableCommand {
                                + (restored ? " — moved out of the background priority it inherited from the command that started it" : ""))
     }
 
+    /// 792 (U-F2): the menu bar app row — warn when an installed copy is older than this doz's; nil when none is installed.
+    static func menuBarAppCheck(stale: String?, installed: Int) -> DoctorCheck? {
+        if let stale { return DoctorCheck(check: "menu bar app", status: .warn, detail: stale) }
+        return installed > 0 ? DoctorCheck(check: "menu bar app", status: .ok, detail: "installed, the same version as this doz") : nil
+    }
+
     static func daemonVersionAdvice(daemon: String, this: String, installed: String?, upgrade: String?) -> String? {
         guard daemon != this else { return nil }
         switch SemVer.compare(daemon, this) {
@@ -319,6 +325,10 @@ struct Doctor: AsyncParsableCommand {
                 inUse = rows.contains { $0.kind == AccountKind.mac.rawValue && !$0.usedBy.isEmpty }
             }
             out.append(Self.keepaliveCheck(k, mode: KeepaliveMode.of(accounts), daemonRunning: daemonStatus != nil, inUse: inUse))
+        }
+        // 792 (U-F2): an installed menu bar app older than the copy that came with this doz (Homebrew never updates it).
+        if let c = Self.menuBarAppCheck(stale: MenuBarAppInstall.staleLineNow(), installed: MenuBarAppInstall.installedCopies(MenuBarAppInstall.lookPlaces()).count) {
+            out.append(c)
         }
         let metricsOK = fm.fileExists(atPath: store.metrics.path)
         out.append(DoctorCheck(check: "metrics", status: .ok, detail: metricsOK ? store.metrics.path : "none yet"))

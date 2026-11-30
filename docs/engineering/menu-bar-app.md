@@ -268,6 +268,10 @@ shape changes).
   argv[0], under the bundle or under the staged name: `MenuBarAppInstall.isCopy`, `ProcessArguments.startedAs`); before
   this, it was not quit and `open` only activated the old app. Never another user's process (`owner(of:)`). Without
   `--open` and with a copy running, install says the running copy must be restarted (Restart to Update, or `--open`).
+  792 (U-F2): an installed copy older than the bundled one is said — `MenuBarAppInstall.staleLine`/`staleLineNow`: once
+  per doz version after a command at a terminal (`UpdateHook.menuBarAppNotice`, recorded as `menuBarAppNoticeFor` in
+  updates.json), and every time in `doz app status` and doctor's "menu bar app" row. Never updated automatically: the
+  install quits and reopens the person's app, so it stays their command (`doz app install --open`, or the menu's Update).
   792 (U-F1): `--open` also quits a release copy running from ANY place (`runningCopies(anywhere:)`: the program's bundle
   `bundle(ofExecutable:)` whose Info.plist names `com.dozable.app` — never the dev flavour's), waits up to 8 s, and when
   one is left it opens nothing (`Installed.stillRunning`) and says so with its pid — single instance would only bring the

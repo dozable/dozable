@@ -224,6 +224,23 @@ enum MenuBarAppInstall {
         return String(path[..<r.lowerBound]) + ".app"
     }
 
+    /// 792 (U-F2): an installed copy older than the one that came with this doz — `brew upgrade` (or the tarball's)
+    /// updates doz and the copy beside it, never the one in Applications. The line that says so plainly, with the exact
+    /// command (nil: none is older, or there is no bundled copy). Pure.
+    static func staleLine(bundled: String?, installed: [(path: String, version: String?)]) -> String? {
+        guard let b = bundled else { return nil }
+        let old = installed.filter { c in c.version.map { SemVer.compare($0, b) == .orderedAscending } ?? false }
+        guard let first = old.first else { return nil }
+        return "the menu bar app in \(DisplayPath.tilde((first.path as NSString).deletingLastPathComponent)) is \(first.version ?? "?"), older than doz \(b)"
+            + " — doz app install --open updates it"
+    }
+
+    /// The same, from this Mac's installed copies and this doz's bundled one.
+    static func staleLineNow() -> String? {
+        guard let b = bundled(), let bv = info(b)?.version else { return nil }
+        return staleLine(bundled: bv, installed: installedCopies(lookPlaces()).map { ($0.path, info($0)?.version) })
+    }
+
     /// The uid a process runs as (nil: not readable).
     static func owner(of pid: pid_t) -> uid_t? {
         var info = proc_bsdinfo()
@@ -399,7 +416,7 @@ struct AppStatusCommand: AsyncParsableCommand {
             Out.stdout("installed: none — doz app install\n")
         }
         for c in installed {
-            let newer = bundled?.version.map { v in c.version != v ? " — doz app install updates it to \(v)" : "" } ?? ""
+            let newer = bundled?.version.map { v in c.version != v ? " — doz app install --open updates it to \(v)" : "" } ?? ""
             Out.stdout("installed: \(DisplayPath.tilde(c.path)) (\(c.version ?? "?"))\(c.running == true ? ", running" : "")\(newer)\n")
         }
     }

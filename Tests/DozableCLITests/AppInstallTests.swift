@@ -207,4 +207,17 @@ final class AppInstallTests: XCTestCase {
         XCTAssertNil(MenuBarAppInstall.bundle(ofExecutable: "/usr/local/bin/doz"))
         XCTAssertNil(MenuBarAppInstall.bundle(ofExecutable: "/A.app/Contents/MacOS/sub/helper"))
     }
+
+    /// 792 (U-F2): an installed copy older than this doz's is said plainly, with the command; the same version is not.
+    func testAnOlderInstalledCopyIsSaidWithTheCommand() {
+        let line = MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: [("/Applications/Dozable.app", "0.60.10")])
+        XCTAssertEqual(line, "the menu bar app in /Applications is 0.60.10, older than doz 0.60.11 — doz app install --open updates it")
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: [("/Applications/Dozable.app", "0.60.11")]))
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.11", installed: []))
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: nil, installed: [("/Applications/Dozable.app", "0.60.10")]), "a source build: nothing to compare")
+        XCTAssertNil(MenuBarAppInstall.staleLine(bundled: "0.60.10", installed: [("/Applications/Dozable.app", "0.60.11")]), "a newer copy is not older")
+        XCTAssertEqual(Doctor.menuBarAppCheck(stale: line, installed: 1)?.status, .warn)
+        XCTAssertEqual(Doctor.menuBarAppCheck(stale: nil, installed: 1)?.status, .ok)
+        XCTAssertNil(Doctor.menuBarAppCheck(stale: nil, installed: 0))
+    }
 }

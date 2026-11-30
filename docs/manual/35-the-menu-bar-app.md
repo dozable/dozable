@@ -122,6 +122,11 @@ copy is already installed but the old one is still running (after `doz app insta
 doz app install --open
 ```
 
+Homebrew updates doz and the copy that comes with it, never the app in Applications. So after an upgrade the first
+`doz` command you run in Terminal says once when the installed app is older ("the menu bar app in /Applications is
+0.60.10, older than doz 0.60.11 — doz app install --open updates it"), and `doz app status` and `doz doctor` say it
+every time until it is updated.
+
 `--open` quits any older copy of the app that is running, wherever it was opened from, before it opens the new one.
 If the old one does not quit, it says so and opens nothing (macOS would only bring the old one forward): choose
 **Quit** in its menu, then open the new one.
