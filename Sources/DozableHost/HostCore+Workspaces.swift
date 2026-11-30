@@ -289,6 +289,7 @@ extension HostCore {
                                         activity: readOnly ? nil : WorkspaceState.activity(counted), startedBy: a.startedBy,
                                         session: a.place.sandbox != nil ? a.place.session : nil)
             row.lifetime = a.effectiveLifetime
+            row.directs = a.directs
             // 790a: kept running — the identity's policy, and what its session's record says the keeper did.
             if a.place.mac == true, let s = a.place.session {
                 row.keep = macs[s]?.keep ?? (a.keep != nil ? MacKeepRow(MacKeep(since: a.startedAt, workspace: rec.name)) : nil)

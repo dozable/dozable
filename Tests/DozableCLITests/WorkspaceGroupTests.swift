@@ -21,6 +21,7 @@ final class WorkspaceGroupTests: BotTestCase {
         func rooms() throws -> Set<String> { lock.withLock { roomSet } }
         func makeRoom(_ name: String) throws { lock.withLock { _ = roomSet.insert(name); log.append("room \(name)") } }
         func post(room: String, content: String) throws { lock.withLock { log.append("post \(room)") } }
+        func posts(_ room: String) -> Int { lock.withLock { log.filter { $0 == "post \(room)" }.count } }
         func invite(room: String, name: String) throws -> Bool {
             lock.withLock {
                 let new = roomMembers[room, default: []].insert(name).inserted
@@ -541,5 +542,120 @@ final class WorkspaceGroupTests: BotTestCase {
         XCTAssertEqual(posted.first?.0, "systemNotice")
         XCTAssertEqual(posted.first?.1.field("room")?.stringValue, "studio")
         XCTAssertTrue(GroupStore(store: store).log("studio").contains { $0.action == "schedule-agent-down" })
+    }
+
+    // MARK: G14–G16 — promote and split
+
+    /// engine gets two helpers on this Mac (records only: their sessions are never started here) and a grant for one.
+    func helpers(_ c: HostCore) async throws {
+        var rec = try XCTUnwrap(try WorkspaceStore(store: store).read("engine"))
+        let t = Date(timeIntervalSince1970: 1_900_000_000)
+        rec.agents.append(WorkspaceAgent(name: "isoeditor", role: "worker", place: .macSession("isoeditor"), startedAt: t))
+        rec.agents.append(WorkspaceAgent(name: "isomotion", role: "worker", place: .macSession("isomotion"), startedAt: t))
+        rec.agents.append(WorkspaceAgent(name: "helper3", role: "worker", place: .macSession("helper3"), startedAt: t))
+        rec.permissions = WorkspaceGrants(grants: [Grant(subject: .agent("engine", "isoeditor"), perm: "folder.read", answer: .allow, scope: .workspace("engine"))])
+        try WorkspaceStore(store: store).write(rec)
+    }
+
+    func testG14_PromoteRecordsWhoItDirectsAndNothingElse() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await helpers(c)
+        var q = GroupRequest()
+        q.workspace = "engine"; q.agent = "isodiag"; q.directs = ["isoeditor", "isomotion"]
+        var r = HostRequest(.helperPromote)
+        r.group = q
+        let m = await c.handle(r)
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        let d = try XCTUnwrap(m.result).decode(WorkspaceDetail.self)
+        XCTAssertTrue(d.notes?.contains("isodiag directs 2 helpers (isoeditor, isomotion); nothing restarted") == true, "\(d.notes ?? [])")
+        let rec = try XCTUnwrap(try WorkspaceStore(store: store).read("engine"))
+        XCTAssertEqual(rec.manager?.directs, ["isoeditor", "isomotion"])
+        XCTAssertEqual(rec.agents.first { $0.name == "isoeditor" }?.place, .macSession("isoeditor"), "nothing of a helper changed")
+        q.directs = ["nobody"]
+        r.group = q
+        let bad = await c.handle(r)
+        XCTAssertEqual(bad.error?.code, .invalid)
+    }
+
+    func split(_ c: HostCore, ifPlan: String?) async -> HostMessage {
+        var q = GroupRequest(name: "studio")
+        q.workspace = "engine"; q.agent = "isodiag"; q.directs = ["isoeditor", "isomotion"]; q.newName = "engine2"; q.ifPlan = ifPlan
+        var r = HostRequest(ifPlan == nil ? .groupSplitPlan : .groupSplit)
+        r.group = q
+        return await c.handle(r)
+    }
+
+    func testG15_TheSplitShowsItsPlanThenMovesRecordsOnly() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await helpers(c)
+        let before = try XCTUnwrap(try WorkspaceStore(store: store).read("engine")).agents
+        let planned = await split(c, ifPlan: nil)
+        let plan = try XCTUnwrap(planned.result).decode(SplitPlan.self)
+        XCTAssertEqual(plan.moves, ["isodiag", "isoeditor", "isomotion"])
+        XCTAssertEqual(plan.stays, ["helper3"])
+        XCTAssertEqual(plan.refusals, [])
+        XCTAssertTrue(plan.notes.contains { $0.contains("isodiag manages engine now") })
+        XCTAssertEqual(plan.grants, ["agent:engine/isoeditor folder.read=allow"])
+        XCTAssertFalse(WorkspaceStore(store: store).exists("engine2"), "a plan changes nothing")
+        // Another plan's sha: refused, nothing done.
+        let stale = await split(c, ifPlan: String(repeating: "0", count: 12))
+        XCTAssertEqual(stale.error?.code, .conflict)
+        XCTAssertFalse(WorkspaceStore(store: store).exists("engine2"))
+        let m = await split(c, ifPlan: String(plan.sha.prefix(12)))
+        XCTAssertNil(m.error, m.error?.message ?? "")
+        let e2 = try XCTUnwrap(try WorkspaceStore(store: store).read("engine2"))
+        let engine = try XCTUnwrap(try WorkspaceStore(store: store).read("engine"))
+        for n in plan.moves {
+            let was = try XCTUnwrap(before.first { $0.name == n })
+            let now = try XCTUnwrap(e2.agents.first { $0.name == n })
+            XCTAssertEqual(now.id, was.id, "\(n): the same identity")
+            XCTAssertEqual(now.place, was.place, "\(n): the same session")
+            XCTAssertEqual(now.startedAt, was.startedAt, "\(n): not restarted")
+            XCTAssertFalse(engine.agents.contains { $0.name == n })
+        }
+        XCTAssertEqual(e2.manager?.name, "isodiag")
+        XCTAssertEqual(engine.agents.map(\.name), ["helper3"], "engine keeps the others, unchanged")
+        XCTAssertEqual(e2.permissions?.grants.map(\.subject), ["agent:engine2/isoeditor"])
+        XCTAssertEqual(engine.permissions?.grants ?? [], [])
+        XCTAssertTrue(wchat.has("engine2", "isodiag") && wchat.has("engine2", "isoeditor") && wchat.has("engine2", "gm"), "invited, and gm's seat")
+        XCTAssertEqual(wchat.posts("engine"), 1)
+        XCTAssertEqual(wchat.posts("engine2"), 1)
+        XCTAssertEqual(GroupStore(store: store).groupOf("engine2"), "studio")
+        XCTAssertNil(c.readSplitIntent("studio"), "the intent is gone")
+    }
+
+    func testG16_AHalfDoneSplitIsFinishedAtTheNextStartEachStepOnce() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await helpers(c)
+        let planned = await split(c, ifPlan: nil)
+        let plan = try XCTUnwrap(planned.result).decode(SplitPlan.self)
+        // As a daemon killed after the agents moved would leave it: done made, room, moved.
+        var intent = SplitIntent(plan: plan, at: Date(), by: "you")
+        try c.writeSplitIntent("studio", intent)
+        _ = try await c.splitRun(SplitIntent(plan: plan, at: Date(), by: "you", done: []))   // a full run
+        let full = try XCTUnwrap(try WorkspaceStore(store: store).read("engine2"))
+        // Replay an intent whose every step is marked done but the last two: nothing is done twice.
+        intent.done = ["made", "room", "moved", "grants", "member"]
+        try c.writeSplitIntent("studio", intent)
+        await c.splitsReplay()
+        let again = try XCTUnwrap(try WorkspaceStore(store: store).read("engine2"))
+        XCTAssertEqual(again.agents.map(\.name), full.agents.map(\.name), "no agent added twice")
+        XCTAssertEqual(again.permissions?.grants.count, 1, "no grant moved twice")
+        XCTAssertEqual(wchat.posts("engine2"), 2, "only the steps not marked done ran again (the post)")
+        XCTAssertNil(c.readSplitIntent("studio"))
+        XCTAssertEqual(try GroupStore(store: store).read("studio")?.members.filter { $0.workspace == "engine2" }.count, 1)
+    }
+
+    func testSplitRefusals() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let g = try XCTUnwrap(try GroupStore(store: store).read("studio"))
+        let rec = try XCTUnwrap(try WorkspaceStore(store: store).read("town"))
+        let p = SplitPlan.plan(group: g, from: rec, lead: "nobody", helpers: nil, newName: "engine", taken: ["engine"])
+        XCTAssertTrue(p.refusals.contains("engine is taken (a workspace or a group of that name exists)"))
+        XCTAssertTrue(p.refusals.contains("nobody is not an agent of town now"))
     }
 }

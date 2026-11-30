@@ -220,7 +220,7 @@ public final class HostServer: @unchecked Sendable {
         // 791f: the schedules' tick (a prompt typed when due and the agent is idle).
         Task.detached { await server.core.runSchedules() }
         // 792: each workspace group's seats and room made again (a member's room made since, chat back after a restart).
-        Task.detached { await server.core.groupsReconcileAll() }
+        Task.detached { await server.core.splitsReplay(); await server.core.groupsReconcileAll() }
         // The sessions held on this Mac outlive any host: this one adopts what runs (and drops stale sockets).
         Task.detached {
             await server.core.adoptMacSessions()

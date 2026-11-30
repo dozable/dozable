@@ -98,6 +98,34 @@ doz schedule add check-in --group studio --to gm --every 3m --prompt "How are th
 - `doz service ls --group G` and `doz schedule ls --group G` list them, and `doz group show G` shows them too. A group
   that still owns a service or a schedule is not deleted.
 
+## Shared defaults
+
+```
+doz group edit studio --defaults ~/notes/studio-defaults.space.yaml
+```
+
+A space defaults file kept beside the group: the lowest layer of each member's plan at its next `doz workspace up`,
+shown as "the group studio's defaults". A member's own value (its space file, its `extends:` files) wins. Nothing
+restarts now. `--clear-defaults` takes them away.
+
+## A helper that directs helpers, and splitting a workspace
+
+```
+doz helper promote engine isodiag --directs isoeditor,isomotion
+doz group split studio engine --lead isodiag --as engine2 --dry-run
+doz group split studio engine --lead isodiag --as engine2
+```
+
+- `doz helper promote` records which helpers an agent directs ("isodiag directs 2 helpers"). Nothing restarts;
+  `doz helper demote` takes it away.
+- `doz group split` makes the lead and its helpers a workspace of their own in the group, which the lead manages.
+  It moves their records only: the same sessions, conversations and tokens, so nothing restarts. They are invited to
+  the new workspace's room and stay in the old room until you take them out. Their grants in the old workspace move
+  with them. Everyone else stays where they were.
+- The plan comes first, and the split acts only on the plan you saw: it asks at a terminal, or takes `--if-plan SHA`
+  (or `--yes`). It writes what it is about to do before it does it, so if the daemon stops in the middle, the next
+  daemon finishes the split, and nothing is done twice. A Fenced agent keeps its fence until its next start.
+
 ## The group's page
 
 The dashboard's `#/g/NAME` shows the group: a drawing of it (the group manager above, a floor per member, the group's

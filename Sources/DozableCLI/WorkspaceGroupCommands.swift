@@ -17,7 +17,7 @@ struct WorkspaceGroupCommand: AsyncParsableCommand {
             group manager, each member's manager and you. A grant for every member: doz permissions grant NAME ROLE --group G. \
             A group's own services and schedules: doz service add NAME --group G, doz schedule add NAME --group G --to MANAGER.
             """,
-        subcommands: [GroupNew.self, GroupList.self, GroupShow.self, GroupAdd.self, GroupRemove.self, GroupEdit.self, GroupStart.self, GroupStop.self, GroupDelete.self])
+        subcommands: [GroupNew.self, GroupList.self, GroupShow.self, GroupAdd.self, GroupRemove.self, GroupEdit.self, GroupStart.self, GroupStop.self, GroupSplit.self, GroupDelete.self])
 }
 
 func groupRequest(_ op: HostOp, _ q: GroupRequest) -> HostRequest {
@@ -184,4 +184,88 @@ struct GroupStop: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     func run() async throws { printGroup(try decode(try call(groupRequest(.groupStop, GroupRequest(name: name)), g), GroupDetail.self, g), g) }
+}
+
+struct GroupSplit: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "split",
+        abstract: "Make a directing helper and its helpers a workspace of their own in the group — records only, nothing restarts.",
+        discussion: """
+            The lead and its helpers (--helpers, else the ones it directs: doz helper promote) move into a new member workspace \
+            NEW, which the lead manages: the same sessions, conversations and tokens; they are invited to NEW's room and stay in \
+            the old room until you take them out; their grants in the old workspace move with them. The plan is shown first and \
+            the split acts only on it (asked at a terminal; --if-plan SHA or --yes otherwise). A daemon stopped in the middle \
+            finishes it at its next start, nothing done twice.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The group.") var name: String
+    @Argument(help: "The member workspace to split.") var workspace: String
+    @Option(help: "The directing helper who will manage the new workspace.") var lead: String
+    @Option(help: "Its helpers (comma-separated; default: the ones it directs).") var helpers: String?
+    @Option(name: .customLong("as"), help: "The new workspace's name.") var newName: String
+    @Flag(name: .customLong("dry-run"), help: "Show the plan; change nothing.") var dryRun = false
+    @Option(name: .customLong("if-plan"), help: "Act only on this plan (its sha, as --dry-run shows it).") var ifPlan: String?
+    @Flag(help: "Act on the plan shown, without asking.") var yes = false
+    func run() async throws {
+        var q = GroupRequest(name: name)
+        q.workspace = workspace; q.agent = lead; q.newName = newName
+        q.directs = helpers.map { $0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        let plan = try decode(try await query(groupRequest(.groupSplitPlan, q), g), SplitPlan.self, g)
+        if dryRun || g.json && ifPlan == nil && !yes {
+            if g.json { Out.json(plan) } else { Out.stdout(plan.lines.joined(separator: "\n") + "\n  plan \(plan.sha.prefix(12))\n") }
+            if !plan.refusals.isEmpty { throw ExitCode(65) }
+            return
+        }
+        if !g.json { Out.stdout(plan.lines.joined(separator: "\n") + "\n") }
+        if !plan.refusals.isEmpty { throw fail(HostError(.invalid, "the split is refused (above)"), g) }
+        var sha = ifPlan
+        if sha == nil {
+            if !yes {
+                guard isatty(0) == 1 else { throw fail(HostError(.usage, "confirm at a terminal, or --if-plan \(plan.sha.prefix(12)) (or --yes)"), g) }
+                FileHandle.standardError.write(Data("Split \(workspace) as planned? [y/N] ".utf8))
+                guard let a = readLine(), ["y", "yes"].contains(a.lowercased()) else { throw fail(HostError(.usage, "nothing was done"), g) }
+            }
+            sha = plan.sha
+        }
+        q.ifPlan = sha
+        printGroup(try decode(try call(groupRequest(.groupSplit, q), g), GroupDetail.self, g), g)
+    }
+}
+
+/// `doz helper`: a helper that directs named helpers (records only; nothing restarts).
+struct HelperCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "helper",
+        abstract: "Helpers that direct other helpers in a workspace (promote, demote) — records only, nothing restarts.",
+        subcommands: [HelperPromote.self, HelperDemote.self])
+}
+
+func helperRequest(_ op: HostOp, _ w: String, _ n: String, _ directs: [String]?) -> HostRequest {
+    var q = GroupRequest()
+    q.workspace = w; q.agent = n; q.directs = directs
+    return groupRequest(op, q)
+}
+
+func printHelperDone(_ d: WorkspaceDetail, _ g: GlobalOptions) {
+    if g.json { Out.json(d); return }
+    for n in d.notes ?? [] { Out.stdout(n + "\n") }
+}
+
+struct HelperPromote: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "promote",
+        abstract: "Mark a helper as directing named helpers of its workspace (doz helper promote W NAME --directs A,B).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var workspace: String
+    @Argument var name: String
+    @Option(help: "The helpers it directs (comma-separated).") var directs: String
+    func run() async throws {
+        let list = directs.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        printHelperDone(try decode(try call(helperRequest(.helperPromote, workspace, name, list), g), WorkspaceDetail.self, g), g)
+    }
+}
+
+struct HelperDemote: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "demote", abstract: "It directs no helpers any more (nothing restarts).")
+    @OptionGroup var g: GlobalOptions
+    @Argument var workspace: String
+    @Argument var name: String
+    func run() async throws { printHelperDone(try decode(try call(helperRequest(.helperDemote, workspace, name, nil), g), WorkspaceDetail.self, g), g) }
 }

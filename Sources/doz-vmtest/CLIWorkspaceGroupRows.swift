@@ -199,6 +199,53 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
     r = h.run(["group", "add", "studio", "town"], timeout: 60)
     check(r.out.contains("doz group start studio"), "GR12 group add says how to run the manager, starting nothing")
 
+    // GR13 (G14–G16) — promote, then split with the daemon killed right after the agents moved: finished at its next start,
+    // nothing done twice; the moved helpers keep their pids.
+    r = h.run(["workspace", "start", "engine"], timeout: 120)
+    started.insert("engine")
+    check(r.code == 0, "GR13 workspace start engine (isodiag, the stub) (\(r.code) \(r.err.prefix(200)))")
+    for (n, t) in [("isoeditor", "edit"), ("isomotion", "animate")] {
+        r = h.run(["worker", "add", "engine", n, "--task", t], timeout: 120)
+        check(r.code == 0, "GR13 worker add engine \(n) (\(r.code) \(r.err.prefix(200)))")
+    }
+    func placeOf(_ w: String, _ n: String) -> String? {
+        h.json(["workspace", "show", w], WorkspaceDetail.self)?.agents.first { $0.name == n }?.place.replacingOccurrences(of: "@mac/", with: "")
+    }
+    let editorSession = placeOf("engine", "isoeditor") ?? "?", motionSession = placeOf("engine", "isomotion") ?? "?"
+    for s in [editorSession, motionSession] { started.insert(s) }
+    _ = h.waitFor(20) { session(editorSession)?.pid != nil && session(motionSession)?.pid != nil }
+    let pids = [session(editorSession)?.pid, session(motionSession)?.pid]
+    r = h.run(["helper", "promote", "engine", "isodiag", "--directs", "isoeditor,isomotion"], timeout: 60)
+    check(r.code == 0 && r.out.contains("isodiag directs 2 helpers"), "GR13 (G14) helper promote: \"directs 2 helpers\" (\(r.out.prefix(160)) \(r.err.prefix(160)))")
+    check([session(editorSession)?.pid, session(motionSession)?.pid] == pids, "GR13 (G14) …no pid changed")
+    r = h.run(["group", "split", "studio", "engine", "--lead", "isodiag", "--as", "engine2", "--dry-run"], timeout: 60)
+    let shaLine = r.out.split(separator: "\n").first { $0.contains("plan ") && $0.trimmingCharacters(in: .whitespaces).hasPrefix("plan ") }
+    let planSha = shaLine.map { String($0.trimmingCharacters(in: .whitespaces).dropFirst(5)) } ?? ""
+    check(r.code == 0 && r.out.contains("moves (the same sessions") && planSha.count == 12 && !h.run(["workspace", "ls"]).out.contains("engine2"),
+          "GR13 (G15) split --dry-run: the plan first, nothing made (\(r.out.prefix(300)))")
+    // The daemon again, told to die right after the agents moved (a guarded run's seam).
+    h.run(["daemon", "stop"], timeout: 60)
+    _ = h.waitFor(20) { !h.hostRunning }
+    h.env["DOZ_TEST_SPLIT_DIE_AFTER"] = "moved"
+    r = h.run(["group", "split", "studio", "engine", "--lead", "isodiag", "--as", "engine2", "--if-plan", planSha], timeout: 90)
+    h.env["DOZ_TEST_SPLIT_DIE_AFTER"] = nil
+    // The client's request is replayed to the next daemon it starts (the same request id), which finishes the split from
+    // its intent first: the answer may then be the refusal of a split already done.
+    let daemonLog = (try? String(contentsOfFile: store.root.path + "/daemon.log", encoding: .utf8)) ?? ""
+    check(daemonLog.contains("test: dying after split step moved") && daemonLog.contains("finishing the split of engine into engine2"),
+          "GR13 (G16) the daemon died right after the agents moved, and the next one finished the split from its intent (\(r.code))")
+    _ = h.run(["daemon", "start"], timeout: 60)
+    check(h.waitFor(30) { !FileManager.default.fileExists(atPath: GroupStore(store: store).folder("studio") + "/pending.json") }, "GR13 (G16) …the intent gone")
+    let e2 = h.json(["workspace", "show", "engine2"], WorkspaceDetail.self)
+    check(Set(e2?.agents.map(\.name) ?? []) == ["isodiag", "isoeditor", "isomotion"] && !(h.json(["workspace", "show", "engine"], WorkspaceDetail.self)?.agents.contains { $0.name == "isoeditor" } ?? true),
+          "GR13 (G15) the lead and its helpers are in engine2, not engine (\(e2?.agents.map(\.name) ?? []))")
+    check([session(editorSession)?.pid, session(motionSession)?.pid] == pids, "GR13 (G15) …the same pids (nothing restarted)")
+    let posts = (((try? JSONSerialization.jsonObject(with: h.run(["chat", "read", "engine2", "--last", "50", "--json"]).outData)) as? [[String: Any]]) ?? [])
+        .filter { ($0["content"] as? String)?.contains("moved from engine to engine2") == true }.count
+    check(posts == 1, "GR13 (G16) …said once in engine2's room, nothing done twice (\(posts))")
+    check(roomsOf("isoeditor").contains("engine2") && roomsOf("gm").contains("engine2"), "GR13 (G15) …isoeditor invited to #engine2; gm's seat there")
+    check(h.run(["group", "show", "studio"]).out.contains("engine2: watched by isodiag (its manager)"), "GR13 engine2 is a member, watched by isodiag")
+
     // GR10
     h.run(["daemon", "stop"], timeout: 60)
     _ = h.waitFor(20) { !h.hostRunning }

@@ -1093,6 +1093,10 @@ doz group start G [--yes]                         # the group manager run: a kep
                                                   # started, when it already runs); group new/add never start anything
 doz group stop G                                  # a person's stop, never a crash: not kept until the next start
 doz group edit G --defaults FILE | --clear-defaults   # shared defaults: the lowest layer of each member's plan at its next up
+doz helper promote W NAME --directs A,B           # NAME directs those helpers (records only; nothing restarts); doz helper demote W NAME
+doz group split G W --lead NAME [--helpers A,B] --as NEW [--dry-run | --if-plan SHA | --yes]
+                                                  # the lead and its helpers become NEW, a member it manages: the same sessions,
+                                                  # conversations and tokens; invited to #NEW; their grants moved; the plan first
 doz group rm G [--release-members]                # the group gone (its room stays, with its history); its members are untouched
 doz permissions grant NAME ROLE --group G         # a grant in every member; one in a workspace or a room overrides it
 doz service add NAME --group G --folder DIR -- COMMAND …   # the group's own service: Fenced unless named, from the group's own

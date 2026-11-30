@@ -262,6 +262,10 @@ group/remove
 group/edit
 group/start
 group/stop
+group/split
+helper
+helper/promote
+helper/demote
 group/rm
 service
 service/add

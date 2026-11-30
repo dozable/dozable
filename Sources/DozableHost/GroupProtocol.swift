@@ -21,6 +21,13 @@ public struct GroupRequest: Codable, Equatable, Sendable {
     public var defaultsText: String?
     /// `group-edit --clear-defaults`.
     public var clearDefaults: Bool?
+    /// Promote and split: the workspace, the agent (the one promoted; split's lead), the helpers it directs (`directs`, split's
+    /// `helpers`), the new workspace's name, and the plan's sha as the person saw it.
+    public var workspace: String?
+    public var agent: String?
+    public var directs: [String]?
+    public var newName: String?
+    public var ifPlan: String?
     public init(name: String? = nil) { version = HostProtocol.groupsVersion; self.name = name }
 }
 

@@ -371,6 +371,9 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
     /// 790a: kept running — Dozable restarts its program on this Mac when it dies (the identity's policy; `doz worker add
     /// --keep`, `doz workspace edit --keep-agent`, a space file's `restart: on-failure` or `x-dozable.keep`). nil: not kept.
     public var keep: AgentKeep?
+    /// 792 (promote): the helpers of its workspace it directs (`doz helper promote W NAME --directs A,B`); nil: none. On the
+    /// identity, additive: an older doz keeps it as an unknown field.
+    public var directs: [String]?
     public var unknown = UnknownFields()
     /// 776: the fields of its session's half (`sessions[]`) this build does not know — kept and written back there.
     public var sessionUnknown = UnknownFields()
@@ -511,7 +514,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
     public init(_ a: WorkspaceAgent) { agent = a }
 
     static let known: Set<String> = ["id", "name", "role", "bot", "isolation", "task", "anonymous", "template", "participant", "tokenFingerprint",
-                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep"]
+                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep", "directs"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicKey.self)
@@ -532,6 +535,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         a.tokenTakenAt = try c.decodeIfPresent(Date.self, forKey: "tokenTakenAt")
         a.retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
         a.keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
+        a.directs = try c.decodeIfPresent([String].self, forKey: "directs")
         a.identityID = try c.decodeIfPresent(String.self, forKey: "id")
         a.unknown = try UnknownFields(c, known: Self.known)
         agent = a
@@ -559,6 +563,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         try c.encodeIfPresent(a.tokenTakenAt, forKey: "tokenTakenAt")
         try c.encodeIfPresent(a.retiredAt, forKey: "retiredAt")
         try c.encodeIfPresent(a.keep, forKey: "keep")
+        try c.encodeIfPresent(a.directs, forKey: "directs")
     }
 }
 
