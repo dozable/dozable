@@ -26,7 +26,7 @@ final class MenuModelTests: XCTestCase {
     func testRunning() {
         let s = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["alwaysOn"] = true })
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Daemon running · 0.50.7")
+        XCTAssertEqual(items.first?.title, "Dozable is running · 0.50.7")
         XCTAssertEqual(items.first?.kind, .header)
         XCTAssertFalse(items.first!.enabled)
         XCTAssertTrue(titles(items).contains("Always on · No sandboxes running"))
@@ -45,7 +45,7 @@ final class MenuModelTests: XCTestCase {
         let one = MenuModel.items(for: snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["liveSandboxes"] = ["lab"] }))
         XCTAssertTrue(titles(one).contains("Stops when idle · 1 sandbox running"))
         let c1 = item(one, .stop)?.confirm
-        XCTAssertEqual(c1?.title, "Stop the daemon?")
+        XCTAssertEqual(c1?.title, "Stop Dozable?")
         XCTAssertEqual(c1?.message, "The running sandbox (lab) hibernates and wakes when you use it again. Sessions on this Mac keep running.")
         let two = MenuModel.items(for: snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["liveSandboxes"] = ["lab", "pi"] }))
         XCTAssertEqual(item(two, .stop)?.confirm?.message,
@@ -56,7 +56,7 @@ final class MenuModelTests: XCTestCase {
     func testStopped() {
         let s = snap(Fixture.status(Fixture.noDaemon))
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Daemon stopped")
+        XCTAssertEqual(items.first?.title, "Dozable is stopped")
         XCTAssertEqual(item(items, .start)?.enabled, true)
         XCTAssertEqual(item(items, .stop)?.enabled, false)
         XCTAssertEqual(item(items, .restart)?.enabled, false)
@@ -66,33 +66,33 @@ final class MenuModelTests: XCTestCase {
 
     func testHeld() {
         let held = Fixture.noDaemonWith { $0["held"] = true }
-        XCTAssertEqual(MenuModel.header(for: snap(held)), "Daemon stopped until a doz command starts it")
+        XCTAssertEqual(MenuModel.header(for: snap(held)), "Dozable is stopped until a doz command starts it")
         let heldWithItem = Fixture.noDaemonWith { o in
             o["held"] = true
             var li = o["loginItem"] as! [String: Any]; li["owner"] = "doz"; li["installed"] = true; o["loginItem"] = li
         }
-        XCTAssertEqual(MenuModel.header(for: snap(heldWithItem)), "Daemon stopped until a doz command or your next login")
+        XCTAssertEqual(MenuModel.header(for: snap(heldWithItem)), "Dozable is stopped until a doz command or your next login")
     }
 
     func testLockedOffersRestart() {
         let s = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["keychainLocked"] = "ssh" })
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Daemon started from ssh — it cannot read your Keychain")
+        XCTAssertEqual(items.first?.title, "Dozable was started from ssh — it cannot read your Keychain")
         XCTAssertEqual(item(items, .restart)?.enabled, true)
         XCTAssertEqual(MenuModel.icon(for: s), "exclamationmark.triangle")
         let other = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["keychainLocked"] = "no login session" })
-        XCTAssertEqual(MenuModel.header(for: other), "Daemon started outside your login session — it cannot read your Keychain")
+        XCTAssertEqual(MenuModel.header(for: other), "Dozable was started outside your login session — it cannot read your Keychain")
     }
 
     func testAnOlderBuildRunning() {
         // Its program replaced (an install) — or a doz of another version answering.
         let replaced = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["executableChange"] = "replaced" })
-        XCTAssertEqual(MenuModel.header(for: replaced), "Daemon runs an older build (0.50.7) — Restart to update")
+        XCTAssertEqual(MenuModel.header(for: replaced), "Dozable runs an older build (0.50.7) — Restart to update")
         let upgraded = snap(Fixture.runningWith { $0["version"] = "0.50.4" }, doz: "0.50.7")
-        XCTAssertEqual(MenuModel.header(for: upgraded), "Daemon runs an older build (0.50.4) — Restart to update")
+        XCTAssertEqual(MenuModel.header(for: upgraded), "Dozable runs an older build (0.50.4) — Restart to update")
         XCTAssertEqual(item(MenuModel.items(for: upgraded), .restart)?.enabled, true)
         let downgraded = snap(Fixture.runningWith { $0["version"] = "0.51.0" }, doz: "0.50.7")
-        XCTAssertEqual(MenuModel.header(for: downgraded), "Daemon runs another build (0.51.0) — Restart to switch to 0.50.7")
+        XCTAssertEqual(MenuModel.header(for: downgraded), "Dozable runs another build (0.51.0) — Restart to switch to 0.50.7")
     }
 
     func testNoDoz() {
@@ -109,7 +109,7 @@ final class MenuModelTests: XCTestCase {
     func testDozTooOldStillOffersWhatWorks() {
         let s = snap(Fixture.status(Fixture.oldNoDaemon), doz: "0.50.3")
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Daemon stopped")
+        XCTAssertEqual(items.first?.title, "Dozable is stopped")
         XCTAssertTrue(titles(items).contains("doz 0.50.3 is older than this app needs (0.50.5 or later) — upgrade doz"))
         XCTAssertEqual(item(items, .start)?.enabled, true)
         XCTAssertEqual(item(items, .dashboard)?.enabled, true)
@@ -120,15 +120,15 @@ final class MenuModelTests: XCTestCase {
     func testCannotRead() {
         let s = snap(nil, problem: "doz did not answer within 10 seconds")
         let items = MenuModel.items(for: s)
-        XCTAssertEqual(items.first?.title, "Cannot read the daemon's state")
+        XCTAssertEqual(items.first?.title, "Cannot read Dozable's state")
         XCTAssertTrue(titles(items).contains("doz did not answer within 10 seconds"))
         XCTAssertEqual(item(items, .start)?.enabled, true, "start is safe: it only starts one when none runs")
         XCTAssertEqual(MenuModel.icon(for: s), "exclamationmark.triangle")
     }
 
     func testBusyDisablesEveryActionButQuit() {
-        for (busy, title) in [(Snapshot.Busy.starting, "Starting the daemon…"), (.stopping, "Stopping the daemon…"),
-                              (.restarting, "Restarting the daemon…"), (.openingDashboard, "Opening the dashboard…"),
+        for (busy, title) in [(Snapshot.Busy.starting, "Starting Dozable…"), (.stopping, "Stopping Dozable…"),
+                              (.restarting, "Restarting Dozable…"), (.openingDashboard, "Opening the dashboard…"),
                               (.updatingApp, "Updating the menu bar app…")] {
             let items = MenuModel.items(for: snap(Fixture.runningWith { $0["version"] = "0.50.7" }, busy: busy, bundled: "0.51.0"))
             XCTAssertEqual(items.first?.title, title)
@@ -238,7 +238,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual((d["doz"] as? [String: Any])?["version"] as? String, "0.50.7")
         XCTAssertEqual(d["running"] as? Bool, true)
         XCTAssertEqual(d["icon"] as? String, "cube.fill")
-        XCTAssertEqual(((d["items"] as? [[String: Any]])?.first)?["title"] as? String, "Daemon running · 0.50.7")
+        XCTAssertEqual(((d["items"] as? [[String: Any]])?.first)?["title"] as? String, "Dozable is running · 0.50.7")
     }
 
     // MARK: workspaces (789)
@@ -340,7 +340,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(rows(items).map(\.title), ["alpha · sleeping…", "beta · asleep"])
         XCTAssertTrue(rows(items).flatMap { $0.submenu ?? [] }.filter { $0.kind == .action }.allSatisfy { !$0.enabled })
         XCTAssertEqual(item(items, .allWorkspaces)?.enabled, false)
-        XCTAssertEqual(MenuModel.header(for: s), "Daemon running · 0.60.8", "the header stays the daemon's")
+        XCTAssertEqual(MenuModel.header(for: s), "Dozable is running · 0.60.8", "the header stays the daemon's")
         let w = wsSnap(list, busy: .wakingWorkspace, busyWorkspace: "beta")
         XCTAssertEqual(rows(MenuModel.items(for: w)).map(\.title), ["alpha · idle", "beta · waking…"])
     }

@@ -50,7 +50,7 @@ final class LoginItemStateTests: XCTestCase {
 
     func testSetByDozOffersTheHandOver() {
         let r = row(snap(agent: .notRegistered, owner: "doz"))
-        XCTAssertEqual(r?.title, "Start at Login (set by doz — click to let this app hold it)")
+        XCTAssertEqual(r?.title, "Start at Login (set by doz)")
         XCTAssertEqual(r?.checked, true)
         XCTAssertEqual(r?.action, .loginOn)
     }
