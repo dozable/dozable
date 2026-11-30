@@ -47,6 +47,27 @@ public struct ChatHeldSession: Codable, Sendable, Equatable {
 
     var valid: Bool { pid > 0 && sessions.hasPrefix("/") && sockets.hasPrefix("/") && !sockets.contains("/../") && !sessions.contains("/../") }
 
+    /// A file of the held session's records folder — a folder its FENCED program writes — read so that the program can never
+    /// make the chat server read for it a file it cannot (794 review: a `<pid>.x.key` link to an unfenced session's key
+    /// would have sent that token to the fenced program's socket): the folder opened with no link as its last component
+    /// (the folders above it are the daemon's and the fence's, which the program cannot replace), the file `openat` in it
+    /// with no link (`O_NOFOLLOW`), then `fstat` — a regular file, one link, this user's, at most 1 MiB.
+    public static func readHeld(folder: String, _ name: String) -> Data? {
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        let dfd = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dfd >= 0 else { return nil }
+        defer { close(dfd) }
+        let fd = openat(dfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_nlink == 1, st.st_uid == getuid(),
+              st.st_size <= 1 << 20 else { return nil }
+        var out = Data(count: Int(st.st_size))
+        let n = out.withUnsafeMutableBytes { read(fd, $0.baseAddress, Int(st.st_size)) }
+        return n == Int(st.st_size) ? out : nil
+    }
+
     /// Whether `path` is a socket path inside `sockets` (no `..`, no empty component).
     public func socketAllowed(_ path: String) -> Bool {
         let root = sockets.hasSuffix("/") ? String(sockets.dropLast()) : sockets
@@ -109,7 +130,7 @@ extension ChatServerCore {
     /// A held session's record, when its pid runs: `<sessions>/<pid>.json`, nothing else of the folder.
     func heldRecord(_ h: ChatHeldSession) -> JValue? {
         guard kill(h.pid, 0) == 0,
-              let d = FileManager.default.contents(atPath: (h.sessions as NSString).appendingPathComponent("\(h.pid).json")),
+              let d = ChatHeldSession.readHeld(folder: h.sessions, "\(h.pid).json"),
               let v = try? ChatJSON.parse(d), v.isObject else { return nil }
         return v
     }
@@ -140,7 +161,7 @@ extension ChatServerCore {
         let prefix = "\(h.pid)."
         let keys = ((try? FileManager.default.contentsOfDirectory(atPath: h.sessions)) ?? []).filter { $0.hasPrefix(prefix) && $0.hasSuffix(".key") }
         for k in keys.sorted() {
-            if let d = FileManager.default.contents(atPath: (h.sessions as NSString).appendingPathComponent(k)),
+            if let d = ChatHeldSession.readHeld(folder: h.sessions, k),
                let v = try? ChatJSON.parse(d), v.isObject, let t = v.field("peerToken")?.stringValue {
                 token = t
             }

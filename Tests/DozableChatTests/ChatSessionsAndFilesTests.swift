@@ -429,6 +429,22 @@ final class ChatSessionsAndFilesTests: XCTestCase {
         core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: 999_999, sockets: s.socketDir)])
         XCTAssertEqual(presence(core, "bot2")?.field("state")?.stringValue, "not running")
         XCTAssertEqual(presence(core, "bot2")?.field("detail")?.stringValue, "its session studio on this Mac is not running Claude Code")
+        // 4. (794 review) A key file that is a link — or a hard link — to a key the fenced program cannot read is never read
+        // for it: its own key's token is the one sent, never the other session's.
+        let theirs = root + "/elsewhere"
+        try FileManager.default.createDirectory(atPath: theirs, withIntermediateDirectories: true)
+        try Data(#"{"peerToken":"STOLEN"}"#.utf8).write(to: URL(fileURLWithPath: theirs + "/other.key"))
+        try Data(#"{"peerToken":"STOLEN2"}"#.utf8).write(to: URL(fileURLWithPath: theirs + "/other2.key"))
+        try FileManager.default.createSymbolicLink(atPath: fencedSessions + "/\(getpid()).zz.key", withDestinationPath: theirs + "/other.key")
+        try FileManager.default.linkItem(atPath: theirs + "/other2.key", toPath: fencedSessions + "/\(getpid()).zzz.key")
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: getpid(), sockets: s.socketDir)])
+        id = try humanSays(ChatPageHandler(core: core), "room1", "four")
+        XCTAssertNotNil(try waitState(core, "room1", id, "bot2", "delivered"))
+        _ = s.waitTexts(1)
+        XCTAssertFalse(s.lines.contains { ["STOLEN", "STOLEN2"].contains($0["token"] as? String ?? "") }, "\(s.lines)")
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "\(getpid()).zz.key"))
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "\(getpid()).zzz.key"))
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "../x"))
         // Paths: only inside, never `..`.
         let h = ChatHeldSession(session: "s", sessions: "/a/s", pid: 1, sockets: "/a/tmp/cc-socks")
         XCTAssertTrue(h.socketAllowed("/a/tmp/cc-socks/12.sock"))
