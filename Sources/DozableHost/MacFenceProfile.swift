@@ -203,6 +203,9 @@ public enum MacFenceProfile {
         // reach every other program's loopback port; Seatbelt cannot say "its own listeners only"). Seatbelt does not
         // keep the bind to the loopback address (probes/687-*: 0.0.0.0 and the LAN address bind too).
         if f.loopbackListen { s.append("(allow network-bind network-inbound (local tcp \"localhost:*\"))") }
+        // 794: the program's own messaging socket (Claude Code's inbox, `MacFence.claudeSocketFolder`) — bind and accept a
+        // Unix socket in that one folder of the session's own temp; never a connect out, never anywhere else.
+        s.append("(allow network-bind network-inbound (local unix-socket (subpath \(lit(f.claudeSockets)))))")
         // 683 M4: the host's two doors in the (closed) socket folder — the filtered SSH agent and gh's way into its proxy.
         // Connecting is all: the folder stays closed to reads and writes (verified: a connect needs no file access).
         for sock in [f.agentSocket, f.ghSocket].compactMap({ $0 }) {
@@ -235,6 +238,9 @@ public enum MacFenceProfile {
         s.append("(deny file-read* file-write* (subpath \(lit(f.places.fenceRoot))))")
         s.append("(allow file-read* file-write* (subpath \(lit(f.sessionFolder))))")
         s.append("(deny file-write-unlink (literal \(lit(f.sessionFolder))))")
+        // 794: its own short runtime folder (`XDG_RUNTIME_DIR`), outside the fence root — read and written by it alone.
+        s.append("(allow file-read* file-write* (subpath \(lit(f.runtime))))")
+        s.append("(deny file-write-unlink (literal \(lit(f.runtime))))")
         s.append("(deny file-write* (subpath \(lit(f.etc))))")
         // 683: the private agent folder stays where it is, and what the host put in it (the links, the cleaned settings)
         // cannot be written, replaced, renamed or removed.

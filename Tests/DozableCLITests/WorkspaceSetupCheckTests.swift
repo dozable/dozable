@@ -37,9 +37,8 @@ final class WorkspaceSetupCheckTests: XCTestCase {
             ({ $0.mainRoomExists = false }, "the room demo is gone from the chat server — doz chat room demo, then start again"),
             ({ $0.folders = [C.Folder(path: "/tmp/x", exists: false)] }, "folder /tmp/x is gone — doz workspace edit demo --remove-folder /tmp/x"),
             ({ $0.agents = [C.Agent(name: "wsa", place: "wsa", kind: "sandbox", exists: false)] }, "agent wsa: sandbox wsa is gone — doz workspace release demo wsa"),
-            ({ $0.manager?.deliver = "inbox" }, "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz agent set mira --deliver poll"),
             ({ $0.manager?.deliver = "inbox"; $0.manager?.isolation = "vm"; $0.manager?.programOnPath = nil },
-             "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz agent set mira --deliver poll"),
+             "mira is reached by inbox, which only a session on this Mac gets; a manager in a Sandbox polls — doz agent set mira --deliver poll"),
             ({ $0.manager?.deliver = "webhook" }, "mira is reached by webhook; a manager Dozable starts collects its own messages — doz agent set mira --deliver poll"),
             ({ $0.manager?.keeper = "elsewhere" }, "mira's token is not held by Dozable — doz agent token mira --new"),
             ({ $0.manager?.keychainReadable = false }, "mira's token cannot be read from the login keychain (locked, or changed underneath) — unlock it, or doz agent token mira --new"),
@@ -63,12 +62,19 @@ final class WorkspaceSetupCheckTests: XCTestCase {
         XCTAssertEqual(C.gaps(ready { $0.manager?.deliver = "inbox"; $0.manager?.isolation = "unfenced" }), [])
     }
 
+    /// 794 B1/B2: a fenced Claude Code manager is reached by inbox in the session Dozable holds — no gap.
+    func testAFencedInboxManagerIsFine() {
+        XCTAssertEqual(C.gaps(ready { $0.manager?.deliver = "inbox"; $0.manager?.isolation = "fenced" }), [])
+    }
+
     func testEveryGapAtOnce() {
         let g = C.gaps(ready {
             $0.briefBytes = 0
             $0.chat = .off
             $0.folders = [C.Folder(path: "/tmp/x", exists: false), C.Folder(path: "/tmp/y", exists: false)]
             $0.manager?.deliver = "inbox"
+            $0.manager?.isolation = "vm"
+            $0.manager?.programOnPath = nil
         })
         XCTAssertEqual(g.map(\.item), ["chat", "folder", "folder", "manager"], "782: an empty description is no gap")
         XCTAssertTrue(g.allSatisfy { !$0.fix.isEmpty })

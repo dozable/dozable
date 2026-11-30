@@ -144,7 +144,9 @@ extension ChatServerCore {
                 if let t = l.typing[p.name], now - t < Self.typingFor { activity = "typing" }
             case p.deliver == "inbox-socket":
                 let (running, status) = sessionStatus(p)
-                if !running {
+                if !running, let h = heldSession(p.name) {
+                    (state, detail) = ("not running", "its session \(h.session) on this Mac is not running Claude Code")
+                } else if !running {
                     (state, detail) = ("not running", "no running Claude session is called " + p.session)
                 } else if status == "busy" {
                     (state, detail) = ("working", "the session reports it is busy")

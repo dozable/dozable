@@ -1324,7 +1324,7 @@ version (groups of groups and members on other Macs come later).
 | `GroupProtocol.swift` | `GroupRequest` (`HostProtocol.groupsVersion`), `GroupDetail` / `GroupListing` and their rows; `GroupDetail.text` is `group show` |
 | `HostCore+Groups.swift` | `group-new`, `-ls`, `-show`, `-add`, `-remove`, `-rm` under the `groups` gate; the seats and the group room (`groupReconcile`, at every change and at a daemon's start); a member renamed or deleted followed (`groupMemberFollows`) |
 | `WorkspaceGroupCommands.swift` | `doz group` |
-| `Sources/DozableWeb` `.groups`, `.group(G)`; `WebSource/app/views/group.js`, `core/group-theme.js`; `vendor/isometric-engine/` | the group's page, `#/g/NAME`, drawn by the pinned isometric engine 0.38.0 (`stack/1`: `groupStackModel` → `renderStackSvg`, a data: image; flat peer-commit vendor at commit aec7c5f, PIN of the npm build, the one lazy literal in `views/group.js`); the sidebar draws each group's members under it (`workspace ls` rows carry `group`) — reads only (`WebWorkspaceReads.forBrowser(GroupDetail…)` hides this Mac's sessions from another computer while `serve.mac_sessions` is off) |
+| `Sources/DozableWeb` `.groups`, `.group(G)`; `WebSource/app/views/group.js`, `core/group-theme.js`; `vendor/isometric-engine/` | the group's page, `#/g/NAME`, drawn by the pinned isometric engine 0.39.1 (`stack/1`: `groupStackModel` → `renderStackSvg` with the `all` opening fully open, a data: image; flat peer-commit vendor at commit a83c7cc, PIN of the npm build, the one lazy literal in `views/group.js`); the sidebar draws each group's members under it (`workspace ls` rows carry `group`) — reads only (`WebWorkspaceReads.forBrowser(GroupDetail…)` hides this Mac's sessions from another computer while `serve.mac_sessions` is off) |
 
 **The rules.**
 - **References, not ownership.** Membership lives only in the group's record; a workspace's group is derived
@@ -1360,7 +1360,10 @@ version (groups of groups and members on other Macs come later).
 
 - **Start and stop.** `group-start` runs the group manager as a KEPT session on this Mac in the group's own folder
   (`groupStart`: the workspace manager's launch with a group START text, `recordKeep`), binds one that already runs,
-  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it.
+  replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it. 794: a Claude
+  Code group manager is reached by INBOX in that session (`managerInbox`, also when bound to one already running; chat.md,
+  "A Claude Code manager on this Mac is reached by inbox"), its START says so, and its seat reads each member's journal
+  through the relay (journal.md, "A group manager's seat").
 - **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
   `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.
 - **Defaults.** `group-edit` keeps `defaults.yaml` beside the group as bytes; the CLI's `SpaceResolver.groupLayerFrom`
@@ -1573,7 +1576,10 @@ feeds and the session typing are the daemon's.
   warning — or `signed-out` — critical; and a request the proxy answered 401 itself because the agent's login is
   unavailable — `FeedNetworkWatch.signInNotice`, "needs signing in again", once per agent and host), `network` (a proxy
   log's records the allow list denied — a sandbox's egress, a fenced session's proxy — 3 for one host and one place in 10
-  minutes; a credential refusal is never one: `FeedNetworkWatch.reason`, `FeedNetworkWatchTests`), `resources` (`statfs` of the store: < 10 GiB warning, < 2 GiB
+  minutes; a credential refusal is never one: `FeedNetworkWatch.reason`, `FeedNetworkWatchTests`; 794: nor a refusal of
+  the agent program's own reporting host — `AgentHousekeeping.hosts`, exact names, Claude Code's two Datadog intakes and
+  `statsig.anthropic.com`, never GitHub or a wildcard; one `network: …'s own housekeeping traffic` line in the daemon's log
+  per place and host instead — `FeedNetworkWatch.isHousekeeping`), `resources` (`statfs` of the store: < 10 GiB warning, < 2 GiB
   critical). Only a change is posted.
 - **The test door** `workspace-feeds-emit` (`doz workspace feeds W --emit KIND`, the owner's only — `ActionClasses`
   Dozable's own): a notice from the `test` feed through the same path; `--action-command` checked by `ChatNoticeCommand`

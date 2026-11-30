@@ -368,6 +368,10 @@ public struct MacFence: Sendable, Equatable {
     public static let maximumLocalPorts = 8
 
     public var tmp: String { sessionFolder + "/tmp" }
+    /// 794: this session's short runtime folder (`XDG_RUNTIME_DIR`, `MacFence.runtimeFolder`), and in it the folder its
+    /// Claude Code makes its messaging socket in.
+    public var runtime: String { Self.runtimeFolder(userTemp: places.userTemp, sessionFolder: sessionFolder) }
+    public var claudeSockets: String { Self.claudeSocketFolder(runtime: runtime) }
     public var cache: String { sessionFolder + "/cache" }
     public var derived: String { sessionFolder + "/derived" }
     public var etc: String { sessionFolder + "/etc" }
@@ -524,4 +528,26 @@ public struct MacFence: Sendable, Equatable {
     }
 
     static func sha256(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+}
+
+// 794 (B2): a fenced Claude Code's messaging socket — what the chat server writes a room's message into (inbox delivery).
+extension MacFence {
+    /// The session's own RUNTIME folder, `<the user's temp>/dc-<8 hex of its session folder>` (0700, made at each open,
+    /// emptied then, removed when the session is forgotten): `XDG_RUNTIME_DIR` inside the fence. Short on purpose: Claude
+    /// Code makes its messaging socket at `$XDG_RUNTIME_DIR/cc-socks/<pid>.sock` only while that path is at most 103 bytes
+    /// (else `/tmp/cc-socks-<uid>`, closed to a fence), and the session folder under Application Support is too deep for
+    /// most names. The fence may write there and bind and accept a Unix socket in its `cc-socks` (never connect out);
+    /// nothing unfenced runs or loads anything from it; the chat server only connects, as a client, to a socket there
+    /// whose peer is the pid the daemon knows (`ChatHeldSession`).
+    public static func runtimeFolder(userTemp: String, sessionFolder: String) -> String {
+        let t = userTemp.hasSuffix("/") ? userTemp : userTemp + "/"
+        return t + "dc-" + SHA256.hash(data: Data(sessionFolder.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func claudeSocketFolder(runtime: String) -> String { runtime + "/cc-socks" }
+
+    /// Whether Claude Code would make its socket there (a pid has at most 5 digits on macOS).
+    public static func claudeSocketFits(runtime: String) -> Bool {
+        (claudeSocketFolder(runtime: runtime) + "/99999.sock").utf8.count <= 103
+    }
 }

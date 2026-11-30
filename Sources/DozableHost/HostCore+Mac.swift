@@ -1,3 +1,4 @@
+import DozableChat
 import DozableKit
 import Foundation
 
@@ -1472,6 +1473,7 @@ extension HostCore {
     /// for it — the chat server then finds the Claude session by that id, never by a name another store's session could
     /// share. Nothing when no id is known yet (delivery stays by name until then).
     func bindInboxes(session s: String) async {
+        await writeHeldInboxes()
         guard !readOnly, let id = mac.records().sessions[s]?.claudeSessionID, let chat = botChat,
               let d = try? ChatDirectory.load(ChatPaths(store: store)) else { return }
         for p in d.participants where p.inboxSession == s && p.sessionID != id {
@@ -1481,9 +1483,41 @@ extension HostCore {
         }
     }
 
+    /// 794 (B2, B3): every inbox participant delivered into a FENCED session this daemon holds, written for the chat server
+    /// (`held-sessions.json`, `ChatHeldSessions`): its Claude Code's records folder in the session's own folder, the pid that
+    /// runs it, and the only folder its messaging socket may be in. An unfenced session is found in the person's folder as
+    /// before. Written only when it changes; nothing when chat has no inbox participant.
+    func writeHeldInboxes() async {
+        guard !readOnly else { return }
+        let paths = ChatPaths(store: store)
+        guard let d = try? ChatDirectory.load(paths) else { return }
+        var held: [String: ChatHeldSession] = [:]
+        let records = mac.records().sessions
+        guard let places = try? mac.fencePlaces() else { return }
+        for p in d.participants {
+            guard let s = p.inboxSession, let rec = records[s], let f = rec.fence, f.agentConfig == MacAgentConfig.privateMode,
+                  case .info(let line) = await mac.state(s), let pid = SessionInfo.parseList(line).first?.pid, pid > 0 else { continue }
+            held[p.name] = ChatHeldSession(session: s, sessions: f.sessionFolder + "/agent/sessions", pid: Int32(pid),
+                                           sockets: MacFence.claudeSocketFolder(runtime: MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: f.sessionFolder)))
+        }
+        let want = ChatHeldSessions(held: held)
+        if ChatHeldSessions.read(paths.held) == want { return }
+        if held.isEmpty && FileManager.default.contents(atPath: paths.held) == nil { return }
+        guard let data = try? HostWire.prettyEncoder.encode(want) else { return }
+        do {
+            try paths.ensureFolder()
+            try paths.write("held-sessions.json", data + Data("\n".utf8))
+            HostLog.line("chat: inbox delivery into fenced sessions: " + (held.isEmpty ? "none" : held.keys.sorted().map { "\($0) → \(held[$0]!.session)" }.joined(separator: ", ")))
+        } catch {
+            note(MacPlace.name, "the chat server's list of fenced inbox sessions could not be written: \(HostError.from(error).message)")
+        }
+    }
+
     /// Learn a Claude Code session's conversation `seconds` after it opened (it writes its record once it starts).
     func macScheduleLearn(_ s: String, after seconds: Double = 10) {
         guard !readOnly, let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv) else { return }
+        // 794: a fenced inbox session is known to the chat server by its pid at once (its Claude Code records itself soon).
+        if rec.fence != nil { Task { [weak self] in await self?.writeHeldInboxes() } }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             await self?.macLearnClaudeID(s)

@@ -120,8 +120,11 @@ func cliFenceAgentChecks(_ t: CLIHarness, root: String, home: String, store: Str
     print("  INFO  3.2 its placeholder beside a credential of its own: " + (out(pw, "both").contains("DOZ_FAKE_OK") ? "swapped (as in a sandbox)" : "not swapped"))
     let fakeLog = get(fake + "/requests.log")
     check(fakeLog.contains(token) && !fakeLog.contains("sk-ant-api03-Fx1"), "3.2 the provider saw the real token only — a request with only its own credential never reached it")
-    check(env.contains("CLAUDE_CONFIG_DIR=") && !env.split(separator: "\n").contains { $0.hasPrefix("CLAUDE") && !$0.hasPrefix("CLAUDE_CONFIG_DIR=") && !$0.hasPrefix("CLAUDE_CODE_OAUTH_TOKEN=") && !$0.hasPrefix("CLAUDE_CODE_TMPDIR=") },
-          "1.17 the only CLAUDE_* variables are its config folder, its temp folder and the placeholder")
+    check(env.contains("CLAUDE_CONFIG_DIR=") && !env.split(separator: "\n").contains { $0.hasPrefix("CLAUDE") && !$0.hasPrefix("CLAUDE_CONFIG_DIR=") && !$0.hasPrefix("CLAUDE_CODE_OAUTH_TOKEN=") && !$0.hasPrefix("CLAUDE_CODE_TMPDIR=") && $0 != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1" },
+          "1.17 the only CLAUDE_* variables are its config folder, its temp folder, the placeholder and Dozable's own quiet switch")
+    // 794: a fenced Claude Code sends only what its work needs, and has its own short runtime folder for its inbox socket.
+    check(env.split(separator: "\n").contains("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"), "1.17b a fenced claude gets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+    check(env.split(separator: "\n").contains { $0.hasPrefix("XDG_RUNTIME_DIR=") && $0.contains("/dc-") }, "1.17c …and XDG_RUNTIME_DIR, its own runtime folder")
     check(res(pw, "person").map { $0 != 0 } == true && res(pw, "personjson").map { $0 != 0 } == true, "3.8 the person's ~/.claude and ~/.claude.json stay closed")
     check(res(pw, "md") == 0 && res(pw, "skill") == 0, "3.8 the instructions and a skill, read through their links")
     check(res(pw, "mdw").map { $0 != 0 } == true && res(pw, "rmlink").map { $0 != 0 } == true, "3.8 not writable through a link, a link not removable")

@@ -336,9 +336,7 @@ final class WorkspacePlanTests: BotTestCase {
         XCTAssertEqual(fits["mira"]?.fits, true)
         XCTAssertEqual(fits["vera"]?.fits, true)
         XCTAssertEqual(fits["otto"]?.fits, true, "unfenced and reached by inbox: the one combination that works for it")
-        XCTAssertEqual(fits["ida"]?.fits, false)
-        XCTAssertEqual(fits["ida"]?.why, "Reached by inbox, which only an unfenced session gets.")
-        XCTAssertEqual(fits["ida"]?.fix, WorkspaceWizardFix(label: "Reach it by poll", action: "poll"))
+        XCTAssertEqual(fits["ida"]?.fits, true, "794: fenced and reached by inbox — the session Dozable holds is found")
         // Claude Code not installed: a fenced bot is folded, a Sandbox one is not.
         setenv("DOZ_TEST_MAC_PATH", "/usr/bin:/bin", 1)
         let c2 = await daemon()

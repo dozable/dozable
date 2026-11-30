@@ -86,7 +86,11 @@ final class MacFenceProfileTests: XCTestCase {
         let session = lines.firstIndex { $0 == "(allow file-read* file-write* (subpath \"\(f.sessionFolder)\"))" }!
         let etc = lines.firstIndex { $0 == "(deny file-write* (subpath \"\(f.etc)\")" + tag }!
         XCTAssertTrue(fenceRoot < session && session < etc, "the fence root closed, this session's folder opened again, its etc read-only")
-        XCTAssertFalse(p.contains("network-") || p.contains("network*"), "no network rule at all in this release")
+        // 794: the one network rule with no proxy: binding and accepting a Unix socket in the session's own Claude socket
+        // folder (Claude Code's inbox) — never a connect out, never TCP.
+        let sockRule = "(allow network-bind network-inbound (local unix-socket (subpath \"\(f.runtime)/cc-socks\")))"
+        XCTAssertEqual(lines.filter { $0.contains("network-") }, [sockRule], "no other network rule without a proxy")
+        XCTAssertFalse(p.contains("network*") || p.contains("network-outbound"))
         XCTAssertFalse(p.contains("SecurityServer"))
         XCTAssertTrue(MacFenceProfile.render(try w.fence(keychain: true)).contains("com.apple.SecurityServer"))
         XCTAssertFalse(p.contains("kern.proc"), "another process's argv and environment stay closed")
@@ -95,6 +99,60 @@ final class MacFenceProfileTests: XCTestCase {
         XCTAssertTrue(p.contains(#"(deny file-write* (regex #"^"# + MacFenceProfile.regexEscape(w.work) + #"/(.*/)?\.git/hooks(/|$)")"# + tag))
         XCTAssertTrue(p.contains(#"(deny file-write-unlink (regex #"^"# + MacFenceProfile.regexEscape(w.work) + #"/(.*/)?\.git$")"# + tag))
         for l in lines where l.hasPrefix("(deny ") { XCTAssertTrue(l.hasSuffix("(with message \"doz-fence:\(f.tag)\"))"), "every refusal carries the tag: \(l)") }
+    }
+
+    /// 794: Claude Code makes its socket in `$XDG_RUNTIME_DIR/cc-socks` only while `<folder>/<pid>.sock` fits 103 bytes: the
+    /// session's runtime folder is a short one under the user's temp, named by its session folder.
+    func testTheClaudeSocketBudget() throws {
+        let f = try w.fence()
+        XCTAssertEqual(f.runtime, MacFence.runtimeFolder(userTemp: w.root + "/ut/", sessionFolder: f.sessionFolder))
+        XCTAssertTrue(f.runtime.hasPrefix(w.root + "/ut/dc-") && f.runtime.count == (w.root + "/ut/dc-").count + 8, f.runtime)
+        XCTAssertEqual(f.claudeSockets, f.runtime + "/cc-socks")
+        XCTAssertNotEqual(MacFence.runtimeFolder(userTemp: "/t/", sessionFolder: "/a/s1"), MacFence.runtimeFolder(userTemp: "/t/", sessionFolder: "/a/s2"))
+        let typical = "/private/var/folders/x8/0a1b2c3d4e5f6g7h8i9j0k1l2m3n4/T/"
+        XCTAssertTrue(MacFence.claudeSocketFits(runtime: MacFence.runtimeFolder(userTemp: typical, sessionFolder: "/Users/ada/x")))
+        let edge = String(repeating: "a", count: 103 - "/cc-socks/99999.sock".utf8.count)
+        XCTAssertTrue(MacFence.claudeSocketFits(runtime: edge))
+        XCTAssertFalse(MacFence.claudeSocketFits(runtime: edge + "a"))
+        var e: [String: String] = [:]
+        MacFenceEnvironment.add(&e, fence: f)
+        XCTAssertEqual(e["XDG_RUNTIME_DIR"], f.runtime, "Claude Code makes its socket under XDG_RUNTIME_DIR")
+    }
+
+    /// 794: the fenced program may listen on a Unix socket in its own `cc-socks` (Claude Code's inbox) and the unfenced side
+    /// reaches it; anywhere else — its own temp included — the bind is refused.
+    func testItsInboxSocketListensOnlyInItsOwnFolder() throws {
+        let f = try w.fence()
+        _ = try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        XCTAssertEqual(MacFenceHostFS.kind(f.runtime), S_IFDIR)
+        let p = MacFenceProfile.render(f)
+        XCTAssertNotEqual(w.sandboxed(p, ["/usr/bin/nc", "-lU", f.tmp + "/x.sock"]).code, 0, "not in its temp")
+        XCTAssertNotEqual(w.sandboxed(p, ["/usr/bin/nc", "-lU", f.runtime + "/x.sock"]).code, 0, "not beside cc-socks")
+        let pf = w.root + "/listen.sb"
+        w.write(pf, p)
+        let sock = f.claudeSockets + "/1.sock"
+        let nc = Process()
+        nc.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        nc.arguments = ["-f", pf, "-D", "TTY=/dev/null", "--", "/bin/sh", "-c", "mkdir -p \"$1\" && exec /usr/bin/nc -lU \"$1/1.sock\"", "sh", f.claudeSockets]
+        let out = Pipe()
+        nc.standardOutput = out
+        nc.standardError = FileHandle.nullDevice
+        try nc.run()
+        defer { if nc.isRunning { nc.terminate() } }
+        let deadline = Date().addingTimeInterval(5)
+        while MacFenceHostFS.kind(sock) != S_IFSOCK && Date() < deadline { usleep(20_000) }
+        XCTAssertEqual(MacFenceHostFS.kind(sock), S_IFSOCK, "it listens there")
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(sock.utf8)
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in for (i, b) in bytes.enumerated() { raw[i] = b } }
+        let rc = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        XCTAssertEqual(rc, 0, "the unfenced side connects: \(String(cString: strerror(errno)))")
+        _ = "hello\n".withCString { write(fd, $0, 6) }
+        close(fd)
+        nc.waitUntilExit()
+        XCTAssertEqual(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), "hello\n")
     }
 
     func testRegexEscape() {
@@ -107,7 +165,8 @@ final class MacFenceProfileTests: XCTestCase {
         for line in p.split(separator: "\n") where line.contains("file-write") && line.hasPrefix("(allow") {
             for q in line.components(separatedBy: "(subpath \"").dropFirst() {
                 let path = String(q.prefix { $0 != "\"" })
-                XCTAssertTrue(MacFencePaths.isWithin(path, w.work) || MacFencePaths.isWithin(path, f.sessionFolder) || path == "/dev/fd",
+                XCTAssertTrue(MacFencePaths.isWithin(path, w.work) || MacFencePaths.isWithin(path, f.sessionFolder) || path == "/dev/fd"
+                              || path == f.runtime,
                               "a write allow outside the folder and the session's own: \(path)")
             }
         }

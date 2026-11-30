@@ -1001,7 +1001,7 @@ final class WebModulesTests: XCTestCase {
     /// (the layout kept — monaco/ too); references (`*.d.ts`, the state schema) never; the everything entry and the demo not
     /// vendored; its licences and notices bundled; the first load (index.html, sw.js, app.js) never names the tree; exactly
     /// two modules hold an import() — the renderer's loader and the editor's page —, each once; ghostty-web and Lucide unchanged.
-    /// 792: the isometric engine (0.38.0, stack/1) ships flat at its PIN and commit, loaded only by views/group.js's one lazy
+    /// 792: the isometric engine (0.39.1 since 794, stack/1) ships flat at its PIN and commit, loaded only by views/group.js's one lazy
     /// literal; a second import of it, or one elsewhere, is refused.
     func testTheIsometricEngineShipsFlatAtItsPinAndLoadsOnlyFromTheGroupPage() throws {
         let a = try WebAssets.load()
@@ -1010,7 +1010,7 @@ final class WebModulesTests: XCTestCase {
         struct V: Decodable { struct F: Decodable { let file: String; let sha256: String; let serve: String }; let commit: String; let publish: String; let pinSha256: String; let files: [F] }
         let v = try JSONDecoder().decode(V.self, from: Data(contentsOf: dir.appendingPathComponent("VENDOR.json")))
         XCTAssertEqual(v.publish, "flat")
-        XCTAssertEqual(v.commit, "aec7c5f6a19cf153d12fad809e227f7c95f0cc60")
+        XCTAssertEqual(v.commit, "a83c7cc5e133756daf42b283e4333ba0a2142fb3")
         XCTAssertEqual(WebAssets.sha256Hex(pin), v.pinSha256)
         let module = try XCTUnwrap(v.files.first { $0.serve == "module" })
         XCTAssertTrue(String(decoding: pin, as: UTF8.self).contains(module.sha256 + "  iso-systems.js"))

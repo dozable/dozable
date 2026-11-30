@@ -88,19 +88,24 @@ export function swapMembers(painted, plain, ids) {
   return out;
 }
 
+/// The still drawing's pose: the engine's "all" opening, fully open — every floor out, a staircase.
+export const GROUP_POSE = Object.freeze({ opening: 'all', open: true });
+
 /// The group drawn by the pinned isometric engine (loaded once, lazily); the list under it says the same in words.
 function stack(d) {
   const fig = h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' });
   const img = h('img', { class: 'grp-drawing', alt: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), decoding: 'async', 'data-grp-drawing': '' });
   fig.append(img);
-  import('/assets/vendor-isometric-engine-ee8ef858ad5e37ab.js').then((engine) => {
+  import('/assets/vendor-isometric-engine-99ff849b7b673b82.js').then((engine) => {
     const model = groupStackModel(d), mode = currentTheme();
-    let svg = engine.systems.stack.renderStackSvg(model, { theme: GROUP_THEME, mode });
+    // Drawn exploded (the owner's choice): every floor slid out, so each member's desks and the base's services show.
+    const pose = GROUP_POSE;
+    let svg = engine.systems.stack.renderStackSvg(model, { theme: GROUP_THEME, mode, ...pose });
     // Avatars by program: the members that are not the Grok bot, drawn again with the neutral avatar and put in place.
     const agents = groupAgents(d);
     const swap = Object.keys(agents).filter((id) => avatarFor(agents[id]) !== 'orb');
     if (swap.length) {
-      const { doc } = engine.systems.stack.stackDocument(model);
+      const { doc } = engine.systems.stack.stackDocument(model, pose);
       const visit = (n) => { if (swap.includes(n.id) && n.asset === 'orb') n.asset = 'session'; (n.nodes || []).forEach(visit); };
       for (const sc of doc.scenes) (sc.nodes || []).forEach(visit);
       const c = engine.systems.compile(JSON.stringify(doc), GROUP_THEME, { mode, resolveVars: true });

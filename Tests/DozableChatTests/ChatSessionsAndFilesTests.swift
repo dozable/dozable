@@ -372,4 +372,84 @@ final class ChatSessionsAndFilesTests: XCTestCase {
         react.msgID = chatNewID(); react.content = "/react % like"; react.room = "room1"; react.hasBody = true
         XCTAssertEqual(core.post(react, sender: "ada"), ChatReceipt("refused", "no such message in room room1"))
     }
+
+    // MARK: - 794: a session Dozable holds in a fence
+
+    func held(_ h: [String: ChatHeldSession]) throws -> String {
+        let f = root + "/held-sessions.json"
+        try JSONEncoder().encode(ChatHeldSessions(held: h)).write(to: URL(fileURLWithPath: f))
+        return f
+    }
+
+    func presence(_ core: ChatServerCore, _ name: String) -> JValue? { core.presence().first { $0.field("name")?.stringValue == name } }
+
+    /// B2/B3: a fenced session's Claude Code keeps its record in the session's own folder under a name of its own; the inbox
+    /// and presence find it by the session the daemon holds — its pid's record, its socket inside its own folder, the
+    /// socket's peer that pid. The person's folder is not read for it.
+    func testAHeldFencedSessionIsFoundByThePidTheDaemonHolds() throws {
+        let core = try core()
+        let fencedSessions = root + "/fence/studio/agent/sessions"
+        let s = try TestClaudeSession(name: "folder-name-3f2a", sessionsDir: fencedSessions)
+        addTeardownBlock { s.stop() }
+        // A same-named session in the person's folder must not take it.
+        let decoy = try TestClaudeSession(name: "bot2", sessionsDir: sessionsDir)
+        addTeardownBlock { decoy.stop() }
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: getpid(), sockets: s.socketDir)])
+        XCTAssertEqual(presence(core, "bot2")?.field("state")?.stringValue, "idle")
+        let id = try humanSays(ChatPageHandler(core: core), "room1", "hello @bot2")
+        XCTAssertNotNil(try waitState(core, "room1", id, "bot2", "delivered"))
+        let texts = s.waitTexts(1)
+        XCTAssertTrue(texts.first?.contains("hello @bot2") == true, "\(texts)")
+        XCTAssertEqual(s.lines.first?["token"] as? String, s.token, "the fenced record's own key file")
+        XCTAssertTrue(decoy.texts.isEmpty, "the person's folder is not read for a held session")
+    }
+
+    /// A record the fenced program wrote can never point delivery elsewhere: a socket outside its own folder, or a socket
+    /// whose peer is not the pid the daemon holds, is refused before a byte is written; presence says not running.
+    func testAHeldSessionsSocketMustBeItsOwn() throws {
+        let core = try core()
+        let fencedSessions = root + "/fence/studio/agent/sessions"
+        let s = try TestClaudeSession(name: "x", sessionsDir: fencedSessions)
+        addTeardownBlock { s.stop() }
+        // 1. The socket is not under the session's own socket folder.
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: getpid(), sockets: root + "/fence/studio/tmp/cc-socks")])
+        XCTAssertEqual(presence(core, "bot2")?.field("state")?.stringValue, "idle", "it runs: its record and pid say so")
+        var id = try humanSays(ChatPageHandler(core: core), "room1", "one")
+        XCTAssertEqual(try waitState(core, "room1", id, "bot2", "failed")?.detail, "no running Claude session with that name")
+        // 2. The record and the pid the daemon holds are another live process's (the test's parent); the socket's peer is
+        // this process: refused.
+        let other = try TestClaudeSession(name: "x", sessionsDir: root + "/fence/other/agent/sessions", pid: getppid())
+        addTeardownBlock { other.stop() }
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: root + "/fence/other/agent/sessions", pid: getppid(), sockets: other.socketDir)])
+        id = try humanSays(ChatPageHandler(core: core), "room1", "two")
+        let st = try XCTUnwrap(try waitState(core, "room1", id, "bot2", "failed"))
+        XCTAssertTrue(st.detail.contains("is not held by the session's own process"), st.detail)
+        XCTAssertTrue(other.texts.isEmpty && s.texts.isEmpty, "nothing written")
+        // 3. Its pid not running: not running, by the session's own name.
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: 999_999, sockets: s.socketDir)])
+        XCTAssertEqual(presence(core, "bot2")?.field("state")?.stringValue, "not running")
+        XCTAssertEqual(presence(core, "bot2")?.field("detail")?.stringValue, "its session studio on this Mac is not running Claude Code")
+        // 4. (794 review) A key file that is a link — or a hard link — to a key the fenced program cannot read is never read
+        // for it: its own key's token is the one sent, never the other session's.
+        let theirs = root + "/elsewhere"
+        try FileManager.default.createDirectory(atPath: theirs, withIntermediateDirectories: true)
+        try Data(#"{"peerToken":"STOLEN"}"#.utf8).write(to: URL(fileURLWithPath: theirs + "/other.key"))
+        try Data(#"{"peerToken":"STOLEN2"}"#.utf8).write(to: URL(fileURLWithPath: theirs + "/other2.key"))
+        try FileManager.default.createSymbolicLink(atPath: fencedSessions + "/\(getpid()).zz.key", withDestinationPath: theirs + "/other.key")
+        try FileManager.default.linkItem(atPath: theirs + "/other2.key", toPath: fencedSessions + "/\(getpid()).zzz.key")
+        core.heldSessionsFile = try held(["bot2": ChatHeldSession(session: "studio", sessions: fencedSessions, pid: getpid(), sockets: s.socketDir)])
+        id = try humanSays(ChatPageHandler(core: core), "room1", "four")
+        XCTAssertNotNil(try waitState(core, "room1", id, "bot2", "delivered"))
+        _ = s.waitTexts(1)
+        XCTAssertFalse(s.lines.contains { ["STOLEN", "STOLEN2"].contains($0["token"] as? String ?? "") }, "\(s.lines)")
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "\(getpid()).zz.key"))
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "\(getpid()).zzz.key"))
+        XCTAssertNil(ChatHeldSession.readHeld(folder: fencedSessions, "../x"))
+        // Paths: only inside, never `..`.
+        let h = ChatHeldSession(session: "s", sessions: "/a/s", pid: 1, sockets: "/a/tmp/cc-socks")
+        XCTAssertTrue(h.socketAllowed("/a/tmp/cc-socks/12.sock"))
+        for bad in ["/a/tmp/cc-socks", "/a/tmp/cc-socks/../x.sock", "/a/tmp/cc-socksx/1.sock", "/tmp/cc-socks/1.sock", "/a/tmp/cc-socks//1.sock"] {
+            XCTAssertFalse(h.socketAllowed(bad), bad)
+        }
+    }
 }

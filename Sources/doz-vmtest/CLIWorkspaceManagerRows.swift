@@ -321,10 +321,11 @@ func cliWorkspaceManagerRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     try? fm.removeItem(atPath: root.path + "-far.token")
     r = h.run(["workspace", "new", "r1", "--prompt-file", mbrief, "--manager", "far"], timeout: 60)
     check(r.code == 65 && r.err.contains("Dozable never starts it"), "21 a bot elsewhere: refused (\(r.code) \(r.err.prefix(160)))")
-    h.run(["bot", "new", "inby", "--agent", "claude-code", "--deliver", "inbox"], timeout: 60)
+    // 794: a fenced inbox manager is found by the session Dozable holds; only one in a Sandbox is refused.
+    h.run(["bot", "new", "inby", "--agent", "claude-code", "--deliver", "inbox", "--isolation", "vm"], timeout: 60)
     h.run(["workspace", "new", "r2", "--prompt-file", mbrief, "--folder", mwork.path, "--manager", "inby"], timeout: 60)
     r = h.run(["workspace", "start", "r2"], timeout: 60)
-    check(r.code == 3 && r.err.contains("doz agent set inby --deliver poll"), "21 a fenced inbox bot: refused, the fix named (\(r.code) \(r.err.prefix(240)))")
+    check(r.code == 3 && r.err.contains("doz agent set inby --deliver poll"), "21 an inbox bot in a Sandbox: refused, the fix named (\(r.code) \(r.err.prefix(240)))")
     h.run(["bot", "new", "hook", "--agent", "claude-code", "--deliver", "webhook"], timeout: 60)
     h.run(["workspace", "new", "r3", "--prompt-file", mbrief, "--folder", mwork.path, "--manager", "hook"], timeout: 60)
     r = h.run(["workspace", "start", "r3"], timeout: 60)

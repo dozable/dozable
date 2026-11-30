@@ -148,8 +148,8 @@ public enum WorkspaceSetupCheck {
                                         fix: "unlock it, or doz agent token \(b) --new")))
         }
         switch m.deliver {
-        case "inbox" where m.isolation != "unfenced":
-            out.append(("inbox", Gap(item: "manager", why: "\(b) is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls",
+        case "inbox" where m.isolation == "vm":
+            out.append(("inbox", Gap(item: "manager", why: "\(b) is reached by inbox, which only a session on this Mac gets; a manager in a Sandbox polls",
                                      fix: "doz agent set \(b) --deliver poll")))
         case "webhook":
             out.append(("webhook", Gap(item: "manager", why: "\(b) is reached by webhook; a manager Dozable starts collects its own messages",
