@@ -3,6 +3,7 @@ import Foundation
 import XCTest
 @testable import DozableKit
 @testable import DozableHost
+@testable import DozableCLI
 
 // 791n — `doz agent new NAME --from VENDOR:ID`. No test here reads the real ~/.claude, scans the real process table or
 // signals a process it did not start: the sessions folder is a scratch one (`DOZ_TEST_CLAUDE_PROJECTS`), the "terminal
@@ -363,6 +364,38 @@ final class AgentMoveStateTests: XCTestCase {
         let m = await AgentMoveRunner(system: system(w)).run(move(w, timeout: 10))
         XCTAssertEqual(m.state, .done, m.steps.map(\.words).joined(separator: "\n"))
         XCTAssertEqual(w.saved.first, .ending)
+    }
+
+    /// 792 (AD-F4): a made agent goes again when its move is cancelled or fails before the start; a bound one, a done
+    /// move, or one that started stays.
+    func testOnlyAMadeIdentityWhoseMoveNeverStartedIsRemoved() async {
+        let w = idleWorld()
+        w.busyLooks = 1000
+        var m = move(w, timeout: 10)
+        m.madeIdentity = true
+        let cancelled = await AgentMoveRunner(system: system(w)).run(m)
+        XCTAssertEqual(cancelled.state, .cancelled)
+        XCTAssertTrue(cancelled.removesMadeIdentity, "made for the move, never started: removed")
+        var bound = cancelled; bound.madeIdentity = nil
+        XCTAssertFalse(bound.removesMadeIdentity, "a bound agent stays")
+        var startedOnce = cancelled; startedOnce.state = .failed; startedOnce.heldPid = 9001
+        XCTAssertFalse(startedOnce.removesMadeIdentity, "it started in Dozable: it stays")
+        let w2 = idleWorld(); w2.startError = HostError(.failed, "exited at once")
+        var m2 = move(w2); m2.madeIdentity = true
+        let failed = await AgentMoveRunner(system: system(w2)).run(m2)
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertTrue(failed.removesMadeIdentity, "a start that failed: nothing runs as it — removed")
+        let w3 = idleWorld(); var m3 = move(w3); m3.madeIdentity = true
+        let done = await AgentMoveRunner(system: system(w3)).run(m3)
+        XCTAssertFalse(done.removesMadeIdentity)
+    }
+
+    /// 792 (AD-F3): an agent moving itself never follows its own move (its turn must end first), --wait or not.
+    func testAnAgentMovingItselfIsNeverFollowed() {
+        XCTAssertTrue(AgentFromCLI.movesItself(conv, from: "claude:self", env: [:]))
+        XCTAssertTrue(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: ["CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": conv]))
+        XCTAssertFalse(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: ["CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "00000000-0000-4000-8000-000000000009"]))
+        XCTAssertFalse(AgentFromCLI.movesItself(conv, from: "claude:" + conv, env: [:]), "a person's terminal")
     }
 
     func testItGoesAheadTheMomentTheTurnEnds() async {

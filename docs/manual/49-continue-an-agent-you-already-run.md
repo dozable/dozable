@@ -38,7 +38,9 @@ kept in your login keychain, never in a file Dozable writes, and every restart s
 2. **Waiting for its turn to end.** A turn is never cut. If it is working when you ask, Dozable says so at once
    ("gm isn't idle — waiting up to 60 s for its turn to end") and counts down. The moment it is idle, the move goes on.
    When the time runs out, the move is cancelled with nothing done, and the message says how to run it again with a
-   longer wait. `--timeout 5m` waits longer for one move (`agent.move_timeout` sets the default); `--quiet-wait` waits
+   longer wait. An agent the move made for it is removed again (one that existed before stays), so running it again
+   makes it afresh. An agent at its prompt with a background task (a server it started, a Monitor) is idle: its turn
+   is over, and the move goes ahead (the background task is in what it loses). `--timeout 5m` waits longer for one move (`agent.move_timeout` sets the default); `--quiet-wait` waits
    without the countdown lines; `--now` refuses rather than wait; `doz agent new gm --cancel` stops a move still waiting.
 3. **Ending the terminal's copy.** Dozable sends it a hang-up — what closing its terminal window does — and Claude Code
    exits cleanly, its conversation saved. The terminal shows its prompt again and one line: "This conversation moved
@@ -51,7 +53,9 @@ Two programs never hold one conversation: if two already have it open, the move 
 changes.
 
 `doz agent show gm` follows a move (and `--json` carries it as `move`). On a terminal the command follows it to its end;
-`--no-wait` returns once Dozable has taken it.
+`--no-wait` returns once Dozable has taken it, and so does a run with no terminal (a script) unless you give `--wait`.
+An agent moving itself always returns once Dozable has taken it, `--wait` included (it says so): its own turn must end
+before the move can go on, so waiting for the move would only wait on itself.
 
 ## An agent can move itself
 

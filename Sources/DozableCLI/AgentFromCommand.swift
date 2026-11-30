@@ -6,7 +6,8 @@ import DozableHost
 // `doz agent new NAME --from VENDOR:ID` — the CLI only asks; the daemon runs every step (HostCore+AgentFrom). The plan is
 // shown (and confirmed) first, the move is accepted against the plan the person saw (`ifPlan`), and then followed to its end
 // on a terminal (`--wait`, a countdown while it waits for the agent's turn to end) or left to the daemon (`--no-wait`, the
-// default with no terminal — an agent moving itself: its own command is part of its turn, which must end first).
+// default with no terminal; and ALWAYS for an agent moving itself, `--wait` included: its own command is part of its turn,
+// which must end first).
 
 struct AgentFromCLI {
     let cmd: BotNew
@@ -23,6 +24,12 @@ struct AgentFromCLI {
         a.now = cmd.now ? true : nil
         a.timeout = cmd.timeout.flatMap(AgentMoveWords.seconds)
         return a
+    }
+
+    /// 792 (AD-F3): this command runs in the tool shell of the very conversation it moves (`claude:self`, or its own id).
+    static func movesItself(_ conversation: String, from: String?, env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        if from?.lowercased() == "claude:self" { return true }
+        return env["CLAUDECODE"] == "1" && MacPlace.claudeSessionID(env["CLAUDE_CODE_SESSION_ID"]) == conversation
     }
 
     /// `claude:self` is the conversation of the Claude Code whose tool shell runs this command.
@@ -66,7 +73,14 @@ struct AgentFromCLI {
         r.agentFrom = a
         let acc = try decode(try call(r, g), AgentMoveAccepted.self, g)
         if let w = acc.warning { Out.stderr(w + "\n") }
-        let follow = cmd.wait ?? terminal
+        // 792 (AD-F3): with no terminal it returns once accepted (a script, an agent's tool shell); `--wait` follows anyway —
+        // except an agent moving ITSELF: its own command is part of its turn, which must end before the move goes on, so it
+        // always returns at once (following would wait out the timeout on itself), and says so.
+        let selfMove = Self.movesItself(plan.conversation, from: cmd.from)
+        let follow = (cmd.wait ?? terminal) && !selfMove
+        if selfMove, cmd.wait == true, !g.json {
+            Out.stderr("--wait: an agent moving itself returns once the move is accepted — its turn must end first (\(CommandName.current) agent show \(plan.agent) follows it)\n")
+        }
         guard follow else {
             if g.json { Out.json(acc); return }
             Out.stdout("Accepted: \(plan.agent) moves into Dozable " + (plan.running ? "when this turn ends" : "now")

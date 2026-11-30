@@ -146,6 +146,8 @@ public struct AgentMove: Codable, Equatable, Sendable {
     /// The carried variables' names and their values' fingerprint (the values: a keychain item of the session).
     public var carriedNames: [String]?
     public var carriedFingerprint: String?
+    /// 792 (AD-F4): this move MADE its agent (not a bind) — so a move cancelled or failed before the start removes it again.
+    public var madeIdentity: Bool?
     public var keep: Bool?
     public var planSHA: String
     public var state: State
@@ -164,6 +166,12 @@ public struct AgentMove: Codable, Equatable, Sendable {
         self.id = id; self.agent = agent; self.vendor = vendor; self.conversation = conversation; self.session = session
         self.command = command; self.folder = folder; self.planSHA = planSHA; self.state = state; self.timeout = timeout; self.by = by
         startedAt = at; steps = []
+    }
+
+    /// 792 (AD-F4): whether the agent this move made goes again — made new (never one that was bound), and the move
+    /// cancelled or failed before anything was started in Dozable. Pure.
+    public var removesMadeIdentity: Bool {
+        madeIdentity == true && heldPid == nil && (state == .cancelled || state == .failed)
     }
 
     mutating func step(_ words: String, at: Date) {

@@ -42,7 +42,9 @@ func fakeClaudeMoveMain() -> Never {
     func write() {
         fakeClaudeLock.lock(); defer { fakeClaudeLock.unlock() }
         var r: [String: Any] = ["pid": pid, "sessionId": id, "cwd": cwd, "kind": "interactive",
-                                "status": FileManager.default.fileExists(atPath: cwd + "/busy") ? "busy" : "idle"]
+                                // 792 (AD-F1): a `shell` file — idle at its prompt with a background task (Claude says "shell").
+                                "status": FileManager.default.fileExists(atPath: cwd + "/busy") ? "busy"
+                                    : FileManager.default.fileExists(atPath: cwd + "/shell") ? "shell" : "idle"]
         if let name { r["name"] = name; r["nameSource"] = "user" }
         if a.contains("--remote-control") { r["bridgeSessionId"] = "session_" + id.prefix(8) }
         let tmp = record + ".tmp"

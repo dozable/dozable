@@ -286,8 +286,10 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   JSON, `KeychainChunks`), names and a fingerprint in `MacSessionRecord.carriedEnvironment`; the identity is made
   (`origin` `continued`, unfenced, inbox to the session) or bound (`continuedFrom`; its token, memory, grants and ceiling
   kept); `<store>/mac-sessions/moves/<id>.json` (0600) is written and a task runs it — the request's answer comes at once.
-- **Waiting for idle** is the record's own `status` (`idle` on two looks a second apart); any other word is working, none
-  is "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with
+- **Waiting for idle** is the record's own `status` — the TURN state (`idle` on two looks a second apart); 792 (AD-F1):
+  `shell`/`monitor` (`ClaudeResume.backgroundStatuses`: at its prompt with a `run_in_background` task or a Monitor) is
+  idle too — never the process's children (they are the plan's "it loses" list); any other word is working, none is
+  "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with
   nothing done. `agent-move-cancel` cancels while it waits.
 - **Ending** the holder: SIGHUP to that ONE pid (never its group), up to 15 s for the pid to go AND its record to stop
   naming the id, then SIGTERM and 15 s more, then STOP — "pid N didn't end; nothing was started; your conversation is
@@ -303,6 +305,13 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   never started without it) and delivers the token again; `mac.open` keeps `agent`/`carriedEnvironment`/`origin` across a
   restart; forgetting the record deletes the keychain item and the token folder. A daemon start continues every unfinished
   move from its record (`resumeAgentMoves`). Done: the log, Done for you (an agent asked); failed: This Mac's Needs you.
+- **A made agent that never started goes again** (792, AD-F4): a move that MADE its agent (`AgentMove.madeIdentity`) and
+  is cancelled or fails before anything started (`removesMadeIdentity`: no `heldPid`) is undone by `agentFromUnmake`:
+  its chat participant, its token's keychain item, its record (removed, not retired — nothing ever spoke as it), grants
+  to `bot:NAME` made with it, and the session's carried-environment item; a retry then makes it afresh, never "binds".
+  A bound agent is never touched. A daemon whose keychain is locked says so naming itself
+  (`HostSessionKind.daemonLockedWords`, AD-F2). The CLI never follows an agent's move of ITSELF, `--wait` included
+  (`AgentFromCLI.movesItself`, AD-F3). `make test-cli-agentfrom` AF10–AF12.
 - **Test safety**: a guarded run looks for holders only through `DOZ_TEST_CLAUDE_PROJECTS` (`claudeFoldersViolation`) and
   reads or signals only a process whose program (or the script it runs) is under `DOZ_TEST_PROCESS_ROOT`
   (`processViolation`); the state machine's tests run on a fake system.
