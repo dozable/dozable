@@ -72,6 +72,9 @@ command (Dozable never starts a session for you from the page — you run the co
 | **Signing & notarisation** | no fence: Apple's signing and notary tools need your Keychain and their own networking | `doz run @mac -d --unfenced --folder ~/src/MyApp -- zsh -l` |
 | **Unfenced** | no isolation at all — your files, Keychain and network, as if you typed it yourself | `doz run @mac --unfenced --session shell` |
 
+A Claude Code conversation you already run in a terminal moves in with `doz agent new NAME --from claude:ID --no-fence`
+([Continue an agent you already run](49-continue-an-agent-you-already-run.md)).
+
 More you can do with the command line (cards may come later): `--write DIR` for a second repository, `--ssh-agent` for
 git over ssh with your keys, `--permissions locked` for a research session that reaches only its AI model.
 

@@ -116,6 +116,8 @@ public actor HostCore {
     /// the keeper is handling now — one exit, one decision (`HostCore+Keep`).
     var keeperPending: Set<String> = []
     var keeperBusy: Set<String> = []
+    /// 791n: the moves (`agent-from`) this daemon is running now — one task each.
+    var agentMovesRunning: Set<String> = []
     /// 790b: this daemon's login as last looked at, since when, the last health look, and a hand-over under way (the keeper
     /// then restarts nothing). Per kept session, from the keeper's 15 s tick: its child programs (names, listening ports) and
     /// whether it was mid-turn — what an automatic restart loses, said in its notice.
@@ -995,6 +997,8 @@ public actor HostCore {
             return try await performWorkspace(r)
         case .botList, .botShow, .botNew, .botSet, .botRetire, .botAdopt, .botToken:
             return try await performBot(r)
+        case .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel:
+            return try await performAgentFrom(r)
         case .chatRoomPlan, .chatRoomArchive, .chatRoomRm, .chatRoomClose, .chatRoomOpen:
             return try await performRoomLifecycle(r)
         case .chatAsk, .chatDecide, .chatWithdraw, .chatAsks:

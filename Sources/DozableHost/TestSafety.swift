@@ -252,6 +252,32 @@ public enum TestSafety {
     }
 
     /// Stop a guarded run that is about to do what `violation` describes.
+    /// 791n: why a guarded run may not look for a conversation's holders (nil: it may) — only through the seam
+    /// `DOZ_TEST_CLAUDE_PROJECTS` (its sibling `sessions`), never the real `~/.claude`. Unguarded: always nil.
+    public static func claudeFoldersViolation(_ env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard guarded(env) else { return nil }
+        guard let p = env["DOZ_TEST_CLAUDE_PROJECTS"], p.hasPrefix("/") else {
+            return "a guarded run would read the real Claude folder (~/.claude) to move a conversation — set DOZ_TEST_CLAUDE_PROJECTS"
+        }
+        return nil
+    }
+
+    /// 791n: why a guarded run may not read or signal process `pid` for a move (nil: it may) — only the harness's own fake
+    /// programs: the program, or the script it runs, under `DOZ_TEST_PROCESS_ROOT` (an absolute path). A test never moves,
+    /// reads or signals a real Claude. Unguarded: always nil.
+    public static func processViolation(pid: Int, argv: [String], executable: String?,
+                                        env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard guarded(env) else { return nil }
+        guard let root = env["DOZ_TEST_PROCESS_ROOT"], root.hasPrefix("/"), root.count > 1 else {
+            return "a guarded run would read or signal process \(pid) for a move with no DOZ_TEST_PROCESS_ROOT"
+        }
+        let base = root.hasSuffix("/") ? root : root + "/"
+        let real = (realpath(root, nil)).map { p -> String in defer { free(p) }; return String(cString: p) + "/" }
+        let candidates = ([executable] + argv.prefix(2).map { Optional($0) }).compactMap { $0 }
+        if candidates.contains(where: { $0.hasPrefix(base) || (real.map($0.hasPrefix) ?? false) }) { return nil }
+        return "a guarded run would read or signal process \(pid) (\(argv.first ?? "?")) for a move — not under DOZ_TEST_PROCESS_ROOT"
+    }
+
     public static func enforce(_ violation: String?, env: [String: String] = ProcessInfo.processInfo.environment) {
         guard let violation, guarded(env) else { return }
         FileHandle.standardError.write(Data("doz: TEST SAFETY: \(violation). (DOZ_TEST_REAL_MAC=1 lifts this guard deliberately.)\n".utf8))

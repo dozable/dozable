@@ -216,3 +216,6 @@ your login is live, `doz daemon status` says **network trouble since HH:MM** and
 This Mac's Needs you has it too, and each workspace that keeps agents gets a card in its room. So a manager can tell
 "my helper is idle" from "my helper can't reach its model". All of it clears when the checks pass again. Nothing is
 restarted because of it.
+
+A Claude Code conversation you started yourself, in a terminal, can be moved into Dozable and kept from the start:
+`doz agent new gm --from claude:ID --no-fence --keep` ([Continue an agent you already run](49-continue-an-agent-you-already-run.md)).

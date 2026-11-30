@@ -256,6 +256,7 @@ This table is generated from `doz config show` and checked against it on every b
 |---|---|---|---|---|---|
 | `agent.prompt` | `true` | boolean | next session | — | Tell the agent where it runs: a short facts block appended to its system prompt (the sandbox, its /workspace share, the network, credentials) and the doz skill, written at every session start. Your own template: agent-prompt.md beside this file. |
 | `agent.history` | `keep` | keep \| agent-default | next start or wake | — | Conversation history in sandboxes. keep: Dozable asks each agent to keep its conversations — an agent that deletes old ones by itself (Claude Code after 30 days) is told not to, by a key in its own settings file, set only where you have not set one. agent-default: each agent follows its own rule (Dozable takes back only a key that still holds its own value). A value you set in the agent's own settings file is always kept. Each agent's recipe can choose its own (Recipes), and so can a project (history: in doz_project.yaml) or one sandbox (doz config set --sandbox NAME history VALUE). Set once in each sandbox when it next starts or wakes; doz config show --agent ID shows what each value does in that agent. |
+| `agent.move_timeout` | `60` | integer 1–86400 | next command | `doz agent new --timeout` | How long doz agent new NAME --from VENDOR:ID waits, in seconds, for the program it moves into Dozable to finish its turn. A turn is never cut: when the time runs out the move is cancelled with nothing done. --timeout decides for one move. |
 
 ### `[updates]`
 

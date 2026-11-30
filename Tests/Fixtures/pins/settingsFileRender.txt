@@ -558,6 +558,12 @@
 # (keep | agent-default; applies at each sandbox's next start or wake)
 # history = "keep"
 
+# How long doz agent new NAME --from VENDOR:ID waits, in seconds, for the program it moves into
+# Dozable to finish its turn. A turn is never cut: when the time runs out the move is cancelled
+# with nothing done. --timeout decides for one move.
+# (integer 1–86400; flag doz agent new --timeout; applies to the next doz command (a running doz ui keeps its store))
+# move_timeout = 60
+
 [updates]
 
 # Updates: notify (at most once a day, and when doz ui opens, look for a newer doz and say how to

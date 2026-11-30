@@ -114,6 +114,7 @@ extension HostCore {
             var d = try botDetail(try botRecord(n, in: try bots.read()))
             d.running = await runningManagers()[n]
             d.worksIn = liveWorkers()[n]
+            d.move = agentMoves.all().first { $0.agent == n }
             // The instructions' text only when asked: `doz bot show --instructions` and the dashboard's bot screen.
             if b.withInstructions == true, d.instructions != nil { d.instructionsText = bots.readInstructions(n) }
             return try JSONValue(encoding: d)

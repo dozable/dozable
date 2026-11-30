@@ -34,6 +34,36 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     /// 790c (F6): what else says its permissions are bypassed when its argv does not: `settings` (Claude's own settings)
     /// or `screen` (its footer said "bypass permissions on"). nil: nothing, or its argv says so. Additive.
     public var bypassFrom: String? = nil
+    /// 791n: the agent (a lasting identity, `doz agent`) this session is — its chat token is handed over at every (re)open
+    /// (`agentMacDelivery`). Additive.
+    public var agent: String? = nil
+    /// 791n: the environment it was moved with — names and a fingerprint; the values are ONE keychain item of the session
+    /// (`CarriedEnvironment`), read back at every reopen, the keeper's included, and deleted when the record is forgotten.
+    public var carriedEnvironment: CarriedEnvironmentRef? = nil
+    /// 791n: where it came from (`continued`: a conversation a program held, moved in by `doz agent new --from`). Additive.
+    public var origin: MacSessionOrigin? = nil
+}
+
+/// 791n: the names of a moved session's carried variables and their values' fingerprint (never a value).
+public struct CarriedEnvironmentRef: Codable, Equatable, Sendable {
+    public var names: [String]
+    public var fingerprint: String
+    public init(names: [String], fingerprint: String) { self.names = names; self.fingerprint = fingerprint }
+}
+
+/// 791n: a session that continues a conversation another program held.
+public struct MacSessionOrigin: Codable, Equatable, Sendable {
+    /// `continued`.
+    public var kind: String
+    public var vendor: String
+    public var fromPid: Int?
+    public var fromTTY: String?
+    public var move: String
+    public var by: String
+    public var at: Date
+    public init(kind: String = "continued", vendor: String, fromPid: Int?, fromTTY: String?, move: String, by: String, at: Date) {
+        self.kind = kind; self.vendor = vendor; self.fromPid = fromPid; self.fromTTY = fromTTY; self.move = move; self.by = by; self.at = at
+    }
 }
 
 extension MacSessionRecord {
@@ -382,7 +412,7 @@ public actor MacSessions {
     public func open(session: String?, argv given: [String]?, workdir: String?, extra: [String: String]?,
                      size: TermSize, holder: URL, recordedArgv: [String]? = nil,
                      fence: MacFence? = nil, gitBaseline: MacFenceGitBaseline? = nil, proxy: FenceProxyOpen? = nil,
-                     claudeSessionID: String? = nil, keep: KeepOnOpen = .preserve) async throws -> Opened {
+                     claudeSessionID: String? = nil, keep: KeepOnOpen = .preserve, carried: [String: String]? = nil) async throws -> Opened {
         guard !readOnly else { throw HostError(.unavailable, "opening a session on this Mac needs the daemon") }
         let home = hostEnvironment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory()
         let argv = given.flatMap { $0.isEmpty ? nil : $0 }
@@ -402,7 +432,7 @@ public actor MacSessions {
             return Opened(session: name, created: false, bypassed: records().sessions[name]?.bypassed == true, pid: info?.pid)
         }
         if loginPath == nil { loginPath = MacSessionsEnvironment.loginPath(host: hostEnvironment) }
-        var env = try MacSessionsEnvironment.build(host: hostEnvironment, path: loginPath!.path, extra: extra ?? [:])
+        var env = try MacSessionsEnvironment.build(host: hostEnvironment, path: loginPath!.path, extra: extra ?? [:], carried: carried ?? [:])
         guard Self.findProgram(argv[0], path: env["PATH"] ?? "") != nil else {
             throw HostError(.notFound, "no program \(argv[0]) on this Mac's PATH (\(DisplayPath.tilde(env["PATH"] ?? "")))")
         }
@@ -439,6 +469,8 @@ public actor MacSessions {
         var pid: Int?
         if case .info(let line) = await DeckholdSocket.query(path: socket(name)) { pid = SessionInfo.parseList(line).first?.pid }
         let bypassed = MacPlace.bypassesPermissions(argv)
+        // 791n: a restart keeps what a moved session is (its agent, its carried variables' names, where it came from).
+        let previous = recordedArgv != nil ? records().sessions[name] : nil
         // A restart records the argv it was OPENED with (what it appended to resume is not kept) — and keeps the
         // conversation id it learned (the program it resumed holds the same one until it says otherwise).
         record(name, MacSessionRecord(argv: recordedArgv ?? argv, workdir: fence?.workdir ?? dir, environmentKeys: (extra ?? [:]).keys.sorted().nilIfEmpty,
@@ -450,7 +482,8 @@ public actor MacSessions {
                                       // 790a: a restart keeps its kept state (the keeper's, a person's); a new open has what it asked.
                                       keep: { if case .set(let k) = keep { return k }; return records().sessions[name]?.keep }(),
                                       // 790b: the login it runs in (its holder's, inherited from this daemon).
-                                      loginSession: LoginGeneration.asid(environment: hostEnvironment)))
+                                      loginSession: LoginGeneration.asid(environment: hostEnvironment),
+                                      agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin))
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
     }
 

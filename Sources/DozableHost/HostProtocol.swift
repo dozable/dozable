@@ -28,6 +28,8 @@ public enum HostProtocol {
     /// refuses it ("version") rather than silently not keeping — the pattern `fencedVersion` began. Every other request is
     /// still `version`, so this doz and an older daemon go on talking.
     public static let keepVersion = 4
+    /// 791n: `agent-from` / `agent-from-plan` carry it — an older daemon answers "version" rather than doing half a move.
+    public static let agentFromVersion = 1
     /// The newest request this host answers.
     public static let accepted = 4
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
@@ -398,6 +400,11 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// answered with `BotChange` — whose `oneTimeToken` (a bot elsewhere's, this once) is never logged.
     case botList = "bot-ls", botShow = "bot-show", botNew = "bot-new", botSet = "bot-set", botRetire = "bot-retire"
     case botAdopt = "bot-adopt", botToken = "bot-token"
+    /// 791n — an agent made (or bound) from a conversation a program holds (`agentFrom`: an `AgentFromRequest`, never a
+    /// token). `agent-from-plan` (`AgentFromPlan`) and `agent-move-show` (`AgentMove`) only read: answered in-process when no
+    /// daemon runs. `agent-from` takes the move (`AgentMoveAccepted`) and runs it in a task of its own — the caller may end;
+    /// `agent-move-cancel` stops one still waiting for its holder to be idle. The daemon's (`HostCore+AgentFrom`).
+    case agentFromPlan = "agent-from-plan", agentFrom = "agent-from", agentMoveShow = "agent-move-show", agentMoveCancel = "agent-move-cancel"
     /// Workers (`workerRequest`: a `WorkerRequest` — never a token). `worker-ls` (`WorkerListing`) only reads: answered
     /// in-process when no daemon runs. `-add` (`WorkerAdded`) and `-end` (`WorkerEnded`) make and end a worker — its
     /// participant, token and place: the daemon's (`HostCore+Workers`).
@@ -474,7 +481,7 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
              .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
              .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou,
-             .scheduleList: true
+             .scheduleList, .agentFromPlan, .agentMoveShow: true
         case .netPolicy: false        // decided per request (a change needs the host)
         default: false
         }
@@ -810,6 +817,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var workspaceRequest: WorkspaceRequest?
     /// The `bot-*` operations' arguments.
     public var botRequest: BotRequest?
+    /// 791n: the `agent-from*` and `agent-move-*` operations' arguments. Additive.
+    public var agentFrom: AgentFromRequest?
     /// The `worker-*` operations' arguments.
     public var workerRequest: WorkerRequest?
     /// `chat-room-plan`, `chat-room-archive`, `chat-room-rm`: the room and how it is confirmed.
@@ -2495,11 +2504,15 @@ public struct BotDetail: Codable, Equatable, Sendable {
     public var ceilingAnswers: [String: String]?
     /// Its role in each workspace it is a live agent of (the workspace's record gives it: `manager`, `worker`). Additive.
     public var roles: [String: String]?
+    /// 791n: where it was continued from (`origin` `continued`). Additive.
+    public var continuedFrom: BotContinuedFrom?
+    /// 791n: its newest move into Dozable (`doz agent new NAME --from …`) — live while it runs. Additive.
+    public var move: AgentMove?
 
     public init(_ r: BotRecord, inChat: Bool, workspaces: [String], manages: [String], notes: [String]? = nil) {
         name = r.name; createdAt = r.createdAt; origin = r.origin; agent = r.agent; model = r.model; account = r.account; avatar = r.avatar
         isolation = r.isolation; kind = r.kind; deliver = r.deliver; webhookEntry = r.webhookEntry; session = r.session; skills = r.skills
-        instructions = r.instructions; token = r.token; retiredAt = r.retiredAt; ceilingAnswers = r.ceilingAnswers
+        instructions = r.instructions; token = r.token; retiredAt = r.retiredAt; ceilingAnswers = r.ceilingAnswers; continuedFrom = r.continuedFrom
         self.inChat = inChat; self.workspaces = workspaces; self.manages = manages; self.notes = notes
     }
 }

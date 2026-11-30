@@ -920,6 +920,8 @@ subcommands, exit codes and `--json`.
 
 ```bash
 doz agent new NAME --program P [--model M] [--isolation vm|fenced|unfenced|elsewhere] [--deliver inbox|poll|webhook] [--webhook-entry E] [--session S] [--skills a,b] [--instructions-file F|-] [--account A] [--avatar V] [--to-file F]
+doz agent new NAME --from claude:ID|claude:self --no-fence [--where mac] [--keep] [--role R] [--session S] [--dry-run] [--now] [--timeout 60s] [--quiet-wait] [--wait|--no-wait] [--yes] [-- COMMAND]
+doz agent new NAME --cancel                       # a move still waiting for its turn to end, cancelled
 doz agent ls [--retired] [--json]                 # NAME  AGENT · MODEL  ISOLATION  REACHED  MANAGES (doz agent alone does the same)
 doz agent show NAME [--instructions] [--json]     # its record, where its token is, its rooms (while chat runs), its instructions' size; --instructions: their text
 doz agent set NAME [--model M] [--account A] [--avatar V] [--skills a,b] [--instructions-file F] [--isolation I] [--deliver D [--webhook-entry E | --session S]] [--to-file F]
@@ -928,6 +930,17 @@ doz agent adopt NAME --program P [flags] [--yes]  # an existing participant beco
 doz agent token NAME [--new [--to-file F]]        # where its token is; --new replaces it
 doz agent available [THING] [doz search's options]   # the programs an agent can run: the same listing and exit codes as doz search
 ```
+
+`--from VENDOR:ID` makes (or binds) the agent from a conversation a program already holds — a Claude Code you started in a
+terminal — and moves it into Dozable on this Mac: the same conversation, Remote Control session, name, folder, flags (but
+`--resume ID`) and environment (but the terminal's own variables). It waits for the turn to end (a countdown, `--timeout`,
+default `agent.move_timeout`; cancelled with nothing done at zero; `--now` refuses instead), ends the terminal's copy with
+a hang-up (SIGTERM next; never SIGKILL — if it does not end, nothing starts), starts it as `@mac/NAME` and checks the
+conversation. `--no-fence` is required; only `claude:` is supported, every other vendor is refused saying why. The plan is
+shown and confirmed first (`--dry-run` shows it only; `--json` prints `AgentFromPlan`); the move is the daemon's — with no
+terminal the command returns once accepted (`--no-wait`), and `doz agent show NAME` (`--json`: `move`) follows it. Exit
+codes: 0 done or accepted · 2 no such conversation · 3 two holders, not idle with `--now`, the plan changed, cancelled · 4
+the name is taken or retired · 5 not confirmed · 6 not possible here (the vendor, the place, the fence) · 64 usage.
 
 `--program` is also `--agent`, its earlier name. `--isolation` is `fenced` unless given; `unfenced` only when named, and it
 shows as "acts as you" wherever it shows. An agent that runs on this Mac (vm, fenced, unfenced) has its token kept in your

@@ -191,7 +191,9 @@ public enum ActionClasses {
              .workspaceFeeds, .workspaceFeedsEmit,
              .timelineCatalog, .timelineQuery, .timelineSubscribe, .timelineRetention, .timelineRebuild,
              // 771: the chat server's relay is the daemon's own path: an agent reaches it only with its chat token.
-             .agentRelay:
+             .agentRelay,
+             // 791n: moving a conversation ends a process of yours and starts one acting as you.
+             .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel:
             return .dozableOwn
         }
     }

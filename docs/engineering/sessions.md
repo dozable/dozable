@@ -221,6 +221,61 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   a workspace that keeps agents; a "network answers again" card when it clears. Nothing restarts for it. `make
   test-cli-host` N1–N4 (`DOZ_TEST_HEALTH_DNS`/`_API` as `file:` switches).
 
+### Continuing a conversation started elsewhere (`doz agent new NAME --from VENDOR:ID`, 791n)
+
+An agent made (or bound) from a conversation a program already holds — a Claude Code started by hand in a terminal —
+moved into a session this store holds on this Mac with nothing changed for the agent (manual: "Continue an agent you
+already run"). `Sources/DozableHost/VendorResume.swift` (the vendor seam: `VendorResume.parse`/`refusal`, the Claude adapter
+`ClaudeResume`, `CarriedEnvironment`), `ProcessLook.swift`, `AgentMove.swift` (the request, plan, record, store and the
+state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+AgentFrom.swift` (the ops and the real system),
+`Sources/DozableCLI/AgentFromCommand.swift`; `VendorResumeClaudeTests`, `CarriedEnvironmentTests`, `AgentMoveWordsTests`,
+`ProcessLookTests`, `AgentMoveStateTests`, `AgentFromPlanTests`.
+
+- **The vendor seam.** `--from VENDOR:ID`: only `claude` is an adapter; every other vendor (codex until its hang-up and
+  resume by id are checked, gemini, grok, cursor, antigravity, …) is refused before anything happens, naming its limit
+  (exit 6). An adapter must resume by EXACT id — a vendor that resumes only "the newest" could open the wrong one.
+- **Discovery** reads Claude's own `<sessions>/<pid>.json` (P0, Claude Code 2.1.332: `sessionId`, `cwd`, `name`/`nameSource`,
+  `status`, `bridgeSessionId` = the Remote Control session, `kind`) — only `<pid>.json` names, never the `<pid>.<hash>.key`
+  beside it (a secret); a live pid only. A holder that is one of this store's records is refused (`doz agent set`); two
+  holders are refused naming both (pid, terminal, folder — exit 3). `ProcessLook` reads the holder from outside: argv and
+  the environment it was STARTED with (`KERN_PROCARGS2`, whole), its folder, terminal, parent, start, executable. macOS shows
+  no environment for a system binary: an empty one is refused (moving it would change it). Only `CLAUDE_CONFIG_DIR` of the
+  daemon's environment is looked in (a holder with its own config folder is not found — said as "not running").
+- **The plan** (`agent-from-plan`, read-only, in-process with no daemon) is exactly what the move does: the held command
+  (`ClaudeResume.resumeArgv` = `MacPlace.restartArgv` with the id + the name Claude shows when a person gave it; an
+  interpreter-run Claude becomes its script), the folder, the variables carried / dropped (the terminal's own:
+  `TERM*`, `SHLVL`, `PWD`, `ITERM_*`, `__CF*`, `XPC_*`, …; Dozable's own: `DECKHOLD_*`, `CHAT_*`; `CLAUDECODE`) / added,
+  Remote Control, what Claude restores, what is lost (child programs by name and port, background tasks, a self-paced loop,
+  unsent text) and "Make these services and schedules first" (one `doz service add …` per child that listens). Its sha
+  excludes whether it is idle now; `agent-from` acts only on the sha shown (`ifPlan`, exit 3 when changed). `--no-fence` is
+  required (a running copy has no fence; a conversation nothing holds lives in your own Claude folder).
+- **The move** (`agent-from`): who asked (`acting`; "itself (a Claude Code agent, session …) for you" when the tool shell's
+  conversation IS the one moved), rule 2 for `--keep`, `superadmin` from a person only, `--now` only when idle, one move per
+  conversation and agent. The carried VALUES go to ONE keychain item of the session (`com.dozable.session-env.<store>.<S>`,
+  JSON, `KeychainChunks`), names and a fingerprint in `MacSessionRecord.carriedEnvironment`; the identity is made
+  (`origin` `continued`, unfenced, inbox to the session) or bound (`continuedFrom`; its token, memory, grants and ceiling
+  kept); `<store>/mac-sessions/moves/<id>.json` (0600) is written and a task runs it — the request's answer comes at once.
+- **Waiting for idle** is the record's own `status` (`idle` on two looks a second apart); any other word is working, none
+  is "can't tell" — never idle. The deadline is `--timeout` (else `agent.move_timeout`, 60 s): at zero, cancelled with
+  nothing done. `agent-move-cancel` cancels while it waits.
+- **Ending** the holder: SIGHUP to that ONE pid (never its group), up to 15 s for the pid to go AND its record to stop
+  naming the id, then SIGTERM and 15 s more, then STOP — "pid N didn't end; nothing was started; your conversation is
+  intact". Never SIGKILL. One line is written to the old terminal's output (never read, never typed into; none in a test).
+- **Starting held** (`agentMoveStart`): `mac.open` unfenced with the held command, `recordedArgv` the same, the conversation
+  id, the carried environment (`MacSessionsEnvironment.build(carried:)` — the person's own `CLAUDE_CODE_*` are carried,
+  `CLAUDECODE` never) and `agentMacDelivery` (`CHAT_URL`, the token in a 0600 file named by `CHAT_TOKEN_FILE`); the record
+  gets `agent`, `carriedEnvironment` and `origin`; an exit at once fails with its last lines and the hand command
+  (variables by name). Never started while another process holds the id.
+- **Verifying**: the held pid's own record must name the same id within 30 s (another id: the held copy is ended, failed);
+  Remote Control `same` / `new` / `off` / `unknown` from `bridgeSessionId` before and after.
+- **After**: `macReopen` (a restart, the keeper's) reads the carried environment back (refused when it can't be read —
+  never started without it) and delivers the token again; `mac.open` keeps `agent`/`carriedEnvironment`/`origin` across a
+  restart; forgetting the record deletes the keychain item and the token folder. A daemon start continues every unfinished
+  move from its record (`resumeAgentMoves`). Done: the log, Done for you (an agent asked); failed: This Mac's Needs you.
+- **Test safety**: a guarded run looks for holders only through `DOZ_TEST_CLAUDE_PROJECTS` (`claudeFoldersViolation`) and
+  reads or signals only a process whose program (or the script it runs) is under `DOZ_TEST_PROCESS_ROOT`
+  (`processViolation`); the state machine's tests run on a fake system.
+
 ### Watching Claude Code (790c)
 
 `HostCore+ClaudeWatch` reads each running Claude Code agent's live screen (this store's records only) every 5 s;

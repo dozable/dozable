@@ -570,6 +570,8 @@ public enum SettingKey {
     /// 791m (rule 5 of the consent model): an agent that runs as you (No fence) counts as you for what a person would
     /// otherwise be asked (on, the default), or as any other agent (off). Set by a person only.
     public static let agentsActAsYou = "trust.agents_act_as_you"
+    /// 791n: how long `doz agent new NAME --from …` waits for the program it moves to finish its turn (seconds).
+    public static let agentMoveTimeout = "agent.move_timeout"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
     public static let macFenceLoopbackListen = "mac.fence_loopback_listen"
     /// 691: `doz net allow NAME host:PORT` opens a port of this Mac to a running sandbox or session (on), or this Mac's
@@ -1047,6 +1049,9 @@ public struct DozableSettings: Sendable {
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
             .init("agent", "history", .choice(AgentHistory.values), .string(AgentHistory.keep), AgentHistory.agentSummary,
                   applies: .nextStartOrWake),
+            .init("agent", "move_timeout", .int(1...86_400), .int(60),
+                  "How long doz agent new NAME --from VENDOR:ID waits, in seconds, for the program it moves into Dozable to finish its turn. A turn is never cut: when the time runs out the move is cancelled with nothing done. --timeout decides for one move.",
+                  flag: "doz agent new --timeout", applies: .nextCommand, ui: false),
             // 611: updates — the feed is updates.dozable.com/v1/feed.json (signed; Distribution in Updates.swift).
             .init("updates", "mode", .choice(["off", "notify", "auto"]), .string("notify"),
                   "Updates: notify (at most once a day, and when doz ui opens, look for a newer doz and say how to upgrade — one line on a terminal, a banner on the dashboard), auto (also install it: brew upgrade, or the signed download for a tarball install — only while no sandbox runs and no session is attached, else it notifies; then: restart to apply, doz daemon restart), or off (never look). Never a downgrade; a feed that does not verify is ignored.",
