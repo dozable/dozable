@@ -6,7 +6,15 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "a8a3b53e3349f95b88e0f8749a51c3634c37efef4247a5b72d2e7517590e35d1"
+      "sha256" : "479f53e9f597cf2d12451d46c3f8a3e6df6d137297e30809b71cc0f1e2c14185"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app-434a6546744777ec.js",
+      "resourcePath" : "assets/app-434a6546744777ec.js",
+      "sha256" : "434a6546744777ecf3c637544bde26a0ba2e026e0c4df47b4e3f9e78675fdb9e"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -23,14 +31,6 @@
       "publicPath" : "/assets/app-960dc3a5b2225495.css",
       "resourcePath" : "assets/app-960dc3a5b2225495.css",
       "sha256" : "960dc3a5b2225495fe75f4d8c1c2d4d5e16d7d4f3f2fe91386063415d0139fab"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
-      "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-bd22727de2da38b3.js",
-      "resourcePath" : "assets/app-bd22727de2da38b3.js",
-      "sha256" : "bd22727de2da38b30a9ec928a837ebd84c3573c643756ddb572dbba427574982"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1068,9 +1068,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/bots-15962615d0df3a8d.js",
-      "resourcePath" : "assets/app/views/bots-15962615d0df3a8d.js",
-      "sha256" : "15962615d0df3a8d81cb47e1d89f86d8ecb95218dfc86ee84585a6a48f6e6258"
+      "publicPath" : "/assets/app/views/bots-edaa75d2af1e4dd1.js",
+      "resourcePath" : "assets/app/views/bots-edaa75d2af1e4dd1.js",
+      "sha256" : "edaa75d2af1e4dd1afa7fb2b8c63759ab01c46dd51bd25ec8dca0998e63a019e"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
