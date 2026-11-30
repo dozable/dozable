@@ -134,7 +134,7 @@ struct BotConsentList: AsyncParsableCommand {
 }
 
 struct BotConsentRevoke: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (\(CommandName.current) bot consent revoke WORKSPACE/AGENT).")
+    static let configuration = CommandConfiguration(commandName: "revoke", abstract: "Take a standing consent away (\(CommandName.current) agent consent revoke WORKSPACE/AGENT).")
     @OptionGroup var g: GlobalOptions
     @Argument(help: "WORKSPACE/AGENT") var agent: String
     func run() async throws {

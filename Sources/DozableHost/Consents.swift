@@ -170,7 +170,7 @@ public enum StartConsent {
     public static func agreeCommand(_ subject: String, command: String) -> String {
         subject.hasPrefix(MacPlace.name + "/")
             ? "\(command) sessions consent @mac \(subject.dropFirst(MacPlace.name.count + 1)) --start-at-login"
-            : "\(command) bot consent \(subject) --start-at-login"
+            : "\(command) agent consent \(subject) --start-at-login"
     }
 
     /// 790a-fix: why the KEEPER may not restart this agent by itself (nil: it may) — No fence, its command bypasses its

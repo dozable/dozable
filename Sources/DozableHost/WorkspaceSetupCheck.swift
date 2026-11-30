@@ -132,28 +132,28 @@ public enum WorkspaceSetupCheck {
     public static func managerFindings(_ m: Manager, workspace w: String) -> [(code: String, gap: Gap)] {
         let b = m.bot
         guard m.known else {
-            return [("notBot", Gap(item: "manager", why: "\(b) is not a bot", fix: "doz workspace edit \(w) --manager BOT (doz bot ls)"))]
+            return [("notBot", Gap(item: "manager", why: "there is no agent \(b) you keep", fix: "doz workspace edit \(w) --manager AGENT (doz agent ls)"))]
         }
         guard !m.retired else {
-            return [("retired", Gap(item: "manager", why: "\(b) was retired", fix: "doz workspace edit \(w) --manager BOT, or --no-manager"))]
+            return [("retired", Gap(item: "manager", why: "\(b) was retired", fix: "doz workspace edit \(w) --manager AGENT, or --no-manager"))]
         }
         guard m.botIsolation != "elsewhere" else {
-            return [("elsewhere", Gap(item: "manager", why: "a bot elsewhere runs on its own machine; Dozable never starts it", fix: "doz workspace edit \(w) --no-manager"))]
+            return [("elsewhere", Gap(item: "manager", why: "an agent elsewhere runs on its own machine; Dozable never starts it", fix: "doz workspace edit \(w) --no-manager"))]
         }
         var out: [(code: String, gap: Gap)] = []
         if m.keeper != "dozable" {
-            out.append(("token", Gap(item: "manager", why: "\(b)'s token is not held by Dozable", fix: "doz bot token \(b) --new")))
+            out.append(("token", Gap(item: "manager", why: "\(b)'s token is not held by Dozable", fix: "doz agent token \(b) --new")))
         } else if m.keychainReadable == false {
             out.append(("keychain", Gap(item: "manager", why: "\(b)'s token cannot be read from the login keychain (locked, or changed underneath)",
-                                        fix: "unlock it, or doz bot token \(b) --new")))
+                                        fix: "unlock it, or doz agent token \(b) --new")))
         }
         switch m.deliver {
         case "inbox" where m.isolation != "unfenced":
             out.append(("inbox", Gap(item: "manager", why: "\(b) is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls",
-                                     fix: "doz bot set \(b) --deliver poll")))
+                                     fix: "doz agent set \(b) --deliver poll")))
         case "webhook":
             out.append(("webhook", Gap(item: "manager", why: "\(b) is reached by webhook; a manager Dozable starts collects its own messages",
-                                       fix: "doz bot set \(b) --deliver poll")))
+                                       fix: "doz agent set \(b) --deliver poll")))
         default:
             break
         }
@@ -164,7 +164,7 @@ public enum WorkspaceSetupCheck {
             }
         } else {
             out.append(("agent", Gap(item: "manager", why: "Dozable does not start a manager running \(m.agent) yet",
-                                     fix: "make a Claude Code or Codex bot its manager: doz workspace edit \(w) --manager BOT")))
+                                     fix: "make a Claude Code or Codex agent its manager: doz workspace edit \(w) --manager AGENT")))
         }
         if m.placeTaken {
             if m.isolation == "vm" {
@@ -204,12 +204,12 @@ public enum WorkspaceSetupCheck {
     }
 
     public static func liveElsewhereRefusal(bot: String, other: String) -> String {
-        "\(bot) already manages \(other), which is running. For now a bot runs in one live workspace at a time — doz workspace stop \(other) first."
+        "\(bot) already manages \(other), which is running. For now an agent runs in one live workspace at a time — doz workspace stop \(other) first."
     }
 
     /// The refusal for `bot` live in `e` — as its manager, or as a worker.
     public static func liveElsewhereRefusal(bot: String, _ e: Entry) -> String {
         guard e.role == "worker" else { return liveElsewhereRefusal(bot: bot, other: e.workspace) }
-        return "\(bot) already works in \(e.workspace), which is running. For now a bot runs in one live workspace at a time — doz worker end \(e.workspace) \(bot) first."
+        return "\(bot) already works in \(e.workspace), which is running. For now an agent runs in one live workspace at a time — doz worker end \(e.workspace) \(bot) first."
     }
 }

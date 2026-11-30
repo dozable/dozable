@@ -142,7 +142,7 @@ struct BotChangeOutput: Encodable {
 /// you can read) — refused before anything changes when there is neither. The token is written there and then dropped.
 func botChangeCall(_ op: HostOp, _ b: BotRequest, tokenComes: Bool, toFile: String?, _ g: GlobalOptions) throws -> (BotChange, TokenDestination?) {
     if toFile != nil && !tokenComes {
-        throw fail(HostError(.invalid, "--to-file is for a bot elsewhere: a held bot's token stays in your login keychain"), g)
+        throw fail(HostError(.invalid, "--to-file is for an agent elsewhere: a held agent's token stays in your login keychain"), g)
     }
     let dest = tokenComes ? try TokenDestination.open(toFile, g) : nil
     do {
@@ -159,37 +159,37 @@ func botChangeCall(_ op: HostOp, _ b: BotRequest, tokenComes: Bool, toFile: Stri
 func botFinish(_ c: BotChange, _ dest: TokenDestination?, _ g: GlobalOptions, said: String) {
     let name = c.bot.name
     if g.json {
-        if let t = c.oneTimeToken { dest?.deliver(t, name: name, again: "doz bot token \(name) --new") }
+        if let t = c.oneTimeToken { dest?.deliver(t, name: name, again: "doz agent token \(name) --new") }
         Out.json(BotChangeOutput(bot: c.bot, tokenFile: c.oneTimeToken == nil ? nil : dest?.file))
         return
     }
     Out.stdout(said + "\n")
     printBot(c.bot)
-    if let t = c.oneTimeToken { dest?.deliver(t, name: name, again: "doz bot token \(name) --new") }
+    if let t = c.oneTimeToken { dest?.deliver(t, name: name, again: "doz agent token \(name) --new") }
 }
 
 // MARK: commands
 
 struct BotNew: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "new", abstract: "Make an Agent / Bot: a new participant in chat with its own token.",
+    static let configuration = CommandConfiguration(commandName: "new", abstract: "Make an agent: a new participant in chat with its own token.",
         discussion: """
-        Its token is made by the daemon. For a bot that runs on this Mac (--isolation sandbox, fenced or unfenced) it is kept in \
-        your login keychain and never shown; for a bot elsewhere it is shown once on a terminal, or written to a new file \
-        with --to-file. Example: doz bot new mira --agent claude-code --deliver inbox
+        Its token is made by the daemon. For an agent that runs on this Mac (--isolation sandbox, fenced or unfenced) it is kept in \
+        your login keychain and never shown; for an agent elsewhere it is shown once on a terminal, or written to a new file \
+        with --to-file. Example: doz agent new mira --program claude-code --deliver inbox
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "Its name in chat: a lower-case letter, then lower-case letters, digits and -.") var name: String
     @Option(name: [.customLong("program"), .customLong("agent")], help: ArgumentHelp("Its program: claude-code, codex, … (doz agent available).", valueName: "program")) var agent: String
     @Option(name: .long, help: "Its model.") var model: String?
     @Option(name: .long, help: "Where it runs: sandbox, fenced (the default), unfenced (acts as you — only when named) or elsewhere (vm is the same as sandbox).") var isolation: String?
-    @Option(name: .long, help: "How the chat server reaches it: poll (the default), inbox (a Claude Code bot) or webhook.") var deliver: String?
+    @Option(name: .long, help: "How the chat server reaches it: poll (the default), inbox (a Claude Code agent) or webhook.") var deliver: String?
     @Option(name: .customLong("webhook-entry"), help: "With --deliver webhook: the entry it uses (default: its own name).") var webhookEntry: String?
     @Option(name: .long, help: "With --deliver inbox: the Claude Code session's name (default: its own name).") var session: String?
     @Option(name: .long, help: "Its skills, comma-separated (chat-manager,…).") var skills: String?
     @Option(name: .customLong("instructions-file"), help: "Its instructions: a file (at most 256 KiB), or - for standard input; copied into the store.") var instructionsFile: String?
     @Option(name: .long, help: "Its account: one of doz account ls, or mac.") var account: String?
     @Option(name: .long, help: "Its avatar (a short text or an emoji).") var avatar: String?
-    @Option(name: .customLong("to-file"), help: "A bot elsewhere: write its token to this new file instead of the terminal.") var toFile: String?
+    @Option(name: .customLong("to-file"), help: "An agent elsewhere: write its token to this new file instead of the terminal.") var toFile: String?
 
     func run() async throws {
         if let why = ChatNames.refusal(name) { throw fail(HostError(.invalid, why), g) }
@@ -198,21 +198,21 @@ struct BotNew: AsyncParsableCommand {
         b.skills = skills.map(botSkills); b.account = account; b.avatar = avatar
         if let f = instructionsFile { b.instructions = try botInstructions(f, g) }
         let (c, dest) = try botChangeCall(.botNew, b, tokenComes: isolation == "elsewhere", toFile: toFile, g)
-        botFinish(c, dest, g, said: "Made the Agent / Bot \(name).")
+        botFinish(c, dest, g, said: "Made the agent \(name).")
     }
 }
 
 struct BotList: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "ls", abstract: "The Agents / Bots: agent and model, where each runs, how it is reached, what it manages.")
+    static let configuration = CommandConfiguration(commandName: "ls", abstract: "The agents you keep: program and model, where each runs, how it is reached, what it manages.")
     @OptionGroup var g: GlobalOptions
-    @Flag(name: .long, help: "The retired bots instead (their names stay with their old messages).") var retired = false
+    @Flag(name: .long, help: "The retired agents instead (their names stay with their old messages).") var retired = false
     func run() async throws {
         var b = BotRequest()
         b.retired = retired ? true : nil
         let l = try decode(try await query(botRequest(.botList, b), g), BotListing.self, g)
         if g.json { Out.json(l); return }
         if l.bots.isEmpty {
-            Out.stdout(retired ? "No retired bots.\n" : "Agents / Bots: none yet — doz bot new NAME --agent AGENT\n")
+            Out.stdout(retired ? "No retired agents.\n" : "Agents: none yet — doz agent new NAME --program PROGRAM\n")
             return
         }
         var t = [["NAME", "AGENT · MODEL", "ISOLATION", "REACHED", "MANAGES"] + (retired ? ["RETIRED"] : [])]
@@ -248,9 +248,9 @@ func agentShowProgramHint(_ name: String) -> String? {
 }
 
 struct BotShow: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "show", abstract: "An Agent / Bot: its agent, isolation, delivery, where its token is, its rooms.")
+    static let configuration = CommandConfiguration(commandName: "show", abstract: "An agent you keep: its program, isolation, delivery, where its token is, its rooms.")
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The bot.") var name: String
+    @Argument(help: "The agent.") var name: String
     @Flag(name: .long, help: "Print its instructions' text (with --json: the instructionsText field).") var instructions = false
     func run() async throws {
         if let why = ChatNames.refusal(name) { throw fail(HostError(.invalid, why), g) }
@@ -271,14 +271,14 @@ struct BotShow: AsyncParsableCommand {
 }
 
 struct BotSet: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "set", abstract: "Change an Agent / Bot: model, account, avatar, skills, instructions, isolation or delivery.",
+    static let configuration = CommandConfiguration(commandName: "set", abstract: "Change an agent: model, account, avatar, skills, instructions, isolation or delivery.",
         discussion: """
         --deliver changes how the chat server reaches it, keeping its token, rooms and history. Moving it to or from \
         elsewhere replaces its token: to elsewhere, the new one is shown once (or --to-file); to this Mac, it is kept in your \
         login keychain.
         """)
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The bot.") var name: String
+    @Argument(help: "The agent.") var name: String
     @Option(name: .long, help: "Its model.") var model: String?
     @Option(name: .long, help: "Its account: one of doz account ls, or mac.") var account: String?
     @Option(name: .long, help: "Its avatar.") var avatar: String?
@@ -303,10 +303,10 @@ struct BotSet: AsyncParsableCommand {
 }
 
 struct BotRetire: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "retire", abstract: "Retire an Agent / Bot: it leaves chat, its token is refused, its name stays with its old messages.",
-        discussion: "A retired name is never taken again — not by doz bot new, doz bot adopt or doz chat add. A bot in a workspace is released from it first.")
+    static let configuration = CommandConfiguration(commandName: "retire", abstract: "Retire an agent: it leaves chat, its token is refused, its name stays with its old messages.",
+        discussion: "A retired name is never taken again — not by doz agent new, doz agent adopt or doz chat add. An agent in a workspace is released from it first.")
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The bot.") var name: String
+    @Argument(help: "The agent.") var name: String
     @Flag(name: .long, help: "Do not ask (required with --json, or with no terminal).") var yes = false
     func run() async throws {
         let d = try await botLook(name, g)
@@ -319,7 +319,7 @@ struct BotRetire: AsyncParsableCommand {
 }
 
 struct BotAdopt: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "adopt", abstract: "Make an existing participant in chat an Agent / Bot (its token is replaced).",
+    static let configuration = CommandConfiguration(commandName: "adopt", abstract: "Make an existing participant in chat an agent (its token is replaced).",
         discussion: """
         Its kind, rooms and history are kept. Its token is replaced: Dozable never had the old one. An agent still using the \
         old token stops working the moment this runs (the chat server refuses it).
@@ -336,7 +336,7 @@ struct BotAdopt: AsyncParsableCommand {
     @Option(name: .customLong("instructions-file"), help: "Its instructions: a file, or - for standard input.") var instructionsFile: String?
     @Option(name: .long, help: "Its account: one of doz account ls, or mac.") var account: String?
     @Option(name: .long, help: "Its avatar.") var avatar: String?
-    @Option(name: .customLong("to-file"), help: "A bot elsewhere: write its new token to this new file instead of the terminal.") var toFile: String?
+    @Option(name: .customLong("to-file"), help: "An agent elsewhere: write its new token to this new file instead of the terminal.") var toFile: String?
     @Flag(name: .long, help: "Do not ask (required with --json, or with no terminal).") var yes = false
 
     func run() async throws {
@@ -346,24 +346,24 @@ struct BotAdopt: AsyncParsableCommand {
         b.skills = skills.map(botSkills); b.account = account; b.avatar = avatar
         if let f = instructionsFile { b.instructions = try botInstructions(f, g) }
         if !g.json {
-            Out.stdout("\(name) becomes a bot. Its token is replaced: Dozable never had the old one. An agent still using the old token stops working the moment this runs (the chat server refuses it).\n")
+            Out.stdout("\(name) becomes an agent. Its token is replaced: Dozable never had the old one. An agent still using the old token stops working the moment this runs (the chat server refuses it).\n")
         }
-        try botConfirm("Make \(name) a bot and replace its token?", yes: yes, g)
+        try botConfirm("Make \(name) an agent and replace its token?", yes: yes, g)
         let (c, dest) = try botChangeCall(.botAdopt, b, tokenComes: isolation == "elsewhere", toFile: toFile, g)
-        botFinish(c, dest, g, said: "\(name) is a bot now; its token is replaced.")
+        botFinish(c, dest, g, said: "\(name) is an agent now; its token is replaced.")
     }
 }
 
 struct BotTokenCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "token", abstract: "Where an Agent / Bot's token is; --new replaces it (the old one is refused at once).",
+    static let configuration = CommandConfiguration(commandName: "token", abstract: "Where an agent's token is; --new replaces it (the old one is refused at once).",
         discussion: """
-        A held bot's new token goes into your login keychain and is never shown (only its fingerprint). A bot elsewhere's is \
+        A held agent's new token goes into your login keychain and is never shown (only its fingerprint). An agent elsewhere's is \
         shown once on a terminal, or written to a new file with --to-file.
         """)
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The bot.") var name: String
+    @Argument(help: "The agent.") var name: String
     @Flag(name: .customLong("new"), help: "Replace its token.") var new = false
-    @Option(name: .customLong("to-file"), help: "A bot elsewhere: write its new token to this new file instead of the terminal.") var toFile: String?
+    @Option(name: .customLong("to-file"), help: "An agent elsewhere: write its new token to this new file instead of the terminal.") var toFile: String?
 
     func run() async throws {
         let d = try await botLook(name, g)

@@ -56,7 +56,7 @@ public enum GrantPermissions {
         .init(id: "evidence.attach", words: "attach evidence to a journal entry (--attach, --attach-ref)"),
         .init(id: "workspace.archive", words: "archive and restore the workspace"),
         .init(id: "workspace.delete", words: "delete the workspace"),
-        .init(id: "bot.manage", words: "make or retire Agents / Bots"),
+        .init(id: "bot.manage", words: "make or retire Agents"),
         .init(id: "grant.give", words: "pass on what it holds, to its workers"),
         .init(id: "spend", words: "spend past the budget"),
         .init(id: "sudo", words: "run as root on this Mac"),
@@ -445,7 +445,7 @@ public enum RoleTable {
         if r == "decider" { return HostError(.invalid, "deciders are made in chat, by you only: doz chat set NAME --role decider") }
         if r == "admin", scope != .everywhere { return HostError(.invalid, "the admin role is given everywhere only: doz permissions grant NAME admin --everywhere") }
         if r == "superadmin", scope != .everywhere { return HostError(.invalid, "the superadmin role is given everywhere only, by you: doz permissions grant NAME superadmin --everywhere") }
-        if case .role = subject { return HostError(.invalid, "a role is given to an Agent / Bot or an agent, not to a role") }
+        if case .role = subject { return HostError(.invalid, "a role is given to an agent, not to a role") }
         return nil
     }
 }

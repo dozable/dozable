@@ -3,13 +3,15 @@ import Foundation
 import DozableKit
 import DozableHost
 
-// `make test-cli-bots` (`doz-vmtest cli-bots --doz PATH`): Agents / Bots through the real signed doz, its daemon and the
+// `make test-cli-bots` (`doz-vmtest cli-bots --doz PATH`): Agents (`doz agent`; one row per verb as `doz bot`, its alias) through the real signed doz, its daemon and the
 // chat server it runs — no VM, no session started, a store of its own (/tmp/dzo-PID-bots), settings beside it, the memory
 // keychain (DOZ_TEST_CREDENTIALS=memory: a held bot's token lives in the daemon's memory, never the login keychain), a
 // scratch Claude Code sessions folder, a FAKE claude first on the PATH, ports from freePort(). Token files are written
 // outside the store, so the leak sweep can read every file of it. Every process it stops is one it started. The rows:
 //
-//   1. bot ls with no daemon: answered, and no daemon starts
+//   1. bot ls with no daemon: answered, and no daemon starts; bot --help = agent --help, with the earlier-name note
+//  1b. agent available = search (--json and exit); agent show claude-code exits 2 pointing to agent available; agent ls
+//      --json is {"bots": […]}, the same through bot ls and agent alone
 //   2. chat on; bot new mira --agent claude-code --isolation fenced --deliver inbox: made, with the note that a fenced bot
 //      polls; bot ls and chat who list mira (claude-session · bot; --json bot: true)
 //   3. the leak sweep: no dzc_ under the store or the settings, in daemon.log or server.log, in any --json, in sampled ps
@@ -30,7 +32,7 @@ import DozableHost
 //      takes one away; allow and an unknown permission refused (64) with nothing changed; the token's hash unchanged
 //  13. bot retire mira --yes: its hash gone from tokens.json; bot show --json says token.keeper none
 func cliBotsSuite(binary: String) async {
-    print("cli: Agents / Bots — no VM")
+    print("cli: Agents (doz agent, doz bot its alias) — no VM")
     let fm = FileManager.default
     let root = URL(fileURLWithPath: "/tmp/dzo-\(getpid())-bots")
     let xdg = URL(fileURLWithPath: root.path + "-xdg")
@@ -128,7 +130,7 @@ func cliBotsSuite(binary: String) async {
 
     // 1. ls with no daemon
     var r = h.run(["agent", "ls"])
-    check(r.code == 0 && r.out.contains("Agents / Bots: none yet"), "1 bot ls with nothing: answered (\(r.code))")
+    check(r.code == 0 && r.out.contains("Agents: none yet — doz agent new NAME --program PROGRAM"), "1 bot ls with nothing: answered (\(r.code))")
     check(!h.hostRunning, "1 …and no daemon started")
     r = h.run(["bot", "--help"])
     check(["new", "ls", "show", "set", "retire", "adopt", "token", "ceiling", "available"].allSatisfy { r.out.contains("  \($0)") }, "1 doz bot --help lists every command")
@@ -159,13 +161,13 @@ func cliBotsSuite(binary: String) async {
     r = h.run(["chat", "on", "--name", "ada"], timeout: 60)
     check(r.code == 0, "2 chat on (\(r.code))")
     r = h.run(["agent", "new", "mira", "--program", "claude-code", "--isolation", "fenced", "--deliver", "inbox"], timeout: 60)
-    check(r.code == 0 && r.out.contains("Made the Agent / Bot mira") && r.out.contains("dozchat") && r.out.contains("held by Dozable · fp"),
+    check(r.code == 0 && r.out.contains("Made the agent mira") && r.out.contains("dozchat") && r.out.contains("held by Dozable · fp"),
           "2 bot new mira (fenced, inbox): made, the note says it polls, its token held (\(r.code): \(r.err.prefix(200)))")
     check(hash("mira") != nil, "2 …its hash is in tokens.json")
     r = h.run(["agent", "ls"])
     check(r.out.contains("mira") && r.out.contains("claude-code") && r.out.contains("fenced") && r.out.contains("inbox"), "2 bot ls lists mira")
     r = h.run(["chat", "who"])
-    check(r.out.split(separator: "\n").contains { $0.hasPrefix("mira") && $0.contains("claude-session · bot") }, "2 chat who lists mira as claude-session · bot")
+    check(r.out.split(separator: "\n").contains { $0.hasPrefix("mira") && $0.contains("claude-session · kept") }, "2 chat who lists mira as claude-session · kept")
     r = json(["chat", "who"])
     let who = (try? JSONSerialization.jsonObject(with: r.outData)) as? [[String: Any]]
     check(who?.first { $0["name"] as? String == "mira" }?["bot"] as? Bool == true, "2 chat who --json: mira has bot: true")
@@ -175,7 +177,7 @@ func cliBotsSuite(binary: String) async {
     _ = json(["agent", "show", "mira"]); _ = json(["agent", "ls"]); _ = json(["daemon", "status"]); _ = json(["chat", "status"])
     var found = leaks(["dzc_"])
     check(found.isEmpty, "3 no token under the store or the settings, in daemon.log, server.log, any --json or ps\(found.isEmpty ? "" : ": " + found.joined(separator: ", "))")
-    check(text(store.logFile.path).contains("bot mira: made (fenced, inbox), token fp "), "3 daemon.log says made, with the fingerprint only")
+    check(text(store.logFile.path).contains("agent mira: made (fenced, inbox), token fp "), "3 daemon.log says made, with the fingerprint only")
 
     // 4. looking with the daemon stopped
     stopDaemon()
@@ -193,7 +195,7 @@ func cliBotsSuite(binary: String) async {
     r = h.run(["bot", "new", "Bad_Name", "--agent", "codex"])
     check(r.code == 65, "5 a bad name: exit 65 (\(r.code))")
     r = h.run(["agent", "new", "plain", "--program", "codex"], timeout: 60)
-    check(r.code == 4 && r.err.contains("doz bot adopt plain"), "5 an existing participant: exit 4, names adopt (\(r.code))")
+    check(r.code == 4 && r.err.contains("doz agent adopt plain"), "5 an existing participant: exit 4, names adopt (\(r.code))")
     r = h.run(["agent", "new", "nova", "--program", "no-such-agent-x"], timeout: 60)
     check(r.code == 2, "5 an unknown agent: exit 2 (\(r.code))")
     check(sha(bots.file) == botsSHA, "5 bots.json unchanged")
@@ -230,7 +232,7 @@ func cliBotsSuite(binary: String) async {
     check(code(farToken2) == "401", "8 its token is refused")
     check(h.run(["chat", "read", "room1"]).out.contains("far: hello from far"), "8 chat read shows its message as far")
     r = h.run(["chat", "add", "far", "--to-file", outside.appendingPathComponent("x.token").path], timeout: 60)
-    check(r.code == 4 && r.err.contains("far was a bot, retired") && !fm.fileExists(atPath: outside.appendingPathComponent("x.token").path),
+    check(r.code == 4 && r.err.contains("far was an agent, retired") && !fm.fileExists(atPath: outside.appendingPathComponent("x.token").path),
           "8 chat add far: exit 4, the name stays with its messages (\(r.code))")
     r = h.run(["agent", "new", "far", "--program", "codex"], timeout: 60)
     check(r.code == 4, "8 bot new far: exit 4 (\(r.code))")
@@ -257,16 +259,16 @@ func cliBotsSuite(binary: String) async {
     r = h.run(["agent", "adopt", "olda", "--program", "codex", "--yes"], timeout: 60)
     check(r.code == 0 && r.out.contains("token is replaced"), "10 adopt --yes: its token is replaced (\(r.code): \(r.out.prefix(120)))")
     check(code(oldaToken) == "401", "10 the old token is refused")
-    check(h.run(["chat", "who"]).out.split(separator: "\n").contains { $0.hasPrefix("olda") && $0.contains("agent · bot") }, "10 chat who marks olda a bot")
+    check(h.run(["chat", "who"]).out.split(separator: "\n").contains { $0.hasPrefix("olda") && $0.contains("agent · kept") }, "10 chat who marks olda kept")
 
     // 11. the guards
     r = h.run(["chat", "remove", "mira"], timeout: 60)
-    check(r.code == 65 && r.err.contains("doz bot retire mira"), "11 chat remove mira: refused, points to doz bot retire (\(r.code))")
+    check(r.code == 65 && r.err.contains("doz agent retire mira"), "11 chat remove mira: refused, points to doz agent retire (\(r.code))")
     let tx = outside.appendingPathComponent("guard.token").path
     r = h.run(["chat", "token", "mira", "--new", "--to-file", tx], timeout: 60)
-    check(r.code == 65 && r.err.contains("doz bot token mira --new") && !fm.fileExists(atPath: tx), "11 chat token mira: refused, points to doz bot token (\(r.code))")
+    check(r.code == 65 && r.err.contains("doz agent token mira --new") && !fm.fileExists(atPath: tx), "11 chat token mira: refused, points to doz bot token (\(r.code))")
     r = h.run(["chat", "set", "mira", "--deliver", "poll"], timeout: 60)
-    check(r.code == 65 && r.err.contains("doz bot set mira"), "11 chat set mira: refused, points to doz bot set (\(r.code))")
+    check(r.code == 65 && r.err.contains("doz agent set mira"), "11 chat set mira: refused, points to doz agent set (\(r.code))")
     r = h.run(["chat", "remove", "plain"], timeout: 60)
     check(r.code == 0, "11 a plain participant is still removable (\(r.code))")
 

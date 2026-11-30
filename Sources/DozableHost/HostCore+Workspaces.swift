@@ -552,7 +552,7 @@ extension HostCore {
         var anyRunning = false
         for a in agents where await workspacePlaceRunning(a.place) { anyRunning = true }
         // Its manager: recorded, not started (nothing posted, nothing started).
-        if w.managerIsolation != nil, w.manager == nil { refuse(HostError(.invalid, "--manager-isolation goes with --manager BOT")) }
+        if w.managerIsolation != nil, w.manager == nil { refuse(HostError(.invalid, "--manager-isolation goes with --manager AGENT")) }
         if let bot = w.manager {
             do {
                 let m = try workspaceManagerEntry(bot: bot, asked: w.managerIsolation, workspace: named ? name : "workspace", at: now)
@@ -921,7 +921,7 @@ extension HostCore {
                 rec.agents.removeAll { $0.isManager }
                 log.append(WorkspaceLogEntry(at: now, action: "manager-removed", agent: old.name, place: old.place.key))
             } else {
-                guard let bot = w.manager ?? old?.bot else { throw HostError(.invalid, "--manager-isolation goes with --manager BOT") }
+                guard let bot = w.manager ?? old?.bot else { throw HostError(.invalid, "--manager-isolation goes with --manager AGENT") }
                 let m = try workspaceManagerEntry(bot: bot, asked: w.managerIsolation ?? (w.manager == nil ? old?.isolation : nil), workspace: n, at: now)
                 var member = workspaces.membership()
                 if let old, let k = old.place.key { member[k] = nil }

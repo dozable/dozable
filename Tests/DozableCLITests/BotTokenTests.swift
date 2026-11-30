@@ -160,7 +160,7 @@ final class BotTokenTests: BotTestCase {
             XCTAssertFalse(text.contains("dzc_"), "no token in \(what)")
             XCTAssertFalse(text.contains(token), "no token in \(what)")
         }
-        XCTAssertTrue(events.text.contains("bot mira: made (fenced, inbox), token fp \(BotTokens.fingerprint(token))"), events.text)
+        XCTAssertTrue(events.text.contains("agent mira: made (fenced, inbox), token fp \(BotTokens.fingerprint(token))"), events.text)
     }
 
     func testElsewhereIsShownOnceAndNeverKept() async throws {
@@ -260,7 +260,7 @@ final class BotTokenTests: BotTestCase {
         XCTAssertNotNil(ch.bot.retiredAt)
         let again = await ask(c, .botNew, "mira") { $0.agent = "codex" }
         XCTAssertEqual(again.error?.code, .exists)
-        XCTAssertTrue(again.error?.message.contains("mira was a bot, retired") == true, again.error?.message ?? "")
+        XCTAssertTrue(again.error?.message.contains("mira was an agent, retired") == true, again.error?.message ?? "")
         XCTAssertEqual(BotGuards.chatRefusal(.chatAdd, name: "mira", bots: try botStore.read())?.code, .exists)
         // Hidden from the list; --retired lists it.
         var r = HostRequest(.botList)
@@ -370,12 +370,12 @@ final class BotTokenTests: BotTestCase {
         chat.failing = ["add", "set", "replaceToken", "remove"]          // any chat call would fail differently
         let cases: [(HostOp, String, (inout BotRequest) -> Void, String)] = [
             (.botNew, "neo", { $0.agent = "codex"; $0.isolation = "elsewhere" },
-             "a bot elsewhere gets its token in a terminal on this Mac: doz bot new neo --agent codex --isolation elsewhere --to-file F"),
-            (.botToken, "far", { _ in }, "a bot elsewhere gets its token in a terminal on this Mac: doz bot token far --new --to-file F"),
+             "an agent elsewhere gets its token in a terminal on this Mac: doz agent new neo --program codex --isolation elsewhere --to-file F"),
+            (.botToken, "far", { _ in }, "an agent elsewhere gets its token in a terminal on this Mac: doz agent token far --new --to-file F"),
             (.botSet, "mira", { $0.isolation = "elsewhere" },
-             "a bot elsewhere gets its token in a terminal on this Mac: doz bot set mira --isolation elsewhere --to-file F"),
+             "an agent elsewhere gets its token in a terminal on this Mac: doz agent set mira --isolation elsewhere --to-file F"),
             (.botSet, "far", { $0.isolation = "fenced" },
-             "far is elsewhere: moving it to this Mac makes it a new token — in a terminal on this Mac: doz bot set far --isolation fenced"),
+             "far is elsewhere: moving it to this Mac makes it a new token — in a terminal on this Mac: doz agent set far --isolation fenced"),
         ]
         for (op, name, edit, words) in cases {
             let m = await ask(c, op, name) { edit(&$0); $0.heldOnly = true }
@@ -438,7 +438,7 @@ final class BotTokenTests: BotTestCase {
     func testNewRefusals() async throws {
         let c = await core()
         chat.plant("olda", token: "olda-own-token-0123456789")
-        for (name, agent, code, words) in [("olda", "codex", HostError.Code.exists, "doz bot adopt olda"),
+        for (name, agent, code, words) in [("olda", "codex", HostError.Code.exists, "doz agent adopt olda"),
                                            ("ada", "codex", .invalid, "you in chat"),
                                            ("chat", "codex", .invalid, "reserved"),
                                            ("Bad", "codex", .invalid, "not a name in chat"),

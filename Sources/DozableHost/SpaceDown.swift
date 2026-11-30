@@ -87,7 +87,7 @@ public enum SpaceDown {
                 if discard && off { p.noCopy.append("\(a.name)'s transcripts") }
             }
             for a in live where a.isWorker && owned.agents[a.name] == nil && a.bot != nil {
-                step("worker-end", "agent \(a.name)", "end \(a.name) (the bot keeps its token)")
+                step("worker-end", "agent \(a.name)", "end \(a.name) (the agent keeps its token)")
             }
             for a in live where !a.isWorker && !a.isManager {
                 step("release", "agent \(a.name)", "release \(a.name) (loose again)")
@@ -145,7 +145,7 @@ public enum SpaceDown {
         p.summary.append(p.up ? "Down ends run \(open!.id)" + (off ? " with no archive (archive: off, from \(ref.provenance?["/archive"] ?? ref.file ?? "the space file"))." : ", archived in the store before anything is removed.")
                          : "No run is open.")
         if !p.noCopy.isEmpty { p.summary.append("Deleted with no copy (archive: off): " + p.noCopy.joined(separator: ", ") + ".") }
-        p.summary.append("Never touched: the space's external folders, rooms, sandboxes and bots; a persisted folder is never deleted.")
+        p.summary.append("Never touched: the space's external folders, rooms, sandboxes and agents; a persisted folder is never deleted.")
         p.sha = sha(p)
         return p
     }

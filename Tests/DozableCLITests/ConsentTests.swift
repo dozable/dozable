@@ -119,7 +119,7 @@ final class ConsentTests: XCTestCase {
         XCTAssertNil(StartConsent.keeperRefusal(none, subject: "@mac/admin", argv: ["claude", "--model", "opus"], workdir: "/tmp", fenced: false, command: "doz"),
                      "no bypass: restarts")
         XCTAssertTrue(StartConsent.keeperRefusal(none, subject: "team/ana", argv: claude, workdir: "/tmp", fenced: false, command: "doz")?
-            .contains("doz bot consent team/ana --start-at-login") == true)
+            .contains("doz agent consent team/ana --start-at-login") == true)
         try StartConsent.give(store, subject: "@mac/admin", command: StartConsent.normalise(argv: claude, workdir: "/tmp", fenced: false), by: "terminal")
         XCTAssertNil(StartConsent.keeperRefusal(StartConsent.read(store), subject: "@mac/admin", argv: claude, workdir: "/tmp", fenced: false, command: "doz"))
         let changed = ["claude", "--permission-mode", "bypassPermissions", "--model", "sonnet"]

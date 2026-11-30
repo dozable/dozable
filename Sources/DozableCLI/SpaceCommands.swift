@@ -464,7 +464,7 @@ struct SpaceDownCommand: AsyncParsableCommand {
         session. With archive: off nothing is copied: what goes with no copy is listed before you confirm. --purge also \
         removes what persists — its rooms, sandboxes and kept memory — and releases its folders (never deleted). A sandbox \
         is never removed without a copy: its disk is saved as an image first (doz image ls), named in the answer. External \
-        folders, rooms, sandboxes and bots are never touched. A workspace made without a space file finishes and removes \
+        folders, rooms, sandboxes and agents are never touched. A workspace made without a space file finishes and removes \
         nothing. Always says what it removed, what it kept and what it left untouched (--json: kind WorkspaceFinish, \
         removed, kept, untouched, savedDisks, archive). Asks \
         on the terminal (--yes answers it; no terminal and no --yes: exit 5). A failed step is said and down carries on; \

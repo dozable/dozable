@@ -17,12 +17,12 @@ final class BotGuardsTests: XCTestCase {
 
     func testTheTable() {
         let rows: [(HostOp, String?, HostError.Code?, String?)] = [
-            (.chatAdd, "mira", .exists, "doz bot show mira"),
-            (.chatRemove, "mira", .invalid, "doz bot retire mira"),
-            (.chatToken, "mira", .invalid, "doz bot token mira --new"),
-            (.chatSet, "mira", .invalid, "doz bot set mira --deliver"),
-            (.chatSync, "mira", .exists, "a bot's name"),
-            (.chatAdd, "gone", .exists, "gone was a bot, retired 2027-"),
+            (.chatAdd, "mira", .exists, "doz agent show mira"),
+            (.chatRemove, "mira", .invalid, "doz agent retire mira"),
+            (.chatToken, "mira", .invalid, "doz agent token mira --new"),
+            (.chatSet, "mira", .invalid, "doz agent set mira --deliver"),
+            (.chatSync, "mira", .exists, "an agent's name"),
+            (.chatAdd, "gone", .exists, "gone was an agent, retired 2027-"),
             (.chatSync, "gone", .exists, "the name stays with its old messages"),
             // A retired name is no participant any more: the supervisor answers these as before.
             (.chatRemove, "gone", nil, nil), (.chatToken, "gone", nil, nil), (.chatSet, "gone", nil, nil),

@@ -24,7 +24,7 @@ struct ChatCommand: AsyncParsableCommand {
             GET /agent/receive and sends with POST /agent/send on the page port (Authorization: Bearer TOKEN). Nothing \
             on the network acts as you: the page port answers only /agent/ calls, and the line port always needs a token.
 
-            A bot the server calls with each message for it (doz chat add NAME --webhook) has a webhook entry: its \
+            An agent the server calls with each message for it (doz chat add NAME --webhook) has a webhook entry: its \
             address and the Authorization value it carries, kept in your login keychain (doz chat webhook set NAME). \
             The entry is never in a file, a log or --json, and only you, on this Mac, can set it.
 
@@ -444,7 +444,7 @@ enum ChatInboxDefaults {
 
 struct ChatAdd: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "add",
-        abstract: "Add a participant: an agent with its own token (shown once) that polls, a bot the server calls at its webhook, or a Claude Code session the server writes into.",
+        abstract: "Add a participant: an agent with its own token (shown once) that polls, an agent the server calls at its webhook, or a Claude Code session the server writes into.",
         discussion: """
             The token is printed once on a terminal, or written to a new file with --to-file (only you can read it); doz keeps \
             only its hash. The agent sends it as Authorization: Bearer TOKEN on the page port's /agent/ calls. The running \
@@ -454,8 +454,8 @@ struct ChatAdd: AsyncParsableCommand {
             to its own new file DIR/NAME.token (only you can read it), never printed. A new participant is in no room until \
             it is invited (/invite @NAME); a name that was removed and is added again is back in the rooms it was in.
 
-            With --webhook the server calls the bot with each message for it, at its webhook entry: set it next with \
-            doz chat webhook set NAME (the bot still sends with its own token).
+            With --webhook the server calls the agent with each message for it, at its webhook entry: set it next with \
+            doz chat webhook set NAME (the agent still sends with its own token).
 
             With --inbox (--kind claude-session) the server writes each message for it into the inbox of the running Claude \
             Code session of that name (--session, by default NAME) on this Mac, busy or idle — nothing for the session to keep \
@@ -466,7 +466,7 @@ struct ChatAdd: AsyncParsableCommand {
     @Argument(help: "Its name: a lower-case letter, then lower-case letters, digits and -. Several names need --to-dir.") var names: [String]
     @Option(name: .long, help: "Its kind: agent (the default; claude-session with --inbox), claude-session, grok-bot — how its messages are labelled — or feed (it posts notices only: never asks, decides or reads the room).") var kind: String?
     @Flag(name: .long, help: "The server calls it at its webhook entry with each message for it (instead of it polling).") var webhook = false
-    @Option(name: .customLong("webhook-entry"), help: "The webhook entry it uses (with --webhook; default: its own name). One entry may serve several bots.") var webhookEntry: String?
+    @Option(name: .customLong("webhook-entry"), help: "The webhook entry it uses (with --webhook; default: its own name). One entry may serve several agents.") var webhookEntry: String?
     @Flag(name: .long, help: "The server writes each message for it into a running Claude Code session's inbox on this Mac (a session run without a fence).") var inbox = false
     @Option(name: .long, help: "With --inbox: the Claude Code session's name, as its record says it (default: NAME).") var session: String?
     @Option(name: .customLong("to-file"), help: "Write its token to this new file instead of the terminal.") var toFile: String?
@@ -598,7 +598,7 @@ struct ChatSet: AsyncParsableCommand {
         discussion: """
             --role decider: it may be named as a decider of an ask (a message that waits for a decision) and decide it; \
             --role none takes the role away (an open ask naming only it is then marked as having no one left to decide it). \
-            Only you give a role, and only here; you decide every ask put to you without one. A bot's role is set here too. \
+            Only you give a role, and only here; you decide every ask put to you without one. An agent's role is set here too. \
             
             --deliver inbox: the server writes each message for it into the inbox of the running Claude Code session of that \
             name (--session, by default NAME) on this Mac — its kind must be claude-session (--kind claude-session changes it \
@@ -1116,7 +1116,7 @@ struct ChatWho: AsyncParsableCommand {
         if rows.isEmpty { Out.stdout("nobody yet — doz chat on, then doz chat add NAME\n"); return }
         var t = [["NAME", "KIND", "TOKEN", "DELIVERY", "ROOMS", "PRESENCE"]]
         for r in rows {
-            t.append([r.name, r.kind + (r.bot == true ? " · bot" : "") + (r.roles?.contains("decider") == true ? " · decider" : ""), r.kind == "you" ? "—" : (r.token ? "yes" : "no"), r.delivery ?? "—", r.rooms.isEmpty ? "—" : r.rooms.joined(separator: ","),
+            t.append([r.name, r.kind + (r.bot == true ? " · kept" : "") + (r.roles?.contains("decider") == true ? " · decider" : ""), r.kind == "you" ? "—" : (r.token ? "yes" : "no"), r.delivery ?? "—", r.rooms.isEmpty ? "—" : r.rooms.joined(separator: ","),
                       r.presence ?? r.here.map { $0 ? "here" : "away" } ?? "—"])
         }
         Out.stdout(Out.table(t))
@@ -1127,7 +1127,7 @@ struct ChatWho: AsyncParsableCommand {
 
 struct ChatWebhookCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "webhook",
-        abstract: "A webhook bot's entry: the address the chat server calls and the Authorization value it sends.",
+        abstract: "A webhook agent's entry: the address the chat server calls and the Authorization value it sends.",
         discussion: """
             The entry is kept in your login keychain and handed to the chat server when it starts — never in a file, a log \
             or --json. Only you, on this Mac, can set it (the daemon's socket); the dashboard and other devices cannot.
@@ -1145,9 +1145,9 @@ struct ChatWebhookSet: AsyncParsableCommand {
             The second line is sent verbatim as Authorization: VALUE (an empty line: no header). Standard input must be a \
             pipe or a file, never the terminal, so nothing is echoed: printf '%s\\n%s\\n' "$URL" "$AUTH" | doz chat webhook set bot1, \
             or --from-file F (a file only you can read, not a link). The chat server restarts to take it. Messages still \
-            waiting for this bot go to the new address.
+            waiting for this agent go to the new address.
             """)
-    @Argument(help: "The entry: a webhook bot's name (or the --webhook-entry it was added with).") var entry: String
+    @Argument(help: "The entry: a webhook agent's name (or the --webhook-entry it was added with).") var entry: String
     @Option(name: .customLong("from-file"), help: "Read the two lines from this file (yours, readable by you alone, not a link) instead of standard input.") var fromFile: String?
     @OptionGroup var g: GlobalOptions
     func validate() throws { if let why = ChatWebhookEntries.nameRefusal(entry) { throw ValidationError(why) } }
@@ -1246,7 +1246,7 @@ struct ChatWebhookStatus: AsyncParsableCommand {
 
 struct ChatWebhookRemove: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "remove",
-        abstract: "Delete an entry from the login keychain; the bots that use it are not called until it is set again.")
+        abstract: "Delete an entry from the login keychain; the agents that use it are not called until it is set again.")
     @Argument(help: "The entry.") var entry: String
     @OptionGroup var g: GlobalOptions
     func validate() throws { if let why = ChatWebhookEntries.nameRefusal(entry) { throw ValidationError(why) } }

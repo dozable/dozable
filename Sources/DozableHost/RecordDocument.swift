@@ -214,7 +214,7 @@ public enum RecordDocument {
         }
         if a.isWorker {
             if let b = a.bot, a.anonymous != true {
-                notes.append("the worker \(a.name) is the bot \(b): its task is the record's, an external agent has no prompt")
+                notes.append("the worker \(a.name) is the agent \(b): its task is the record's, an external agent has no prompt")
                 return (key, .object([JMember("external", bot(b)), JMember("role", .string("worker"))]))
             }
             var def: [JMember] = [JMember("kind", .string("claude-code")), JMember("role", .string("worker"))]

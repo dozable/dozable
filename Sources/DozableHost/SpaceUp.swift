@@ -274,13 +274,13 @@ public enum SpaceUp {
             if let b = a.bot {
                 let fact = f.bots[b]
                 var action = "run", why: String?
-                if fact?.exists != true { action = "refuse"; why = "no Agent / Bot \(b) on this Mac (doz bot ls)"; refuse("agent \(a.name): \(why!)", .notFound) }
+                if fact?.exists != true { action = "refuse"; why = "no agent \(b) on this Mac (doz agent ls)"; refuse("agent \(a.name): \(why!)", .notFound) }
                 else if fact?.retired == true { action = "refuse"; why = "\(b) is retired"; refuse("agent \(a.name): \(b) is retired", .invalidPhase) }
                 else if let other = fact?.liveElsewhere {
-                    action = "refuse"; why = "\(b) already runs in \(other) — a bot runs in one live workspace at a time"
+                    action = "refuse"; why = "\(b) already runs in \(other) — an agent runs in one live workspace at a time"
                     refuse("agent \(a.name): \(why!)", .exists)
                 } else if !f.known { why = "whether it runs in another workspace is \(unknown)" }
-                step("check", "agent \(a.name)", "external", "agent \(a.name) exists (Agent / Bot: \(b))", action: action, why: why, down: "never touched")
+                step("check", "agent \(a.name)", "external", "agent \(a.name) exists (agent: \(b))", action: action, why: why, down: "never touched")
             } else if let s = a.session {
                 let live = f.sessions[s]
                 var action = "run", why: String?
@@ -453,7 +453,7 @@ public enum SpaceUp {
             let live = rec?.agents.contains { $0.bot == a.bot && $0.isLiveWorker } ?? false
             var s = SpacePlan.Step(n: steps.count + 1, kind: "worker-add", subject: "agent \(a.name)", action: live ? "skip" : "run", lifetime: "external",
                                    text: "start \(a.bot!) as a worker (its own identity and token)", why: live ? "already working in this run" : nil,
-                                   down: "ended; the bot keeps its token", op: HostOp.workerAdd.rawValue)
+                                   down: "ended; the agent keeps its token", op: HostOp.workerAdd.rawValue)
             s.worker = w
             steps.append(s)
         }

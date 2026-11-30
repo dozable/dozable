@@ -37,19 +37,19 @@ final class WorkspaceSetupCheckTests: XCTestCase {
             ({ $0.mainRoomExists = false }, "the room demo is gone from the chat server — doz chat room demo, then start again"),
             ({ $0.folders = [C.Folder(path: "/tmp/x", exists: false)] }, "folder /tmp/x is gone — doz workspace edit demo --remove-folder /tmp/x"),
             ({ $0.agents = [C.Agent(name: "wsa", place: "wsa", kind: "sandbox", exists: false)] }, "agent wsa: sandbox wsa is gone — doz workspace release demo wsa"),
-            ({ $0.manager?.deliver = "inbox" }, "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz bot set mira --deliver poll"),
+            ({ $0.manager?.deliver = "inbox" }, "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz agent set mira --deliver poll"),
             ({ $0.manager?.deliver = "inbox"; $0.manager?.isolation = "vm"; $0.manager?.programOnPath = nil },
-             "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz bot set mira --deliver poll"),
-            ({ $0.manager?.deliver = "webhook" }, "mira is reached by webhook; a manager Dozable starts collects its own messages — doz bot set mira --deliver poll"),
-            ({ $0.manager?.keeper = "elsewhere" }, "mira's token is not held by Dozable — doz bot token mira --new"),
-            ({ $0.manager?.keychainReadable = false }, "mira's token cannot be read from the login keychain (locked, or changed underneath) — unlock it, or doz bot token mira --new"),
-            ({ $0.manager?.agent = "pi" }, "Dozable does not start a manager running pi yet — make a Claude Code or Codex bot its manager: doz workspace edit demo --manager BOT"),
+             "mira is reached by inbox, which only an unfenced session gets; a fenced or sandboxed manager polls — doz agent set mira --deliver poll"),
+            ({ $0.manager?.deliver = "webhook" }, "mira is reached by webhook; a manager Dozable starts collects its own messages — doz agent set mira --deliver poll"),
+            ({ $0.manager?.keeper = "elsewhere" }, "mira's token is not held by Dozable — doz agent token mira --new"),
+            ({ $0.manager?.keychainReadable = false }, "mira's token cannot be read from the login keychain (locked, or changed underneath) — unlock it, or doz agent token mira --new"),
+            ({ $0.manager?.agent = "pi" }, "Dozable does not start a manager running pi yet — make a Claude Code or Codex agent its manager: doz workspace edit demo --manager AGENT"),
             ({ $0.manager?.programOnPath = false }, "claude is not on this Mac's PATH — install it, or doz workspace edit demo --manager mira --manager-isolation sandbox"),
             ({ $0.manager?.placeTaken = true }, "a session called demo already exists on this Mac — doz sessions end @mac demo, or rename the workspace"),
             ({ $0.manager?.placeTaken = true; $0.manager?.isolation = "vm" }, "a sandbox called demo already exists — doz rm demo, or rename the workspace"),
-            ({ $0.manager?.known = false }, "mira is not a bot — doz workspace edit demo --manager BOT (doz bot ls)"),
-            ({ $0.manager?.retired = true }, "mira was retired — doz workspace edit demo --manager BOT, or --no-manager"),
-            ({ $0.manager?.botIsolation = "elsewhere" }, "a bot elsewhere runs on its own machine; Dozable never starts it — doz workspace edit demo --no-manager"),
+            ({ $0.manager?.known = false }, "there is no agent mira you keep — doz workspace edit demo --manager AGENT (doz agent ls)"),
+            ({ $0.manager?.retired = true }, "mira was retired — doz workspace edit demo --manager AGENT, or --no-manager"),
+            ({ $0.manager?.botIsolation = "elsewhere" }, "an agent elsewhere runs on its own machine; Dozable never starts it — doz workspace edit demo --no-manager"),
         ]
         for (edit, want) in rows { XCTAssertEqual(lines(ready(edit)), [want]) }
     }
@@ -87,6 +87,6 @@ final class WorkspaceSetupCheckTests: XCTestCase {
         XCTAssertNil(C.liveElsewhere(bot: "ada", workspace: "demo", entries: entries, starting: []),
                      "a participant that is no workspace's agent (an admin in the room) does not count")
         XCTAssertEqual(C.liveElsewhereRefusal(bot: "mira", other: "launch-video"),
-                       "mira already manages launch-video, which is running. For now a bot runs in one live workspace at a time — doz workspace stop launch-video first.")
+                       "mira already manages launch-video, which is running. For now an agent runs in one live workspace at a time — doz workspace stop launch-video first.")
     }
 }

@@ -214,7 +214,7 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
     check(r.code == 0 && r.out.contains("added oscar to wk"), "29 worker add wk --from-bot oscar (\(r.code) \(r.err.prefix(240)))")
     check(h.run(["bot", "ls"]).out.contains("works in: wk"), "29 bot ls: works in: wk")
     check(h.waitFor(30) { isUp("wk", "oscar") }, "29 oscar is up in wk")
-    let sentence = "oscar already works in wk, which is running. For now a bot runs in one live workspace at a time — doz worker end wk oscar first."
+    let sentence = "oscar already works in wk, which is running. For now an agent runs in one live workspace at a time — doz worker end wk oscar first."
     h.run(["workspace", "new", "w2", "--prompt-file", brief, "--folder", wwork.path, "--manager", "oscar"], timeout: 60)
     r = h.run(["workspace", "start", "w2"], timeout: 60)
     check(r.code == 4 && r.err.contains(sentence), "29 start w2 (oscar its manager): refused with the sentence (\(r.code): \(r.err.prefix(240)))")

@@ -77,7 +77,7 @@ final class BotRecordTests: XCTestCase {
         f.bots[0].retiredAt = Date(timeIntervalSince1970: 1_800_000_000)
         let e = BotName.refusal("mira", human: nil, file: f)
         XCTAssertEqual(e?.code, .exists)
-        XCTAssertTrue(e?.message.hasPrefix("mira was a bot, retired 2027-") == true, e?.message ?? "")
+        XCTAssertTrue(e?.message.hasPrefix("mira was an agent, retired 2027-") == true, e?.message ?? "")
         XCTAssertTrue(e?.message.contains("the name stays with its old messages") == true)
     }
 

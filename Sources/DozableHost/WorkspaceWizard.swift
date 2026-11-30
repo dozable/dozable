@@ -53,7 +53,7 @@ public enum WorkspaceWizard {
     /// A manager gap (by its code) in the wizard's words, and its fix.
     public static func managerWords(code: String, bot: String, agent: String, place: String, isolation: String) -> (String, WorkspaceWizardFix?) {
         switch code {
-        case "notBot": return ("\(bot) is not a bot.", nil)
+        case "notBot": return ("there is no agent \(bot) you keep.", nil)
         case "retired": return ("\(bot) was retired.", nil)
         case "elsewhere": return ("Runs on another machine: Dozable never starts it.", nil)
         case "token": return ("Its token is not held by Dozable.", WorkspaceWizardFix(label: "Make a new token", action: "token"))
@@ -94,7 +94,7 @@ public enum WorkspaceWizard {
         if has("is a file, not a folder") || m.hasPrefix("no folder ") || has("is given twice") {
             return .init(step: "name", field: "folder", text: sentence(m))
         }
-        if has("is not a bot") || has("was retired") || has("Dozable never starts it") || has("unfenced") && has("manager") {
+        if has(" you keep") || has("was retired") || has("Dozable never starts it") || has("unfenced") && has("manager") {
             return .init(step: "manager", field: "manager", text: sentence(m))
         }
         if has("chat is on but its server is not ready") { return .init(step: "chat", field: "chat", text: "Chat is not answering yet — try again.") }

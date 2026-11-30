@@ -123,7 +123,7 @@ public enum WorkspaceTemplateMaker {
                         send: Send) async throws -> Prepared {
         let t: WorkspaceTemplate
         do { t = try WorkspaceTemplates.read(id) } catch { throw HostError(.notFound, "\(error)") }
-        if t.needs.manager, manager == nil { throw HostError(.invalid, "\(t.title) needs a manager: --manager BOT (doz bot ls)") }
+        if t.needs.manager, manager == nil { throw HostError(.invalid, "\(t.title) needs a manager: --manager AGENT (doz agent ls)") }
         if let b = brief, b.utf8.count > WorkspaceStore.maximumBriefBytes {
             throw HostError(.invalid, "the brief is \(b.utf8.count) bytes — at most \(WorkspaceStore.maximumBriefBytes >> 10) KiB")
         }
@@ -200,7 +200,7 @@ struct WorkspaceTemplatesCommand: ParsableCommand {
             if g.json { Out.json(all); return }
             if all.isEmpty { Out.stdout("This build carries none of the workspace templates.\n"); return }
             Out.stdout(Out.table([["ID", "TEMPLATE", "MANAGER", "AGENTS"]] + all.map {
-                [$0.id, $0.title, $0.needs.manager ? "your bot" : "—", $0.agents.filter { $0.where != "manager" }.map(\.name).joined(separator: ", ")]
+                [$0.id, $0.title, $0.needs.manager ? "your agent" : "—", $0.agents.filter { $0.where != "manager" }.map(\.name).joined(separator: ", ")]
             }) + "\nMake one: doz workspace new [NAME] --template ID\n")
             return
         }
@@ -209,7 +209,7 @@ struct WorkspaceTemplatesCommand: ParsableCommand {
         if g.json { Out.json(t); return }
         var s = "\(t.title) (\(t.id), version \(t.version)) — \(t.summary)\n"
         for a in t.agents {
-            let place = a.where == "manager" ? "your bot, where it runs" : a.where == "sandbox" ? "Sandbox" : "fenced on this Mac"
+            let place = a.where == "manager" ? "your agent, where it runs" : a.where == "sandbox" ? "Sandbox" : "fenced on this Mac"
             s += "  \(a.name): \(a.role) · \(place)" + (a.readOnly == true ? " · reads only" : "") + "\n"
         }
         s += "  room: #NAME · \(t.room)\n  network: \(t.network)\n"

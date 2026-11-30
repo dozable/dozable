@@ -17,7 +17,7 @@ struct PermissionsCommand: AsyncParsableCommand {
         Every permission is answered allow, ask or never. A role bundles answers (manager, worker, member, decider, admin, and \
         the presets cautious-manager and trusted-manager); an agent's role in a workspace is the one the workspace gives it. A \
         grant gives a role, or one permission's answer, everywhere, in a workspace or in one of its rooms, optionally until a \
-        date. A ceiling — this Mac's, a bot's, a workspace's, and Dozable's own above them — is the most an agent may ever get. \
+        date. A ceiling — this Mac's, an agent's, a workspace's, and Dozable's own above them — is the most an agent may ever get. \
         doz why AGENT PERM says which step decided.
 
         Permissions constrain agents, never you. They are enforced where an agent reaches Dozable: the run journal and the \
@@ -30,7 +30,7 @@ struct PermissionsCommand: AsyncParsableCommand {
 struct GrantCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "grant",
-        abstract: "Give an agent or bot a role or an answer (doz grant otto worker --in demo); ls, why and revoke as in doz permissions.",
+        abstract: "Give an agent a role or an answer (doz grant otto worker --in demo); ls, why and revoke as in doz permissions.",
         subcommands: [GrantGive.self, GrantList.self, GrantWhy.self, GrantRevoke.self], defaultSubcommand: GrantGive.self)
 }
 
@@ -89,7 +89,7 @@ func printPermissionsShown(_ s: PermissionsShown) {
         out += "\n"
         grants("Grants everywhere", s.grants)
     case "bot":
-        out += "\(s.subject ?? "?") — an Agent / Bot\n"
+        out += "\(s.subject ?? "?") — an agent\n"
         ceilings("Its ceiling", s.ceilings)
         out += "Its roles\n" + ((s.botRoles ?? []).isEmpty ? "  not an agent of any workspace\n" : (s.botRoles ?? []).map { "  \($0)\n" }.joined())
         grants("Its grants", s.grants)
@@ -143,8 +143,8 @@ func printPermissionsChanged(_ c: PermissionsChanged, _ g: GlobalOptions) {
 
 struct ShowOptions: ParsableArguments {
     @Argument(help: "A workspace: each of its agents' answers, its grants and its ceiling.") var workspace: String?
-    @Option(name: .long, help: "One agent (or bot) — every permission's answer, where it comes from and where it is enforced.") var agent: String?
-    @Option(name: .long, help: "A bot: its ceiling, its roles in each workspace and its grants.") var bot: String?
+    @Option(name: .long, help: "One agent — every permission's answer, where it comes from and where it is enforced.") var agent: String?
+    @Option(name: .long, help: "An agent you keep: its ceiling, its roles in each workspace and its grants.") var bot: String?
     @Flag(name: .long, help: "This Mac's ceiling and the grants that apply everywhere.") var mac = false
     @Flag(name: .long, help: "The role table: what each role answers.") var roles = false
 
@@ -163,7 +163,7 @@ struct ShowOptions: ParsableArguments {
 }
 
 struct WhyOptions: ParsableArguments {
-    @Argument(help: "The agent or bot (a name, bot:NAME or agent:W/NAME).") var agent: String
+    @Argument(help: "The agent (a name, bot:NAME or agent:W/NAME).") var agent: String
     @Argument(help: "The permission (doz permissions show --roles lists them).") var perm: String
     @Option(name: .customLong("in"), help: "The workspace the action is in (default: the agent's own).") var workspace: String?
     @Option(name: .long, help: "A room of it: its label, or W/R.") var room: String?
@@ -188,7 +188,7 @@ struct ScopeOptions: ParsableArguments {
 }
 
 struct GrantOptions: ParsableArguments {
-    @Argument(help: "Whom: an agent or bot (bot:NAME, agent:W/NAME), or role:ROLE for every agent with that role.") var subject: String
+    @Argument(help: "Whom: an agent (bot:NAME, agent:W/NAME), or role:ROLE for every agent with that role.") var subject: String
     @Argument(help: "A role (manager, worker, member, admin, cautious-manager, trusted-manager), or PERM=allow|ask|never …") var words: [String] = []
     @OptionGroup var scope: ScopeOptions
     @Option(name: .long, help: "It ends then: a date (2026-12-01) or a time from now (45m, 2h, 3d); it stays listed, ended.") var until: String?
@@ -261,11 +261,11 @@ struct PermissionsWhy: AsyncParsableCommand {
 }
 
 struct PermissionsGrant: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "grant", abstract: "Give an agent or bot a role, or one permission's answer, in exactly one scope.",
+    static let configuration = CommandConfiguration(commandName: "grant", abstract: "Give an agent a role, or one permission's answer, in exactly one scope.",
         discussion: """
         Exactly one of --in W, --room W/R and --everywhere. A grant in a room beats one in its workspace, which beats one \
         everywhere; a never from you wins over everything; a ceiling caps it. The owner role is never granted; admin only \
-        --everywhere; deciders are made in chat, by you only. A grant is for an agent or a bot, never for a place: a \
+        --everywhere; deciders are made in chat, by you only. A grant is for an agent, never for a place: a \
         workspace's place (a space file's x-dozable.places) is refused, exit 2 — grant the agents in it. Example: doz \
         permissions grant mira keychain.use=never --in myapp-tests
         """)
@@ -283,12 +283,12 @@ struct PermissionsRevoke: AsyncParsableCommand {
 }
 
 struct PermissionsCeiling: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "ceiling", abstract: "Set the most an agent may ever get: this Mac's, a workspace's or a bot's ceiling.",
+    static let configuration = CommandConfiguration(commandName: "ceiling", abstract: "Set the most an agent may ever get: this Mac's, a workspace's or an agent's ceiling.",
         discussion: "Each PERM=ask or PERM=never; --clear PERM takes a cap away. With no PERM, the ceiling as it is. Example: doz permissions ceiling --mac sudo=never")
     @OptionGroup var g: GlobalOptions
     @Flag(name: .long, help: "This Mac's ceiling (every agent).") var mac = false
     @Option(name: .customLong("in"), help: "A workspace's ceiling (its agents).") var workspace: String?
-    @Option(name: .long, help: "A bot's ceiling (wherever it works).") var bot: String?
+    @Option(name: .long, help: "The ceiling of an agent you keep (wherever it works).") var bot: String?
     @Argument(help: "PERM=ask or PERM=never …") var words: [String] = []
     @Option(name: .long, help: "Take this permission's cap away (repeatable).") var clear: [String] = []
     func run() async throws { try await runCeiling(mac: mac, workspace: workspace, bot: bot, words: words, clear: clear, g) }
@@ -334,10 +334,10 @@ struct GrantRevoke: AsyncParsableCommand {
 }
 
 struct BotCeiling: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "ceiling", abstract: "The most a bot may ever get, wherever it works: PERM=ask|never ….",
-        discussion: "The same as doz permissions ceiling --bot NAME. Example: doz bot ceiling otto sudo=never keychain.use=never")
+    static let configuration = CommandConfiguration(commandName: "ceiling", abstract: "The most an agent may ever get, wherever it works: PERM=ask|never ….",
+        discussion: "The same as doz permissions ceiling --bot NAME. Example: doz agent ceiling otto sudo=never keychain.use=never")
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The bot.") var name: String
+    @Argument(help: "The agent.") var name: String
     @Argument(help: "PERM=ask or PERM=never …") var words: [String] = []
     @Option(name: .long, help: "Take this permission's cap away (repeatable).") var clear: [String] = []
     func run() async throws { try await runCeiling(mac: false, workspace: nil, bot: name, words: words, clear: clear, g) }

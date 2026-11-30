@@ -288,7 +288,7 @@ final class WorkspaceWorkerTests: BotTestCase {
         try await newBot(c, "otto")
         try await newBot(c, "gone")
         _ = try change(await ask(c, .botRetire, "gone"))
-        for (name, code, words) in [("pat", HostError.Code.exists, "already in chat"), ("otto", .exists, "--from-bot otto"), ("gone", .exists, "retired"),
+        for (name, code, words) in [("pat", HostError.Code.exists, "already in chat"), ("otto", .exists, "--from-agent otto"), ("gone", .exists, "retired"),
                                     ("ada", .invalid, "you in chat"), ("Bad", .invalid, "not a name in chat")] {
             m = await wk(c, .workerAdd, "demo", name)
             XCTAssertEqual(m.error?.code, code, name)
@@ -297,8 +297,8 @@ final class WorkspaceWorkerTests: BotTestCase {
         // Bots: unknown, retired, elsewhere, a fenced inbox bot, a webhook bot.
         _ = try change(await ask(c, .botNew, "far") { $0.agent = "codex"; $0.isolation = "elsewhere" })
         try await newBot(c, "inby", deliver: "inbox")
-        for (bot, words) in [("nosuch", "is not a bot"), ("gone", "retired"), ("far", "Dozable never starts it"),
-                             ("inby", "doz bot set inby --deliver poll")] {
+        for (bot, words) in [("nosuch", "you keep"), ("gone", "retired"), ("far", "Dozable never starts it"),
+                             ("inby", "doz agent set inby --deliver poll")] {
             m = await wk(c, .workerAdd, "demo") { $0.fromBot = bot }
             XCTAssertTrue(m.error?.message.contains(words) == true, "\(bot): \(m.error?.message ?? "")")
         }
@@ -308,7 +308,7 @@ final class WorkspaceWorkerTests: BotTestCase {
         m = await wk(c, .workerAdd, "demo") { $0.sandbox = "x"; $0.isolation = "vm" }
         XCTAssertTrue(m.error?.message.contains("--sandbox or --isolation") == true, m.error?.message ?? "")
         m = await wk(c, .workerAdd, "demo", "carl") { $0.fromBot = "otto" }
-        XCTAssertTrue(m.error?.message.contains("takes the bot's name") == true, m.error?.message ?? "")
+        XCTAssertTrue(m.error?.message.contains("takes the agent's name") == true, m.error?.message ?? "")
         m = await wk(c, .workerAdd, "demo") { $0.agent = "pi" }
         XCTAssertTrue(m.error?.message.contains("Claude Code or Codex") == true, m.error?.message ?? "")
         XCTAssertEqual(workers.orders.count, 0, "nothing launched")
@@ -470,7 +470,7 @@ final class WorkspaceWorkerTests: BotTestCase {
         // otto works in wk: managing w2 is refused with the sentence, and working in w3 too.
         let n = await ws(c, .workspaceNew, "w2") { $0.brief = "B"; $0.folders = [WorkspaceFolder(path: self.work.path)]; $0.manager = "otto" }
         XCTAssertNil(n.error)
-        let sentence = "otto already works in wk, which is running. For now a bot runs in one live workspace at a time — doz worker end wk otto first."
+        let sentence = "otto already works in wk, which is running. For now an agent runs in one live workspace at a time — doz worker end wk otto first."
         var m = await ws(c, .workspaceStart, "w2")
         XCTAssertEqual(m.error?.message, sentence)
         try await started(c, "w3")
@@ -479,9 +479,9 @@ final class WorkspaceWorkerTests: BotTestCase {
         // mira manages w4 (running): working in w3 is refused with the manager's sentence; nor is she a worker of w4.
         try await started(c, "w4", manager: "mira")
         m = await wk(c, .workerAdd, "w3") { $0.fromBot = "mira" }
-        XCTAssertEqual(m.error?.message, "mira already manages w4, which is running. For now a bot runs in one live workspace at a time — doz workspace stop w4 first.")
+        XCTAssertEqual(m.error?.message, "mira already manages w4, which is running. For now an agent runs in one live workspace at a time — doz workspace stop w4 first.")
         m = await wk(c, .workerAdd, "w4") { $0.fromBot = "mira" }
-        XCTAssertEqual(m.error?.message, "mira is w4's manager — a bot plays one role in a workspace")
+        XCTAssertEqual(m.error?.message, "mira is w4's manager — an agent plays one role in a workspace")
         // otto's end frees him.
         let m16x = await wk(c, .workerEnd, "wk", "otto")
         XCTAssertNil(m16x.error)

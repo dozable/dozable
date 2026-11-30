@@ -192,10 +192,10 @@ public enum BotName {
     /// Why `name` cannot be a new bot's (nil: it can). `human`: chat's human (nil: none named yet).
     public static func refusal(_ name: String, human: String?, file: BotsFile) -> HostError? {
         if let why = ChatNames.refusal(name) { return HostError(.invalid, why) }
-        if name == human { return HostError(.invalid, "\(name) is you in chat — a bot needs a name of its own") }
+        if name == human { return HostError(.invalid, "\(name) is you in chat — an agent needs a name of its own") }
         if let b = file.bot(name) {
             if let at = b.retiredAt { return retiredRefusal(name, at) }
-            return HostError(.exists, "there is already a bot \(name) (doz bot show \(name))")
+            return HostError(.exists, "there is already an agent \(name) (doz agent show \(name))")
         }
         return nil
     }
@@ -206,7 +206,7 @@ public enum BotName {
 
     /// The words for a retired name, wherever it is refused.
     public static func retiredRefusal(_ name: String, _ at: Date) -> HostError {
-        HostError(.exists, "\(name) was a bot, retired \(day(at)) — the name stays with its old messages")
+        HostError(.exists, "\(name) was an agent, retired \(day(at)) — the name stays with its old messages")
     }
 
     /// A day as `2026-11-19`.

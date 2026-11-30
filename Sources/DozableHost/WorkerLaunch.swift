@@ -98,7 +98,7 @@ public enum WorkerLaunch {
         }
         if let b = f.fromBot {
             if f.agent != nil { return ("agent", "--agent goes with an anonymous worker; \(b) runs its own agent") }
-            if let n = f.name, n != b { return ("name", "a worker from a bot takes the bot's name: leave NAME out, or give \(b)") }
+            if let n = f.name, n != b { return ("name", "a worker from an agent takes the agent's name: leave NAME out, or give \(b)") }
         }
         if !f.allowTools.isEmpty {
             guard f.sandbox == nil, isolation == .fenced, program == "claude" else {

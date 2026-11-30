@@ -113,7 +113,7 @@ extension HostCore {
             return PermissionsShown(view: "mac", grants: file.grants.map { GrantRow($0, now: now) }, ceilings: mac)
         }
         if let b = p.bot {
-            guard let rec = bots.bot(b), !rec.retired else { throw HostError(.notFound, "there is no bot \(b) (doz bot ls)") }
+            guard let rec = bots.bot(b), !rec.retired else { throw HostError(.notFound, "there is no agent \(b) (doz agent ls)") }
             let records = workspaces.records()
             let grants = (file.grants + records.flatMap { $0.permissions?.grants ?? [] }).filter { $0.subject == GrantSubject.bot(b).stored }
             let roles = records.flatMap { r in r.agents.filter { $0.bot == b && $0.endedAt == nil }.map { "\(r.name): \($0.role) (from the workspace)" } }
@@ -168,7 +168,7 @@ extension HostCore {
     }
 
     func permissionsWhy(_ p: PermissionsRequest) throws -> GrantDecision {
-        guard let a = p.agent, !a.isEmpty else { throw HostError(.invalid, "which agent or bot? doz why AGENT PERM [--in W]") }
+        guard let a = p.agent, !a.isEmpty else { throw HostError(.invalid, "which agent? doz why AGENT PERM [--in W]") }
         guard let perm = p.perm, !perm.isEmpty else { throw HostError(.invalid, "which permission? one of: \(GrantPermissions.ids.joined(separator: ", "))") }
         let (w0, room) = try grantRoom(p.room, workspace: p.workspace)
         let who = try grantFacts.resolve(a, in: w0)
@@ -195,10 +195,10 @@ extension HostCore {
 
     /// The subject a grant is written for: a stored form as typed, else the bot or agent the name resolves to.
     func grantSubject(_ name: String?, scope: GrantScope?) throws -> GrantSubject {
-        guard let name, !name.isEmpty else { throw HostError(.invalid, "for whom? an agent or bot (doz workspace show W), or role:ROLE") }
+        guard let name, !name.isEmpty else { throw HostError(.invalid, "for whom? an agent (doz workspace show W), or role:ROLE") }
         if let s = GrantSubject(stored: name) {
             if case .bot(let b) = s, BotStore(store: store).readOrEmpty().bot(b).map({ !$0.retired }) != true {
-                throw HostError(.notFound, "there is no bot \(b) (doz bot ls)")
+                throw HostError(.notFound, "there is no agent \(b) (doz agent ls)")
             }
             if case .agent(let w, _) = s { _ = try workspaceRecord(w) }
             return s
@@ -206,7 +206,7 @@ extension HostCore {
         if name.hasPrefix("role:") { throw HostError(.invalid, "\(name.dropFirst(5).prefix(40)) is not a role — roles: \(RoleTable.names.joined(separator: ", "))") }
         try refuseAPlace(name, in: scope?.workspace)
         let who = try grantFacts.resolve(name, in: scope?.workspace)
-        guard let s = who.subject else { throw HostError(.notFound, "there is no agent or bot \(name)") }
+        guard let s = who.subject else { throw HostError(.notFound, "there is no agent \(name)") }
         return s
     }
 
@@ -337,7 +337,7 @@ extension HostCore {
     func permissionsCeiling(_ p: PermissionsRequest) throws -> PermissionsChanged {
         let places = [p.mac == true, p.workspace != nil, p.bot != nil].filter { $0 }.count
         guard places == 1 else { throw HostError(.invalid, "whose ceiling? one of --mac, --in W or --bot B") }
-        guard p.room == nil, p.everywhere != true else { throw HostError(.invalid, "a ceiling is this Mac's (--mac), a workspace's (--in W) or a bot's (--bot B)") }
+        guard p.room == nil, p.everywhere != true else { throw HostError(.invalid, "a ceiling is this Mac's (--mac), a workspace's (--in W) or an agent's (--bot B)") }
         var set: [(String, GrantAnswer)] = []
         for w in p.words ?? [] { set.append(try GrantCeiling.parse(w)) }
         let clear = p.clear ?? []
@@ -367,7 +367,7 @@ extension HostCore {
             let b = p.bot!
             let botStore = BotStore(store: store)
             var file = try botStore.read()
-            guard let i = file.index(b), !file.bots[i].retired else { throw HostError(.notFound, "there is no bot \(b) (doz bot ls)") }
+            guard let i = file.index(b), !file.bots[i].retired else { throw HostError(.notFound, "there is no agent \(b) (doz agent ls)") }
             var raw = file.bots[i].ceilingAnswers ?? [:]
             apply(&raw)
             file.bots[i].ceilingAnswers = raw.isEmpty ? nil : raw

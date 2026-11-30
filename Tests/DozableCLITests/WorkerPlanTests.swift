@@ -132,7 +132,7 @@ final class WorkerPlanTests: BotTestCase {
             ("from a bot", req() { $0.fromBot = "otto" }, nil),
             ("Codex", req("demo", "cdx") { $0.agent = "codex" }, nil),
             ("a participant's name", req("demo", "pat"), "name"),
-            ("a bot's name", req("demo", "otto"), "name"),
+            ("an agent's name", req("demo", "otto"), "name"),
             ("an unknown workspace", req("nosuch"), "workspace"),
             ("setting up", req("setup"), "workspace"),
             ("no task", req() { $0.task = "  " }, "task"),
