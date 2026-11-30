@@ -209,6 +209,14 @@ struct GroupSplit: AsyncParsableCommand {
         var q = GroupRequest(name: name)
         q.workspace = workspace; q.agent = lead; q.newName = newName
         q.directs = helpers.map { $0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        // A split begun before (the daemon stopped in the middle) is finished, or said to be, by the daemon — not planned again.
+        if !dryRun, let gr = try? GroupStore(store: g.dozableStore).read(name),
+           FileManager.default.fileExists(atPath: GroupStore(store: g.dozableStore).folder(gr.name) + "/pending.json")
+            || GroupStore(store: g.dozableStore).log(name).contains(where: { $0.action == "split-done" && $0.workspace == workspace && $0.reason == newName }) {
+            q.ifPlan = ifPlan ?? "000000000000"
+            printGroup(try decode(try call(groupRequest(.groupSplit, q), g), GroupDetail.self, g), g)
+            return
+        }
         let plan = try decode(try await query(groupRequest(.groupSplitPlan, q), g), SplitPlan.self, g)
         if dryRun || g.json && ifPlan == nil && !yes {
             if g.json { Out.json(plan) } else { Out.stdout(plan.lines.joined(separator: "\n") + "\n  plan \(plan.sha.prefix(12))\n") }

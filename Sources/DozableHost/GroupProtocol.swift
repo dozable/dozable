@@ -50,6 +50,8 @@ public struct GroupManagerRow: Codable, Equatable, Sendable {
     public var running: Bool?
     /// `running`, `stopped`, `needs you` (it stopped restarting, or waits for you), `not started` (nil: not looked).
     public var state: String?
+    /// Its agent program (`claude-code`, `codex`, …) — the page draws each agent's avatar by it. Additive.
+    public var agent: String?
 }
 
 /// One member as `group show` and the group's page list it.
@@ -57,6 +59,8 @@ public struct GroupMemberRow: Codable, Equatable, Sendable {
     public var workspace: String
     /// Its own manager (an Agent's name), nil: none — it reports to the group manager.
     public var manager: String?
+    /// Its manager's agent program, when it is an agent you keep. Additive.
+    public var managerAgent: String? = nil
     /// Who watches it (its manager, else the group manager, else you) and the words for it.
     public var watcher: String
     public var watcherWords: String

@@ -69,7 +69,8 @@ extension HostCore {
                 else { state = up ? "running" : "stopped" }
             } else if m.session != nil { running = false; state = "stopped" }
             manager = GroupManagerRow(name: m.bot, isolation: m.isolation, isolationWords: GroupManager.isolationWords(m.isolation),
-                                      actsAsYou: m.actsAsYou, trusted: trusted, roleWords: role, session: m.session, running: running, state: state)
+                                      actsAsYou: m.actsAsYou, trusted: trusted, roleWords: role, session: m.session, running: running, state: state,
+                                      agent: bots.readOrEmpty().bot(m.bot)?.agent)
         }
         var rows: [GroupMemberRow] = []
         for member in g.members {
@@ -101,6 +102,7 @@ extension HostCore {
                                        watcherWords: GroupPolicy.watcherWords(w, memberManager: own, groupManager: g.manager?.bot),
                                        seat: seat?.inRoom == true, seatWords: seatWords, room: rec?.mainRoom?.chatRoom,
                                        agents: live.count, running: running, openRun: rec?.runs.last(where: \.isOpen)?.id, problems: problems))
+            rows[rows.count - 1].managerAgent = own.flatMap { bots.readOrEmpty().bot($0)?.agent }
         }
         var roomMembers: [String]?
         if !readOnly, let room = g.room, let chat = workspaceChat, await chat.readiness() == .ready { roomMembers = try? chat.members(room: room) }

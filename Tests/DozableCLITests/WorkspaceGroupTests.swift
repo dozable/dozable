@@ -693,4 +693,20 @@ final class WorkspaceGroupTests: BotTestCase {
         XCTAssertEqual(notes, ["from the group studio's defaults: agents/ed/model — not applied in this version"])
         XCTAssertTrue(groupDefaultsNotes(SpaceResolver.Resolved(), daemonNotes: []).isEmpty)
     }
+
+    /// G16-F1: the split asked again after a stop in the middle is finished (or said to be finished), never refused as taken.
+    func testG16F1_AnInterruptedSplitAskedAgainIsFinishedNotRefused() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        try await helpers(c)
+        let planned = await split(c, ifPlan: nil)
+        let plan = try XCTUnwrap(planned.result).decode(SplitPlan.self)
+        try c.writeSplitIntent("studio", SplitIntent(plan: plan, at: Date(), by: "you", done: []))
+        let first = await split(c, ifPlan: String(plan.sha.prefix(12)))
+        XCTAssertNil(first.error, first.error?.message ?? "")
+        XCTAssertTrue(try XCTUnwrap(first.result).decode(GroupDetail.self).notes?.first?.contains("it is finished now") == true)
+        let again = await split(c, ifPlan: String(plan.sha.prefix(12)))
+        XCTAssertNil(again.error, again.error?.message ?? "")
+        XCTAssertTrue(try XCTUnwrap(again.result).decode(GroupDetail.self).notes?.first?.contains("finished by the daemon") == true)
+    }
 }

@@ -28,6 +28,17 @@ function managerLine(m, d) {
 
 /// The engine's stack model of a group: a floor per member (its own manager, else an empty desk that reports to the group
 /// manager), the group manager on the roof, the group's services and schedules on the base floor.
+/// Each drawn member's id → its agent program (the group manager's, each member's manager's; the "N more" have none).
+export function groupAgents(d) {
+  const out = {};
+  if (d.manager) out['gm-' + d.manager.name] = d.manager.agent || '';
+  for (const m of d.members) {
+    if (m.manager) out['mgr-' + m.workspace] = m.managerAgent || '';
+    out['n-' + m.workspace] = '';           // the members' "N more": no one program, never the sphere
+  }
+  return out;
+}
+
 export function groupStackModel(d) {
   const st = (m) => m.state || (m.running ? 'running' : 'stopped');
   const floors = [];
@@ -48,14 +59,55 @@ export function groupStackModel(d) {
     words: { emptyDesk: 'manager’s desk · empty', emptyDeskSub: d.manager ? 'reports to ' + d.manager.name : 'reports to you' } };
 }
 
+/// Each agent's avatar by its program (the owner's ruling): the sphere with eyes is the Grok bot's alone — never a Claude
+/// agent's or any other vendor's. The pinned engine draws every member as that sphere and has no dome yet, so every other
+/// agent is drawn as the engine's agent-session box (neutral) until an engine release brings the dome.
+export function avatarFor(agent) { return /grok/i.test(agent || '') ? 'orb' : 'session'; }
+
+/// `painted` with each member in `ids` drawn as it is in `plain` (the same drawing compiled with its avatar changed): the
+/// member's group `<g … data-id="ID" …>…</g>` taken whole (balanced) from one and put in the other.
+export function swapMembers(painted, plain, ids) {
+  const span = (s, id) => {
+    const at = s.indexOf('data-id="' + id + '"');
+    if (at < 0) return null;
+    const start = s.lastIndexOf('<g ', at);
+    let depth = 0, i = start;
+    const re = /<g[\s>]|<\/g>/g;
+    re.lastIndex = start;
+    for (let m = re.exec(s); m; m = re.exec(s)) {
+      depth += m[0] === '</g>' ? -1 : 1;
+      if (depth === 0) { i = m.index + 4; break; }
+    }
+    return [start, i];
+  };
+  let out = painted;
+  for (const id of ids) {
+    const a = span(out, id), b = span(plain, id);
+    if (a && b) out = out.slice(0, a[0]) + plain.slice(b[0], b[1]) + out.slice(a[1]);
+  }
+  return out;
+}
+
 /// The group drawn by the pinned isometric engine (loaded once, lazily); the list under it says the same in words.
 function stack(d) {
   const fig = h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' });
   const img = h('img', { class: 'grp-drawing', alt: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), decoding: 'async', 'data-grp-drawing': '' });
   fig.append(img);
   import('/assets/vendor-isometric-engine-ee8ef858ad5e37ab.js').then((engine) => {
-    const svg = engine.systems.stack.renderStackSvg(groupStackModel(d), { theme: GROUP_THEME, mode: currentTheme() });
+    const model = groupStackModel(d), mode = currentTheme();
+    let svg = engine.systems.stack.renderStackSvg(model, { theme: GROUP_THEME, mode });
+    // Avatars by program: the members that are not the Grok bot, drawn again with the neutral avatar and put in place.
+    const agents = groupAgents(d);
+    const swap = Object.keys(agents).filter((id) => avatarFor(agents[id]) !== 'orb');
+    if (swap.length) {
+      const { doc } = engine.systems.stack.stackDocument(model);
+      const visit = (n) => { if (swap.includes(n.id) && n.asset === 'orb') n.asset = 'session'; (n.nodes || []).forEach(visit); };
+      for (const sc of doc.scenes) (sc.nodes || []).forEach(visit);
+      const c = engine.systems.compile(JSON.stringify(doc), GROUP_THEME, { mode, resolveVars: true });
+      if (c.ok) svg = swapMembers(svg, c.scenes[0].rendered.svg, swap);
+    }
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    fig.dataset.grpAvatars = Object.keys(agents).map((id) => id + '=' + (svg.includes('orb" data-id="' + id + '"') ? 'orb' : 'session')).join(' ');
     fig.dataset.grpDrawn = '1';
   }).catch((e) => { fig.dataset.grpDrawn = 'failed'; img.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
   // In words too (and the stable handles the walk reads): the roof, a floor per member, what is below.

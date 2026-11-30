@@ -236,6 +236,10 @@ func cliWorkspaceGroupRows(_ h: CLIHarness, root: URL, store: DozableStore, star
           "GR13 (G16) the daemon died right after the agents moved, and the next one finished the split from its intent (\(r.code))")
     _ = h.run(["daemon", "start"], timeout: 60)
     check(h.waitFor(30) { !FileManager.default.fileExists(atPath: GroupStore(store: store).folder("studio") + "/pending.json") }, "GR13 (G16) …the intent gone")
+    // The same split asked again: finished by the daemon, said so, exit 0 — never "engine2 is taken".
+    r = h.run(["group", "split", "studio", "engine", "--lead", "isodiag", "--as", "engine2", "--if-plan", planSha], timeout: 60)
+    check(r.code == 0 && r.out.contains("finished by the daemon") && !r.err.contains("is taken"),
+          "GR13 (G16-F1) the interrupted split asked again: \"finished by the daemon\", exit 0 (\(r.code) \(r.out.suffix(200)) \(r.err.prefix(200)))")
     let e2 = h.json(["workspace", "show", "engine2"], WorkspaceDetail.self)
     check(Set(e2?.agents.map(\.name) ?? []) == ["isodiag", "isoeditor", "isomotion"] && !(h.json(["workspace", "show", "engine"], WorkspaceDetail.self)?.agents.contains { $0.name == "isoeditor" } ?? true),
           "GR13 (G15) the lead and its helpers are in engine2, not engine (\(e2?.agents.map(\.name) ?? []))")

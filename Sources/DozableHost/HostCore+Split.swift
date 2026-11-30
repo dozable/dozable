@@ -86,14 +86,30 @@ extension HostCore {
             return try JSONValue(encoding: try await helperPromote(q, on: r.op == .helperPromote))
         default:
             guard !readOnly else { throw HostError(.unavailable, "group-split needs the daemon") }
+            guard let g = q.name, let w = q.workspace, let new = q.newName else { throw HostError(.usage, "doz group split G W --lead NAME [--helpers A,B] --as NEW") }
+            // Under the gate a daemon's start replays under, so a split is never run twice at once.
+            await workspaceGate.lock("groups")
+            defer { workspaceGate.unlock("groups") }
+            // This split, already begun (the daemon stopped in the middle) or already finished by a daemon's start: said as
+            // such, never refused as if another took the name.
+            do {
+                if let i = readSplitIntent(g), i.plan.from == w, i.plan.newName == new {
+                    var d = try await splitRun(i)
+                    d.notes = ["the daemon stopped in the middle of this split; it is finished now"] + (d.notes ?? [])
+                    return try JSONValue(encoding: d)
+                }
+                if groups.log(g).last(where: { $0.action == "split-done" && $0.workspace == w && $0.reason == new }) != nil, workspaces.exists(new) {
+                    var d = await groupDetail(try groupRecord(g))
+                    d.notes = ["this split was finished by the daemon (it had stopped in the middle): \(new) holds what moved"]
+                    return try JSONValue(encoding: d)
+                }
+            }
             let plan = try splitPlan(q)
             if !plan.refusals.isEmpty { throw HostError(.invalid, "the split is refused:\n" + plan.refusals.map { "  - " + $0 }.joined(separator: "\n")) }
             guard let want = q.ifPlan else { throw HostError(.usage, "a split acts on the plan you saw: --dry-run first, then --if-plan \(plan.sha.prefix(12))") }
             guard plan.sha.hasPrefix(want), want.count >= 12 else {
                 throw HostError(.conflict, "the plan changed since you saw it (now \(plan.sha.prefix(12))): nothing was done — look again with --dry-run")
             }
-            await workspaceGate.lock("groups")
-            defer { workspaceGate.unlock("groups") }
             let intent = SplitIntent(plan: plan, at: Date(), by: acting(r).words)
             try writeSplitIntent(plan.group, intent)
             try? groups.append(plan.group, GroupLogEntry(by: intent.by, action: "split-begun", workspace: plan.from, agent: plan.lead, reason: plan.newName))
@@ -232,6 +248,8 @@ extension HostCore {
     /// At a daemon's start: a split left half done is finished (each step once).
     func splitsReplay() async {
         guard !readOnly else { return }
+        await workspaceGate.lock("groups")
+        defer { workspaceGate.unlock("groups") }
         for g in groups.names() {
             guard let i = readSplitIntent(g) else { continue }
             HostLog.line("groups: \(g): finishing the split of \(i.plan.from) into \(i.plan.newName) (done: \(i.done.joined(separator: ", ")))")
