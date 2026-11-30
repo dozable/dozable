@@ -54,6 +54,9 @@ Keeping an agent is your consent for Dozable to restart it when it dies and to s
 second step, also for an agent with **No fence** whose command bypasses its permissions (`--permission-mode
 bypassPermissions`, `--dangerously-skip-permissions`), which acts as you with nobody watching.
 
+A **Fenced** Claude Code agent kept with a bypass is not asked Claude's "bypass permissions" question at each start:
+keeping it answered that question, so its private Claude folder records it as accepted. One that is not kept still asks.
+
 - **Who may keep one.** Anyone who could start it the way it runs. That is you, an agent that runs as you (No fence, on
   your login), or a **trusted agent** (one you gave the `superadmin` role). A Fenced helper may keep a Fenced helper, but
   never a No-fence or bypassed one; its refusal says who may. `doz config set trust.agents_act_as_you false` makes an

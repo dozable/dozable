@@ -143,6 +143,11 @@ quiet (manual: "Keep an agent running").
   restarting after N restarts in M min" (each restart of a long Claude conversation costs quota, so the words say how
   many). Your end (`endedByYou`) and a stopped or waiting one are never restarted; your restart (`startedByPerson`)
   clears the streak, the stop and the Ask, and is not counted. `DOZ_TEST_KEEP_BACKOFF=0.2,0.4,…` in a guarded run only.
+  792: keeping is consenting for the bypass screen too — `HostCore.acceptsBypass` (kept now: `.set` non-nil, or a
+  restart's record kept and not ended by you; and its argv bypasses) → `MacAgentConfig.prepare(acceptBypass:)` writes
+  `bypassPermissionsModeAccepted` into the private first-run `.claude.json` and `skipDangerousModePermissionPrompt` into
+  its clean `settings.json` (rewritten at every open, so an unkeep drops it; never the shared folder). Who may keep it so
+  is `keepRefusal`'s rule 2, checked first (`MacAgentConfigTests.testAKeptBypassedAgentsHomeAcceptsTheBypass`).
   792 (K-F1): a death in the system's own shutdown is no death — `keeperSawExit` asks `KeepPolicy.diedInShutdown`: the
   daemon is stopping (`HostCore.daemonStopping`, set first thing in `HostServer.shutdown`), or the exit was a SIGTERM
   (143) and the daemon was stopping within `shutdownGrace` (3 s; `DOZ_TEST_KEEP_SHUTDOWN_GRACE`, guarded) — and records
