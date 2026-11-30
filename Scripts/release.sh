@@ -464,7 +464,7 @@ if [[ -z "$DRY_RUN" ]]; then
         rm -rf "$chk"
         python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["version"]==sys.argv[2] and d["bundleIdentifier"]==sys.argv[3] and d["requireTeam"] is True and d["agentLabel"]=="com.dozable.app.daemon", d' \
             "$selfc" "$VERSION" "$APP_ID" 2>/dev/null || fail "the packed menu bar app's --self-config is not version $VERSION, $APP_ID, requireTeam true, agent com.dozable.app.daemon ($selfc)"
-        python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["doz"]["version"]==sys.argv[2] and d["items"][0]["title"].startswith("Daemon stopped"), d' \
+        python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["doz"]["version"]==sys.argv[2] and d["items"][0]["title"].startswith(("Dozable is stopped", "Daemon stopped")), d' \
             "$dumped" "$VERSION" 2>/dev/null || fail "the packed menu bar app does not read the packed doz (--dump-menu: $(head -c 300 <<<"$dumped"))"
         say "  menu bar app: Dozable.app $VERSION, signed ($MODE) as $APP_ID, no entitlements, its login agent requires Dozable's team, runs headless and reads the packed doz"
     else
