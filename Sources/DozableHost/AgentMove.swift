@@ -329,8 +329,11 @@ public struct AgentMoveRunner: Sendable {
         /// How long a signal is given before the next (15 s each).
         public var endWait: Double = 15
         public var verifyWait: Double = 30
-        /// Idle on this many looks in a row (a poll apart) before it is ended.
-        public var idleLooks = 2
+        /// Idle on this many looks in a row (a poll apart) before it is ended…
+        public var idleLooks = 3
+        /// …spanning at least this long (792: right after a prompt is typed the record can still say `idle` for about a
+        /// second while the turn has begun; a turn always shows `busy` once the record catches up).
+        public var idleSpan: Double = 2
         public init() {}
     }
 
@@ -342,6 +345,7 @@ public struct AgentMoveRunner: Sendable {
     public func run(_ start: AgentMove) async -> AgentMove {
         var m = start
         var idleLooks = 0
+        var idleSince: Date?
         func go(_ s: AgentMove.State, _ words: String) {
             m.state = s
             m.step(words, at: system.now())
@@ -366,10 +370,14 @@ public struct AgentMoveRunner: Sendable {
                     continue
                 }
                 if ClaudeResume.idle(hs[0]).isIdle {
+                    if idleLooks == 0 { idleSince = system.now() }
                     idleLooks += 1
-                    if idleLooks >= timing.idleLooks { go(.ending, "\(m.agent) is idle: ending its terminal copy (pid \(src.pid))"); continue }
+                    if idleLooks >= timing.idleLooks, let since = idleSince, system.now().timeIntervalSince(since) >= timing.idleSpan {
+                        go(.ending, "\(m.agent) is idle: ending its terminal copy (pid \(src.pid))"); continue
+                    }
                 } else {
                     idleLooks = 0
+                    idleSince = nil
                 }
                 if let d = m.deadline, system.now() >= d {
                     finish(.cancelled, why: "\(m.agent) did not finish its turn within \(Int(m.timeout)) s — nothing was done (a turn is never cut); "
@@ -389,6 +397,13 @@ public struct AgentMoveRunner: Sendable {
                     return gone()
                 }
                 var ended = gone()
+                // 792: one last read right before the hang-up — a turn begun since the last look sends it back to waiting;
+                // nothing is ever signalled on an idle that is not idle NOW.
+                if !ended, let h = system.holders(m.conversation).first(where: { $0.pid == src.pid }), !ClaudeResume.idle(h).isIdle {
+                    idleLooks = 0; idleSince = nil
+                    go(.waitingIdle, "\(m.agent) began a turn just before the hang-up — waiting for it to end; nothing was done")
+                    continue
+                }
                 if !ended {
                     system.signal(src.pid, SIGHUP)
                     m.step("sent a hang-up to pid \(src.pid) (what closing its terminal does)", at: system.now()); system.save(m)
