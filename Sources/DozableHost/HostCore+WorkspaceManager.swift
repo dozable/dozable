@@ -838,6 +838,60 @@ extension HostCore {
         return ["\(bot): \(why) (doz agent set \(bot) --deliver poll undoes it until the next start)"]
     }
 
+    // MARK: 795 (D-F7) — every Claude Code agent Dozable holds a session for reads its rooms by inbox
+
+    /// Session `s` on this Mac has just been (re)opened by this daemon — a worker's or a manager's start, `sessions restart`,
+    /// a kept session's restart by the keeper or at a login, a workspace's or a group's start: every chat participant whose
+    /// token is delivered into it (`HeldInbox.participants`) and that is a Claude Code session on `poll`, or on inbox naming
+    /// another session, is moved to inbox naming `s` — its token, rooms and history kept; said, logged in each workspace's
+    /// and group's log it is an agent of, and in the daemon's log. Nothing when the session does not run Claude Code (another
+    /// program, a service), under the tests' stub agent (it polls), or in the read-only core; a Sandbox never comes here.
+    /// A fenced session whose runtime folder is too deep for Claude Code's socket (`MacFence.claudeSocketFits`) is left on
+    /// poll, said. The ONE place every (re)open goes through: `macOpen` (both modes) and `macReopen`.
+    @discardableResult
+    func holdClaudeInboxes(session s: String) async -> [String] {
+        guard !readOnly, !TestSafety.stubAgent(), let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv),
+              let chat = botChat, let d = try? chat.directory() else { return [] }
+        let names = HeldInbox.participants(session: s, agent: rec.agent, secrets: rec.fence?.secrets ?? [],
+                                           workspaces: workspaces.records(), groups: groups.records())
+        let moves = HeldInbox.moves(session: s, candidates: names, directory: d)
+        guard !moves.isEmpty else { return [] }
+        if let f = rec.fence, !buildFlavor.isHelper, let places = try? mac.fencePlaces(),
+           !MacFence.claudeSocketFits(runtime: MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: f.sessionFolder)) {
+            let who = moves.map(\.name).joined(separator: ", ")
+            note(nil, "\(who) in session \(s): left on poll — its messaging socket's path would be longer than Claude Code allows")
+            return ["\(who) cannot be reached by inbox in the fenced session \(s) (its socket's path would be too long) — run it with No fence"]
+        }
+        var notes: [String] = []
+        let key = AgentPlace.macSession(s).key
+        await botGate.lock("bots")
+        for m in moves {
+            do {
+                try await chat.set(m.name, deliver: "inbox", entry: nil, session: s)
+                // An anonymous worker is a participant with no agent record: only chat's.
+                if var file = try? bots.read(), let i = file.index(m.name) {
+                    file.bots[i].deliver = "inbox"; file.bots[i].session = s; try bots.write(file)
+                }
+            } catch {
+                note(nil, "agent \(m.name): its delivery could not be moved to inbox in session \(s): \(HostError.from(error).message)")
+                notes.append("\(m.name) could not be moved to inbox in \(s): \(HostError.from(error).message)")
+                continue
+            }
+            let why = HeldInbox.why(m, session: s)
+            for w in workspaces.records() where w.agents.contains(where: { $0.place.key == key && ($0.participant ?? $0.bot ?? $0.name) == m.name }) {
+                try? workspaces.append(w.name, WorkspaceLogEntry(by: "doz", action: "agent-inbox", agent: m.name, place: "mac:" + s, reason: why))
+            }
+            for g in groups.records() where g.manager?.bot == m.name && g.manager?.session == s {
+                try? groups.append(g.name, GroupLogEntry(by: "doz", action: "agent-inbox", agent: m.name, reason: why))
+            }
+            note(nil, "agent \(m.name): \(why)")
+            notes.append("\(m.name): \(why)")
+        }
+        botGate.unlock("bots")
+        await bindInboxes(session: s)
+        return notes
+    }
+
     /// 794: a FENCED manager's Claude Code has recorded itself in its own folder with a messaging socket (bounded) — the
     /// chat server then hands it the brief. The record by the pid this daemon holds, never by a name.
     func managerHeldSessionRecorded(_ place: String, timeout: Duration = .seconds(20)) async -> Bool {

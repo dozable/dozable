@@ -26,8 +26,8 @@ doz agent new far --program codex --isolation elsewhere --to-file ~/far.token
   `inbox` (a Claude Code agent: the server writes each message into its session) or `webhook` (the server calls it; set its
   entry next with `doz chat webhook set NAME`, see [Chat](36-chat.md)). The chat server writes into the inbox of a Claude
   Code session on this Mac, fenced or not (a fenced one is found by the session Dozable holds for it); in a sandbox an
-  agent collects its messages with `dozchat`. A Claude Code agent that manages a workspace or a group is moved to
-  `inbox` when Dozable starts it, because a Claude Code session never polls by itself.
+  agent collects its messages with `dozchat`. A Claude Code agent Dozable starts or restarts on this Mac — a manager or
+  a worker — is moved to `inbox` in its session, because a Claude Code session never polls by itself.
 - `--model`, `--account` (one of `doz account ls`, or `mac`), `--avatar`, `--skills a,b` and `--instructions-file FILE`
   (at most 256 KiB, copied into the store) describe it.
 

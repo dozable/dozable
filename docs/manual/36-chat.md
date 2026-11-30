@@ -169,10 +169,16 @@ only to a socket in that session's own runtime folder, and checks the socket bel
 ("In this room") reads the same record. A fenced session you started yourself that is not named this way is not
 reached by inbox.
 
-**A Claude Code manager is reached by inbox.** A Claude Code session never polls by itself, so a workspace's or a
-group's manager that is a Claude Code agent on this Mac, fenced or not, is reached by inbox in the session it is
-started in: `doz workspace start` and `doz group start` set it (and say so) when its agent was on `poll`.
-`doz agent set NAME --deliver poll` turns it back until the next start. A manager in a sandbox still polls.
+**Every Claude Code agent Dozable runs on this Mac is reached by inbox.** A Claude Code session never polls by itself,
+so every Claude Code agent Dozable holds a session for on this Mac — a workspace's or a group's manager, and every
+worker, fenced or not — is reached by inbox in that session. Each time Dozable starts or restarts the session (a worker
+or a manager starting, `doz sessions restart`, a kept agent restarted for you or at a login, `doz workspace start`,
+`doz group start`), an agent still on `poll` (or on an inbox naming another session) is moved there, keeping its token,
+rooms and history, and the start says so. `doz agent set NAME --deliver poll` turns it back until the next start. An
+agent in a sandbox, a webhook bot and a program other than Claude Code still poll or keep their delivery.
+
+Every agent's START also says to run each `dozchat` command on its own — never in a loop, a pipe, an `&&` chain or
+`$(…)`, which its permissions refuse — and that one refused command does not mean its shell is blocked.
 
 The session answers with `dozchat`, which doz puts on your PATH: `dozchat send room1 --re MSG_ID "…"`, as the message it
 was handed says. It needs its token in its environment when it is started — never on a command line:

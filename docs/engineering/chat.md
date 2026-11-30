@@ -330,8 +330,19 @@ non-loopback bind anyway. With it, **no TCP caller is ever the human**: the page
 loopback caller is an agent address), and the line port always asks for a token. The human comes in through the owner's
 socket only.
 
-**A Claude Code manager on this Mac is reached by inbox; one in a VM polls.** A Claude Code session never polls by itself
-(a "collect with dozchat receive" in its START is read once), so a manager left on `poll` never read its room (794).
+**Every Claude Code agent Dozable holds a session for on this Mac is reached by inbox; one in a VM polls.** A Claude Code
+session never polls by itself (a "collect with dozchat receive" in its START is read once), so a manager left on `poll`
+never read its room (794), and nor did a worker (795: "Sent to town — bot2: waiting", no reply). 795: at EVERY (re)open of
+a session this daemon holds — `macOpen` (fenced and unfenced) and `macReopen`, so a worker's or a manager's start,
+`sessions restart`, the keeper's and a login's restarts of a kept agent, a workspace's or a group's start —
+`holdClaudeInboxes` (HostCore+WorkspaceManager) finds the participants whose token is delivered into it
+(`HeldInbox.participants`: the record's agent, a fenced session's bot launch secrets, every workspace agent whose place is
+`mac:SESSION` — an anonymous worker is its own participant —, a group manager whose session it is) and moves each
+`claude-session` one on `poll`, or on inbox naming another session, to `inbox` naming this session (`HeldInbox.moves`;
+token, rooms and history kept; said, logged as `agent-inbox` in each workspace's and group's log, and in the daemon's
+log). Only when the session runs Claude Code; never a webhook bot, another kind, the tests' stub agent (it polls) or the
+read-only core. A worker's START says it is reached by inbox when it will be (`HeldInbox.willBeReachedByInbox`).
+`HeldInboxTests`. For managers the start also does it beforehand, so their START says so:
 `doz workspace start` and `doz group start` (`managerInbox`, HostCore+WorkspaceManager) move a `claude-session` bot on
 `poll` to `inbox` naming the session it is started in — fenced or unfenced — and point an inbox naming another session at
 it (`BotChat.set`, the bot's record, said, logged in the workspace's or group's log; `doz agent set BOT --deliver poll`

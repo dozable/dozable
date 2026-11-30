@@ -829,9 +829,12 @@ extension HostCore {
             if o.created { macSessionRowOpened(o.session, argv: r.argv) }
             await watchStatus(MacPlace.name, session: o.session)
             if o.created { macScheduleLearn(o.session) }
+            // 795 (D-F7): its Claude Code agents are reached by inbox in it.
+            let inboxNotes = o.created ? await holdClaudeInboxes(session: o.session) : []
             var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
             s.bypassed = o.bypassed ? true : nil
             s.fenced = true
+            if !inboxNotes.isEmpty { s.fenceNotes = (s.fenceNotes ?? []) + inboxNotes }
             s.fenceLine = f.line()
             s.fenceNotes = notes.isEmpty ? nil : notes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
@@ -851,8 +854,11 @@ extension HostCore {
         }
         await watchStatus(MacPlace.name, session: o.session)
         if o.created { macScheduleLearn(o.session); if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p } }
+        // 795 (D-F7): its Claude Code agents are reached by inbox in it.
+        let inboxNotes = o.created ? await holdClaudeInboxes(session: o.session) : []
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
+        if !inboxNotes.isEmpty { s.notice = ([s.notice].compactMap { $0 } + inboxNotes).joined(separator: "\n") }
         if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
         return s
@@ -1396,6 +1402,8 @@ extension HostCore {
             await mac.removeSavedScreen(s)
             if let p = mac.records().sessions[s]?.pid { keeperSeenPid[s] = p }
             macScheduleLearn(s)
+            // 795 (D-F7): its Claude Code agents are reached by inbox in it — every restart (yours, the keeper's, a login's).
+            notes += await holdClaudeInboxes(session: s)
         }
         let what: String
         switch how {
