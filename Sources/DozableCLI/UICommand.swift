@@ -349,6 +349,8 @@ struct UIStop: AsyncParsableCommand {
 struct UIRunner {
     /// 791 (W-F2): how long nothing is open before a dashboard asked to stop when unused stops.
     static let unusedGrace: Double = 10
+    /// 791 (W-F2): the longest a stop's close may take before the process exits anyway (`doz ui stop` waits 10 s).
+    static let stopDeadline: Double = 8
 
     let o: UIStartOptions
     var g: GlobalOptions { o.g }
@@ -544,6 +546,15 @@ struct UIRunner {
             guard stopping.first(), !fds.restarting else { return }
             // 715: Ctrl-C of a dashboard in a terminal is the person's stop too (the daemon does not start it again).
             if foreground { PublishedDashboard.markStopped(store) }
+            // 791 (W-F2): a stop always ends the process — a close held up (a terminal's last frame to a page that reads
+            // nothing, a host call under way) must never leave a dashboard that answers `status` but serves nothing.
+            Task.detached {
+                try? await Task.sleep(for: .seconds(UIRunner.stopDeadline))
+                lanSide?.cleanUp()
+                WebControl.cleanUp(store, listenFD: listenFD, lockFD: lockFD)
+                Out.stderr("\ndoz ui stopped (its close took over \(Int(UIRunner.stopDeadline)) s)\n")
+                Darwin.exit(0)
+            }
             Task {
                 await redirectNow?.close()
                 lanSide?.recordStop()
@@ -594,29 +605,20 @@ struct UIRunner {
                     try? await Task.sleep(for: .seconds(every))
                     if fds.restarting || stopping.started { return }
                     let stable = StableExecutable.path(for: identity.path)
-                    guard UIRunner.programReplaced(identity, stable: stable), server.isIdle, restarter.check() == nil else { continue }
+                    // 791 (W-F2): asked to stop when unused, it stops rather than restart (a restart would forget it).
+                    guard !server.stopWhenUnused, UIRunner.programReplaced(identity, stable: stable), server.isIdle,
+                          restarter.check() == nil else { continue }
                     if !json { Out.stderr("doz ui: a new doz was installed at \(stable) and no page is open — restarting from it\n") }
                     restarter.restart()
                     return
                 }
             }
         }
-        // 791 (W-F2): asked to stop once unused (`doz ui stop --when-unused`): it stops when nothing has been open for
-        // `unusedGrace` seconds — a page reloading or reconnecting in between keeps it.
-        Task.detached {
-            var idleFor = 0.0
-            let tick = 2.0
-            while true {
-                try? await Task.sleep(for: .seconds(tick))
-                if fds.restarting || stopping.started { return }
-                guard server.stopWhenUnused, server.isIdle else { idleFor = 0; continue }
-                idleFor += tick
-                if idleFor >= UIRunner.unusedGrace {
-                    if !json { Out.stderr("doz ui: nothing is open — stopping, as asked\n") }
-                    stop()
-                    return
-                }
-            }
+        // 791 (W-F2): asked to stop once unused (`doz ui stop --when-unused`): it stops when nothing has been in use for
+        // `unusedGrace` seconds — a page reloading or reconnecting in between keeps it (`DozableWebServer.watchUnused`).
+        let unused = server.watchUnused(grace: UIRunner.unusedGrace, cancelled: { fds.restarting || stopping.started }) {
+            if !json { Out.stderr("doz ui: nothing is in use — stopping, as asked\n") }
+            stop()
         }
         // 611: doz ui looks for an update when it starts (whatever the day's check said), then once a day while it runs;
         // the dashboard's banner reads what was found (UpdateChecker.remembered) — the page never asks the network.
@@ -668,7 +670,7 @@ struct UIRunner {
         // 605: the listener closed for `doz ui restart` — the restart replaces this process (exec); never
         // return (that would exit before it does). Nor while a stop is under way (it exits by itself).
         while fds.restarting || stopping.started { try? await Task.sleep(for: .seconds(1)) }
-        withExtendedLifetime((sources, lanSide, redirect)) {}
+        withExtendedLifetime((sources, lanSide, redirect, unused)) {}
     }
 
     /// 714: how often a running dashboard looks at its program (60 s; a guarded test run may set

@@ -63,7 +63,8 @@ dependencies of both targets.
   At quit, the app's own dashboard (the same origin `ui status` names — never one someone started) is handed to its
   own idle stop, `doz ui stop --when-unused -q` (`stopDashboardIfOurs`; W-F2): the control line `stop-when-unused` sets
   `DozableWebServer.stopWhenUnused`, and `doz ui` stops itself once `isIdle` has held `UIRunner.unusedGrace` (10 s) — at
-  once when no page is open, else when the last one closes. One copy at a time (W-F1, `SingleInstance`): a second launch
+  once when no page is open, else when the last one closes (its streams pinged meanwhile, so a closed browser is seen
+  within seconds; a terminal counts only while attached; `doz ui status` says what it waits for — web.md). One copy at a time (W-F1, `SingleInstance`): a second launch
   (`open -n`) activates the running copy and exits; Restart to Update opens the new copy with `DOZ_MENUBAR_REPLACING` =
   its own pid, and the new one waits up to 15 s for it to quit (never two). `DashboardWindowTests`,
   `make test-cli-app` 7b. The window itself — sign-in, layout, links, size — is a person's look.

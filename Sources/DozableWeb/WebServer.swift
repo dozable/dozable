@@ -318,8 +318,42 @@ public final class DozableWebServer: @unchecked Sendable {
 
     /// 714: nothing is open or under way — no page, file-watch or chat stream, no terminal, no operation running or
     /// waiting. Only then may a dashboard whose program was replaced restart itself unasked.
-    public var isIdle: Bool {
-        hub.count == 0 && filesHub.count == 0 && chatHub.count == 0 && terminals.count == 0 && !operations.busy
+    public var isIdle: Bool { inUse.isIdle }
+
+    /// 791 (W-F2): what is open or under way now — what `isIdle` reads, and what `doz ui status` says keeps a dashboard
+    /// that was asked to stop when unused.
+    public var inUse: WebInUse {
+        WebInUse(pages: hub.count, fileWatches: filesHub.count, chatStreams: chatHub.count, terminals: terminals.attachedCount,
+                 operations: operations.busy)
+    }
+
+    /// 791 (W-F2): every open stream is pinged now. A browser that went away is noticed only when a write to it fails
+    /// (the event stream's own heartbeat is 15 s, so a closed tab could count as open for half a minute); while the
+    /// dashboard waits to stop when unused, each tick pings, so a stream whose browser is gone ends within a few seconds.
+    func pingStreams() {
+        for c in hub.all + filesHub.all + chatHub.all { c.send(SSEFrame(comment: "ping")) }
+    }
+
+    /// 791 (W-F2): `doz ui stop --when-unused`'s wait — every `tick` seconds, while `stopWhenUnused` is set, the open
+    /// streams are pinged and, once nothing has been in use (`inUse.isIdle`) for `grace` seconds, `onUnused` runs once.
+    /// A page that reloads or reconnects within the grace starts it again. Ends when `cancelled` says so.
+    public func watchUnused(tick: Double = 2, grace: Double, cancelled: @escaping @Sendable () -> Bool,
+                            onUnused: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+        Task.detached { [self] in
+            var idleFor = 0.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(Int(tick * 1000)))
+                if cancelled() { return }
+                guard stopWhenUnused else { idleFor = 0; continue }
+                pingStreams()
+                guard isIdle else { idleFor = 0; continue }
+                idleFor += tick
+                if idleFor >= grace {
+                    onUnused()
+                    return
+                }
+            }
+        }
     }
 
     /// 594 W19: a live session was kept from the last UI (a page of it may be open, retrying).

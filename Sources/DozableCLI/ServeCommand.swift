@@ -218,6 +218,10 @@ struct UIStatus: AsyncParsableCommand {
         let origin: String?
         let pages: Int?
         let lan: WebServeStatus?
+        /// 791 (W-F2): asked to stop once nothing is in use (`doz ui stop --when-unused`), and what keeps it meanwhile.
+        var stopWhenUnused: Bool?
+        var waiting: [String]?
+        var inUse: WebInUse?
     }
 
     func run() async throws {
@@ -225,13 +229,28 @@ struct UIStatus: AsyncParsableCommand {
         let ui = WebControl.requestStatus(store)
         var lan: WebServeStatus?
         if case .success(let st)? = WebServeControl.request(store.root, "status", as: WebServeStatus.self), st.state == "running" { lan = st }
-        if g.json { Out.json(Answer(running: ui != nil, origin: ui?.origin, pages: ui?.pages, lan: lan)); return }
+        let usage = ui == nil ? nil : WebControl.requestUsage(store)
+        if g.json {
+            var a = Answer(running: ui != nil, origin: ui?.origin, pages: ui?.pages, lan: lan)
+            if let usage {
+                a.inUse = usage
+                a.stopWhenUnused = usage.stopWhenUnused ?? false
+                if usage.stopWhenUnused == true { a.waiting = usage.reasons }
+            }
+            Out.json(a)
+            return
+        }
         guard let ui else {
             let n = WebDeviceStore.listFile(WebServeControl.devicesFile(store.root)).count
             Out.stdout("doz ui is not running for \(store.root.path)\(n > 0 ? " (\(n) browser\(n == 1 ? "" : "s") let in on your network)" : "") — start it: doz ui\n")
             return
         }
         Out.stdout("doz ui is running at \(ui.origin) — \(ui.pages == 1 ? "1 page" : "\(ui.pages) pages") open\n")
+        if let usage, usage.stopWhenUnused == true {
+            let why = usage.reasons
+            Out.stdout(why.isEmpty ? "  asked to stop when unused: nothing is in use — it stops within a few seconds\n"
+                                   : "  asked to stop when unused — waiting: \(why.joined(separator: ", "))\n")
+        }
         guard let st = lan else {
             Out.stdout("  this Mac only (the LAN option is off: doz config set ui.lan true, then doz ui restart)\n")
             return

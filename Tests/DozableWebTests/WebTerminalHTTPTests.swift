@@ -525,6 +525,50 @@ final class WebTerminalHTTPTests: XCTestCase {
         XCTAssertEqual(try ws.readClose(skipOther: true), 1008)
     }
 
+    /// 791 (W-F2): a page that goes away with no close frame (the browser quit) lets go of its terminal — whatever the
+    /// terminal was doing — so a dashboard asked to stop when unused is not kept by it.
+    func testATerminalGoneWithoutACloseFrameIsNoLongerInUse() throws {
+        func gone(_ what: String, _ ws: RawWebSocket) {
+            wait("\(what): one terminal", seconds: 3) { server.inUse.terminals == 1 }
+            ws.close()
+            wait("\(what): no terminal after the socket closed", seconds: 5) { server.inUse.terminals == 0 }
+        }
+        do {
+            let (ws, _, _) = try open(FakeAttachment(.attached(session: "shell")))
+            gone("attached", ws)
+        }
+        do {
+            let a = FakeAttachment(.attached(session: "shell"))
+            let (ws, _, _) = try open(a)
+            a.feed("x")
+            _ = try ws.readBinary()
+            gone("attached with a screen", ws)
+        }
+        do {
+            fake.phase = "off"
+            let (cookie, csrf) = try signIn()
+            let ws = try socket(try ticket(cookie, csrf), cookie: cookie)
+            _ = try ws.readText(containing: #""kind":"shutDown""#)
+            gone("an off sandbox's cover", ws)
+            fake.phase = nil
+        }
+        do {
+            fake.hostUp = true
+            let (cookie, csrf) = try signIn()
+            let ws = try socket(try ticket(cookie, csrf, body: #"{"mode":"console"}"#), cookie: cookie)
+            XCTAssertEqual(ws.status, 101, ws.body)
+            gone("the console", ws)
+        }
+        do {
+            let first = FakeAttachment(.attached(session: "shell"))
+            let (ws, _, _) = try open(first)
+            fake.script(FakeAttachment(.held(session: "shell", phase: "hibernated")))
+            first.hangUp()
+            _ = try ws.readText(containing: #""kind":"hibernated""#)
+            gone("a hibernated reattach", ws)
+        }
+    }
+
     func testShutdownClosesTerminals() async throws {
         let (ws, _, _) = try open(FakeAttachment(.attached(session: "shell")))
         await server.close()

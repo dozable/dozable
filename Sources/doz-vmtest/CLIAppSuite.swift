@@ -357,6 +357,10 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     check(r.code == 64 && !r.out.contains("cap="), "app 7b: --to-app with --json is refused (\(r.code))")
     // W-F2: the app's quit hands its dashboard to `doz ui stop --when-unused` — with no page open it stops by itself.
     r = h.run(["ui", "stop", "--when-unused"], timeout: 30)
+    // ui status says it was asked, and what keeps it (nothing here: it stops within its grace of 10 s).
+    let asked = (try? JSONSerialization.jsonObject(with: h.run(["ui", "status", "--json"], timeout: 15).outData)) as? [String: Any] ?? [:]
+    check(asked["stopWhenUnused"] as? Bool == true && (asked["waiting"] as? [String]) == [] && asked["inUse"] is [String: Any],
+          "app 7b: ui status --json while it waits → stopWhenUnused, nothing waiting, what is in use (\(asked["waiting"] ?? "none"))")
     let stoppedByItself = h.waitFor(30) {
         ((try? JSONSerialization.jsonObject(with: h.run(["ui", "status", "--json"], timeout: 15).outData)) as? [String: Any])?["running"] as? Bool == false
     }
