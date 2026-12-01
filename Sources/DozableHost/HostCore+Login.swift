@@ -93,7 +93,9 @@ extension HostCore {
         for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key }) where !backgroundLoginNoted.contains(s) {
             guard macHolderLogin(rec, daemonState: state) == .background, await mac.isRunning(s) else { continue }
             backgroundLoginNoted.insert(s)
-            if MacPlace.isClaude(rec.argv), rec.fence == nil {
+            // Restarted on its own only when it is a workspace's agent (Dozable started it for that workspace); a session
+            // you started yourself (`doz run … -- claude …`) is yours to restart — said, never touched (review, 797).
+            if MacPlace.isClaude(rec.argv), rec.fence == nil, workspaces.membership()["mac:" + s] != nil {
                 Task { [weak self] in await self?.restartIntoThisLogin(s, pid: rec.pid) }
             } else if rec.fence != nil {
                 note(MacPlace.name, "session \(s) on this Mac runs in a background login (ssh): adopted — fenced, it reaches its model and keys through this daemon")

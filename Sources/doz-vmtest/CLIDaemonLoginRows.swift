@@ -22,7 +22,8 @@ import DozableHost
 //   13j. K-LOGIN: five simulated reboots in a row start the kept agent at once each time — no backoff, never the cap
 //   13h. a second store's daemon in the same dead login is never touched by this store's job (never a survivor of ours)
 //   13k. 797 (D-F10): a login that did not END is not "the old login": a daemon over ssh starts bc (fake claude) and bs;
-//        the desktop's daemon restarts bc into its login (said, same conversation) and adopts bs (pid kept); a daemon that
+//        the desktop's daemon adopts both (pids kept) — bc, a session you started, is said with how to bring it in, never
+//        restarted on its own (only a workspace's agents are); a daemon that
 //        comes up over ssh again (the 0.60.14 upgrade) adopts both, pids kept, none listed
 func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store: DozableStore,
                               killDaemon: () -> Void, pidFile: () -> Int32?,
@@ -189,22 +190,22 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     }
     // A daemon over ssh (a background login, asid 400) starts an unfenced Claude Code agent and a plain program there.
     restartDaemon(asid: "400", managername: "Background")
-    let idC = "cccccccc-0000-4000-8000-000000000003"
-    r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "bc", "--folder", work.path, "--", "claude", "--session-id", idC], timeout: 60)
+    r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "bc", "--folder", work.path, "--", "claude", "--session-id", "cccccccc-0000-4000-8000-000000000003"], timeout: 60)
     if r.code == 0 { started("bc") }
     r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "bs", "--folder", work.path, "--", "/bin/sleep", "600"], timeout: 60)
     if r.code == 0 { started("bs") }
     check(h.waitFor(10) { ["bc", "bs"].allSatisfy { row($0)?.pid != nil } }, "13k two agents run in a background login (bc Claude Code, bs a program)")
     let bcPid = row("bc")?.pid, bsPid = row("bs")?.pid
-    // The desktop's daemon replaces it (asid 500, live): bc is restarted into it, bs adopted — neither "left in the old login".
+    // The desktop's daemon replaces it (asid 500, live): both adopted, neither "left in the old login". bc is a session
+    // you started (`doz run … -- claude`), not a workspace's agent: said with the command that brings it in, never
+    // restarted on its own (797 review — only a workspace's agents are restarted into your login).
     let logAt = daemonLog().count
     restartDaemon(asid: "500", managername: "Aqua")
-    let moved = h.waitFor(30) { row("bc")?.pid != nil && row("bc")?.pid != bcPid && row("bc")?.ended == false }
+    _ = h.waitFor(15) { String(daemonLog().dropFirst(logAt)).contains("session bc on this Mac runs in a background login (ssh)") }
     let newLines = String(daemonLog().dropFirst(logAt))
-    check(moved && newLines.contains("session bc on this Mac ran in a background login (ssh), without your desktop's Keychain: restarted in your login"),
-          "13k the unfenced Claude Code agent in a background login is restarted into the desktop login, said in one line (pid \(bcPid ?? -1) → \(row("bc")?.pid ?? -1))")
-    let bcScreen = h.run(["sessions", "screen", "@mac", "bc"], timeout: 30).out.replacingOccurrences(of: "\n", with: "")
-    check(bcScreen.contains(idC), "13k …with its conversation (\(bcScreen.contains(idC)))")
+    check(row("bc")?.pid == bcPid && newLines.contains("session bc on this Mac runs in a background login (ssh), without your desktop's Keychain: adopted")
+          && newLines.contains("sessions restart @mac bc brings it into your login") && !newLines.contains("session bc on this Mac ran in a background login"),
+          "13k an unfenced Claude Code session you started, in a background login, is adopted (pid kept) and said with how to bring it in — never restarted on its own")
     check(row("bs")?.pid == bsPid && row("bs")?.oldLogin == nil && newLines.contains("session bs on this Mac runs in a background login (ssh)"),
           "13k the plain program is adopted (pid kept), said once, never listed as left behind")
     st = h.json(["daemon", "status"], HostStatus.self)
