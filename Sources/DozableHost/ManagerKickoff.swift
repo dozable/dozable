@@ -35,6 +35,7 @@ public enum ManagerKickoff {
         s += "## How you talk\n\n"
         s += "Use `dozchat` (on your PATH): `dozchat send \(room) \"…\"` to post, " + receiveText(inbox: inbox) + " "
         s += commandRule + " "
+        s += roomManners + " "
         s += "To ask the person: `dozchat ask \(room) \"…\" --option yes=Yes --option no=No`, then `dozchat ask-show \(room) #N --wait 60` for the answer. "
         s += "Your token is in the file named by $\(ManagerLaunch.tokenFileVariable); never print it, never put it in a message or a file.\n\n"
         s += "## Skills\n\n"
@@ -79,6 +80,11 @@ public enum ManagerKickoff {
     /// loop over its members' journals concluded "Bash is denied in this session" and stopped. One sentence in every START
     /// (a manager's, a worker's, a group manager's).
     public static let commandRule = "Run each dozchat command on its own, as one plain command — never in a loop, a pipe, an `&&` or `;` chain or `$(…)`: only a plain `dozchat …` command is allowed, so a compound one is refused. One refused command does not mean Bash is blocked: run it again as plain single dozchat commands, one at a time."
+
+    /// 797 (D-F12): when a manager speaks in a room. A group manager reads every member's room, so it saw "bot2: what does
+    /// index.html show?" and answered "I can't read town's index.html from here… ask bot2" beside bot2's own answer. One
+    /// sentence in a workspace manager's START and a group manager's — never a worker's (a worker answers its manager).
+    public static let roomManners = "In a room, answer only what is addressed to you, or what nobody else in the room can answer: a message that names another agent is theirs to answer. Never reply only to say you cannot do something or to send the person to someone else — say nothing instead."
 
     /// How what is said to it reaches it: it collects it with dozchat, or — reached by inbox — the chat server writes it
     /// into its session (`dozchat receive` is refused for an inbox participant: nothing is delivered twice).

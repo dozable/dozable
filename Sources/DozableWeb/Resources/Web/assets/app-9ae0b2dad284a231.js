@@ -20,7 +20,7 @@ import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/cha
 import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-2b1d8ca38f27c607.js';
 import { viewWsAgent } from './app/views/ws-agents-2c828daca5954957.js';
 import { viewIsolationGuide } from './app/views/isolation-guide-ed3b51c97c9fc3a4.js';
-import { viewAddWorker } from './app/views/add-worker-7b6bc1715da86165.js';
+import { viewAddWorker } from './app/views/add-worker-8f6d4e91d88b5f88.js';
 import { interleave } from './app/core/ws-log-725b407c6811cd6c.js';
 import { configure as configureChat, dashboardFileUrl } from './app/core/chat-api-ec968582d97ebdcb.js';
 import { paintStartProgress } from './app/components/start-progress-26a97c240c46de2c.js';

@@ -201,7 +201,10 @@ final class WorkspaceWorkerTests: BotTestCase {
         let list = Array(o.plan.argv.suffix(from: try XCTUnwrap(o.plan.argv.firstIndex(of: "--allowedTools")) + 1))
         XCTAssertEqual(list.first, "Bash(dozchat:*)")
         XCTAssertTrue(list.contains { $0.hasPrefix("Read(//") && $0.hasSuffix("/etc/worker/start.md)") }, "its START's Read rule: \(list)")
-        XCTAssertTrue(list.dropFirst().allSatisfy { $0.hasPrefix("Read(//") }, "nothing but exact Read rules after dozchat")
+        // 797 (D-F13): a fenced worker may use every tool (the fence limits it), then exact Read rules — nothing else.
+        let tools = WorkerLaunch.fencedAllowedTools
+        XCTAssertEqual(Array(list.dropFirst().prefix(tools.count)), tools, "every tool after dozchat: \(list)")
+        XCTAssertTrue(list.dropFirst(1 + tools.count).allSatisfy { $0.hasPrefix("Read(//") }, "nothing but exact Read rules after them")
         XCTAssertTrue(o.plan.argv.contains("dontAsk"))
         let s = try XCTUnwrap(o.plan.secret)
         XCTAssertNil(s.bot)

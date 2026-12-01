@@ -21,9 +21,17 @@ public enum WorkerIsolation {
 }
 
 public enum WorkerLaunch {
-    /// What a fenced Claude Code worker may do without asking: talk in chat. `--allow-tool` adds to it.
-    /// OPEN WITH THE OWNER (a default set — edit, write, a shell inside the fence — instead): this ONE constant is the change.
+    /// What every Claude Code worker Dozable starts may do without asking: talk in chat. `--allow-tool` adds to a fenced one's.
     public static let defaultAllowedTools = ["Bash(dozchat:*)"]
+    /// 797 (D-F13, the owner, 1 Dec: "if they are fenced then the protection is there — they should be able to run
+    /// anything"): a FENCED Claude Code worker may also use every tool — any shell command, edit, write, read, search,
+    /// fetch — without asking; the fence is what limits its files and network. A No-fence worker (it acts as you) keeps
+    /// the default list only.
+    public static let fencedAllowedTools = ["Bash", "Edit", "Write", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch", "WebSearch"]
+    /// A worker's allow-list: the default, then (fenced) every tool, then its own `--allow-tool` rules.
+    public static func allowedTools(isolation: ManagerIsolation, extra: [String]) -> [String] {
+        isolation == .fenced ? defaultAllowedTools + fencedAllowedTools + extra.filter { !fencedAllowedTools.contains($0) } : defaultAllowedTools
+    }
     /// The permission modes a worker can be given (`--permissions`): `standard` (as today) or `bypass` (its own argv
     /// bypasses permissions — marked wherever it shows).
     public static let permissionModes = ["standard", "bypass"]
@@ -122,7 +130,7 @@ public enum WorkerLaunch {
         let v = tokenVariables(name: name, shared: shared)
         return try AgentLaunch.plan(role: .worker, isolation: isolation, agent: agent, model: model, bot: bot, startFile: startFile,
                                     pagePort: pagePort, fingerprint: fingerprint, tokenFile: tokenFile, variable: v.variable,
-                                    fileVariable: v.fileVariable, allowedTools: defaultAllowedTools + (isolation == .fenced ? allowTools : []),
+                                    fileVariable: v.fileVariable, allowedTools: allowedTools(isolation: isolation, extra: allowTools),
                                     permissionMode: permissionMode, session: session, readFiles: readFiles)
     }
 

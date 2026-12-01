@@ -59,7 +59,11 @@ final class HostSessionKindTests: XCTestCase {
         let toolShell = HostSessionKind.Attributes(hasGraphicAccess: false, isRemote: false, sshEnvironment: false)
         XCTAssertEqual(HostSessionKind.lockedReason(toolShell), "no login session", "the attributes alone would say so")
         XCTAssertNil(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: true))
-        XCTAssertEqual(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: false), "no login session", "a locked keychain is locked")
+        XCTAssertEqual(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: false), HostSessionKind.keychainLockedReason,
+                       "797 (D-F14): in the live login a locked keychain is said as such, never ssh")
+        XCTAssertEqual(HostSessionKind.decide(HostSessionKind.Attributes(hasGraphicAccess: false, isRemote: true, sshEnvironment: false),
+                                              login: .live, keychainUnlocked: false), "keychain locked")
+        XCTAssertTrue(HostSessionKind.daemonLockedWords("keychain locked").contains("login keychain is locked"))
         XCTAssertEqual(HostSessionKind.decide(toolShell, login: .live, keychainUnlocked: nil), "no login session")
         let ssh = HostSessionKind.Attributes(hasGraphicAccess: false, isRemote: true, sshEnvironment: true)
         XCTAssertEqual(HostSessionKind.decide(ssh, login: .background, keychainUnlocked: true), "ssh", "ssh's login is not Aqua")

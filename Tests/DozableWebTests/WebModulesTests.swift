@@ -605,13 +605,12 @@ final class WebModulesTests: XCTestCase {
                        #"{"workspace":"w","task":"list the files","name":"carl","agent":"codex","isolation":"vm","cpus":4,"memory":"4G","rooms":["review"]}"#)
         XCTAssertEqual(js("workerRequestFrom(" + base + ", who:'bot', bot:'otto', name:'x', agent:'codex'})"), #"{"workspace":"w","task":"list the files","fromBot":"otto"}"#)
         XCTAssertEqual(js("workerRequestFrom(" + base + ", place:'wsa', column:'unfenced', picked:true, cpus:'2'})"), #"{"workspace":"w","task":"list the files","sandbox":"wsa"}"#)
-        XCTAssertEqual(js("workerRequestFrom(" + base + ", tools:['Edit', 'Bash(dozchat:*)']})"), #"{"workspace":"w","task":"list the files","allowTools":["Edit"]}"#)
-        XCTAssertEqual(js("workerRequestFrom(" + base + ", tools:['Edit'], column:'vm'})"), #"{"workspace":"w","task":"list the files"}"#, "tools only fenced")
+        XCTAssertEqual(js("workerRequestFrom(" + base + ", tools:['Bash(git status:*)', 'Bash(dozchat:*)', 'Edit']})"), #"{"workspace":"w","task":"list the files","allowTools":["Bash(git status:*)"]}"#, "797: what a fenced worker has already is not sent")
+        XCTAssertEqual(js("workerRequestFrom(" + base + ", tools:['Bash(git status:*)'], column:'vm'})"), #"{"workspace":"w","task":"list the files"}"#, "tools only fenced")
         XCTAssertEqual(js("['task','name','fromBot','sandbox','isolation','cpus','memory','allowTools','rooms','agent','workspace'].map(fieldSlot)"),
                        #"["task","name","who","in","where","size","size","tools","rooms","agent","top"]"#)
         XCTAssertEqual(js("[fits({workspace:'w', task:'x'.repeat(15360)}), fits({workspace:'w', task:'x'.repeat(15361)}), utf8Length('é🎬')]"), "[true,false,6]")
-        XCTAssertEqual(js("FIXED_TOOLS"), #"["Bash(dozchat:*)"]"#)
-        XCTAssertEqual(js("FIXED_TOOLS"), "[\"" + WorkerLaunch.defaultAllowedTools.joined(separator: "\",\"") + "\"]", "the default allow-list, one constant")
+        XCTAssertEqual(js("FIXED_TOOLS"), "[\"" + (WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools).joined(separator: "\",\"") + "\"]", "the fenced allow-list, one constant")
         XCTAssertEqual(js("UNFENCED_TICK"), #""It acts as you: your files, Keychain and network""#)
         // What the pages send: the page exactly worker-add, End… exactly worker-end; nothing else a worker action.
         let files = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? [])

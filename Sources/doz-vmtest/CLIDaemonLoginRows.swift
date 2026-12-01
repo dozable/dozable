@@ -21,6 +21,10 @@ import DozableHost
 //   13i. the old consent ls lists nothing new; consent revoke is the unkeep's alias
 //   13j. K-LOGIN: five simulated reboots in a row start the kept agent at once each time — no backoff, never the cap
 //   13h. a second store's daemon in the same dead login is never touched by this store's job (never a survivor of ours)
+//   13k. 797 (D-F10): a login that did not END is not "the old login": a daemon over ssh starts bc (fake claude) and bs;
+//        the desktop's daemon adopts both (pids kept) — bc, a session you started, is said with how to bring it in, never
+//        restarted on its own (only a workspace's agents are); a daemon that
+//        comes up over ssh again (the 0.60.14 upgrade) adopts both, pids kept, none listed
 func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store: DozableStore,
                               killDaemon: () -> Void, pidFile: () -> Int32?,
                               runJob: ([String: String]) -> (Int32, Double), jobLog: () -> String,
@@ -170,7 +174,52 @@ func loginItemDeadLoginChecks(_ h: CLIHarness, binary: String, base: URL, store:
     check(fast == 5 && kbKeep?.state == "kept" && kbKeep?.stoppedWhy == nil,
           "13j five reboots in a row: started at once each time, never backed off or stopped (\(fast) of 5; \(kbKeep?.state ?? "nil") \(kbKeep?.stoppedWhy ?? ""))")
 
-    for s in ["ka", "kb", "kn"] {
+    // 13k (797, D-F10): an upgrade's daemon in another login is not a lost login. The seams say the running WindowServer
+    // started long ago (1970) and every program after it: no session's login ENDED.
+    func daemonLog() -> String { (try? String(contentsOf: store.root.appendingPathComponent("daemon.log"), encoding: .utf8)) ?? "" }
+    func restartDaemon(asid: String, managername: String) {
+        h.run(["daemon", "stop"], timeout: 60)
+        _ = h.waitFor(20) { !h.hostRunning }
+        let d = CLIHarness(binary: binary, store: store.root)
+        d.env = h.env
+        d.env["DOZ_TEST_LOGIN_SESSION"] = asid
+        d.env["FAKE_LAUNCHCTL_MANAGERNAME"] = managername
+        d.env["DOZ_TEST_WINDOWSERVER_START"] = "1"
+        d.env["DOZ_TEST_PROGRAM_START"] = String(Int(Date().timeIntervalSince1970))
+        d.run(["daemon", "start"], timeout: 60)
+    }
+    // A daemon over ssh (a background login, asid 400) starts an unfenced Claude Code agent and a plain program there.
+    restartDaemon(asid: "400", managername: "Background")
+    r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "bc", "--folder", work.path, "--", "claude", "--session-id", "cccccccc-0000-4000-8000-000000000003"], timeout: 60)
+    if r.code == 0 { started("bc") }
+    r = h.run(["run", "@mac", "-d", "--unfenced", "--session", "bs", "--folder", work.path, "--", "/bin/sleep", "600"], timeout: 60)
+    if r.code == 0 { started("bs") }
+    check(h.waitFor(10) { ["bc", "bs"].allSatisfy { row($0)?.pid != nil } }, "13k two agents run in a background login (bc Claude Code, bs a program)")
+    let bcPid = row("bc")?.pid, bsPid = row("bs")?.pid
+    // The desktop's daemon replaces it (asid 500, live): both adopted, neither "left in the old login". bc is a session
+    // you started (`doz run … -- claude`), not a workspace's agent: said with the command that brings it in, never
+    // restarted on its own (797 review — only a workspace's agents are restarted into your login).
+    let logAt = daemonLog().count
+    restartDaemon(asid: "500", managername: "Aqua")
+    _ = h.waitFor(15) { String(daemonLog().dropFirst(logAt)).contains("session bc on this Mac runs in a background login (ssh)") }
+    let newLines = String(daemonLog().dropFirst(logAt))
+    check(row("bc")?.pid == bcPid && newLines.contains("session bc on this Mac runs in a background login (ssh), without your desktop's Keychain: adopted")
+          && newLines.contains("sessions restart @mac bc brings it into your login") && !newLines.contains("session bc on this Mac ran in a background login"),
+          "13k an unfenced Claude Code session you started, in a background login, is adopted (pid kept) and said with how to bring it in — never restarted on its own")
+    check(row("bs")?.pid == bsPid && row("bs")?.oldLogin == nil && newLines.contains("session bs on this Mac runs in a background login (ssh)"),
+          "13k the plain program is adopted (pid kept), said once, never listed as left behind")
+    st = h.json(["daemon", "status"], HostStatus.self)
+    check(st?.oldLoginSessions?.contains("bc") != true && st?.oldLoginSessions?.contains("bs") != true,
+          "13k daemon status lists neither as left in the old login (\(st?.oldLoginSessions ?? []))")
+    // The upgrade of 0.60.14 (D-F8): the next daemon comes up over ssh (asid 600) — the agents stay where they are, adopted.
+    let bcPid2 = row("bc")?.pid
+    restartDaemon(asid: "600", managername: "Background")
+    _ = h.waitFor(10) { h.hostRunning }
+    st = h.json(["daemon", "status"], HostStatus.self)
+    check(row("bc")?.pid == bcPid2 && row("bc")?.oldLogin == nil && row("bs")?.pid == bsPid && (st?.oldLoginSessions ?? []).isEmpty,
+          "13k a daemon that came up in another login adopts every agent, pids kept, none left in the old login (\(st?.oldLoginSessions ?? []))")
+
+    for s in ["ka", "kb", "kn", "bc", "bs"] {
         h.run(["sessions", "unkeep", "@mac", s], timeout: 30)
         h.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }

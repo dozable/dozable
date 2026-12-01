@@ -82,6 +82,9 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(MenuModel.icon(for: s), "exclamationmark.triangle")
         let other = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["keychainLocked"] = "no login session" })
         XCTAssertEqual(MenuModel.header(for: other), "Dozable was started outside your login session — it cannot read your Keychain")
+        // 797 (D-F14): a daemon in your live login whose keychain is locked says so, never "started from ssh".
+        let locked = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["keychainLocked"] = "keychain locked" })
+        XCTAssertEqual(MenuModel.header(for: locked), "Your login keychain is locked — open Keychain Access and unlock it, then Restart")
     }
 
     func testAnOlderBuildRunning() {

@@ -216,6 +216,8 @@ public enum MenuModel {
     static func needsRestart(_ s: Snapshot) -> String? {
         guard let st = s.status, st.isRunning else { return nil }
         if let why = st.keychainLocked {
+            // 797 (D-F14): the daemon's own word for a live login whose keychain is locked (HostSessionKind.keychainLockedReason).
+            if why == "keychain locked" { return "Your login keychain is locked — open Keychain Access and unlock it, then Restart" }
             return why == "ssh" ? "Dozable was started from ssh — it cannot read your Keychain"
                                 : "Dozable was started outside your login session — it cannot read your Keychain"
         }

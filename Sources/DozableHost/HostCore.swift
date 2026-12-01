@@ -144,6 +144,8 @@ public actor HostCore {
     var claudeWatch: [String: ClaudeWatchState] = [:]
     /// The sessions already said to be left in an older login (once each per daemon).
     var oldLoginNoted: Set<String> = []
+    /// 797 (D-F10): the sessions found running in a background login, handled once each (`bringIntoThisLogin`).
+    var backgroundLoginNoted: Set<String> = []
     /// The fence's refusals from the system log (`MacFenceDenials`) — one `log stream` while a fenced session lives.
     lazy var macDenials = MacFenceDenials(environment: mac.hostEnvironment)
     /// Names being created right now (so two `create`s cannot race).

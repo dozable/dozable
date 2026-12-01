@@ -514,7 +514,7 @@ extension HostCore {
             plan.shares = p.shared ? p.place : nil
             plan.control = WorkerLaunch.control(isolation: p.isolation.rawValue, shares: plan.shares)
             plan.rooms = p.rooms
-            plan.allowTools = p.isolation == .fenced && program == "claude" ? WorkerLaunch.defaultAllowedTools + p.allowTools : []
+            plan.allowTools = p.isolation == .fenced && program == "claude" ? WorkerLaunch.allowedTools(isolation: .fenced, extra: p.allowTools) : []
             plan.actsAsYou = p.isolation == .unfenced
             plan.director = p.director ?? "you"
             plan.notes += p.notes

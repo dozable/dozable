@@ -57,9 +57,11 @@ final class WorkerLaunchTests: XCTestCase {
     func testFencedClaude() throws {
         let p = try plan(.fenced, port: 41000, allow: ["Edit", "Bash(git status:*)"])
         XCTAssertEqual(p.argv, ["claude", "Read \(start) and do what it says.", "--permission-mode", "dontAsk",
-                                "--allowedTools", "Bash(dozchat:*)", "Edit", "Bash(git status:*)", "Read(/\(start))"],
-                       "the allow-list last, --allow-tool appended, then START's exact Read rule")
-        XCTAssertEqual(WorkerLaunch.defaultAllowedTools, ["Bash(dozchat:*)"], "nothing beyond dozchat by default")
+                                "--allowedTools", "Bash(dozchat:*)", "Bash", "Edit", "Write", "NotebookEdit", "Read", "Glob", "Grep", "WebFetch", "WebSearch",
+                                "Bash(git status:*)", "Read(/\(start))"],
+                       "the allow-list last: dozchat, then (797) every tool for a fenced worker, --allow-tool appended (one already there once), then START's exact Read rule")
+        XCTAssertEqual(WorkerLaunch.defaultAllowedTools, ["Bash(dozchat:*)"], "nothing beyond dozchat for every worker")
+        XCTAssertEqual(WorkerLaunch.allowedTools(isolation: .unfenced, extra: ["Edit"]), ["Bash(dozchat:*)"], "a No-fence worker (it acts as you): dozchat only")
         XCTAssertEqual(p.environment, ["CHAT_URL": "http://host.dozable.internal:41000"])
         XCTAssertEqual(p.hostPorts, [41000])
         let s = try XCTUnwrap(p.secret)
@@ -169,8 +171,10 @@ final class WorkerLaunchTests: XCTestCase {
             let w = try WorkerLaunch.plan(isolation: i, agent: "claude-code", model: nil, bot: nil, startFile: start, pagePort: 8790,
                                           fingerprint: "f", tokenFile: i == .unfenced ? "/t/f" : nil, name: "bot1", shared: false, readFiles: skills)
             let list = Array(w.argv.suffix(from: try XCTUnwrap(w.argv.firstIndex(of: "--allowedTools")) + 1))
-            XCTAssertEqual(list, ["Bash(dozchat:*)", "Read(/\(start))", "Read(/\(skills[0]))", "Read(/\(skills[1]))"], "\(i)")
-            XCTAssertFalse(list.contains("Read"), "never a bare Read")
+            // 797 (D-F13): a fenced worker may use every tool (the fence limits it); an unfenced one acts as you — exact rules only.
+            let own = i == .fenced ? WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools : WorkerLaunch.defaultAllowedTools
+            XCTAssertEqual(list, own + ["Read(/\(start))", "Read(/\(skills[0]))", "Read(/\(skills[1]))"], "\(i)")
+            XCTAssertEqual(list.contains("Read"), i == .fenced, "a bare Read only inside a fence")
             let m = try ManagerLaunch.plan(isolation: i, agent: "claude-code", model: nil, bot: "mira", startFile: start, pagePort: 8790,
                                            fingerprint: "f", tokenFile: i == .unfenced ? "/t/f" : nil, readFiles: [skills[1]])
             XCTAssertEqual(Array(m.argv.suffix(3)), ["Bash(dozchat:*)", "Read(/\(start))", "Read(/\(skills[1]))"], "\(i)")
