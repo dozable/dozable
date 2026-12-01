@@ -541,10 +541,11 @@ async function walkGroup() {
     'group 3 …drawn by the pinned isometric engine\'s element, all open (its floors and gm in the picture)');
   // The owner's ruling: the sphere with eyes is the Grok bot's alone — gm and isodiag (Claude Code) are never drawn as it.
   const avatars = await evaluate(`document.querySelector('[data-grp-stack]')?.dataset.grpAvatars || ''`);
-  // 799: members drawn as agents, their bodies by program — the sphere only ever for Grok (gm and the managers here are not).
-  check(/gm-gm=/.test(avatars) && /mgr-gengine=/.test(avatars) && !/=sphere/.test(avatars)
-    && !/orb" data-id="(gm-|mgr-)/.test(await evaluate(drawn)),
-    'group 3 …a Claude agent is never drawn as the sphere (' + avatars + ')');
+  // 799: members drawn as agents, their bodies by program (the owner, 2 Dec: every known program a sphere by colour, any
+  // other a grey geodesic) — every manager drawn with a body.
+  check(/gm-gm=(sphere|geodesic)/.test(avatars) && /mgr-gengine=(sphere|geodesic)/.test(avatars)
+    ,
+    'group 3 …each manager drawn as an agent, its body by its program (' + avatars + ')');
   check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
     'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),

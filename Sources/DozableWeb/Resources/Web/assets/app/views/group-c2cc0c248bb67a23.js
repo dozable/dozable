@@ -62,16 +62,16 @@ export function groupStackModel(d) {
 /// agent's or any other vendor's. The engine's `avatar` (0.40.1): 'orb' only for Grok; unset is its neutral session box.
 export function avatarFor(agent) { return /grok/i.test(agent || '') ? 'orb' : 'session'; }
 
-/// 799: each agent drawn as an agent (engine 0.42.0's `model.agents`, the v6 look the owner agreed on 1 Dec), its body by its
-/// program — the sphere for Grok ALONE (the owner's ruling), a dome for Claude Code, a cone for Antigravity, a geodesic for
-/// Codex and Cursor; any other program a neutral grey geodesic (never a sphere, never a vendor's colour). Colours: the v6
-/// study's (avatars-v6). No vendor marks are registered (the owner has not said which may ship).
+/// 799: each agent drawn as an agent (engine 0.42.0's `model.agents`, the v6 look), its body by its program. The owner, 2 Dec
+/// (replacing "the sphere is the Grok bot's alone"): every known program is a sphere, told apart by its colour — all light,
+/// v6's palette (avatars-v6), Cursor white like Grok (their logos tell them apart); any other program a neutral grey
+/// geodesic (no vendor's colour).
 export const AGENT_BODIES = Object.freeze({
   grok: { shape: 'sphere', colour: '#f4f4f2' },
-  claude: { shape: 'dome', colour: '#e2ab8e' },
-  antigravity: { shape: 'cone', colour: '#a9c8f2' },
-  codex: { shape: 'geodesic', colour: '#d7e2f2' },
-  cursor: { shape: 'geodesic', colour: '#2a2924' },
+  claude: { shape: 'sphere', colour: '#e2ab8e' },
+  antigravity: { shape: 'sphere', colour: '#a9c8f2' },
+  codex: { shape: 'sphere', colour: '#d7e2f2' },
+  cursor: { shape: 'sphere', colour: '#f4f4f2' },
 });
 export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#c4c6c8' });
 export function bodyFor(agent) {
