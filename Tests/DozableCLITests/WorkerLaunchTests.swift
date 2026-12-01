@@ -177,7 +177,9 @@ final class WorkerLaunchTests: XCTestCase {
             XCTAssertEqual(list.contains("Read"), i == .fenced, "a bare Read only inside a fence")
             let m = try ManagerLaunch.plan(isolation: i, agent: "claude-code", model: nil, bot: "mira", startFile: start, pagePort: 8790,
                                            fingerprint: "f", tokenFile: i == .unfenced ? "/t/f" : nil, readFiles: [skills[1]])
-            XCTAssertEqual(Array(m.argv.suffix(3)), ["Bash(dozchat:*)", "Read(/\(start))", "Read(/\(skills[1]))"], "\(i)")
+            // 798 (D-F13): a fenced manager may use every tool too.
+            XCTAssertEqual(Array(m.argv.suffix(from: try XCTUnwrap(m.argv.firstIndex(of: "--allowedTools")) + 1)),
+                           own + ["Read(/\(start))", "Read(/\(skills[1]))"], "\(i)")
         }
         let v = try WorkerLaunch.plan(isolation: .vm, agent: "claude-code", model: nil, bot: nil, startFile: "~/.doz-workspace/bot1/start.md",
                                       pagePort: 8790, fingerprint: "f", name: "bot1", shared: false, readFiles: skills)
@@ -192,12 +194,12 @@ final class WorkerLaunchTests: XCTestCase {
         XCTAssertEqual(AgentLaunch.readRules(["~/x", "rel/x", "//x", "/a/*", "/a/[b]", "/a/(b)", "/a/b\nc", "/a/!b", "/a/#b", "/a/{b}", "/a/b\\c"]), [])
     }
 
-    /// The manager's plan is unchanged by the generalisation (but for START's Read rule).
+    /// The manager's plan is unchanged by the generalisation (but for START's Read rule, and — 798 — every tool when fenced).
     func testTheManagersPlanIsUnchanged() throws {
         let m = try ManagerLaunch.plan(isolation: .fenced, agent: "claude-code", model: nil, bot: "mira", startFile: start, pagePort: 8790,
                                        fingerprint: "f")
-        XCTAssertEqual(m.argv, ["claude", "Read \(start) and do what it says.", "--permission-mode", "dontAsk", "--allowedTools", "Bash(dozchat:*)",
-                                "Read(/\(start))"])
+        XCTAssertEqual(m.argv, ["claude", "Read \(start) and do what it says.", "--permission-mode", "dontAsk", "--allowedTools", "Bash(dozchat:*)"]
+                       + WorkerLaunch.fencedAllowedTools + ["Read(/\(start))"])
         XCTAssertEqual(m.secret?.bot, "mira")
         XCTAssertThrowsError(try ManagerLaunch.plan(isolation: .fenced, agent: "pi", model: nil, bot: "m", startFile: start, pagePort: 1,
                                                     fingerprint: "f")) { e in

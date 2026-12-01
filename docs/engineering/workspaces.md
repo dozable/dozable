@@ -30,6 +30,7 @@ makes and starts a workspace (the New workspace wizard), adds and ends its worke
 | `Sources/DozableHost/WorkerLaunch.swift` | pure: `WorkerIsolation.resolve`, `WorkerLaunch` (`placeName`, `tokenVariables`, `nextAnonymousName`, `flagProblems`, `plan`, `control`; the default allow-list, ONE constant) |
 | `Sources/DozableHost/WorkerKickoff.swift` | pure: a worker's START |
 | `Sources/DozableHost/WorkerPlan.swift` | `worker-plan`'s answer `WorkerPlan` (and `WorkerPlanProblem`); `WorkerFieldRefusal` (an add's refusal tagged with its field); `WorkerAddCommand` (the ONE command source: `argv`, `text`, a long task in `task.txt`); the plan's lines |
+| `Sources/DozableHost/HostCore+AgentRelaunch.swift` | a workspace's manager or worker restarted on this Mac planned again (`dozableAgentRelaunch`: its allow-list and START this build's; `workspaceAgentOfSession`) |
 | `Sources/DozableHost/HostCore+Workers.swift` | `worker-add` / `-ls` / `-end` / `-plan` (`workerBasics`, `workerPrepare` — the add's checks, shared with the plan), the `WorkerLauncher` seam and `DaemonWorkerLauncher`, `sweepPendingWorkers` |
 | `Sources/DozableHost/WorkspaceLifecycle.swift` | pure: `WorkspaceVerb` (its HostOp, how it is confirmed), `WorkspaceLifecycle.plan(verb:record:state:facts:options:)` — the ONE builder of a verb's plan (each agent's row, kept and goes, every refusal, the queue, the commands, the sha) —, `binRefusal`, `WorkspaceLifecyclePlan` / `Row` / `Item` / `Queue` |
 | `Sources/DozableHost/HostCore+WorkspaceLifecycle.swift` | the `WorkspaceAgentLifecycle` seam (`DaemonAgentLifecycle`: hibernate, wake, start, shut down, template, rm, a session's end, restart and forgetting), the facts (`agentFacts`, `workspaceLifecycleFacts`), `workspace-lifecycle-plan`, the seven verbs (`workspaceLifecycle`: the gate, `ifPlan`, the queue), `workerWake`, `retireWorker`, `removeOwnSandboxes`, `WorkspaceBin` |
@@ -485,8 +486,24 @@ the dozchat commands kept. Nothing is written into `~/.claude` or any agent's co
   (the allow-list last). START and the skill files are outside its folder, so each gets one exact `Read` rule
   (`AgentLaunch.readRules`; `//` starts an absolute path in a rule — `Read(/ABS)` is relative to the project and was
   refused, probed on Claude Code 2.1.332): without them every read was refused under dontAsk and the agent sat idle, its
-  instructions unread (a first-run report). Nothing wider — no bare `Read`, no folder; an unfenced one gets the same rules
-  (it would otherwise stop to ask). The CLI rows' FAKE claudes refuse an unlisted read the same way (`fakeClaudeReadCheck`).
+  instructions unread (a first-run report). An unfenced one gets the same rules (it would otherwise stop to ask). 798
+  (D-F13, owner 1 Dec: "if they are fenced then the protection is there — they should be able to run anything"): a FENCED
+  manager's list is a fenced worker's — dozchat and every tool (`ManagerLaunch.allowedTools` →
+  `WorkerLaunch.fencedAllowedTools`); an unfenced one keeps dozchat and the exact Read rules only.
+- **A restart is planned again** (798, `HostCore+AgentRelaunch.swift`). Every reopen of a session on this Mac goes through
+  `macReopen` — `doz sessions restart`, the keeper, a login's restart (`restartIntoThisLogin`, `bringIntoThisLogin`), a
+  workspace's start or wake. For a session that IS a workspace's manager or worker (`workspaceAgentOfSession`: a live
+  agent of a workspace whose place is that session) `dozableAgentRelaunch` re-plans what Dozable owns: the words after its
+  stored argv's last `--allowedTools` (`AgentLaunch.replannedArgv`: dozchat, every tool when fenced, a rule that is not
+  Dozable's — a worker's `--allow-tool` — kept, Dozable's own `Read(//…/start.md)` and `Read(//…/SKILL.md)` replaced by
+  this build's stable paths) and START (made from the record now; a fenced session's `etc/` is emptied at every open
+  by `MacFenceSessionFolder.seed`, so a `sessions restart` that passed no START left `etc/manager/start.md` missing — the
+  agent said "start.md could not be re-read"; an unfenced one's rewritten in its token folder). Kept as they were: the
+  program, `--name`, `--model`, `--permission-mode` (a bypass worker stays one), the first prompt, every other flag; its
+  conversation is resumed after this (`MacPlace.restartArgv`), and the record keeps the re-planned argv. A session a
+  PERSON started — `doz run @mac … -- claude …`, an adopted agent, a moved conversation — is no workspace's manager or
+  worker and restarts with exactly its argv. `ManagerLaunchTests` (`testARestartReplans…`, `testAPersonsCommandIsNeverReplanned`),
+  `make test-cli-workspace` 18r–18u. The CLI rows' FAKE claudes refuse an unlisted read the same way (`fakeClaudeReadCheck`).
 - **VM** (`launchManagerInVM`): the sandbox made once with what `doz create S --agent A --approvals skip --permissions P
   --host-port PORT --folder MAIN [--account] [--model]` sends, the bot-held secret put in its record, started, START copied
   to `~/.doz-workspace/start.md` by one exec, then the session `manager` with `CHAT_URL`. Guarded seams for the VM suite:

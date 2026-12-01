@@ -1,0 +1,78 @@
+import Foundation
+
+/// 798 (D-F13): a workspace's agent on this Mac started again is planned again from what it is NOW — never by replaying the
+/// argv and START of its first launch. Every restart of a session goes through `macReopen` (`doz sessions restart`, the
+/// keeper, a login's restart, a workspace's start or wake); for a session that is a workspace's MANAGER or WORKER there:
+///   · its allow-list is this build's (`AgentLaunch.replannedArgv`: every tool when fenced, the Read rules for START and the
+///     skill files at their stable paths), its name, model, permission mode, first prompt and its own rules kept, and its
+///     conversation resumed as before (`MacPlace.restartArgv`);
+///   · its START is written again — a fenced session's `etc/` is emptied at every open (`MacFenceSessionFolder.seed`), so a
+///     restart that did not write it left the agent told to read a file that was gone; an unfenced one's in its token folder.
+/// A session a PERSON started (`doz run @mac … -- claude …`, an adopted agent, a moved conversation) is not a workspace's
+/// manager or worker: nil, and its argv is kept exactly.
+extension HostCore {
+    struct AgentRelaunch {
+        var argv: [String]
+        /// START's text (nil: it could not be made — its record or its agent is gone; the restart goes on without it).
+        var start: Data?
+        /// `manager` or `worker` (the folder under a fenced session's `etc/`).
+        var startFolder: String
+        var fenced: Bool
+        var startFile: String
+    }
+
+    /// The workspace agent session `s` is (a manager or a worker, not ended, on this Mac in that very session), and its record.
+    func workspaceAgentOfSession(_ s: String) -> (record: WorkspaceRecord, agent: WorkspaceAgent)? {
+        for r in workspaces.records() {
+            if let a = r.agents.last(where: { $0.endedAt == nil && $0.place.sandbox == nil && $0.place.session == s && ($0.isManager || $0.role == "worker") }) {
+                return (r, a)
+            }
+        }
+        return nil
+    }
+
+    /// The relaunch of session `s` (record `rec`) when it is a workspace's agent; nil otherwise.
+    func dozableAgentRelaunch(_ s: String, rec: MacSessionRecord) async -> AgentRelaunch? {
+        guard let (w, a) = workspaceAgentOfSession(s) else { return nil }
+        let fenced = rec.fence != nil
+        let iso: ManagerIsolation = fenced ? .fenced : .unfenced
+        let manager = a.isManager
+        let folder = manager ? "manager" : "worker"
+        let startFile = fenced ? (rec.fence?.sessionFolder ?? "") + "/etc/" + folder + "/start.md" : managerTokenFolder(s) + "/start.md"
+        let skills = manager ? AgentSkillFiles.manager : AgentSkillFiles.worker
+        let argv = AgentLaunch.replannedArgv(rec.argv, fenced: fenced, startFile: startFile,
+                                             readFiles: AgentSkillFiles.readFiles(skills, isolation: iso))
+        let bot = a.bot.flatMap { try? bots.read().bot($0) }
+        let room = w.mainRoom?.chatRoom ?? w.name
+        var text: String?
+        if manager {
+            if let b = bot {
+                text = ManagerKickoff.startText(bot: b.name, workspace: w.name, room: room, isolation: iso, skills: b.skills,
+                                                instructions: bots.readInstructions(b.name),
+                                                brief: WorkDescription.goal(brief: workspaceBriefText(w) ?? "", addenda: w.addenda),
+                                                refs: w.brief.refs, inbox: b.deliver == "inbox", skillFiles: AgentSkillFiles.paths(skills, isolation: iso))
+            }
+        } else {
+            var director: String?
+            if let m = w.manager, let mb = m.bot, await managerRunning(m) { director = mb }
+            let agent = bot?.agent ?? (MacPlace.program(rec.argv) == "codex" ? "codex" : "claude-code")
+            text = WorkerKickoff.startText(name: a.name, workspace: w.name, room: room, task: a.task ?? "", director: director,
+                                           place: fenced ? .fenced : .unfenced, skills: bot?.skills ?? [],
+                                           instructions: bot.flatMap { bots.readInstructions($0.name) },
+                                           inbox: HeldInbox.willBeReachedByInbox(isolation: iso, agent: agent, deliver: bot?.deliver, stub: TestSafety.stubAgent()),
+                                           skillFiles: AgentSkillFiles.paths(skills, isolation: iso))
+        }
+        return AgentRelaunch(argv: argv, start: text.map { Data($0.utf8) }, startFolder: folder, fenced: fenced, startFile: startFile)
+    }
+
+    /// An unfenced agent's START written again in its token folder (only when that folder is there: the token beside it is
+    /// written only by a start that holds it). A failure is a note.
+    func rewriteUnfencedStart(_ s: String, _ start: Data) -> String? {
+        let dir = managerTokenFolder(s)
+        guard MacFenceHostFS.kind(dir) == S_IFDIR else { return nil }
+        do { try MacFenceHostFS.writeAtomically(start, dir: dir, name: "start.md", mode: 0o600) } catch {
+            return "its START could not be written again (\(error))"
+        }
+        return nil
+    }
+}

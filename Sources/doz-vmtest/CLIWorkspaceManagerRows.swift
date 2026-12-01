@@ -270,6 +270,9 @@ func cliWorkspaceManagerRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     check(h.waitFor(30) { messages("mgr").filter { $0["from"] as? String == "mira" }.count > upsBefore }, "18 …mira says she is up again")
     check(mine("mgr").count == 1, "18 your message count stays 1 (\(mine("mgr").count))")
     check(text(ws.folder("mgr") + "/log.jsonl").components(separatedBy: "\"kicked-off\"").count == 2, "18 one kicked-off in the log")
+    cliManagerRestartAndUpgradeRows(h, root: root, store: store,
+                                    folder: placeholders.first.map { String($0.dropLast("/etc/secrets/CHAT_TOKEN".count)) },
+                                    upCount: { messages("mgr").filter { $0["from"] as? String == "mira" }.count }, running: running)
 
     // 19. unfenced (separable)
     r = h.run(["bot", "new", "otto", "--agent", "claude-code", "--isolation", "unfenced"], timeout: 60)
@@ -455,4 +458,68 @@ func cliWorkspaceInboxManagerRow(_ h: CLIHarness, mbrief: String, mwork: String,
     r = h.run(["workspace", "manager", "stop", "inbx"], timeout: 60)
     check(r.code == 0 && h.waitFor(10) { !records().contains { $0["name"] as? String == "inbx" } } && !fm.fileExists(atPath: folder),
           "19i stop inbx: its record and token file gone (\(r.code))")
+}
+
+/// Rows 18r–18u (798): the fenced manager `mgr` (running, mira) restarted by `doz sessions restart` — planned again: its START
+/// written again under `etc/manager/` (it reads it and says it is up), its record's allow-list every tool with START's Read
+/// rule — and an upgrade simulated with the dozchat seam: a daemon started where dozchat-mac has MOVED (the old copy gone)
+/// rewrites the running session's `etc/bin/dozchat` shim to the new place, its program untouched.
+func cliManagerRestartAndUpgradeRows(_ h: CLIHarness, root: URL, store: DozableStore, folder: String?, upCount: () -> Int,
+                                     running: (String) -> Bool) {
+    let fm = FileManager.default
+    guard let folder else { check(false, "18r the manager's session folder (row 15's placeholder) — not run"); return }
+    func text(_ p: String) -> String { (try? String(contentsOfFile: p, encoding: .utf8)) ?? "" }
+    func recordArgv() -> [String] {
+        let d = (try? Data(contentsOf: store.root.appendingPathComponent("mac-sessions/sessions.json"))) ?? Data()
+        let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+        return ((j?["sessions"] as? [String: Any])?["mgr"] as? [String: Any])?["argv"] as? [String] ?? []
+    }
+    func pid() -> Int? { h.sessions("@mac").first { $0.name == "mgr" }?.pid }
+    let start = folder + "/etc/manager/start.md"
+
+    // 18r. sessions restart: START there again, the agent up again, the allow-list re-planned.
+    let ups = upCount()
+    var r = h.run(["sessions", "restart", "@mac", "mgr", "--yes"], timeout: 120)
+    check(r.code == 0 && h.waitFor(20) { running("mgr") }, "18r sessions restart @mac mgr (\(r.code) \(r.err.prefix(200)))")
+    check(fm.fileExists(atPath: start) && text(start).hasPrefix("You are mira, the manager of the workspace mgr."),
+          "18r …its START is written again under etc/manager/ (it was emptied with etc/ at the reopen)")
+    check(h.waitFor(30) { upCount() > ups }, "18r …mira read it and says she is up again")
+    let argv = recordArgv()
+    let tools = argv.firstIndex(of: "--allowedTools").map { Array(argv[($0 + 1)...]) } ?? []
+    check(tools.starts(with: WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools) && tools.contains("Read(/" + start + ")"),
+          "18r …its record's allow-list: every tool (fenced) and START's Read rule (\(tools.prefix(12)))")
+    check(argv.contains("dontAsk") && argv.contains { $0.hasSuffix(" and do what it says.") }, "18r …its permission mode and first prompt kept")
+
+    // 18s. an upgrade: dozchat-mac at a place, then MOVED (the old copy removed) under a running session; a new daemon.
+    let shim = folder + "/etc/bin/dozchat"
+    let beside = (h.binary as NSString).deletingLastPathComponent + "/dozchat-mac"
+    let kegA = root.appendingPathComponent("keg-a"), kegB = root.appendingPathComponent("keg-b")
+    for k in [kegA, kegB] { try? fm.removeItem(at: k); try? fm.createDirectory(at: k, withIntermediateDirectories: true) }
+    try? fm.copyItem(atPath: beside, toPath: kegA.appendingPathComponent("dozchat-mac").path)
+    h.run(["daemon", "stop"], timeout: 60)
+    _ = h.waitFor(20) { !h.hostRunning }
+    h.env["DOZ_DOZCHAT_MAC"] = kegA.appendingPathComponent("dozchat-mac").path
+    r = h.run(["sessions", "restart", "@mac", "mgr", "--yes"], timeout: 120)
+    check(r.code == 0 && text(shim).contains(kegA.path + "/dozchat-mac"), "18s the shim names the first place (\(r.code) \(text(shim).suffix(120)))")
+    let before = pid()
+    h.run(["daemon", "stop"], timeout: 60)
+    _ = h.waitFor(20) { !h.hostRunning }
+    try? fm.copyItem(atPath: beside, toPath: kegB.appendingPathComponent("dozchat-mac").path)
+    try? fm.removeItem(at: kegA)
+    h.env["DOZ_DOZCHAT_MAC"] = kegB.appendingPathComponent("dozchat-mac").path
+    r = h.run(["daemon", "start"], timeout: 60)
+    check(r.code == 0 && h.waitFor(20) { text(shim).contains(kegB.path + "/dozchat-mac") } && !text(shim).contains(kegA.path),
+          "18s a daemon's start rewrote the running session's dozchat shim to where it is now (\(text(shim).suffix(120)))")
+    check(before != nil && pid() == before && running("mgr"), "18s …the session was adopted, its program untouched (pid \(before ?? -1) → \(pid() ?? -1))")
+    check(text(folder + "/etc/bin/ssh").contains("fence-connect"), "18s …its ssh shim is written too")
+
+    // 18u. back to dozchat beside doz for the rows after this one.
+    h.run(["daemon", "stop"], timeout: 60)
+    _ = h.waitFor(20) { !h.hostRunning }
+    h.env["DOZ_DOZCHAT_MAC"] = nil
+    r = h.run(["daemon", "start"], timeout: 60)
+    let besideResolved = MacFencePaths.resolve(beside) ?? beside
+    check(r.code == 0 && h.waitFor(20) { text(shim).contains(besideResolved) } && !text(shim).contains(kegB.path),
+          "18u a daemon without the seam: the shim names dozchat beside doz again (\(text(shim).suffix(120)))")
+    try? fm.removeItem(at: kegB)
 }

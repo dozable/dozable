@@ -92,6 +92,9 @@ extension HostCore {
             let found = w.guardian.adopt()          // the baseline, the watch, then a full check
             if !found.isEmpty { note(MacPlace.name, "session \(s) on this Mac: its git config changed while no daemon ran — dealt with now") }
         }
+        // 798 (D-F15): a fenced one's shims name THIS build's stable paths — one started by an older build (an upgrade's
+        // keg, removed by brew cleanup) reaches dozchat and fence-connect again, with no restart of its own.
+        refreshAdoptedFenceShims(live, recs)
         // 683: a fenced one that ended (or is gone) while no host ran: its conversations carried back now (once).
         for (s, rec) in recs where rec.fence?.agentConfig == MacAgentConfig.privateMode && !live.contains(s) {
             if let t = await macCarryBack(s) { note(MacPlace.name, "session \(s) on this Mac ended: \(t)") }
@@ -99,6 +102,25 @@ extension HostCore {
         // 797 (D-F11): each adopted Claude Code agent is reached by inbox in its session, as every (re)open does — one started
         // by an older build (on poll) is moved now, at any daemon's start (an upgrade, a restart), with no restart of its own.
         await holdAdoptedClaudeInboxes(live)
+    }
+
+    /// 798 (D-F15): `MacFenceSessionFolder.refreshShims` for each adopted fenced session (said once when any changed; a
+    /// failure is a log line, never a failed adoption).
+    func refreshAdoptedFenceShims(_ live: [String], _ recs: [String: MacSessionRecord]) {
+        let doz = MacFencePaths.resolve(HostLauncher.executablePath).map(StableExecutable.stable)
+        let dozchat = MacDozchat.forFence()
+        var changed: [String] = []
+        for s in live {
+            guard let f = recs[s]?.fence else { continue }
+            do {
+                if !(try MacFenceSessionFolder.refreshShims(sessionFolder: f.sessionFolder, doz: doz, dozchat: dozchat)).isEmpty { changed.append(s) }
+            } catch {
+                HostLog.line("\(MacPlace.name): session \(s): its shims could not be rewritten (\(error))")
+            }
+        }
+        if !changed.isEmpty {
+            note(MacPlace.name, "\(changed.count) fenced session\(changed.count == 1 ? "" : "s") on this Mac now reach\(changed.count == 1 ? "es" : "") this build's dozchat (\(changed.joined(separator: ", ")))")
+        }
     }
 
     /// 797 (D-F11): `holdClaudeInboxes` once for each adopted session (it does nothing for one that is not Claude Code, or
@@ -1354,7 +1376,12 @@ extension HostCore {
         // 683: a fenced session with its own (private) config folder resumes from THAT folder's conversations.
         let folders = macClaudeFolders(rec)
         let claude = MacPlace.isClaude(rec.argv)
-        let (argv, how) = MacPlace.restartArgv(rec.argv, fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
+        // 798 (D-F13): a workspace's manager or worker is planned again (its allow-list, Read rules and START this build's);
+        // any other session keeps its argv exactly.
+        let relaunch = await dozableAgentRelaunch(s, rec: rec)
+        let base = relaunch?.argv ?? rec.argv
+        if let rl = relaunch, !rl.fenced, let start = rl.start, let n = rewriteUnfencedStart(s, start) { notes.append(n) }
+        let (argv, how) = MacPlace.restartArgv(base, fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
                                                transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
                                                hasConversation: claude && MacPlace.claudeHasConversation(workdir: rec.workdir, projects: folders.projects))
         // claude --continue with no conversation in the folder exits at once — and the session with it: it starts fresh.
@@ -1377,13 +1404,14 @@ extension HostCore {
             dropFenceWatch(s)
             for p in MacFenceStop.members(sentinel: f.sentinel, anti: f.antiSentinel, program: nil).pids { kill(p, SIGKILL) }
             o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: argv, workdir: rec.workdir,
-                                        recordedArgv: rec.argv, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
-                                        botSecrets: botSecrets, managerStart: managerStart, startFolder: startFolder).0
+                                        recordedArgv: base, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
+                                        botSecrets: botSecrets, managerStart: managerStart ?? relaunch?.start,
+                                        startFolder: managerStart != nil ? startFolder : (relaunch?.startFolder ?? startFolder)).0
         } else {
             // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start.
             if let p = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r)) { notes.append(p) }
             o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
-                                   holder: holder, recordedArgv: rec.argv, claudeSessionID: carriedID, carried: carried)
+                                   holder: holder, recordedArgv: base, claudeSessionID: carriedID, carried: carried)
         }
         // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
         if o.created, !Self.keeperRestarting, mac.records().sessions[s]?.keep != nil {
