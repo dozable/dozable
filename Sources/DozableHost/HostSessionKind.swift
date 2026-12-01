@@ -23,6 +23,9 @@ public enum HostSessionKind {
         }
     }
 
+    /// 797 (D-F14): the reason when the session is your live desktop login and only the login keychain is locked.
+    public static let keychainLockedReason = "keychain locked"
+
     /// Why the login keychain is out of reach (nil: it is in reach).
     public static func lockedReason(_ a: Attributes) -> String? {
         if a.isRemote || (a.sshEnvironment && !a.hasGraphicAccess) { return "ssh" }
@@ -45,6 +48,7 @@ public enum HostSessionKind {
     /// 792 (AD-F2): the refusal a daemon gives when its OWN session cannot read the login keychain — it names the daemon
     /// (the person's terminal may well be at the Mac) and the way out.
     public static func daemonLockedWords(_ why: String) -> String {
+        if why == keychainLockedReason { return "the daemon's " + ClaudeLogin.keychainLockedWords }
         let how = why == "ssh" ? "the daemon was started over ssh" : "the daemon was started outside your login session (\(why))"
         return "\(how), so its login keychain is locked — restart it from the Mac's own session (a terminal on the Mac: \(CommandName.current) daemon restart, or the menu bar's Restart Dozable)"
     }
@@ -67,6 +71,9 @@ public enum HostSessionKind {
     public static func decide(_ a: Attributes, login: LoginGeneration.State, keychainUnlocked: Bool?) -> String? {
         guard let why = lockedReason(a) else { return nil }
         if login == .live, keychainUnlocked == true { return nil }
+        // 797 (D-F14): in your live desktop login the reason is the keychain itself, never "ssh" — the menu bar said
+        // "started from ssh" beside `login: live` for a daemon whose login keychain was merely locked.
+        if login == .live, keychainUnlocked == false { return keychainLockedReason }
         return why
     }
 
