@@ -272,9 +272,11 @@ func cliSpaceActRows(_ h: CLIHarness, root: URL, store: DozableStore) {
           "S15 a fenced template agent (solo) is launched able to read its own START, and posts in its room that it is up, with no one typing into its session (\(r.code) \(h.run(["sessions", "screen", "@mac", "sfix-agent"]).out.suffix(200)))")
     let argv = records()["sfix-agent"]?.argv ?? []
     let list = argv.firstIndex(of: "--allowedTools").map { Array(argv[($0 + 1)...]) } ?? []
-    check(list.first == "Bash(dozchat:*)" && list.dropFirst().allSatisfy { $0.hasPrefix("Read(//") && $0.hasSuffix(".md)") }
-          && list.contains { $0.hasSuffix("/etc/worker/start.md)") } && list.contains { $0.hasSuffix("/SKILL.md)") } && !list.contains("Read"),
-          "S15 …its allow-list: dozchat, then exactly its START's and its skill files' Read rules — nothing wider (\(list))")
+    // The owner's ruling (D-F13): a FENCED agent may use every tool — the fence is its limit; then exactly its Read rules.
+    let every = WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools
+    check(list.starts(with: every) && list.dropFirst(every.count).allSatisfy { $0.hasPrefix("Read(//") && $0.hasSuffix(".md)") }
+          && list.contains { $0.hasSuffix("/etc/worker/start.md)") } && list.contains { $0.hasSuffix("/SKILL.md)") },
+          "S15 …its allow-list: dozchat and every tool (fenced), then exactly its START's and its skill files' Read rules (\(list))")
     r = h.run(["workspace", "finish", "sfix", "--yes"], timeout: 180)
     check(r.code == 0 && !r.out.contains("space down"), "S15 workspace finish speaks of finish, never \"space down\" (\(r.code) \(r.out.prefix(160)))")
 }

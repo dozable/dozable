@@ -17,9 +17,10 @@ final class ManagerLaunchTests: XCTestCase {
 
     func testFencedClaude() throws {
         let p = try plan(.fenced, model: "opus", port: 41000)
+        // 798 (D-F13): a fenced manager may use every tool, as a fenced worker may — the fence is its limit.
         XCTAssertEqual(p.argv, ["claude", "--model", "opus", "Read \(start) and do what it says.", "--permission-mode", "dontAsk",
-                                "--allowedTools", "Bash(dozchat:*)", "Read(/\(start))"])
-        XCTAssertEqual(p.argv.suffix(3), ["--allowedTools", "Bash(dozchat:*)", "Read(/\(start))"], "the allow-list is last")
+                                "--allowedTools", "Bash(dozchat:*)"] + WorkerLaunch.fencedAllowedTools + ["Read(/\(start))"])
+        XCTAssertEqual(p.argv.last, "Read(/\(start))", "the allow-list is last")
         XCTAssertEqual(p.environment, ["CHAT_URL": "http://host.dozable.internal:41000"])
         XCTAssertEqual(p.hostPorts, [41000])
         let s = try XCTUnwrap(p.secret)
@@ -167,5 +168,42 @@ final class ManagerLaunchTests: XCTestCase {
         let r = MacPlace.restartArgv(argv, fresh: false, knownID: id, transcriptExists: { _ in true }, hasConversation: true)
         XCTAssertEqual(r.how, .resume(id))
         XCTAssertTrue(r.argv.contains("--resume") && r.argv.contains(id))
+    }
+
+    // MARK: 798 (D-F13) — a restart re-plans the allow-list, never a person's command
+
+    func testARestartReplansAnOldFencedManagersAllowList() {
+        let oldSkill = "/opt/homebrew/Cellar/doz-canary/0.60.13/libexec/doz/DozableKit_DozableKit.bundle/skills/chat-room-member/SKILL.md"
+        let newSkill = "/opt/homebrew/opt/doz-canary/libexec/doz/DozableKit_DozableKit.bundle/skills/chat-room-member/SKILL.md"
+        let stored = ["claude", "--model", "opus", "Read \(start) and do what it says.", "--permission-mode", "dontAsk",
+                      "--allowedTools", "Bash(dozchat:*)", "Read(/\(start))", "Read(/\(oldSkill))"]
+        let r = AgentLaunch.replannedArgv(stored, fenced: true, startFile: start, readFiles: [newSkill])
+        XCTAssertEqual(r, ["claude", "--model", "opus", "Read \(start) and do what it says.", "--permission-mode", "dontAsk",
+                           "--allowedTools", "Bash(dozchat:*)"] + WorkerLaunch.fencedAllowedTools + ["Read(/\(start))", "Read(/\(newSkill))"],
+                       "every tool, START's rule and the skill at its stable path; the model, mode and prompt kept")
+        XCTAssertFalse(r.contains { $0.contains("0.60.13") }, "the old keg is gone from it")
+        // Planned twice: the same (nothing doubles).
+        XCTAssertEqual(AgentLaunch.replannedArgv(r, fenced: true, startFile: start, readFiles: [newSkill]), r)
+    }
+
+    func testARestartKeepsTheWorkersOwnRulesNameBypassAndWhatFollows() {
+        let stored = ["claude", "--name", "w-a", "Read \(start) and do what it says.", "--permission-mode", "bypassPermissions",
+                      "--allowedTools", "Bash(dozchat:*)", "Bash", "Bash(make:*)", "Read(//data/notes.txt)", "Read(/\(start))", "--resume", "abc"]
+        let r = AgentLaunch.replannedArgv(stored, fenced: true, startFile: start, readFiles: [])
+        XCTAssertEqual(r, ["claude", "--name", "w-a", "Read \(start) and do what it says.", "--permission-mode", "bypassPermissions",
+                           "--allowedTools", "Bash(dozchat:*)"] + WorkerLaunch.fencedAllowedTools
+                       + ["Bash(make:*)", "Read(//data/notes.txt)", "Read(/\(start))", "--resume", "abc"])
+    }
+
+    func testAnUnfencedAgentGetsNoMoreTools() {
+        let stored = ["claude", "--name", "ws", "Read \(start) and do what it says.", "--allowedTools", "Bash(dozchat:*)", "Read(/\(start))"]
+        XCTAssertEqual(AgentLaunch.replannedArgv(stored, fenced: false, startFile: start, readFiles: ["/x/SKILL.md"]),
+                       stored + ["Read(//x/SKILL.md)"])
+    }
+
+    func testAPersonsCommandIsNeverReplanned() {
+        for argv in [["claude", "--continue"], ["codex", "resume", "--last"], ["/usr/bin/env", "FOO=1", "claude", "-p", "hi"], ["bash"]] {
+            XCTAssertEqual(AgentLaunch.replannedArgv(argv, fenced: true, startFile: start, readFiles: ["/x/SKILL.md"]), argv)
+        }
     }
 }

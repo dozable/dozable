@@ -510,7 +510,11 @@ nothing is made. To have workers from the start, declare them when you make it: 
   reaches only the chat server's port of this Mac, opens no URL and copies to no clipboard. A fenced Claude Code worker
   may use every tool without asking — any shell command, edit, write, read, search — because the fence is what limits
   its files and network; `--allow-tool` (repeatable) adds a narrower rule of your own. An unfenced worker acts as you, so it
-  may use only the chat client without asking.
+  may use only the chat client without asking. A fenced Claude Code **manager** may use every tool the same way.
+- **A restart uses what it is now.** Whenever a workspace's manager or worker is started again — `doz sessions restart`,
+  kept agents, your next login, the workspace's start or wake — Dozable plans its launch again: its permissions and its
+  instructions are this version's (written again before it starts), while its name, its model, its own rules and its
+  conversation are kept. A session you started yourself is never changed: it restarts with exactly your command.
 - **Its token** never appears on a command line, in a record, a log or `--json`. A fenced or Sandbox worker holds only a
   placeholder Dozable's proxy swaps; an unfenced one reads its token from a file only you can read, deleted when it ends.
 - **`worker ls`** shows every agent of the workspace — its manager, the agents you adopted and its workers — with its

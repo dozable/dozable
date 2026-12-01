@@ -77,8 +77,16 @@ public enum ManagerLaunch {
     public static func plan(isolation: ManagerIsolation, agent: String, model: String?, bot: String, startFile: String, pagePort: Int,
                             fingerprint: String, tokenFile: String? = nil, session: String? = nil, readFiles: [String] = []) throws -> Plan {
         try AgentLaunch.plan(role: .manager, isolation: isolation, agent: agent, model: model, bot: bot, startFile: startFile, pagePort: pagePort,
-                             fingerprint: fingerprint, tokenFile: tokenFile, allowedTools: ["Bash(dozchat:*)"], session: session,
+                             fingerprint: fingerprint, tokenFile: tokenFile, allowedTools: allowedTools(isolation: isolation), session: session,
                              readFiles: readFiles)
+    }
+
+    /// A manager's allow-list. 798 (D-F13, owner 1 Dec: "if they are fenced then the protection is there — they should be
+    /// able to run anything"): a FENCED Claude Code manager may use every tool, as a fenced worker may
+    /// (`WorkerLaunch.fencedAllowedTools`) — the fence limits its files and network; a No-fence one (it acts as you) keeps
+    /// dozchat only.
+    public static func allowedTools(isolation: ManagerIsolation) -> [String] {
+        isolation == .fenced ? WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools : WorkerLaunch.defaultAllowedTools
     }
 
     /// A VM manager started again after a stop: its program continues the conversation it had.
@@ -153,6 +161,26 @@ public enum AgentLaunch {
             if seen.insert(p).inserted { out.append("Read(/" + p + ")") }
         }
         return out
+    }
+
+    /// 798 (D-F13): a Dozable-made Claude Code agent's STORED argv with its allow-list planned again for a restart (sessions
+    /// restart, the keeper, a login, a workspace's start or wake): the words after its last `--allowedTools` become this
+    /// build's — dozchat, every tool when `fenced`, the Read rules for START and the skill files at `readFiles` (stable
+    /// paths) — keeping each rule that is not Dozable's own (a worker's `--allow-tool`). Everything else is kept as it was:
+    /// the program, `--name`, `--model`, `--permission-mode` (a `bypass` worker stays one), the first prompt, any flag after
+    /// the list; resuming its conversation is `MacPlace.restartArgv`'s, after this. An argv with no `--allowedTools` (not
+    /// Claude Code, a VM's, a stub) is returned unchanged — and so is any session a PERSON started: only a workspace's
+    /// manager or worker is ever re-planned (`HostCore.dozableAgentRelaunch`).
+    public static func replannedArgv(_ argv: [String], fenced: Bool, startFile: String, readFiles: [String]) -> [String] {
+        guard MacPlace.isClaude(argv), let p = MacPlace.programIndex(argv), let a = argv.lastIndex(of: "--allowedTools"), a > p else { return argv }
+        var end = a + 1
+        while end < argv.count, !argv[end].hasPrefix("-") { end += 1 }
+        let dozables = Set(WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools)
+        let own = argv[(a + 1)..<end].filter { r in
+            !dozables.contains(r) && !(r.hasPrefix("Read(//") && (r.hasSuffix("/start.md)") || r.hasSuffix("/SKILL.md)")))
+        }
+        let tools = (fenced ? WorkerLaunch.defaultAllowedTools + WorkerLaunch.fencedAllowedTools : WorkerLaunch.defaultAllowedTools) + own
+        return Array(argv[...a]) + tools + readRules([startFile] + readFiles) + Array(argv[end...])
     }
 
     /// An unfenced Claude Code named after its session on this Mac (`--name S` right after the program, unless its argv

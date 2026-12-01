@@ -307,11 +307,16 @@ public actor MacSessions {
         fence.placeholders = placeholders
         fence.account = account
         // 683 M4: doz itself for `doz fence-connect`; the host's doors in the socket folder (each within a socket's budget).
-        fence.dozExecutable = MacFencePaths.resolve(HostLauncher.executablePath)
+        // 798 (D-F15): its STABLE path (a Homebrew keg's through the formula's opt link), which an upgrade keeps.
+        fence.dozExecutable = MacFencePaths.resolve(HostLauncher.executablePath).map(StableExecutable.stable)
         // dozchat, the chat-room member: always, when this build carries it (no setting).
         fence.dozchatExecutable = MacDozchat.forFence()
         // The chat skills' files, read by path from START.
         fence.chatSkillFiles = AgentSkillFiles.forFence()
+        // 798: and what those stable paths resolve to, in any version of this formula's keg.
+        let installed = MacFence.installedReads([fence.dozExecutable, fence.dozchatExecutable].compactMap { $0 } + fence.chatSkillFiles)
+        fence.installedReadFiles = installed.files
+        fence.installedReadPatterns = installed.patterns
         if fence.sshAgent { fence.agentSocket = try Self.door(places.socketDirectory, session, "agent") }
         if fence.github != nil {
             fence.ghSocket = try Self.door(places.socketDirectory, session, "gh")

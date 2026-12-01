@@ -23,6 +23,27 @@ public enum StableExecutable {
         return FileManager.default.fileExists(atPath: opt.path) ? opt.path : exe.path
     }
 
+    /// 798 (D-F15): the path that names `file` — a file doz ships beside itself (dozchat-mac, a chat skill's SKILL.md, doz
+    /// itself) — for as long as this formula is installed: inside a doz formula's keg
+    /// (`<prefix>/Cellar/<formula>/<version>/REST`) it is `<prefix>/opt/<formula>/REST` when that exists (Homebrew moves the
+    /// link at every upgrade; the keg is removed at cleanup); anything else is returned as given. `file` is a RESOLVED path.
+    /// What a fenced session's shims, its START and its Read rules name, so an upgrade never leaves them pointing at a keg
+    /// that is gone.
+    public static func stable(_ file: String) -> String {
+        guard let k = keg(of: file) else { return file }
+        let opt = k.prefix + "/opt/" + k.formula + (k.rest.isEmpty ? "" : "/" + k.rest)
+        return FileManager.default.fileExists(atPath: opt) ? opt : file
+    }
+
+    /// 798: `file` (resolved) split at a doz formula's keg: `<prefix>/Cellar/<formula>/<version>/<rest>` (formula doz,
+    /// doz-beta, doz-canary). nil: not inside one. Pure.
+    public static func keg(of file: String) -> (prefix: String, formula: String, version: String, rest: String)? {
+        let parts = file.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard file.hasPrefix("/"), let i = parts.lastIndex(of: "Cellar"), parts.count >= i + 3,
+              UpdateChannel.ofFormula(parts[i + 1]) != nil, !parts[i + 2].isEmpty, parts[i + 2] != "." && parts[i + 2] != ".." else { return nil }
+        return ("/" + parts[..<i].joined(separator: "/"), parts[i + 1], parts[i + 2], parts[(i + 3)...].joined(separator: "/"))
+    }
+
     /// 598: this executable is a Homebrew keg's (`…/Cellar/doz/<version>/libexec/doz/doz`) — Homebrew owns those files:
     /// `brew uninstall doz` removes them, never `doz uninstall`. Returns the keg.
     public static func homebrewKeg(executable: String = HostLauncher.executablePath) -> URL? {
