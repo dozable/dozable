@@ -534,13 +534,15 @@ async function walkGroup() {
   check(JSON.stringify(floors) === '["gengine","gtown"]' && await evaluate(`/gm/.test(document.querySelector('[data-grp-roof]')?.textContent || '')`),
     'group 3 the drawing: a floor per member, gm on no floor (' + JSON.stringify(floors) + ')');
   check(await evaluate(`/reports to gm/.test(document.querySelector('[data-grp-floor="gtown"]')?.textContent || '')`), 'group 3 …gtown\'s desk is empty and reports to gm');
-  check(await waitFor(`document.querySelector('[data-grp-stack]')?.dataset.grpDrawn === '1' && (document.querySelector('[data-grp-drawing]')?.src || '').startsWith('data:image/svg+xml')`, 15000)
-    && await evaluate(`/gengine/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src)) && /gm/.test(decodeURIComponent(document.querySelector('[data-grp-drawing]').src))`),
-    'group 3 …drawn by the pinned isometric engine (its floors and gm in the picture)');
+  // 796: the engine's <isometric-diagram> element (its drawing in its shadow root): pan, zoom, refit, Enlarge.
+  const drawn = `(document.querySelector('isometric-diagram[data-grp-drawing]')?.shadowRoot?.innerHTML || '')`;
+  check(await waitFor(`document.querySelector('[data-grp-stack]')?.dataset.grpDrawn === '1' && ${drawn}.includes('<svg')`, 15000)
+    && await evaluate(`/gengine/.test(${drawn}) && /gm/.test(${drawn}) && !!document.querySelector('isometric-diagram[data-grp-drawing][opening="all"][open]')`),
+    'group 3 …drawn by the pinned isometric engine\'s element, all open (its floors and gm in the picture)');
   // The owner's ruling: the sphere with eyes is the Grok bot's alone — gm and isodiag (Claude Code) are never drawn as it.
   const avatars = await evaluate(`document.querySelector('[data-grp-stack]')?.dataset.grpAvatars || ''`);
   check(/gm-gm=session/.test(avatars) && /mgr-gengine=session/.test(avatars) && !/=orb/.test(avatars)
-    && !/orb" data-id="(gm-|mgr-)/.test(await evaluate(`decodeURIComponent(document.querySelector('[data-grp-drawing]').src)`)),
+    && !/orb" data-id="(gm-|mgr-)/.test(await evaluate(drawn)),
     'group 3 …a Claude agent is never drawn as the sphere (' + avatars + ')');
   check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
     'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');

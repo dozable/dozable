@@ -236,8 +236,9 @@ let vendorAllowances: [String: [(text: String, names: String?, why: String)]] = 
 let lazyImports: [String: [String]] = [
     "core/space-pictures.js": ["/vendor/space-editor/space-render.js"],
     "views/space-page.js": ["/vendor/space-editor/space-core.js", "/vendor/space-editor/space-editor.css"],
-    // 792: a workspace group's page draws the group with the pinned isometric engine (stack/1).
-    "views/group.js": ["/vendor/isometric-engine/iso-systems.js"],
+    // 792: a workspace group's page draws the group with the pinned isometric engine (stack/1); 796: its
+    // <isometric-diagram> element (pan, zoom, enlarge), which defines itself when loaded.
+    "views/group.js": ["/vendor/isometric-engine/isometric-diagram.js"],
 ]
 /// The form a lazy literal takes in its module.
 func lazyForm(_ lit: String) -> String { lit.hasSuffix(".css") ? "'\(lit)'" : "import('\(lit)')" }

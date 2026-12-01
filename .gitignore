@@ -34,3 +34,7 @@ Guest/deckhold/test/out/
 /*Tests-2.dia
 /*Tests-2.swiftdeps
 /*Tests-2.swiftmodule
+
+# The workspace ledger (changes/NNN-*) lives in the private workspace repo, never here: its history hook once wrote it
+# into this checkout (759, 796). Ignored so `git add` refuses it.
+/changes/

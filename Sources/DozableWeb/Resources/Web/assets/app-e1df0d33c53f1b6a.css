@@ -3708,7 +3708,7 @@ a.btn.is-disabled { color: var(--ink-3); cursor: not-allowed; }
 .grp-floor-desk { font-size: var(--fs-sm); color: var(--ink-2); }
 .grp-base { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); }
 .grp-problem { color: var(--warn); font-size: var(--fs-sm); }
-.grp-drawing { display: block; width: 100%; max-width: 1200px; height: auto; max-height: 85vh; object-fit: contain; object-position: left top; }
+.grp-drawing { display: block; width: 100%; max-width: 1200px; height: min(72vh, 760px); min-height: 320px; }
 .grp-words { margin-top: var(--sp-2); max-width: 720px; }
 .nav-ws-gline { display: flex; align-items: center; gap: var(--sp-1); }
 }
