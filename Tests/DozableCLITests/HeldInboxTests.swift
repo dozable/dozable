@@ -89,6 +89,24 @@ final class HeldInboxTests: BotTestCase {
         XCTAssertEqual(again, [])
     }
 
+    /// 797 (D-F11): a daemon that starts (an upgrade, a restart) moves each ADOPTED Claude Code agent to inbox in its session —
+    /// one started by an older build stayed on poll until `sessions restart`.
+    func testADaemonsStartMovesEachAdoptedClaudeSessionToInbox() async throws {
+        let c = await core()
+        try await newBot(c, "lead")
+        try await newBot(c, "shelly")
+        await c.mac.record("engine-lead", MacSessionRecord(argv: ["claude", "--name", "engine-lead"], workdir: "/tmp", openedAt: Date(), pid: 1))
+        await c.mac.updateRecord("engine-lead") { $0.agent = "lead" }
+        await c.mac.record("sh", MacSessionRecord(argv: ["/bin/zsh", "-l"], workdir: "/tmp", openedAt: Date(), pid: 2))
+        await c.mac.updateRecord("sh") { $0.agent = "shelly" }
+        XCTAssertEqual(try chat.directory().participants.first { $0.name == "lead" }?.delivery, "poll", "as an older build left it")
+        await c.holdAdoptedClaudeInboxes(["engine-lead", "sh"])
+        let p = try XCTUnwrap(try chat.directory().participants.first { $0.name == "lead" })
+        XCTAssertEqual(p.delivery, "inbox")
+        XCTAssertEqual(p.inboxSession, "engine-lead")
+        XCTAssertEqual(try chat.directory().participants.first { $0.name == "shelly" }?.delivery, "poll", "not Claude Code: it polls")
+    }
+
     func testAnotherProgramOrAWebhookBotIsLeftAlone() async throws {
         let c = await core()
         try await newBot(c, "shelly")
@@ -119,5 +137,21 @@ final class StartCommandRuleTests: XCTestCase {
                                              instructions: nil, inbox: true)
         XCTAssertTrue(manager.contains(rule))
         XCTAssertTrue(worker.contains(rule))
+    }
+
+    /// 797 (D-F12): a manager (a workspace's, a group's) answers only what is addressed to it, or what nobody else in the
+    /// room can answer, and never replies only to say it cannot — a group manager answered "ask bot2" beside bot2's answer.
+    func testAManagerAnswersOnlyWhatIsItsOwn() async throws {
+        let m = ManagerKickoff.roomManners
+        for w in ["addressed to you", "nobody else in the room can answer", "names another agent", "Never reply only to say you cannot"] {
+            XCTAssertTrue(m.contains(w), w)
+        }
+        let manager = ManagerKickoff.startText(bot: "lead", workspace: "w", room: "w", isolation: .unfenced, skills: [], instructions: nil,
+                                               brief: "b", refs: [], inbox: true)
+        XCTAssertTrue(manager.contains(m))
+        XCTAssertTrue(manager.contains(ManagerKickoff.commandRule), "the command rule is kept")
+        let worker = WorkerKickoff.startText(name: "ivy", workspace: "w", room: "w", task: "t", director: "lead", place: .fenced, skills: [],
+                                             instructions: nil, inbox: true)
+        XCTAssertFalse(worker.contains(m), "a worker answers its manager")
     }
 }

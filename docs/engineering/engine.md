@@ -176,7 +176,9 @@ A bare file name is in `Sources/DozableKit/`.
     standing consent (`StartConsent`; else `waiting: consent`), then `macReopen` from the record (`--resume ID`, the same
     flags), `KeepPolicy.resumedAtLogin` (`lastRestartBy login`, never in the streak); running agents that were not kept
     are listed (`SessionRow.oldLogin`, `HostStatus.oldLoginSessions`, a `health.old-login` notice once) — never
-    restarted. Only this store's socket is asked: another store's daemon is never a survivor (13h); (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
+    restarted — when their login ENDED; 797 (D-F10): one in a background login that did not end (the survivor was a
+    daemon over ssh) is no lost login — an unfenced Claude Code agent is restarted into the desktop login, the rest
+    adopted (sessions.md, "Another login is not an ended login"). Only this store's socket is asked: another store's daemon is never a survivor (13h); (b) a daemon answers → nothing, unless it cannot read the login keychain and runs nothing
     (no sandbox, preparation, fenced or kept session — `HostStatus.fencedSessions`/`preparations`) while this session can:
     it is asked to stop, then (d); (c) always on off and nothing kept → nothing; (d) `HostLauncher.spawn` from the stable
     path, wait ≤ 90 s for the socket. One line in `login-item.log` per action (the app's job has no StandardOutPath, so doz

@@ -229,6 +229,9 @@ public final class HostServer: @unchecked Sendable {
             await server.core.resumeAgentMoves()
             // 790b: what still runs in an older login (not kept: never restarted silently) — said once.
             await server.core.noteLeftInOldLogin()
+            // 797 (D-F10): what runs in a background login (ssh) while this daemon is in your desktop login — an unfenced
+            // Claude Code agent restarted into it once idle, the rest adopted — said once each.
+            await server.core.bringIntoThisLogin()
         }
         // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
         Task.detached { await server.core.runHealth() }

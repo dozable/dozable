@@ -342,7 +342,9 @@ a session this daemon holds — `macOpen` (fenced and unfenced) and `macReopen`,
 token, rooms and history kept; said, logged as `agent-inbox` in each workspace's and group's log, and in the daemon's
 log). Only when the session runs Claude Code; never a webhook bot, another kind, the tests' stub agent (it polls) or the
 read-only core. A worker's START says it is reached by inbox when it will be (`HeldInbox.willBeReachedByInbox`).
-`HeldInboxTests`. For managers the start also does it beforehand, so their START says so:
+797 (D-F11): a daemon's start does it too, once for each session it ADOPTS (`adoptMacSessions` →
+`holdAdoptedClaudeInboxes`), so an agent started by an older build on `poll` is moved by the upgrade's daemon (or any
+restart of the daemon) with no `sessions restart` of its own. `HeldInboxTests`. For managers the start also does it beforehand, so their START says so:
 `doz workspace start` and `doz group start` (`managerInbox`, HostCore+WorkspaceManager) move a `claude-session` bot on
 `poll` to `inbox` naming the session it is started in — fenced or unfenced — and point an inbox naming another session at
 it (`BotChat.set`, the bot's record, said, logged in the workspace's or group's log; `doz agent set BOT --deliver poll`

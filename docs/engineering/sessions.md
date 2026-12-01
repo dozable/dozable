@@ -188,9 +188,30 @@ lookup or Keychain. The daemon tells (`HostStatus.login`, doctor), the login ite
 new daemon resumes kept agents as themselves (engine.md, "The login item", case e). What this page's parts add:
 
 - **The login a holder runs in**: `MacSessionRecord.loginSession` (the daemon's asid at the open; additive). A running
-  session whose record differs from the daemon's is `SessionRow.oldLogin` — "left in the old login" in `sessions @mac`,
-  This Mac's and the Agents tab's notice (Restart = `mac-session-restart`), `HostStatus.oldLoginSessions` and one
-  `health.old-login` notice per workspace agent.
+  session whose login ENDED is `SessionRow.oldLogin` — "left in the old login" in `sessions @mac`, This Mac's and the
+  Agents tab's notice (Restart = `mac-session-restart`), `HostStatus.oldLoginSessions` and one `health.old-login` notice
+  per workspace agent.
+- **Another login is not an ended login** (797, D-F10). A record's asid differing from the daemon's used to be enough to
+  list it — but an upgrade's daemon can come up in another login than the one before it (0.60.14: the first `doz` after
+  `brew upgrade` came over ssh and the new daemon started there, D-F8), and then every worker, healthy in the desktop
+  login, was listed "left in the old login … without DNS or Keychain". An asid alone cannot tell the two apart (another
+  process's cannot be read without root), so `HolderLogin.decide` (LoginGeneration.swift; `HostCore.macHolderLogin`, at
+  every look) uses the GUI login's own generation: a GUI login that ends takes its WindowServer with it. For a record whose
+  asid differs: its program started BEFORE the running WindowServer (`KERN_PROC_PID` vs `KERN_PROC_ALL`, read only) →
+  `ended`, listed as before, never restarted silently; started after it while this daemon is in the live desktop login →
+  `background` (the holder's login is alive and is not the desktop's: a daemon over ssh started it); started after it
+  while this daemon is NOT in the desktop login → `elsewhere`: adopted, nothing said (the daemon is the one in the wrong
+  place, and its health says so); a start not read → `unknown`, listed as before. Same asid (an upgrade in one login):
+  adopted, pids kept. Seams (guarded runs only): `DOZ_TEST_PROGRAM_START`, `DOZ_TEST_WINDOWSERVER_START`.
+  **A session in a background login is brought into the desktop's** (`HostCore.bringIntoThisLogin`, once after the
+  adoption, by a daemon in the live desktop login only): an UNFENCED Claude Code agent has none of the desktop's Keychain
+  there (its own Claude login fails: 401), so once it is not mid-turn (up to 10 minutes; a turn is never cut, else it is
+  said and left) and still the program found, it is restarted as `doz sessions restart` does — the same name, agent,
+  folder, flags and conversation, a kept one as the keeper's — and said in one line ("ran in a background login (ssh),
+  without your desktop's Keychain: restarted in your login"; `agent-restarted` in its workspace's log). A FENCED one
+  reaches its model and keys through this daemon: adopted, said. Anything else: adopted, said with the restart command.
+  Why restart rather than adopt: adopting keeps it running exactly where it cannot work. `HolderLoginTests`,
+  `make test-cli-daemon` 13k.
 - **A hand-over's end is resumable**: `MacKeep.loginResume` (the keeper of the old daemon ignores that exit); the new
   daemon's keeper starts it through `keeperLoginStart` — consent, then `macReopen` from the record.
 - **Waiting**: `MacKeep.waiting` `login` (a daemon not in your desktop login restarts nothing) or `consent` (a No-fence

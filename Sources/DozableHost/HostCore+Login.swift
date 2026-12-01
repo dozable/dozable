@@ -49,16 +49,88 @@ extension HostCore {
         return st
     }
 
-    /// The sessions on this Mac whose holder runs in an older login than this daemon's.
+    /// The sessions on this Mac whose holder runs in a login that has ENDED (797: not merely another login than this
+    /// daemon's — an upgrade's daemon in another login adopts them; `HolderLogin`).
     func oldLoginSessions() async -> [String] {
         guard !readOnly else { return [] }
-        let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
         var out: [String] = []
         for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key })
-        where LoginGeneration.differs(rec.loginSession, from: mine) == true && rec.keep?.loginResume == nil {
+        where rec.keep?.loginResume == nil && macHolderLogin(rec).leftBehind {
             if await mac.isRunning(s) { out.append(s) }
         }
         return out
+    }
+
+    /// 797 (D-F10): which login session record `rec`'s program runs in, as against this daemon's (`HolderLogin`).
+    nonisolated func macHolderLogin(_ rec: MacSessionRecord, daemonState: LoginGeneration.State? = nil) -> HolderLogin.Where {
+        Self.holderLogin(rec, environment: mac.hostEnvironment, daemonState: daemonState)
+    }
+
+    /// The same, in `env` (`HolderLoginTests`): this daemon's asid and login state, the program's start and the
+    /// WindowServer's — each through its seam in a guarded run.
+    static func holderLogin(_ rec: MacSessionRecord, environment env: [String: String], daemonState: LoginGeneration.State? = nil) -> HolderLogin.Where {
+        let mine = LoginGeneration.asid(environment: env)
+        guard LoginGeneration.differs(rec.loginSession, from: mine) == true else { return .same }
+        let state = daemonState ?? LoginGeneration.state(environment: env).0
+        return HolderLogin.decide(record: rec.loginSession, daemon: mine, daemonState: state,
+                                  programStart: HolderLogin.programStart(rec.pid, environment: env),
+                                  windowServerStart: HolderLogin.windowServerStart(environment: env))
+    }
+
+    // MARK: 797 (D-F10) — a session in a background login, brought into this one
+
+    /// At a daemon's start, after the adoption: each running session whose program is in a background login (ssh — started
+    /// by a daemon that ran there) while this daemon is in the live desktop login. An unfenced Claude Code agent has none of
+    /// the desktop's Keychain there (its own login of Claude fails: 401), so it is restarted into this login once it is idle —
+    /// its name, agent, folder, flags and conversation kept (`macRestart`, as `doz sessions restart` does) — and said in one
+    /// line. A fenced one reaches its model and keys through this daemon: adopted, said. Anything else is adopted and said,
+    /// with how to bring it in. Never a session in a login that ENDED (listed, never restarted silently — 790b), never in
+    /// the read-only core, never by a daemon that is not in the live desktop login itself.
+    func bringIntoThisLogin() async {
+        guard !readOnly else { return }
+        let (state, _) = lookAtLogin()
+        guard state == .live else { return }
+        for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key }) where !backgroundLoginNoted.contains(s) {
+            guard macHolderLogin(rec, daemonState: state) == .background, await mac.isRunning(s) else { continue }
+            backgroundLoginNoted.insert(s)
+            if MacPlace.isClaude(rec.argv), rec.fence == nil {
+                Task { [weak self] in await self?.restartIntoThisLogin(s, pid: rec.pid) }
+            } else if rec.fence != nil {
+                note(MacPlace.name, "session \(s) on this Mac runs in a background login (ssh): adopted — fenced, it reaches its model and keys through this daemon")
+            } else {
+                note(MacPlace.name, "session \(s) on this Mac runs in a background login (ssh), without your desktop's Keychain: adopted — "
+                     + "\(CommandName.current) sessions restart @mac \(s) brings it into your login")
+            }
+        }
+    }
+
+    /// The restart of `bringIntoThisLogin`: once the agent is not mid-turn (up to 10 minutes; a turn is never cut), and only
+    /// while it is still the program that was found (`pid`). Kept ones are restarted as the keeper's (their streak kept).
+    func restartIntoThisLogin(_ s: String, pid: Int?, settle: Duration = .seconds(5), patience: TimeInterval = 600) async {
+        try? await Task.sleep(for: settle)
+        let deadline = Date().addingTimeInterval(patience)
+        while statuses[MacPlace.name]?[s]?.state == .working, Date() < deadline { try? await Task.sleep(for: settle) }
+        guard !handingOver, let rec = mac.records().sessions[s], rec.pid == pid, await mac.isRunning(s) else { return }
+        if statuses[MacPlace.name]?[s]?.state == .working {
+            note(MacPlace.name, "session \(s) on this Mac runs in a background login (ssh), without your desktop's Keychain, and is still working: "
+                 + "not restarted (its turn would be cut) — \(CommandName.current) sessions restart @mac \(s) brings it into your login")
+            return
+        }
+        var r = HostRequest(.sessionRestart, name: MacPlace.name)
+        r.session = s
+        let kept = rec.keep?.active == true
+        do {
+            let out = kept ? try await HostCore.$keeperRestarting.withValue(true) { try await macRestart(r) } : try await macRestart(r)
+            note(MacPlace.name, "session \(s) on this Mac ran in a background login (ssh), without your desktop's Keychain: restarted in your login"
+                 + (out.resumedID.map { " — its conversation \($0) resumed" } ?? ""))
+            if let w = workspaces.membership()["mac:" + s], let name = workspaceAgentName(w, session: s) {
+                try? workspaces.append(w, WorkspaceLogEntry(by: "doz", action: "agent-restarted", agent: name, place: "mac:" + s,
+                                                            reason: "it ran in a background login (ssh): restarted in your login"))
+            }
+        } catch {
+            note(MacPlace.name, "session \(s) on this Mac runs in a background login (ssh), without your desktop's Keychain, and could not be restarted "
+                 + "in your login (\(HostError.from(error).message.split(separator: "\n").first ?? "")) — \(CommandName.current) sessions restart @mac \(s)")
+        }
     }
 
     // MARK: up means working — every 5 minutes

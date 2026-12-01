@@ -96,6 +96,15 @@ extension HostCore {
         for (s, rec) in recs where rec.fence?.agentConfig == MacAgentConfig.privateMode && !live.contains(s) {
             if let t = await macCarryBack(s) { note(MacPlace.name, "session \(s) on this Mac ended: \(t)") }
         }
+        // 797 (D-F11): each adopted Claude Code agent is reached by inbox in its session, as every (re)open does — one started
+        // by an older build (on poll) is moved now, at any daemon's start (an upgrade, a restart), with no restart of its own.
+        await holdAdoptedClaudeInboxes(live)
+    }
+
+    /// 797 (D-F11): `holdClaudeInboxes` once for each adopted session (it does nothing for one that is not Claude Code, or
+    /// whose agents are on inbox in it already).
+    func holdAdoptedClaudeInboxes(_ live: [String]) async {
+        for s in live { _ = await holdClaudeInboxes(session: s) }
     }
 
     // MARK: 683 — the agent's conversations, its login, its bridges
@@ -709,13 +718,13 @@ extension HostCore {
 
     func macRows() async -> [SessionRow] {
         var rows = await mac.rows()
-        // 790b: a holder still in an older login than this daemon's; a kept agent's standing consent (when it needs one).
-        let mine = LoginGeneration.asid(environment: mac.hostEnvironment)
+        // 790b: a holder still in a login that has ended (797: not merely another login than this daemon's — `HolderLogin`);
+        // a kept agent's standing consent (when it needs one).
         let loginRecs = mac.records().sessions
         for i in rows.indices {
             let s = rows[i].name
-            if !rows[i].ended, rows[i].gone != true, LoginGeneration.differs(loginRecs[s]?.loginSession, from: mine) == true,
-               loginRecs[s]?.keep?.loginResume == nil { rows[i].oldLogin = true }
+            if !rows[i].ended, rows[i].gone != true, let rec = loginRecs[s], rec.keep?.loginResume == nil,
+               macHolderLogin(rec).leftBehind { rows[i].oldLogin = true }
             // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
             if let rec = loginRecs[s], rec.keep != nil {
                 // 791m: keeping is consenting — no consent is ever "needed" now (the fields stay, empty, for older pages).

@@ -36,6 +36,12 @@ few minutes and **replaces** that Dozable:
    @mac`, `doz daemon status`, the workspace's room, and a notice on This Mac and the workspace's Agents tab, each with
    **Restart**. Dozable never restarts them for you.
 
+An upgrade is not a lost login. When the new Dozable starts in a different login from the old one (the first `doz`
+after `brew upgrade` came over ssh, or your desktop's Dozable replaces one that ran over ssh), it takes over every agent
+that still runs, as it does after any upgrade: they keep running and nothing is listed. The one exception is a Claude
+Code agent with No fence that was started over ssh: it cannot read your login's Keychain there, so once it is idle
+Dozable restarts it in your desktop login, with the same name and conversation, and says so in its log.
+
 A `doz daemon stop` you gave in the old login does not stop this: a stop counts only in the login it was given in.
 
 Only this Dozable's own agents are touched. A second Dozable on the same Mac (another store) looks after its own.

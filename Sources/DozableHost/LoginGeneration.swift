@@ -250,3 +250,94 @@ public enum StrandedProcesses {
         return args
     }
 }
+
+/// 797 (D-F10) — which login a session's program on this Mac runs in, as against THIS daemon's, at a daemon's start and at
+/// every look. Every holder records the asid of the daemon that started it (`MacSessionRecord.loginSession`); a daemon
+/// adopting it later used to call every difference "left in the old login (not kept) — they run without DNS or Keychain".
+/// That conflated two things:
+///   · the holder's LOGIN ended (28 Nov: WindowServer quit; what was started in that login lost DNS, the user lookup and
+///     the Keychain) — and
+///   · the DAEMON changed login: an upgrade (or `daemon restart`) whose new daemon came up in another login than the old
+///     one. On the 0.60.14 upgrade the first `doz` came over ssh and the new daemon started THERE (D-F8), while every
+///     worker still ran, healthy, in the desktop login the 0.60.13 daemon had started them in — and all were listed as
+///     left behind. The reverse also happens: a daemon started over ssh starts its agents in that background login, and
+///     the desktop's daemon that replaces it adopts them still there.
+/// An asid alone cannot tell these apart, and another process's asid cannot be read without root. What tells them apart is
+/// the GUI login's own generation: a GUI login that ends takes its WindowServer with it, and the next login starts a new one
+/// (`StrandedProcesses` reads the same fact). So, for a holder whose recorded asid differs from this daemon's:
+///   · its program started BEFORE the running WindowServer did → its login ENDED (`ended`): left, and listed — never
+///     restarted silently (790b's rule, unchanged);
+///   · it started after it, and this daemon is in the live desktop login → its login is alive and is NOT the desktop's: a
+///     background login (ssh, or a launchd background job) — `background`; its program has none of the desktop's Keychain
+///     (an unfenced Claude Code reads its login there), so the daemon brings an unfenced Claude Code agent into its own login
+///     (`HostCore.bringIntoThisLogin`, said in one line per session); a fenced one reaches its model and keys through this
+///     daemon, and is only adopted;
+///   · it started after it, and this daemon is NOT in the desktop login (the D-F8 case: the daemon itself is the one in
+///     the wrong place, said by its own health) → `elsewhere`: adopted, nothing said — the holder may well be in the desktop;
+///   · either start unknown → `unknown`: listed as before (nothing is claimed that was not looked at).
+/// An upgrade within one login keeps the asid: `same`, adopted, pids kept.
+public enum HolderLogin {
+    public enum Where: String, Equatable, Sendable {
+        case same, ended, background, elsewhere, unknown
+        /// Listed as "left in the old login".
+        public var leftBehind: Bool { self == .ended || self == .unknown }
+    }
+
+    /// The decider (pure — `HolderLoginTests`).
+    public static func decide(record: Int32?, daemon: Int32?, daemonState: LoginGeneration.State, programStart: Date?,
+                              windowServerStart: Date?) -> Where {
+        guard LoginGeneration.differs(record, from: daemon) == true else { return .same }
+        guard let p = programStart, let ws = windowServerStart else { return .unknown }
+        if p < ws.addingTimeInterval(-1) { return .ended }
+        return daemonState == .live ? .background : .elsewhere
+    }
+
+    // MARK: looking (effectful, read only)
+
+    /// When process `pid` started (`KERN_PROC_PID`). Guarded: `DOZ_TEST_PROGRAM_START` (seconds since 1970), else nil.
+    public static func programStart(_ pid: Int?, environment env: [String: String] = ProcessInfo.processInfo.environment) -> Date? {
+        if TestSafety.guarded(env) { return env["DOZ_TEST_PROGRAM_START"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } }
+        guard let pid, pid > 1 else { return nil }
+        var kp = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, Int32(pid)]
+        guard sysctl(&mib, 4, &kp, &size, nil, 0) == 0, size > 0, kp.kp_proc.p_pid == Int32(pid) else { return nil }
+        let t = kp.kp_proc.p_starttime
+        return Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_usec) / 1e6)
+    }
+
+    private static let cache = NSLock()
+    nonisolated(unsafe) private static var cached: (at: Date, value: Date?)?
+
+    /// When the running WindowServer started (nil: none runs, or it could not be read); looked at most every 30 s.
+    /// Guarded: `DOZ_TEST_WINDOWSERVER_START` (seconds since 1970), else nil.
+    public static func windowServerStart(environment env: [String: String] = ProcessInfo.processInfo.environment, now: Date = Date()) -> Date? {
+        if TestSafety.guarded(env) { return env["DOZ_TEST_WINDOWSERVER_START"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } }
+        cache.lock()
+        defer { cache.unlock() }
+        if let c = cached, now.timeIntervalSince(c.at) < 30 { return c.value }
+        let v = StrandedProcesses.windowServerStart()
+        cached = (now, v)
+        return v
+    }
+}
+
+extension StrandedProcesses {
+    /// 797: the running WindowServer's start alone (read only; `scan` without the per-process reads).
+    static func windowServerStart() -> Date? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+        var size = 0
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        size += 64 * MemoryLayout<kinfo_proc>.stride
+        var kps = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+        guard kps.withUnsafeMutableBytes({ sysctl(&mib, 4, $0.baseAddress, &size, nil, 0) }) == 0 else { return nil }
+        var ws: Date?
+        for kp in kps.prefix(size / MemoryLayout<kinfo_proc>.stride) where kp.kp_proc.p_pid > 1 {
+            let name = withUnsafeBytes(of: kp.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            guard name == "WindowServer" else { continue }
+            let t = kp.kp_proc.p_starttime
+            ws = max(ws ?? .distantPast, Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_usec) / 1e6))
+        }
+        return ws
+    }
+}
