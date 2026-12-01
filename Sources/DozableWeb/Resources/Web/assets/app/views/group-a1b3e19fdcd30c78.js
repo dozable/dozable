@@ -85,7 +85,8 @@ export function bodyFor(agent) {
 /// so it leaves the floor's members and its count goes on the floor's name ("engine · +2").
 export function withAgents(model, agents) {
   const set = (m) => (m ? { ...m, agent: { ...bodyFor(agents[m.id]) }, ...(avatarFor(agents[m.id]) === 'orb' ? { avatar: 'orb' } : {}) } : m);
-  return { ...model, agents: {},
+  // No floor mark until the vendor logos are registered (engine 0.45.0): the engine's plain mark reads like a logo.
+  return { ...model, agents: { mark: 'none' },
     roof: model.roof ? { ...model.roof, members: (model.roof.members || []).map(set) } : model.roof,
     floors: model.floors.map((f) => {
       const more = (f.members || []).filter((m) => m.id.startsWith('n-'));

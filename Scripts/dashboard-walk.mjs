@@ -551,6 +551,13 @@ async function walkGroup() {
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
   check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');
+  // 799: the drawing's select (engine 0.44.0) — an agent opens its workspace; a floor's select is the engine's own open/close.
+  await evaluate(`document.querySelector('isometric-diagram[data-grp-drawing]').dispatchEvent(new CustomEvent('select', { detail: { kind: 'floor', id: 'w-gengine', modelId: 'w-gengine' } }))`);
+  const stayed = await evaluate(`location.hash`) === '#/g/studio';
+  await evaluate(`document.querySelector('isometric-diagram[data-grp-drawing]').dispatchEvent(new CustomEvent('select', { detail: { kind: 'agent', id: 'mgr-gengine', modelId: 'mgr-gengine' } }))`);
+  check(stayed && await waitFor(`location.hash === '#/w/gengine'`, 5000), 'group 4 …an agent\'s select opens its workspace; a floor\'s does not navigate');
+  await goHash('#/g/studio');
+  await waitFor(`state.view === 'group' && !!document.querySelector('[data-grp-page="studio"]')`, 15000);
   const watchers = await evaluate(`[...document.querySelectorAll('[data-grp-member]')].map((r) => r.dataset.grpMember + '=' + r.querySelector('[data-grp-watcher]').dataset.grpWatcher)`);
   check(JSON.stringify(watchers) === '["gengine=isodiag","gtown=gm"]', 'group 4 one row per member, who watches it (' + JSON.stringify(watchers) + ')');
   check(await evaluate(`document.querySelector('[data-grp-room="studio"]')?.getAttribute('href') === '#/chat/studio'`), 'group 5 the group room links to #/chat/studio');

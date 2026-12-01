@@ -13,6 +13,16 @@ import XCTest
 /// recorded as such), G9 (a member's own life untouched), G18 (an agent made from a conversation as the manager, its
 /// session kept); and the store's rules (an unknown field kept, a member renamed or deleted followed).
 final class WorkspaceGroupTests: BotTestCase {
+    /// 799: an external manager's program, from what its live session runs (the group's drawing gives it that body).
+    func testAnAgentsProgramFromItsCommand() {
+        XCTAssertEqual(HostCore.agentProgram(["/opt/homebrew/bin/claude", "--name", "lia"]), "claude-code")
+        XCTAssertEqual(HostCore.agentProgram(["/usr/bin/env", "A=1", "codex", "--yolo"]), "codex")
+        XCTAssertEqual(HostCore.agentProgram(["cursor-agent"]), "cursor")
+        XCTAssertEqual(HostCore.agentProgram(["grok"]), "grok")
+        XCTAssertNil(HostCore.agentProgram(["/bin/zsh", "-l"]))
+        XCTAssertNil(HostCore.agentProgram([]))
+    }
+
     final class Chat: WorkspaceChat, @unchecked Sendable {
         let lock = NSLock()
         var roomSet: Set<String> = ["general"]
