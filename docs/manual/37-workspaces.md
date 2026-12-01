@@ -508,7 +508,9 @@ nothing is made. To have workers from the start, declare them when you make it: 
   (`--isolation unfenced`).
 - **What it reaches.** It works in the workspace's main folder; its network is the workspace's default, else locked; it
   reaches only the chat server's port of this Mac, opens no URL and copies to no clipboard. A fenced Claude Code worker
-  may use only the chat client without asking; `--allow-tool Edit` (repeatable) adds a tool.
+  may use every tool without asking — any shell command, edit, write, read, search — because the fence is what limits
+  its files and network; `--allow-tool` (repeatable) adds a narrower rule of your own. An unfenced worker acts as you, so it
+  may use only the chat client without asking.
 - **Its token** never appears on a command line, in a record, a log or `--json`. A fenced or Sandbox worker holds only a
   placeholder Dozable's proxy swaps; an unfenced one reads its token from a file only you can read, deleted when it ends.
 - **`worker ls`** shows every agent of the workspace — its manager, the agents you adopted and its workers — with its

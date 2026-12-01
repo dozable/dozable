@@ -176,7 +176,7 @@ final class WorkerPlanTests: BotTestCase {
             XCTAssertEqual(p.agent, o.agent, label)
             XCTAssertEqual(p.director, "you", label)
             if o.isolation == .fenced, o.agent == "claude-code" {
-                XCTAssertEqual(p.allowTools, WorkerLaunch.defaultAllowedTools + (q.allowTools ?? []), label)
+                XCTAssertEqual(p.allowTools, WorkerLaunch.allowedTools(isolation: .fenced, extra: q.allowTools ?? []), label)
                 // The launch's allow-list is the plan's, then only the exact Read rules of its START and skill files.
                 let list = Array(o.plan.argv.suffix(from: (o.plan.argv.firstIndex(of: "--allowedTools") ?? 0) + 1))
                 XCTAssertEqual(Array(list.prefix(p.allowTools.count)), p.allowTools, label)

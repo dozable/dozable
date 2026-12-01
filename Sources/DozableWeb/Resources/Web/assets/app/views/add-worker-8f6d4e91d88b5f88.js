@@ -12,7 +12,7 @@ import { h } from '../dom/h-f853cc7eb6672c45.js';
 import { icon } from '../dom/icons-aaec6b77d82a3494.js';
 import { api } from '../core/api-496fd9f39af2a514.js';
 import { COMPARE_ROWS, CLOUD, ISOLATIONS, compareCell } from '../core/isolation-808cea71add89e2b.js';
-import { FIXED_TOOLS, LATER_AGENTS, TASK_MAX_BYTES, UNFENCED_TICK, WORKER_AGENTS, defaultColumn, fieldSlot, fits, utf8Length, workerRequestFrom } from '../core/add-worker-2a871285402777b7.js';
+import { FIXED_TOOLS, LATER_AGENTS, TASK_MAX_BYTES, UNFENCED_TICK, WORKER_AGENTS, defaultColumn, fieldSlot, fits, utf8Length, workerRequestFrom } from '../core/add-worker-e040b67189121cb0.js';
 import { actOrThrow, waitForOp } from '../core/operations-b16f008622061e3b.js';
 import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
 import { agentsHash, workspaceHash } from '../core/routes-bbf32923220ec52d.js';

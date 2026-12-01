@@ -7,8 +7,9 @@
 /// a file. The actions' body stays within 16 KiB.
 export const TASK_MAX_BYTES = 15 * 1024;
 export const BODY_MAX_BYTES = 16 * 1024 - 64;
-/// What a fenced Claude Code worker may always do without asking (WorkerLaunch.defaultAllowedTools).
-export const FIXED_TOOLS = ['Bash(dozchat:*)'];
+/// What a fenced Claude Code worker may always do without asking (WorkerLaunch.defaultAllowedTools + fencedAllowedTools —
+/// 797: every tool; the fence limits it).
+export const FIXED_TOOLS = ['Bash(dozchat:*)', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'];
 /// The agent programs a worker runs today; the others are drawn, greyed.
 export const WORKER_AGENTS = [['claude-code', 'Claude Code'], ['codex', 'Codex']];
 export const LATER_AGENTS = ['Grok Build', 'OpenCode', 'Local model'];
