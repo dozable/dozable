@@ -9,7 +9,6 @@ import { h } from '../dom/h-f853cc7eb6672c45.js';
 import { icon } from '../dom/icons-aaec6b77d82a3494.js';
 import { api } from '../core/api-496fd9f39af2a514.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
-import { GROUP_THEME } from '../core/group-theme-177d5e523ae9bd28.js';
 import { currentTheme } from '../core/space-pictures-7b553dd8f7bded0c.js';
 import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
 import { workspaceHash } from '../core/routes-bbf32923220ec52d.js';
@@ -60,61 +59,36 @@ export function groupStackModel(d) {
 }
 
 /// Each agent's avatar by its program (the owner's ruling): the sphere with eyes is the Grok bot's alone — never a Claude
-/// agent's or any other vendor's. The pinned engine draws every member as that sphere and has no dome yet, so every other
-/// agent is drawn as the engine's agent-session box (neutral) until an engine release brings the dome.
+/// agent's or any other vendor's. The engine's `avatar` (0.40.1): 'orb' only for Grok; unset is its neutral session box.
 export function avatarFor(agent) { return /grok/i.test(agent || '') ? 'orb' : 'session'; }
 
-/// `painted` with each member in `ids` drawn as it is in `plain` (the same drawing compiled with its avatar changed): the
-/// member's group `<g … data-id="ID" …>…</g>` taken whole (balanced) from one and put in the other.
-export function swapMembers(painted, plain, ids) {
-  const span = (s, id) => {
-    const at = s.indexOf('data-id="' + id + '"');
-    if (at < 0) return null;
-    const start = s.lastIndexOf('<g ', at);
-    let depth = 0, i = start;
-    const re = /<g[\s>]|<\/g>/g;
-    re.lastIndex = start;
-    for (let m = re.exec(s); m; m = re.exec(s)) {
-      depth += m[0] === '</g>' ? -1 : 1;
-      if (depth === 0) { i = m.index + 4; break; }
-    }
-    return [start, i];
-  };
-  let out = painted;
-  for (const id of ids) {
-    const a = span(out, id), b = span(plain, id);
-    if (a && b) out = out.slice(0, a[0]) + plain.slice(b[0], b[1]) + out.slice(a[1]);
-  }
-  return out;
+/// The model with each member's avatar set from its program: 'orb' for Grok, nothing else (the engine's default is the
+/// neutral box), so a member the drawing has no program for ("N more") is never the sphere.
+export function withAvatars(model, agents) {
+  const set = (m) => (m && avatarFor(agents[m.id]) === 'orb' ? { ...m, avatar: 'orb' } : m);
+  return { ...model,
+    roof: model.roof ? { ...model.roof, members: (model.roof.members || []).map(set) } : model.roof,
+    floors: model.floors.map((f) => ({ ...f, manager: f.manager ? set(f.manager) : f.manager, members: f.members ? f.members.map(set) : f.members })) };
 }
 
-/// The still drawing's pose: the engine's "all" opening, fully open — every floor out, a staircase.
+/// The drawing's pose: the engine's "all" opening, fully open — every floor out, a staircase.
 export const GROUP_POSE = Object.freeze({ opening: 'all', open: true });
 
-/// The group drawn by the pinned isometric engine (loaded once, lazily); the list under it says the same in words.
+/// The group drawn by the pinned isometric engine's <isometric-diagram> (loaded once, lazily; it defines the element):
+/// fitted, with its own zoom (⌘/Ctrl-wheel, pinch), pan (drag), refit (double-click) and Enlarge. The list under it says
+/// the same in words.
 function stack(d) {
   const fig = h('figure', { class: 'grp-stack', 'data-grp-stack': '', 'aria-label': 'The group ' + d.name + ', drawn' });
-  const img = h('img', { class: 'grp-drawing', alt: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), decoding: 'async', 'data-grp-drawing': '' });
-  fig.append(img);
-  import('/assets/vendor-isometric-engine-99ff849b7b673b82.js').then((engine) => {
-    const model = groupStackModel(d), mode = currentTheme();
-    // Drawn exploded (the owner's choice): every floor slid out, so each member's desks and the base's services show.
-    const pose = GROUP_POSE;
-    let svg = engine.systems.stack.renderStackSvg(model, { theme: GROUP_THEME, mode, ...pose });
-    // Avatars by program: the members that are not the Grok bot, drawn again with the neutral avatar and put in place.
-    const agents = groupAgents(d);
-    const swap = Object.keys(agents).filter((id) => avatarFor(agents[id]) !== 'orb');
-    if (swap.length) {
-      const { doc } = engine.systems.stack.stackDocument(model, pose);
-      const visit = (n) => { if (swap.includes(n.id) && n.asset === 'orb') n.asset = 'session'; (n.nodes || []).forEach(visit); };
-      for (const sc of doc.scenes) (sc.nodes || []).forEach(visit);
-      const c = engine.systems.compile(JSON.stringify(doc), GROUP_THEME, { mode, resolveVars: true });
-      if (c.ok) svg = swapMembers(svg, c.scenes[0].rendered.svg, swap);
-    }
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    fig.dataset.grpAvatars = Object.keys(agents).map((id) => id + '=' + (svg.includes('orb" data-id="' + id + '"') ? 'orb' : 'session')).join(' ');
+  const el = h('isometric-diagram', { class: 'grp-drawing', opening: GROUP_POSE.opening, open: '', mode: currentTheme(),
+    label: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), 'data-grp-drawing': '' });
+  fig.append(el);
+  const agents = groupAgents(d);
+  const model = withAvatars(groupStackModel(d), agents);
+  import('/assets/vendor-isometric-engine-a69b0b19837e4644.js').then(() => {
+    el.stack = model;
+    fig.dataset.grpAvatars = Object.keys(agents).map((id) => id + '=' + avatarFor(agents[id])).join(' ');
     fig.dataset.grpDrawn = '1';
-  }).catch((e) => { fig.dataset.grpDrawn = 'failed'; img.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
+  }).catch((e) => { fig.dataset.grpDrawn = 'failed'; el.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
   // In words too (and the stable handles the walk reads): the roof, a floor per member, what is below.
   fig.append(h('div', { class: 'grp-floors grp-words' },
     h('div', { class: 'grp-roof', 'data-grp-roof': '' }, d.manager ? d.manager.name : 'no group manager'),

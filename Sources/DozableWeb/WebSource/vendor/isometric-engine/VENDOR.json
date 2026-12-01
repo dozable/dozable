@@ -1,15 +1,15 @@
 {
   "package": "isometric-engine",
   "provenance": "peer-commit",
-  "commit": "a83c7cc5e133756daf42b283e4333ba0a2142fb3",
-  "source": "the isometric engine's published build, @johnoscott/isometric-engine 0.39.1 (npm tarball sha1 1181ce1d2c4883c33b661688ec3af0c14deece93), from that commit",
+  "commit": "190705a6971ab06b671f36bd38f594daa3451e81",
+  "source": "the isometric engine's published build, @johnoscott/isometric-engine 0.41.0 (npm tarball sha1 4500fc13c428a89a155d8deaef7408d7659844d7), from that commit: its <isometric-diagram> element (isometric-diagram.js, self-contained)",
   "pinFile": "PIN",
-  "pinSha256": "7407543e5319f7f5d4d67052228c6f28ca5069967acb871d05f76bdfd59494d0",
+  "pinSha256": "bb8adb3042577ccfb02352feee63b666ec5a7a8f2b1403d86079f2fdc7e00a93",
   "publish": "flat",
   "components": [
     {
       "name": "isometric-engine",
-      "version": "0.39.1",
+      "version": "0.41.0",
       "licence": "MIT",
       "licenceFile": "LICENSE"
     },
@@ -34,11 +34,11 @@
   ],
   "files": [
     {
-      "file": "iso-systems.js",
-      "sha256": "99ff849b7b673b82117fa82493995cd3c5f4fa6755901eff167aa81f56ccad40",
+      "file": "isometric-diagram.js",
+      "sha256": "a69b0b19837e4644bf0971255e33089ed588383c97e73618fef52167921c502f",
       "serve": "module",
       "publicName": "vendor-isometric-engine",
-      "lazyReference": "/vendor/isometric-engine/iso-systems.js"
+      "lazyReference": "/vendor/isometric-engine/isometric-diagram.js"
     },
     {
       "file": "LICENSE",
