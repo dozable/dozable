@@ -127,6 +127,12 @@ final class FeedNetworkWatchTests: XCTestCase {
         XCTAssertFalse(n.text.lowercased().contains("refused"), n.text)
         XCTAssertFalse(n.text.contains("allow list"), n.text)
         XCTAssertNil(n.refusal(), n.refusal() ?? "")
+        // 795 (D-F9): a locked login keychain is said as that, never as a login to sign in again.
+        var locked = expired
+        locked.credential = "unavailable: doz could not read this Mac's Claude login (Claude Code-credentials): " + ClaudeLogin.keychainLockedWords
+        let l = FeedNetworkWatch.signInNotice(agent: "helper", record: locked)
+        XCTAssertTrue(l.text.hasSuffix(ClaudeLogin.keychainLockedWords), l.text)
+        XCTAssertFalse(l.text.contains("signing in") || (l.title ?? "").contains("signing in"), l.text)
         // The allow list's own refusal is still counted.
         let denied = ConnectionRecord(kind: .connect, host: "example.org", port: 443, verdict: .denied, rule: "default deny")
         XCTAssertEqual(FeedNetworkWatch.reason(denied), .allowList)
@@ -174,6 +180,19 @@ final class AgentHousekeepingTests: XCTestCase {
         XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["/bin/zsh", "-l"])[v])
         XCTAssertEqual(AgentHousekeeping.quiet([v: "0"], argv: ["claude"])[v], "0")
         XCTAssertEqual(AgentHousekeeping.quiet(["A": "1"], argv: ["codex"]), ["A": "1"])
+    }
+
+    /// 795 (D-F2): the official marketplace's auto-install (a clone from github.com in each fresh agent folder) is not
+    /// covered by the quiet switch — it is switched off for every Claude Code agent, Remote Control included.
+    func testTheOfficialMarketplaceAutoInstallIsOffEvenWithRemoteControl() {
+        let m = AgentHousekeeping.marketplaceVariable
+        XCTAssertEqual(m, "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL")
+        XCTAssertEqual(AgentHousekeeping.quiet([:], argv: ["claude"])[m], "1")
+        let rc = AgentHousekeeping.quiet([:], argv: ["claude", "--remote-control", "w"])
+        XCTAssertEqual(rc[m], "1", "Remote Control keeps working: only the marketplace's auto-install is off")
+        XCTAssertNil(rc[AgentHousekeeping.quietVariable], "Remote Control still gets its nonessential traffic")
+        XCTAssertEqual(AgentHousekeeping.quiet([m: "0"], argv: ["claude"])[m], "0", "a value already there is kept")
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: ["codex"])[m])
     }
 
     /// It is Dozable's own value, set after the allowlist: a person still cannot pass any CLAUDE_CODE_* with -e.

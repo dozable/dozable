@@ -321,6 +321,8 @@ struct HostRestart: AsyncParsableCommand {
         guard let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false), m.ok == true,
               let st = try? m.result?.decode(HostStatus.self), st.keychainLocked == nil else { return nil }
         guard DaemonStarter.loadedItem(store) == nil else { return nil }
+        // 795 (D-F8): a login item written but not loaded is loaded into the desktop login now — then the new one starts there.
+        guard DaemonStarter.bootstrappedItem(store, launchctl: Launchctl.forLooking(), folder: LaunchAgentsFolder.forLooking()) == nil else { return nil }
         return HostError(.invalid, "the running daemon was started from your desktop session and can read the login Keychain; one started here (\(why)) could not — not restarted. "
                          + "Run it from Terminal on the Mac, or doz daemon login-item on (then a restart from here starts it there)")
     }

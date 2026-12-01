@@ -238,18 +238,51 @@ public enum DaemonStarter {
         return nil
     }
 
+    /// 795 (D-F8): this store's login item, written (its plist in LaunchAgents — the person's consent) but not loaded, loaded
+    /// into the person's desktop login (`bootstrap gui/<uid>`) — so a caller in a background login (ssh) can still start the
+    /// daemon there. The item an upgrade rewrote from ssh is one: launchd refuses a bootstrap from there while nobody is at the
+    /// desktop, and the file then waited for the next login. Never when the person switched it off (System Settings › Login
+    /// Items), never the menu bar app's job (SMAppService owns it). nil: none loaded (no plist, no desktop login, refused).
+    public static func bootstrappedItem(_ store: DozableStore, launchctl: Launchctl?, folder: URL?) -> String? {
+        guard let launchctl, let folder else { return nil }
+        let label = DaemonLoginItem.label(store)
+        let plist = DaemonLoginItem.plistURL(store, folder: folder).path
+        guard FileManager.default.fileExists(atPath: plist), launchctl.printJob(label: label) == nil,
+              launchctl.disabled(label: label) != true, launchctl.bootstrap(plist: plist).ok else { return nil }
+        return label
+    }
+
     /// Start a daemon for `store`. With `.kickstarted`, the daemon already answers its socket; with `.spawned`, the caller
     /// waits for it as before.
     public static func start(store: DozableStore, extra: [String] = [],
                              environment env: [String: String] = ProcessInfo.processInfo.environment) throws -> How {
+        try start(store: store, locked: HostSessionKind.lockedReason(environment: env), launchctl: Launchctl.forLooking(environment: env),
+                  folder: LaunchAgentsFolder.forLooking(environment: env),
+                  wait: { HostClient.waitForHost(store: store, seconds: $0) },
+                  spawn: { try HostLauncher.spawn(store: store, extra: extra) },
+                  say: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
+    }
+
+    /// `start`, its seams given (`DaemonStarterTests`): `locked` — why this caller cannot read the login keychain (a
+    /// background login: ssh); then a loaded login item (this store's, or the menu bar app's) is kickstarted in the
+    /// desktop login, and (795) this store's item, written but not loaded, is loaded there first (`bootstrappedItem`) —
+    /// said in one line. Otherwise, or when that start does not answer within 15 s, `spawn` (here, as before, said).
+    static func start(store: DozableStore, locked: String?, launchctl: Launchctl?, folder: URL?, wait: (Double) -> Bool,
+                      spawn: () throws -> Int32, say: (String) -> Void) throws -> How {
         LoginStart.release(store)
-        if HostSessionKind.lockedReason(environment: env) != nil, let label = loadedItem(store) {
-            if let lc = Launchctl.forLooking(environment: env), lc.kickstart(label: label).ok, HostClient.waitForHost(store: store, seconds: 15) {
-                FileHandle.standardError.write(Data("doz: started the daemon in your desktop session (login item)\n".utf8))
-                return .kickstarted(label)
+        if let why = locked, let lc = launchctl {
+            var label = loadedItem(store, launchctl: lc, folder: folder)
+            var loadedNow = false
+            if label == nil, let l = bootstrappedItem(store, launchctl: lc, folder: folder) { label = l; loadedNow = true }
+            if let label {
+                let caller = why == "ssh" ? "this is a background login (ssh)" : "this is not your desktop login (\(why))"
+                if lc.kickstart(label: label).ok, wait(15) {
+                    say("doz: \(caller): the daemon was started in your desktop login instead (its login item\(loadedNow ? ", loaded there now" : ""))")
+                    return .kickstarted(label)
+                }
+                say("doz: \(caller), and the login item did not start the daemon in your desktop login within 15 s — starting one here")
             }
-            FileHandle.standardError.write(Data("doz: the login item did not start the daemon in your desktop session within 15 s — starting one here\n".utf8))
         }
-        return .spawned(try HostLauncher.spawn(store: store, extra: extra))
+        return .spawned(try spawn())
     }
 }

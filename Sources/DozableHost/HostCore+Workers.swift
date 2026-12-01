@@ -655,7 +655,10 @@ extension HostCore {
         let place: WorkerKickoff.Where = p.shared ? .shared(p.place) : p.isolation == .vm ? .vm : p.isolation == .unfenced ? .unfenced : .fenced
         let start = Data(WorkerKickoff.startText(name: name, workspace: n, room: p.rooms[0], task: p.entry.task ?? "", director: p.director, place: place,
                                                  skills: p.bot?.skills ?? [], instructions: instructions,
-                                                 inbox: p.isolation == .unfenced && p.bot?.deliver == "inbox",
+                                                 // 795 (D-F7): a Claude Code worker on this Mac is reached by inbox once its
+                                                 // session opens (`holdClaudeInboxes`), fenced or not: its START says so.
+                                                 inbox: HeldInbox.willBeReachedByInbox(isolation: p.isolation, agent: p.agent, deliver: p.bot?.deliver,
+                                                                                       stub: TestSafety.stubAgent()),
                                                  skillFiles: AgentSkillFiles.paths(AgentSkillFiles.worker, isolation: p.isolation)).utf8)
         let vars = WorkerLaunch.tokenVariables(name: name, shared: p.shared)
         let plan: ManagerLaunch.Plan

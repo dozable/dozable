@@ -53,8 +53,9 @@ doz group stop studio       # a person's stop, never a crash: not kept until the
   dies and at login, never for being quiet ([Keep an agent running](45-keep-an-agent-running.md)).
 - A group manager already running, such as an agent made from a conversation you already run, is **bound** to its
   session by `start`. Nothing is started, and nothing of it changes but how chat reaches it (below).
-- **A Claude Code group manager is reached by inbox.** A Claude Code session never polls by itself, so `start` sets
-  its agent's delivery to `inbox` in the session it runs in, and says so. What is said to it in its rooms then arrives
+- **A Claude Code group manager is reached by inbox** (and so is every Claude Code worker of its members). A Claude Code
+  session never polls by itself, so `start` sets its agent's delivery to `inbox` in the session it runs in, and says so.
+  Its START tells it to run each `dozchat` command on its own (`dozchat journal --in W` once per member, never a loop). What is said to it in its rooms then arrives
   in its session, fenced or not ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 - An earlier session record with the same name (another mode, or one gone for good) never blocks the start. It is
   replaced, and the start says so.

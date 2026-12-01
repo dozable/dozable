@@ -185,7 +185,9 @@ another session with no login) cannot read the login keychain — `doz account l
 so, naming the daemon. Run `doz daemon restart` from your logged-in session (a terminal on the Mac itself). A
 command over ssh that has to start the daemon warns first; `doz image bake` over ssh stops the daemon it started
 once nothing runs. With the login item (`doz daemon login-item on`) a command over ssh starts the daemon in your
-desktop session instead ("doz: started the daemon in your desktop session (login item)"), so it can read the login.
+desktop session instead ("doz: this is a background login (ssh): the daemon was started in your desktop login instead
+(its login item)"), so it can read the login — also the first command after an upgrade, and also when the login item was
+written but not loaded yet (it is loaded into your desktop login first, when you are logged in there).
 
 **`doz daemon restart` over ssh says "not restarted"?**
 The running daemon was started from your desktop and can read your login Keychain; one started over ssh could not.

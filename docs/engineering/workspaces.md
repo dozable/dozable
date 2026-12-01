@@ -1362,8 +1362,10 @@ version (groups of groups and members on other Macs come later).
   (`groupStart`: the workspace manager's launch with a group START text, `recordKeep`), binds one that already runs,
   replaces an earlier record of its session's name that isn't its own; `group-stop` unkeeps, then ends it. 794: a Claude
   Code group manager is reached by INBOX in that session (`managerInbox`, also when bound to one already running; chat.md,
-  "A Claude Code manager on this Mac is reached by inbox"), its START says so, and its seat reads each member's journal
-  through the relay (journal.md, "A group manager's seat").
+  "Every Claude Code agent Dozable holds a session for on this Mac is reached by inbox" — 795: every worker too, at every
+  (re)open), its START says so — and (795, D-F4) every START says to run each dozchat command on its own, never in a loop,
+  pipe, chain or `$(…)`, and that one refused command does not mean Bash is blocked (`ManagerKickoff.commandRule`) —, and
+  its seat reads each member's journal through the relay (journal.md, "A group manager's seat").
 - **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
   `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.
 - **Defaults.** `group-edit` keeps `defaults.yaml` beside the group as bytes; the CLI's `SpaceResolver.groupLayerFrom`
@@ -1578,7 +1580,10 @@ feeds and the session typing are the daemon's.
   log's records the allow list denied — a sandbox's egress, a fenced session's proxy — 3 for one host and one place in 10
   minutes; a credential refusal is never one: `FeedNetworkWatch.reason`, `FeedNetworkWatchTests`; 794: nor a refusal of
   the agent program's own reporting host — `AgentHousekeeping.hosts`, exact names, Claude Code's two Datadog intakes and
-  `statsig.anthropic.com`, never GitHub or a wildcard; one `network: …'s own housekeeping traffic` line in the daemon's log
+  `statsig.anthropic.com`, never GitHub or a wildcard (795: the github.com refusals were Claude Code's official plugin
+  marketplace being cloned into each fresh agent folder, which `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` does not cover —
+  stopped at its source with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, Remote Control or not; a 401 the
+  proxy answered because the login keychain is locked says that, not "needs signing in again"); one `network: …'s own housekeeping traffic` line in the daemon's log
   per place and host instead — `FeedNetworkWatch.isHousekeeping`), `resources` (`statfs` of the store: < 10 GiB warning, < 2 GiB
   critical). Only a change is posted.
 - **The test door** `workspace-feeds-emit` (`doz workspace feeds W --emit KIND`, the owner's only — `ActionClasses`

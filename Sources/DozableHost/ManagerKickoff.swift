@@ -34,6 +34,7 @@ public enum ManagerKickoff {
         s += "A workspace is an environment set up for getting work done: its agents, its rooms, the brief that says what the work is for, and any folders it works on (usually projects).\n\n"
         s += "## How you talk\n\n"
         s += "Use `dozchat` (on your PATH): `dozchat send \(room) \"…\"` to post, " + receiveText(inbox: inbox) + " "
+        s += commandRule + " "
         s += "To ask the person: `dozchat ask \(room) \"…\" --option yes=Yes --option no=No`, then `dozchat ask-show \(room) #N --wait 60` for the answer. "
         s += "Your token is in the file named by $\(ManagerLaunch.tokenFileVariable); never print it, never put it in a message or a file.\n\n"
         s += "## Skills\n\n"
@@ -72,6 +73,12 @@ public enum ManagerKickoff {
         for n in others { s += "- \(n)\n" }
         return s + "\n"
     }
+
+    /// 795 (D-F4): how it runs dozchat. A Claude Code agent Dozable starts may run `Bash(dozchat:*)` — a plain dozchat command
+    /// and nothing else — so a loop, a pipe, a chain or a substitution around it is refused; a manager that tried a `for`
+    /// loop over its members' journals concluded "Bash is denied in this session" and stopped. One sentence in every START
+    /// (a manager's, a worker's, a group manager's).
+    public static let commandRule = "Run each dozchat command on its own, as one plain command — never in a loop, a pipe, an `&&` or `;` chain or `$(…)`: only a plain `dozchat …` command is allowed, so a compound one is refused. One refused command does not mean Bash is blocked: run it again as plain single dozchat commands, one at a time."
 
     /// How what is said to it reaches it: it collects it with dozchat, or — reached by inbox — the chat server writes it
     /// into its session (`dozchat receive` is refused for an inbox participant: nothing is delivered twice).

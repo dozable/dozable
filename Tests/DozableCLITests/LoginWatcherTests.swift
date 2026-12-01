@@ -342,6 +342,28 @@ final class LoginWatcherTests: XCTestCase {
     }
 
     /// The real runner keeps the last stderr line (never the run's stdout) and its exit.
+    /// 795 (D-F9): a login that could not be read because the login keychain is locked is said as such in what an agent is
+    /// handed (its 401's words) — never as an expired login; any other unreadable read keeps doctor's pointer.
+    func testALockedKeychainIsSaidAsLocked() {
+        final class NoticeTarget: CredentialTarget, @unchecked Sendable {
+            let lock = NSLock()
+            var notices: [String?] = []
+            var egress: EgressProxy? { nil }
+            func setCredential(_ binding: CredentialBinding, secret: String?, expiresAt: Date?, environment: [String: String], notice: String?) {
+                lock.withLock { notices.append(notice) }
+            }
+        }
+        keychain.lockedServices = [svc]
+        let w = LoginWatcher(account: "mac", configDir: nil, keychain: keychain, pinned: nil, identityReader: { nil }, identityStamp: { nil },
+                             credentialsFile: { nil })
+        let t = NoticeTarget()
+        w.subscribe("@mac s", t)
+        let said = t.lock.withLock { t.notices.compactMap { $0 } }.last ?? ""
+        XCTAssertTrue(said.contains(ClaudeLogin.keychainLockedWords), said)
+        XCTAssertEqual(ClaudeLogin.keychainLockedWords, "the login keychain is locked: open Keychain Access and unlock it, or log out and in")
+        XCTAssertFalse(said.contains("expired"), said)
+    }
+
     func testTheRunnerKeepsTheLastErrorLine() {
         let r = ProcessKeepaliveRunner().runCapturing(binary: "/bin/sh", arguments: ["-c", "echo out; echo first >&2; echo 'the last one' >&2; exit 3"],
                                                       environment: ["PATH": "/usr/bin:/bin"], directory: root, timeout: 20)

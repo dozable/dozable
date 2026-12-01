@@ -190,10 +190,16 @@ A bare file name is in `Sources/DozableKit/`.
     (`SecKeychainGetStatus`): live and unlocked is never "ssh" (`HostSessionKindTests.testAToolShellInTheLiveLoginIsNotSSH`).
   - **The locked-Keychain guard** (decision 8, `DaemonStarter`): a client that would autostart a daemon from a session
     where the login keychain is locked (ssh), while a login item is LOADED (`launchctl print` = 0: this store's, or the
-    app's), runs `launchctl kickstart gui/<uid>/<label>` instead, waits 15 s for the socket and says "doz: started the
-    daemon in your desktop session (login item)"; on failure today's start with today's warning. `doz daemon restart` from
-    such a session while the running daemon can read the keychain and no item is loaded is REFUSED (`HostRestart.
-    lockedRefusal`); `stop` is allowed.
+    app's), runs `launchctl kickstart gui/<uid>/<label>` instead, waits 15 s for the socket and says in one line "doz: this
+    is a background login (ssh): the daemon was started in your desktop login instead (its login item)"; on failure today's
+    start with today's warning. 795 (D-F8: after `brew upgrade` the first `doz` came over ssh and the new daemon started
+    there): this store's item WRITTEN but not loaded (an upgrade's rewrite from ssh, which launchd refused) is first loaded
+    into the desktop login — `launchctl bootstrap gui/<uid> PLIST` (`DaemonStarter.bootstrappedItem`; never one switched
+    off in System Settings, never the app's SMAppService job; it fails harmlessly when nobody is at the desktop) — then
+    kickstarted (said: "loaded there now"). `DaemonLoginItemTests.testFromABackgroundLoginTheDaemonStartsInTheDesktopLogin`
+    (a fake launchctl and a scratch LaunchAgents folder — the real ones are never touched). `doz daemon restart` from
+    such a session while the running daemon can read the keychain and no item is loaded (or loadable) is REFUSED
+    (`HostRestart.lockedRefusal`); `stop` is allowed.
   - **Status, without a daemon too:** `doz daemon status --json` carries `loginItem` (`LoginItemStatus`: setting, owner
     doz|app|none, label, path, program, installed, loaded, disabled — `print-disabled` —, stale, wanted, note) and `held`,
     filled by the CLI (never the daemon's ping); with no daemon it is `{running: false, store, held, alwaysOn, loginItem}`.

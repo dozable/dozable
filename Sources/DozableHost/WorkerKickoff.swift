@@ -24,6 +24,7 @@ public enum WorkerKickoff {
             ?? "The person, in \(room). Report to them there.\n\n"
         s += "## How you talk\n\n"
         s += "Use `dozchat` (on your PATH): `dozchat send \(room) \"…\"` to post, " + ManagerKickoff.receiveText(inbox: inbox) + " "
+        s += ManagerKickoff.commandRule + " "
         s += "Your token is in the file named by $\(ManagerLaunch.tokenFileVariable); never print it, never put it in a message or a file.\n\n"
         s += "## Skills\n\n"
         s += ManagerKickoff.skillLines(AgentSkillFiles.worker, files: skillFiles, others: skills)
