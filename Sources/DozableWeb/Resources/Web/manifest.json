@@ -6,7 +6,15 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "dd77cb3d5360a399829a5a93d249e32f38cace47bf4c9afaea88a1dc63959a75"
+      "sha256" : "226b3b52771deed27469662e5ed93dce94f1dca214d4dc803909c49fd1064890"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app-457ecfa48dda684b.js",
+      "resourcePath" : "assets/app-457ecfa48dda684b.js",
+      "sha256" : "457ecfa48dda684b63ac486c7d0478fcc5bdda71c72c8da889353998628142ca"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -23,14 +31,6 @@
       "publicPath" : "/assets/app-e1df0d33c53f1b6a.css",
       "resourcePath" : "assets/app-e1df0d33c53f1b6a.css",
       "sha256" : "e1df0d33c53f1b6aec0549fc69c848cc3e431fca8282553010e293ebea81ebae"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
-      "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-e2ce10fae034614e.js",
-      "resourcePath" : "assets/app-e2ce10fae034614e.js",
-      "sha256" : "e2ce10fae034614eb798f48a80cc842ae644240259be10858fe47210501f881a"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1148,9 +1148,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/group-17e95490cdfb50c4.js",
-      "resourcePath" : "assets/app/views/group-17e95490cdfb50c4.js",
-      "sha256" : "17e95490cdfb50c4d4c2e4e1a95b7e4a624817197dd6cfb25c2767cc76592090"
+      "publicPath" : "/assets/app/views/group-939fd05b57350b55.js",
+      "resourcePath" : "assets/app/views/group-939fd05b57350b55.js",
+      "sha256" : "939fd05b57350b55652cdbfb2f3555b6876681db0ac4153ba7d4677fced9c1a1"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1572,9 +1572,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "vendor",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/vendor-isometric-engine-5a80c3f5a5541082.js",
-      "resourcePath" : "assets/vendor-isometric-engine-5a80c3f5a5541082.js",
-      "sha256" : "5a80c3f5a5541082c8a53ac2cf0807f636dd3b0b08ef376f0532d21c17a49a6a"
+      "publicPath" : "/assets/vendor-isometric-engine-a69b0b19837e4644.js",
+      "resourcePath" : "assets/vendor-isometric-engine-a69b0b19837e4644.js",
+      "sha256" : "a69b0b19837e4644bf0971255e33089ed588383c97e73618fef52167921c502f"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",

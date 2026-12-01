@@ -84,7 +84,7 @@ function stack(d) {
   fig.append(el);
   const agents = groupAgents(d);
   const model = withAvatars(groupStackModel(d), agents);
-  import('/assets/vendor-isometric-engine-5a80c3f5a5541082.js').then(() => {
+  import('/assets/vendor-isometric-engine-a69b0b19837e4644.js').then(() => {
     el.stack = model;
     fig.dataset.grpAvatars = Object.keys(agents).map((id) => id + '=' + avatarFor(agents[id])).join(' ');
     fig.dataset.grpDrawn = '1';
