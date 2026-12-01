@@ -269,7 +269,7 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
     r = h.run(["worker", "add", "nosuch", "--task", "x"], timeout: 60)
     check(r.code == 2, "32 an unknown workspace: exit 2 (\(r.code))")
     r = h.run(["worker", "add", "wk", "mira", "--task", "x"], timeout: 60)
-    check(r.code == 4 && r.err.contains("--from-bot mira"), "32 NAME a bot: refused (\(r.code): \(r.err.prefix(160)))")
+    check(r.code == 4 && r.err.contains("--from-agent mira"), "32 NAME a bot: refused (\(r.code): \(r.err.prefix(160)))")
     r = h.run(["chat", "add", "pat", "--to-file", scratch.appendingPathComponent("pat.token").path], timeout: 60)
     try? fm.removeItem(atPath: scratch.appendingPathComponent("pat.token").path)
     r = h.run(["worker", "add", "wk", "pat", "--task", "x"], timeout: 60)
