@@ -524,6 +524,11 @@ for as long as it is listed. Fenced, the fence still holds; unfenced, such an ag
   left on its screen, and says "ended (exit N)" — until you end (forget) or restart it.
 - **A restart keeps the session's mode.** A fenced session restarts fenced, with the same grants and its folder made
   again; one opened unfenced — every session opened before fenced became the default included — restarts unfenced.
+- **An upgrade keeps fenced sessions talking.** A fenced session reaches the chat client (`dozchat`) and Dozable's git and
+  ssh helper through the path of the installed `doz` that an upgrade keeps (for Homebrew, the formula's `opt` folder),
+  and when the daemon starts after an upgrade it points every running fenced session at the new version, without
+  restarting it. A session started by a version before this one reaches the new chat client at once; its git over ssh
+  needs one restart of the session.
 - `doz sessions end @mac NAME` ends a program (hang-up, then terminate, then kill; fenced, every process of its fence,
   even ones that detached). Ending one that has already ended or is gone forgets it.
 - **A kept agent comes back by itself.** `doz run @mac --keep` (or `doz sessions keep @mac NAME`) has Dozable restart

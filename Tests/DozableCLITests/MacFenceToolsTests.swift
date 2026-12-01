@@ -213,6 +213,48 @@ final class MacFenceToolsProfileTests: XCTestCase {
         XCTAssertNotEqual(w.sandboxed(MacFenceProfile.render(f), ["/bin/cat", lib + "/dozchat-mac"]).code, 0, "without the rule it does not")
     }
 
+    /// 798 (D-F15): a Homebrew install — the shim names dozchat through the formula's `opt` link, the profile reads that
+    /// file in ANY version of the formula's keg. After an upgrade (a new keg, the link moved, the old keg removed) the SAME
+    /// profile and the SAME shim still run dozchat — what a running session adopted by the new daemon has (sandbox-exec).
+    func testDozchatThroughTheOptLinkSurvivesAnUpgrade() throws {
+        var f = try w.fence()
+        let brew = w.root + "/brew"
+        func keg(_ v: String) throws {
+            let lib = brew + "/Cellar/doz-canary/\(v)/libexec/doz"
+            try FileManager.default.createDirectory(atPath: lib, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: lib + "/dozchat-mac")
+            w.write(lib + "/beside.txt", "not for the session")
+            try FileManager.default.createDirectory(atPath: brew + "/opt", withIntermediateDirectories: true)
+            let tmp = brew + "/opt/.doz-canary.tmp"
+            try? FileManager.default.removeItem(atPath: tmp)
+            try FileManager.default.createSymbolicLink(atPath: tmp, withDestinationPath: "../Cellar/doz-canary/\(v)")
+            XCTAssertEqual(rename(tmp, brew + "/opt/doz-canary"), 0)
+        }
+        try keg("0.60.15")
+        let resolved = try XCTUnwrap(MacFencePaths.resolve(brew + "/Cellar/doz-canary/0.60.15/libexec/doz/dozchat-mac"))
+        let stable = StableExecutable.stable(resolved)
+        XCTAssertTrue(stable.hasSuffix("/brew/opt/doz-canary/libexec/doz/dozchat-mac"), stable)
+        f.dozchatExecutable = stable
+        let installed = MacFence.installedReads([stable])
+        f.installedReadFiles = installed.files
+        f.installedReadPatterns = installed.patterns
+        let p = MacFenceProfile.render(f)
+        try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        let env = ["PATH": f.bin + ":/usr/bin:/bin"]
+        XCTAssertEqual(w.sandboxed(p, ["/bin/sh", "-c", "dozchat --version"], env: env).code, 0, "dozchat runs through its shim")
+        // The upgrade.
+        try keg("0.60.17")
+        try FileManager.default.removeItem(atPath: brew + "/Cellar/doz-canary/0.60.15")
+        XCTAssertEqual(w.sandboxed(p, ["/bin/sh", "-c", "dozchat --version"], env: env).code, 0, "and still after the upgrade, the same profile")
+        XCTAssertEqual(w.sandboxed(p, ["/bin/cat", stable]).code, 0)
+        XCTAssertNotEqual(w.sandboxed(p, ["/bin/cat", brew + "/Cellar/doz-canary/0.60.17/libexec/doz/beside.txt"]).code, 0, "a file beside it stays closed")
+        // Before 798 the shim and the rule named the keg itself: after the upgrade neither is there.
+        var old = f
+        old.dozchatExecutable = resolved
+        old.installedReadPatterns = []
+        XCTAssertNotEqual(w.sandboxed(MacFenceProfile.render(old), ["/bin/sh", "-c", "exec '\(resolved)' --version"]).code, 0, "the old keg's path is gone")
+    }
+
     /// The chat skills START names by path: the profile reads exactly those files (sandbox-exec), never their folder, and
     /// the session cannot write them.
     func testTheChatSkillFilesAreReadableAndNothingBesideThem() throws {

@@ -42,11 +42,13 @@ public enum MacDozchat {
         return (u, nil)
     }
 
-    /// The path a fenced session's profile and shim name (resolved, and safe in a profile literal and a shell word), or nil.
+    /// The path a fenced session's profile and shim name, or nil: resolved, then (798, D-F15) in its stable form — a
+    /// Homebrew keg's file through the formula's `opt` link (`StableExecutable.stable`), which an upgrade moves to the new
+    /// keg instead of leaving the shim on a folder `brew cleanup` removes — and safe in a profile literal and a shell word.
     public static func forFence(executable: String = HostLauncher.executablePath,
                                 environment env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        guard let u = locate(executable: executable, environment: env).url, let p = MacFencePaths.resolve(u.path),
-              MacFencePaths.pathProblem(p) == nil else { return nil }
-        return p
+        guard let u = locate(executable: executable, environment: env).url, let r = MacFencePaths.resolve(u.path) else { return nil }
+        let p = StableExecutable.stable(r)
+        return MacFencePaths.pathProblem(p) == nil ? p : nil
     }
 }

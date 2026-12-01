@@ -112,7 +112,12 @@ built with the pinned Zig, PROVENANCE.md, `make dozchat-verify`) to `/usr/local/
 `/usr/local/bin/dozchat` when that name is free — always, with no setting (tools-and-dotfiles.md). In a fenced session:
 `dozchat-mac` beside doz (built per release by `Guest/dozchat/build-mac.sh`, never committed; signed and notarised with
 doz, CLI flavour only — updates-and-release.md), readable as that ONE file (a `literal` in the profile, like doz itself),
-run through the host-owned shim `<session>/etc/bin/dozchat` (`MacFenceSessionFolder.dozchatShim`). On the person's PATH
+run through the host-owned shim `<session>/etc/bin/dozchat` (`MacFenceSessionFolder.dozchatShim`). The shim (and START, and
+the Read rules) name its STABLE path (`StableExecutable.stable`: a Homebrew keg's file through the formula's `opt` link —
+an upgrade removed the keg a 0.60.15 shim named, and the agent got no message for minutes); the profile reads that file in
+any version of the formula's keg (`MacFence.installedReadPatterns`, one regex per file); and a daemon's start rewrites each
+adopted fenced session's shims to this build's (`refreshAdoptedFenceShims` → `MacFenceSessionFolder.refreshShims`: only a
+shim that is there, by temp-and-rename, only when it differs; never a restart). On the person's PATH
 (for a Claude Code session run on the Mac without a fence, answering what the chat server wrote into its inbox): the
 Homebrew formula links `bin/dozchat` → `libexec/doz/dozchat-mac`, the CLI tarball carries `bin/dozchat` →
 `../libexec/doz/dozchat-mac`, and `make install-cli` makes the same link. The helper build has none. Neither path reaches anything the session could not already reach with curl.

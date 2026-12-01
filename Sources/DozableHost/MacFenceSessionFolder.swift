@@ -149,10 +149,33 @@ public enum MacFenceSessionFolder {
 
     /// 683 M4: the session's `ssh` (first on its PATH): `/usr/bin/ssh` with the fence's options — through `doz fence-connect`,
     /// the session's own `known_hosts`.
-    public static func sshShim(_ f: MacFence) -> String {
-        let opts = MacFenceEnvironment.sshOptions(doz: f.dozExecutable, knownHosts: f.ssh + "/known_hosts")
+    public static func sshShim(_ f: MacFence) -> String { sshShim(doz: f.dozExecutable, knownHosts: f.ssh + "/known_hosts") }
+
+    public static func sshShim(doz: String?, knownHosts: String) -> String {
+        let opts = MacFenceEnvironment.sshOptions(doz: doz, knownHosts: knownHosts)
         return "#!/bin/sh\n# doz:fence-ssh-shim:v1 — written by Dozable for a fenced session on this Mac at every start.\n"
             + "exec /usr/bin/ssh" + opts.map { " -o " + MacFenceEnvironment.shellQuoted($0) }.joined() + " \"$@\"\n"
+    }
+
+    /// 798 (D-F15): a RUNNING fenced session's shims rewritten to this build's stable paths — at a daemon's start, for each
+    /// session it adopts, so one started by an older build (its shims naming a Homebrew keg an upgrade removed) reaches
+    /// dozchat and `doz fence-connect` again with no restart. Only a shim that is there is rewritten (a session whose
+    /// build carried no dozchat got no profile rule for it), each by temp-and-rename and only when its text differs; a
+    /// link or a non-folder where `etc/bin` should be is left alone. Answers the names rewritten.
+    public static func refreshShims(sessionFolder: String, doz: String?, dozchat: String?) throws -> [String] {
+        let bin = sessionFolder + "/etc/bin"
+        guard MacFenceHostFS.kind(bin) == S_IFDIR else { return [] }
+        var want: [(String, String)] = [("ssh", sshShim(doz: doz, knownHosts: sessionFolder + "/ssh/known_hosts"))]
+        if let d = dozchat { want.append(("dozchat", dozchatShim(d))) }
+        var out: [String] = []
+        for (name, text) in want {
+            let path = bin + "/" + name
+            guard MacFenceHostFS.kind(path) == S_IFREG else { continue }
+            if let now = try? MacFenceHostFS.readRegular(path, maximum: 64 << 10), now == Data(text.utf8) { continue }
+            try MacFenceHostFS.writeAtomically(Data(text.utf8), dir: bin, name: name, mode: 0o555)
+            out.append(name)
+        }
+        return out
     }
 
     /// A fenced session's `dozchat` (first on its PATH): `dozchat-mac` beside doz, as it is.

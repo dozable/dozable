@@ -105,4 +105,87 @@ final class StableExecutableTests: XCTestCase {
         XCTAssertEqual(rename(next.path, exe.path), 0)
         XCTAssertEqual(started.change(now: ExecutableIdentity.of(path: exe.path), stableNow: nil), .replaced)
     }
+
+    // MARK: 798 (D-F15) — what a fenced session's shims, START and Read rules name survives an upgrade
+
+    func testAFileInAKegMapsThroughTheOptLink() throws {
+        let p = dir.appendingPathComponent("opt/homebrew")
+        let keg = p.appendingPathComponent("Cellar/doz-canary/0.60.15")
+        try program(keg)
+        let chat = keg.appendingPathComponent("libexec/doz/dozchat-mac")
+        try Data().write(to: chat)
+        // No opt link yet: the keg's own path.
+        XCTAssertEqual(StableExecutable.stable(chat.path), chat.path)
+        try opt(p, "doz-canary", "0.60.15")
+        let stable = p.appendingPathComponent("opt/doz-canary/libexec/doz/dozchat-mac").path
+        XCTAssertEqual(StableExecutable.stable(chat.path), stable)
+        // An upgrade: the link moves to the new keg, the old one is removed — the stable path still names a dozchat.
+        let next = p.appendingPathComponent("Cellar/doz-canary/0.60.17")
+        try program(next)
+        try Data().write(to: next.appendingPathComponent("libexec/doz/dozchat-mac"))
+        try opt(p, "doz-canary", "0.60.17")
+        try FileManager.default.removeItem(at: keg)
+        XCTAssertEqual(URL(fileURLWithPath: stable).resolvingSymlinksInPath().path, next.appendingPathComponent("libexec/doz/dozchat-mac").path)
+        // Not a doz formula's keg, or not in a keg: as given.
+        XCTAssertEqual(StableExecutable.stable("/opt/homebrew/Cellar/git/2.0/bin/git"), "/opt/homebrew/Cellar/git/2.0/bin/git")
+        XCTAssertEqual(StableExecutable.stable("/Users/x/.local/libexec/doz/dozchat-mac"), "/Users/x/.local/libexec/doz/dozchat-mac")
+    }
+
+    func testTheKegSplit() {
+        let k = StableExecutable.keg(of: "/opt/homebrew/Cellar/doz-canary/0.60.13/libexec/doz/DozableKit_DozableKit.bundle/skills/a/SKILL.md")
+        XCTAssertEqual(k?.prefix, "/opt/homebrew")
+        XCTAssertEqual(k?.formula, "doz-canary")
+        XCTAssertEqual(k?.version, "0.60.13")
+        XCTAssertEqual(k?.rest, "libexec/doz/DozableKit_DozableKit.bundle/skills/a/SKILL.md")
+        XCTAssertNil(StableExecutable.keg(of: "/opt/homebrew/Cellar/wget/1.0/bin/wget"))
+        XCTAssertNil(StableExecutable.keg(of: "/opt/homebrew/Cellar/doz"))
+        XCTAssertNil(StableExecutable.keg(of: "relative/Cellar/doz/1/x"))
+    }
+
+    func testAFencesProfileReadsTheFileInAnyVersionOfTheFormula() throws {
+        let opt = "/opt/homebrew/opt/doz-canary/libexec/doz/dozchat-mac"
+        let r = MacFence.installedReads([opt, "/Users/x/.local/libexec/doz/doz", "/Users/x/bin/doz"], resolve: {
+            switch $0 {
+            case opt: return "/opt/homebrew/Cellar/doz-canary/0.60.17/libexec/doz/dozchat-mac"
+            case "/Users/x/bin/doz": return "/Users/x/.local/libexec/doz/doz"
+            default: return $0
+            }
+        })
+        XCTAssertEqual(r.patterns, ["^/opt/homebrew/Cellar/doz-canary/[^/]+/libexec/doz/dozchat-mac$"])
+        XCTAssertEqual(r.files, ["/Users/x/.local/libexec/doz/doz"], "a link elsewhere: its resolved file; a file as it is: nothing more")
+        // The rule matches the next version's file, and nothing beside it.
+        let rx = try NSRegularExpression(pattern: r.patterns[0])
+        func matches(_ s: String) -> Bool { rx.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+        XCTAssertTrue(matches("/opt/homebrew/Cellar/doz-canary/0.60.18/libexec/doz/dozchat-mac"))
+        XCTAssertFalse(matches("/opt/homebrew/Cellar/doz-canary/0.60.18/libexec/doz/doz"))
+        XCTAssertFalse(matches("/opt/homebrew/Cellar/doz-canary/x/y/libexec/doz/dozchat-mac"))
+        XCTAssertFalse(matches("/opt/homebrew/Cellar/doz/0.60.18/libexec/doz/dozchat-mac"))
+    }
+
+    func testAnAdoptedSessionsShimsAreRewrittenInPlace() throws {
+        let session = URL(fileURLWithPath: try XCTUnwrap(MacFencePaths.resolve(dir.path))).appendingPathComponent("fence/s1")
+        let bin = session.appendingPathComponent("etc/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let old = "/opt/homebrew/Cellar/doz-canary/0.60.15/libexec/doz"
+        try MacFenceHostFS.writeAtomically(Data(MacFenceSessionFolder.dozchatShim(old + "/dozchat-mac").utf8), dir: bin.path, name: "dozchat", mode: 0o555)
+        try MacFenceHostFS.writeAtomically(Data(MacFenceSessionFolder.sshShim(doz: old + "/doz", knownHosts: session.path + "/ssh/known_hosts").utf8),
+                                           dir: bin.path, name: "ssh", mode: 0o555)
+        let new = "/opt/homebrew/opt/doz-canary/libexec/doz"
+        XCTAssertEqual(try MacFenceSessionFolder.refreshShims(sessionFolder: session.path, doz: new + "/doz", dozchat: new + "/dozchat-mac"), ["ssh", "dozchat"])
+        let chat = try String(contentsOf: bin.appendingPathComponent("dozchat"), encoding: .utf8)
+        XCTAssertEqual(chat, MacFenceSessionFolder.dozchatShim(new + "/dozchat-mac"))
+        let ssh = try String(contentsOf: bin.appendingPathComponent("ssh"), encoding: .utf8)
+        XCTAssertTrue(ssh.contains(new + "/doz") && !ssh.contains("0.60.15"))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: bin.appendingPathComponent("dozchat").path)[.posixPermissions] as? Int, 0o555)
+        // Again: nothing to do.
+        XCTAssertEqual(try MacFenceSessionFolder.refreshShims(sessionFolder: session.path, doz: new + "/doz", dozchat: new + "/dozchat-mac"), [])
+        // A session that had no dozchat shim gets none (its profile never allowed one); a link where etc/bin is: left alone.
+        try FileManager.default.removeItem(at: bin.appendingPathComponent("dozchat"))
+        XCTAssertEqual(try MacFenceSessionFolder.refreshShims(sessionFolder: session.path, doz: new + "/doz", dozchat: "/elsewhere/dozchat-mac"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bin.appendingPathComponent("dozchat").path))
+        let other = session.deletingLastPathComponent().appendingPathComponent("s2/etc")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: other.appendingPathComponent("bin").path, withDestinationPath: bin.path)
+        XCTAssertEqual(try MacFenceSessionFolder.refreshShims(sessionFolder: session.deletingLastPathComponent().appendingPathComponent("s2").path, doz: "/z/doz", dozchat: nil), [])
+    }
 }

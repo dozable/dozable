@@ -20,11 +20,13 @@ public enum AgentSkillFiles {
     /// Where they are copied in a VM, under the image user's home.
     public static let vmFolder = ManagerLaunch.vmStartFolder + "/skills"
 
-    /// The resolved absolute path of a shipped skill's file on this Mac, or nil (this install does not carry it, or its
-    /// path is not one a fence profile can name).
+    /// The absolute path of a shipped skill's file on this Mac, or nil (this install does not carry it, or its path is not
+    /// one a fence profile can name): resolved, then (798, D-F15) in its stable form — a Homebrew keg's file through the
+    /// formula's `opt` link (`StableExecutable.stable`), so START and the Read rules still name it after an upgrade.
     public static func macPath(_ name: String, in dir: URL? = ShippedSkills.directory()) -> String? {
-        guard let u = ShippedSkills.locate(name, in: dir), let p = MacFencePaths.resolve(u.path), MacFencePaths.pathProblem(p) == nil else { return nil }
-        return p
+        guard let u = ShippedSkills.locate(name, in: dir), let r = MacFencePaths.resolve(u.path) else { return nil }
+        let p = StableExecutable.stable(r)
+        return MacFencePaths.pathProblem(p) == nil ? p : nil
     }
 
     /// The files a fenced session may read: every chat skill this install carries.

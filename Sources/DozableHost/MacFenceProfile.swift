@@ -136,6 +136,11 @@ public enum MacFenceProfile {
         if let d = f.dozchatExecutable { s.append("(allow file-read* (literal \(lit(d))))") }
         // The chat skills START names by path: these files alone, read only.
         if !f.chatSkillFiles.isEmpty { s.append("(allow file-read* " + f.chatSkillFiles.map { "(literal \(lit($0)))" }.joined(separator: " ") + ")") }
+        // 798: what those stable paths resolve to — any version of the formula's keg, so an upgrade keeps them readable.
+        if !f.installedReadFiles.isEmpty || !f.installedReadPatterns.isEmpty {
+            s.append("(allow file-read* " + (f.installedReadFiles.map { "(literal \(lit($0)))" } + f.installedReadPatterns.map { "(regex #\"\($0)\")" })
+                .joined(separator: " ") + ")")
+        }
         if !f.readable.isEmpty {
             s.append("(allow file-read* " + f.readable.map { "(subpath \(lit($0)))" }.joined(separator: " ") + ")")
         }

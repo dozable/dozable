@@ -354,6 +354,13 @@ public struct MacFence: Sendable, Equatable {
     /// The chat skills' files doz carries (`AgentSkillFiles.forFence`): readable as these files alone, so START can name
     /// them by path (never copied into the session or any agent config).
     public var chatSkillFiles: [String] = []
+    /// 798 (D-F15): `dozExecutable`, `dozchatExecutable` and `chatSkillFiles` are STABLE paths (a Homebrew install's through
+    /// its formula's `opt` link), and Seatbelt judges a read by the file's resolved path — so the profile also allows what
+    /// they resolve to: inside a doz formula's keg, the same file in ANY version of that formula (`installedReadPatterns`:
+    /// after a `brew upgrade` the link names a keg this running session's profile never saw); elsewhere its resolved path
+    /// when it differs (`installedReadFiles`). Read-only; Dozable's own shipped files only. `installedReads`.
+    public var installedReadFiles: [String] = []
+    public var installedReadPatterns: [String] = []
     /// 683 M4: the folder is a git worktree — its repository's common git folder (resolved), writable but its hooks.
     public var gitCommon: [String] = []
 
@@ -397,6 +404,21 @@ public struct MacFence: Sendable, Equatable {
 
     /// Xcode's build services are open to it (`xcode` and `simulator`).
     public var xcode: Bool { profile != Self.profileKind }
+
+    /// 798: the profile's reads for the stable paths `named` (see `installedReadPatterns`) — pure but for `resolve`.
+    public static func installedReads(_ named: [String], resolve: (String) -> String? = MacFencePaths.resolve) -> (files: [String], patterns: [String]) {
+        var files: [String] = [], patterns: [String] = []
+        for p in named {
+            let r = resolve(p) ?? p
+            if let k = StableExecutable.keg(of: r), !k.rest.isEmpty {
+                let rx = "^" + MacFenceProfile.regexEscape(k.prefix + "/Cellar/" + k.formula + "/") + "[^/]+/" + MacFenceProfile.regexEscape(k.rest) + "$"
+                if MacFencePaths.pathProblem(k.prefix + "/" + k.rest) == nil, !patterns.contains(rx) { patterns.append(rx) }
+            } else if r != p, MacFencePaths.pathProblem(r) == nil, !files.contains(r) {
+                files.append(r)
+            }
+        }
+        return (files, patterns)
+    }
 
     /// A fresh tag: 16 hex.
     public static func newTag() -> String { (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined() }

@@ -534,7 +534,14 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   through `$HTTPS_PROXY` (only `http://USER:PASSWORD@127.0.0.1:PORT`) and relays stdin/stdout; the proxy judges the name
   (port 22 is never decrypted). The profile reads doz's own file only (`MacFence.dozExecutable`) — and dozchat's
   (`MacFence.dozchatExecutable`, `MacDozchat`): the session's `etc/bin/dozchat` shim execs `dozchat-mac` beside doz, the
-  chat-room member (chat.md, "dozchat"); none in an unfenced session or the helper build. git's command-line
+  chat-room member (chat.md, "dozchat"); none in an unfenced session or the helper build. 798 (D-F15): both are named by
+  their STABLE path (`StableExecutable.stable` — through a Homebrew formula's `opt` link, which an upgrade moves; a keg
+  path is removed by `brew cleanup`), Seatbelt judges the resolved file, so the profile also reads the same file in ANY
+  version of that formula's keg (`MacFence.installedReads`: `^<prefix>/Cellar/<formula>/[^/]+/<rest>$`; a link elsewhere:
+  its resolved file). A daemon's start (`adoptMacSessions` → `refreshAdoptedFenceShims`) rewrites each running fenced
+  session's `etc/bin/ssh` and `etc/bin/dozchat` to this build's paths — no restart. Residual: a session started by an
+  older build keeps the keg path in its `GIT_SSH_COMMAND` (an environment cannot change under a running program) until
+  its next restart; its profile already reads `/opt` (a default Homebrew prefix) whole. git's command-line
   config (`MacFenceEnvironment.gitConfig`): `credential.helper` emptied (the system's osxkeychain helper — closed with the
   Keychain, and under `--keychain` it would store the placeholder in the person's Keychain), then github.com's helper:
   the placeholder from `$GH_TOKEN` with `--github`, else one that says how to get a credential and answers `quit=1`.
