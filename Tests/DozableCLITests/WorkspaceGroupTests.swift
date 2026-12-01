@@ -513,6 +513,18 @@ final class WorkspaceGroupTests: BotTestCase {
         XCTAssertEqual(c.groupManagerSession(try XCTUnwrap(try GroupStore(store: store).read("studio")), nil), "studio")
     }
 
+    /// 797 (D-F12): the group manager's START keeps the command rule and says to answer only what is its own.
+    func testTheGroupManagersStartAnswersOnlyWhatIsItsOwn() async throws {
+        let c = await gcore()
+        _ = try await studio(c)
+        let g = try XCTUnwrap(try GroupStore(store: store).read("studio"))
+        for inbox in [false, true] {
+            let t = c.groupStartText(g, bot: "gm", inbox: inbox)
+            XCTAssertTrue(t.contains(ManagerKickoff.commandRule), t)
+            XCTAssertTrue(t.contains(ManagerKickoff.roomManners), t)
+        }
+    }
+
     func testTheGroupDefaultsAreKeptBesideTheGroupAsBytes() async throws {
         let c = await gcore()
         _ = try await studio(c)

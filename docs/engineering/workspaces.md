@@ -1364,7 +1364,11 @@ version (groups of groups and members on other Macs come later).
   Code group manager is reached by INBOX in that session (`managerInbox`, also when bound to one already running; chat.md,
   "Every Claude Code agent Dozable holds a session for on this Mac is reached by inbox" — 795: every worker too, at every
   (re)open), its START says so — and (795, D-F4) every START says to run each dozchat command on its own, never in a loop,
-  pipe, chain or `$(…)`, and that one refused command does not mean Bash is blocked (`ManagerKickoff.commandRule`) —, and
+  pipe, chain or `$(…)`, and that one refused command does not mean Bash is blocked (`ManagerKickoff.commandRule`) —;
+  797 (D-F12): a group manager's START and a workspace manager's (never a worker's) also say to answer in a room only what
+  is addressed to it, or what nobody else there can answer, and never to reply only to say it cannot or to send the person
+  elsewhere (`ManagerKickoff.roomManners`; a group manager reads every member's room, and answered "ask bot2" beside bot2's
+  own answer — `StartCommandRuleTests`, `WorkspaceGroupTests.testTheGroupManagersStartAnswersOnlyWhatIsItsOwn`) —, and
   its seat reads each member's journal through the relay (journal.md, "A group manager's seat").
 - **Promote and split** (`HostCore+Split.swift`): `directs` on the identity; `SplitPlan` (pure, its sha), the intent
   `groups/G/pending.json` and each step recorded (`splitDone`; seam `DOZ_TEST_SPLIT_DIE_AFTER`), `splitsReplay` at start.

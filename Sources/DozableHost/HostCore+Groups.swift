@@ -310,6 +310,7 @@ extension HostCore {
             ? "\nWhat is said to you in these rooms arrives in this session by itself, as a note from the chat server with the room, the sender and how to answer (dozchat send ROOM --re MSG_ID). Read a member's run journal with dozchat journal --in W. Say in the group room what needs the owner.\n"
             : "\nRead your rooms with dozchat, and say in the group room what needs the owner.\n"
         s += ManagerKickoff.commandRule + "\n"
+        s += ManagerKickoff.roomManners + "\n"
         return s
     }
 
