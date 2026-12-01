@@ -12,6 +12,7 @@ import { state } from '../core/state.js';
 import { currentTheme } from '../core/space-pictures.js';
 import { tildePath } from '../core/paths.js';
 import { workspaceHash } from '../core/routes.js';
+import { AGENT_MARKS } from '../core/agent-marks.js';
 import { panel, table } from '../components/blocks.js';
 import { callout } from '../components/callout.js';
 import { cmdLine } from '../components/cmd-line.js';
@@ -79,14 +80,20 @@ export function bodyFor(agent) {
   for (const k of Object.keys(AGENT_BODIES)) if (a.includes(k)) return AGENT_BODIES[k];
   return GENERIC_BODY;
 }
+/// 799 (the owner, 2 Dec: "Yes, all five"): a known program's agent wears its logo on the floor under it (core/agent-marks,
+/// registered with the engine before the drawing); any other program the engine's plain mark.
+export function markFor(agent) {
+  const a = String(agent || '').toLowerCase();
+  return Object.keys(AGENT_MARKS).find((k) => a.includes(k));
+}
 
-/// The model drawn with agents: each member's body from its program (`bodyFor`), its avatar 'orb' only for Grok (what the
-/// engine falls back to). A floor's "N more" (no one program) is no agent — a body would say a program it does not have —
-/// so it leaves the floor's members and its count goes on the floor's name ("engine · +2").
+/// The model drawn with agents: each member's body from its program (`bodyFor`) and its logo (`markFor`), its avatar 'orb'
+/// only for Grok (what the engine falls back to). A floor's "N more" (no one program) is no agent — a body would say a
+/// program it does not have — so it leaves the floor's members and its count goes on the floor's name ("engine · +2").
 export function withAgents(model, agents) {
-  const set = (m) => (m ? { ...m, agent: { ...bodyFor(agents[m.id]) }, ...(avatarFor(agents[m.id]) === 'orb' ? { avatar: 'orb' } : {}) } : m);
-  // No floor mark until the vendor logos are registered (engine 0.45.0): the engine's plain mark reads like a logo.
-  return { ...model, agents: { mark: 'none' },
+  const look = (a) => { const k = markFor(a); return k ? { ...bodyFor(a), mark: k } : { ...bodyFor(a) }; };
+  const set = (m) => (m ? { ...m, agent: look(agents[m.id]), ...(avatarFor(agents[m.id]) === 'orb' ? { avatar: 'orb' } : {}) } : m);
+  return { ...model, agents: { mark: 'floor' },
     roof: model.roof ? { ...model.roof, members: (model.roof.members || []).map(set) } : model.roof,
     floors: model.floors.map((f) => {
       const more = (f.members || []).filter((m) => m.id.startsWith('n-'));
@@ -96,7 +103,7 @@ export function withAgents(model, agents) {
     }) };
 }
 
-/// A press on the drawing (engine 0.44.0's `select`): an agent opens its workspace's page (the group manager, on the roof,
+/// A press on the drawing (the engine's `select`, since 0.44.0): an agent opens its workspace's page (the group manager, on the roof,
 /// has no one workspace: nothing). A floor opens or closes itself — the engine's own — and its page is the words list's link.
 export function selectTarget(detail) {
   const id = String(detail?.modelId || detail?.id || '');
@@ -119,9 +126,10 @@ function stack(d) {
   const agents = groupAgents(d);
   const model = withAgents(groupStackModel(d), agents);
   el.addEventListener('select', (ev) => { const w = selectTarget(ev.detail); if (w) location.hash = workspaceHash(w); });
-  import('/vendor/isometric-engine/isometric-diagram.js').then(() => {
+  import('/vendor/isometric-engine/isometric-diagram.js').then((engine) => {
+    engine.registerAgentMarks(AGENT_MARKS);
     el.stack = model;
-    fig.dataset.grpAvatars = Object.keys(agents).filter((id) => !id.startsWith('n-')).map((id) => id + '=' + bodyFor(agents[id]).shape).join(' ');
+    fig.dataset.grpAvatars = Object.keys(agents).filter((id) => !id.startsWith('n-')).map((id) => id + '=' + bodyFor(agents[id]).shape + ':' + (markFor(agents[id]) || 'plain')).join(' ');
     fig.dataset.grpDrawn = '1';
   }).catch((e) => { fig.dataset.grpDrawn = 'failed'; el.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
   // In words too (and the stable handles the walk reads): the roof, a floor per member, what is below.

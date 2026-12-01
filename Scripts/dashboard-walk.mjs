@@ -543,11 +543,14 @@ async function walkGroup() {
   const avatars = await evaluate(`document.querySelector('[data-grp-stack]')?.dataset.grpAvatars || ''`);
   // 799: members drawn as agents, their bodies by program (the owner, 2 Dec: every known program a sphere by colour, any
   // other a grey geodesic) — every manager drawn with a body.
-  check(/gm-gm=(sphere|geodesic)/.test(avatars) && /mgr-gengine=(sphere|geodesic)/.test(avatars)
-    ,
-    'group 3 …each manager drawn as an agent, its body by its program (' + avatars + ')');
-  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
-    'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');
+  // The owner, 2 Dec ("Yes, all five"): a known program's agent wears its logo on the floor (core/agent-marks); any other
+  // program the engine's plain mark.
+  check(/gm-gm=(sphere|geodesic):\w+/.test(avatars) && /mgr-gengine=(sphere|geodesic):\w+/.test(avatars)
+    && /=sphere:claude\b/.test(avatars),
+    'group 3 …each manager drawn as an agent, its body and logo by its program (' + avatars + ')');
+  // 799: engine 0.45.0 is two files — the element and the stack part it loads beside itself.
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 2 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
+    'group 3 …the engine loaded lazily (never a page script), each of its two files at most once (a full walk may have filled the resource-timing buffer)');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
   check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');

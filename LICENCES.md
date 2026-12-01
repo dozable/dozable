@@ -77,6 +77,8 @@ Static aarch64-linux-musl executables built with the pinned Zig 0.16.0 (`make de
 | [ghostty-web](https://github.com/coder/ghostty-web) 0.4.0 (Coder) — `WebSource/vendor/ghostty-web/`, embedding Ghostty's VT parser as WebAssembly | MIT (ghostty-web); MIT (Ghostty) | Verified — byte-identical to the npm tarball (`VENDOR.json` pins its integrity and each file's sha256); the licence ships in `Resources/Web/licences/` and the bundle |
 | [Lucide](https://lucide.dev) icons — `lucide-static` 1.48.0, 49 SVGs compiled into one sprite | ISC | Verified — as above |
 | The app icons (`WebSource/icons/`) | MIT (this project) | Verified — drawn here (`PROVENANCE.json`) |
+| The isometric engine — `@johnoscott/isometric-engine` 0.45.0, `WebSource/vendor/isometric-engine/` (its `<isometric-diagram>` element and stack part; bundles ajv, yaml, lucide-static) | MIT (engine, ajv); ISC (yaml, lucide-static) | Verified — byte-identical to the npm tarball at its tagged commit (`VENDOR.json`, `PIN`); each licence in the folder |
+| [LobeHub icons](https://github.com/lobehub/lobe-icons) — `@lobehub/icons-static-svg` 1.107.0: the Claude, Codex, Antigravity, Cursor and Grok logos, as the group drawing's agent marks (`WebSource/app/core/agent-marks.js`, generated from the five SVGs, each one's sha256 in its header) | MIT (Copyright (c) 2023 LobeHub; `Licences/lobe-icons-1.107.0.LICENSE`) | Verified — the markup is the SVGs' own, unchanged but for the wrapper and title; the logos are their owners' trademarks, used only to say which program an agent runs |
 
 ## The pinned kernel — in every release, not in this repository
 

@@ -687,7 +687,8 @@ final class WebModulesTests: XCTestCase {
         // 742: and the one lazy literal, its hashed vendored path back to what the source names.
         // 744: the tree's lazy literals (a module's import(), the stylesheet's quoted path) back to what the source names.
         // 792: the isometric engine's flat module, back to its lazy literal.
-        let unhash = { (t: String) in t.replacingOccurrences(of: #"'/assets/vendor-isometric-engine-[0-9a-f]{16}\.js'"#, with: "'/vendor/isometric-engine/isometric-diagram.js'", options: .regularExpression)
+        // 799: a tree since engine 0.45.0 (its stack part beside it).
+        let unhash = { (t: String) in t.replacingOccurrences(of: #"'/assets/vendor-isometric-engine-[0-9a-f]{16}/([A-Za-z0-9.-]+)'"#, with: "'/vendor/isometric-engine/$1'", options: .regularExpression)
             .replacingOccurrences(of: #"'/assets/vendor-space-editor-[0-9a-f]{16}/([A-Za-z0-9.-]+)'"#, with: "'/vendor/space-editor/$1'", options: .regularExpression)
             .replacingOccurrences(of: #"-[0-9a-f]{16}\.js'"#, with: ".js'", options: .regularExpression) }
         for (path, asset) in a.assets where path.hasPrefix("/assets/app/") {
@@ -1000,20 +1001,27 @@ final class WebModulesTests: XCTestCase {
     /// (the layout kept — monaco/ too); references (`*.d.ts`, the state schema) never; the everything entry and the demo not
     /// vendored; its licences and notices bundled; the first load (index.html, sw.js, app.js) never names the tree; exactly
     /// two modules hold an import() — the renderer's loader and the editor's page —, each once; ghostty-web and Lucide unchanged.
-    /// 792: the isometric engine (0.44.0's <isometric-diagram> element since 799, stack/1) ships flat at its PIN and commit, loaded only by views/group.js's one lazy
-    /// literal; a second import of it, or one elsewhere, is refused.
-    func testTheIsometricEngineShipsFlatAtItsPinAndLoadsOnlyFromTheGroupPage() throws {
+    /// 792: the isometric engine (stack/1) loaded only by views/group.js's one lazy literal; a second import of it, or one
+    /// elsewhere, is refused. 799: 0.45.0's <isometric-diagram> element ships as a TREE at its PIN and commit — the element
+    /// and the stack part it loads beside itself (`import("./isometric-stack.js")`), served unrewritten in one folder.
+    func testTheIsometricEngineShipsAsATreeAtItsPinAndLoadsOnlyFromTheGroupPage() throws {
         let a = try WebAssets.load()
         let dir = Self.root.appendingPathComponent("Sources/DozableWeb/WebSource/vendor/isometric-engine")
         let pin = try Data(contentsOf: dir.appendingPathComponent("PIN"))
         struct V: Decodable { struct F: Decodable { let file: String; let sha256: String; let serve: String }; let commit: String; let publish: String; let pinSha256: String; let files: [F] }
         let v = try JSONDecoder().decode(V.self, from: Data(contentsOf: dir.appendingPathComponent("VENDOR.json")))
-        XCTAssertEqual(v.publish, "flat")
-        XCTAssertEqual(v.commit, "c37ed040d6c9d496dc6d2537c68ee80b65d84a48")
+        XCTAssertEqual(v.publish, "tree")
+        XCTAssertEqual(v.commit, "cd2faaf49dfe8716c162617c02d1a22c67b78d1d")
         XCTAssertEqual(WebAssets.sha256Hex(pin), v.pinSha256)
-        let module = try XCTUnwrap(v.files.first { $0.serve == "module" })
-        XCTAssertTrue(String(decoding: pin, as: UTF8.self).contains(module.sha256 + "  isometric-diagram.js"))
-        XCTAssertEqual(a.assets["/assets/vendor-isometric-engine-\(module.sha256.prefix(16)).js"]?.sha256, module.sha256)
+        let folder = "/assets/vendor-isometric-engine-\(v.pinSha256.prefix(16))/"
+        let modules = v.files.filter { $0.serve == "module" }
+        XCTAssertEqual(modules.map(\.file).sorted(), ["isometric-diagram.js", "isometric-stack.js"])
+        for m in modules {
+            XCTAssertTrue(String(decoding: pin, as: UTF8.self).contains(m.sha256 + "  " + m.file))
+            XCTAssertEqual(a.assets[folder + m.file]?.sha256, m.sha256, "\(m.file) ships at its pin")
+        }
+        XCTAssertEqual(a.assets.keys.filter { $0.hasPrefix("/assets/vendor-isometric-engine-") }.count, 2, "nothing else under the tree")
+        XCTAssertTrue(String(decoding: a.assets[folder + "isometric-diagram.js"]!.data, as: UTF8.self).contains("import(\"./isometric-stack.js\")"))
         let lit = "import('/vendor/isometric-engine/isometric-diagram.js')"
         let (twice, out) = try compileScratch { src in try Self.edit(src, "app/views/group.js") { $0 + "\nexport const again = () => \(lit);\n" } }
         XCTAssertNotEqual(twice, 0)

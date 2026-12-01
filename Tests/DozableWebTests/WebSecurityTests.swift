@@ -356,9 +356,12 @@ final class WebSecurityTests: XCTestCase {
                 }
                 continue
             }
-            // 792: the isometric engine: the group page's one lazy literal.
+            // 792: the isometric engine: the group page's one lazy literal. 799: a tree — its stack part is named by the
+            // element's own relative import (WebModulesTests checks it).
             if path.hasPrefix("/assets/vendor-isometric-engine-") {
-                XCTAssertTrue(scripts.contains { $0.contains("import('\(path)')") }, "a module loads \(path) lazily")
+                if path.hasSuffix("/isometric-diagram.js") {
+                    XCTAssertTrue(scripts.contains { $0.contains("import('\(path)')") }, "a module loads \(path) lazily")
+                }
                 continue
             }
             XCTAssertTrue(docs.contains { $0.contains("\"\(path)\"") }, "a document references \(path)")
@@ -448,10 +451,11 @@ final class WebSecurityTests: XCTestCase {
         let modules = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".js") }
         // (744) the space editor's tree, loaded lazily: 34 modules (the core, 8 features, 23 chunks, the renderer,
         // Monaco), Monaco's worker, 2 styles and the icon font.
-        // (792) the isometric engine, one flat module the group's page loads lazily.
-        XCTAssertEqual(loaded.assets.count, 21 + 38 + 1 + modules.count)
+        // (792) the isometric engine, which the group's page loads lazily: (799) a tree of two modules, the element and its
+        // stack part.
+        XCTAssertEqual(loaded.assets.count, 21 + 38 + 2 + modules.count)
         XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/app-") && $0.hasSuffix(".css") }.count, 1, "app.css once, for both documents")
-        XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/vendor-") }.count, 3 + 38 + 1)
+        XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/vendor-") }.count, 3 + 38 + 2)
     }
 
     func testAnAlteredAssetRefusesToLoad() throws {
