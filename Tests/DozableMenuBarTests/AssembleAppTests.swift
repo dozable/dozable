@@ -1,7 +1,8 @@
+import CryptoKit
 import XCTest
 
 /// `Scripts/assemble-app.sh`: the release bundle is exactly what it always was (the template stamped, the agent plist
-/// as is, nothing else); `--dev` makes "Dozable Dev.app" with its own identifier, name and keys, and NO login agent.
+/// as is, 802: the committed app icon and the menu bar icon's images, nothing else); `--dev` makes "Dozable Dev.app" with its own identifier, name and keys, and NO login agent.
 /// The executable is a tiny arm64 program compiled here (the script checks it is one); nothing is signed or opened.
 final class AssembleAppTests: XCTestCase {
     static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -46,6 +47,15 @@ final class AssembleAppTests: XCTestCase {
         return ((e?.allObjects as? [String]) ?? []).sorted()
     }
 
+    /// 802: what Resources/MenuBar/StatusIcons holds — five states × dark/light × @1x/@2x, + the template's two.
+    static let statusIcons: [String] = {
+        var out = ["template.png", "template@2x.png"]
+        for state in ["normal", "running", "needs-you", "stopped", "problem"] {
+            for look in ["dark", "light"] { out += ["\(state)-\(look).png", "\(state)-\(look)@2x.png"] }
+        }
+        return out.map { "Contents/Resources/StatusIcons/" + $0 }
+    }()
+
     func info(_ app: URL) throws -> [String: Any] {
         let d = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         return try XCTUnwrap(PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any])
@@ -55,10 +65,16 @@ final class AssembleAppTests: XCTestCase {
         let r = assemble([])
         XCTAssertEqual(r.code, 0, r.out)
         let app = dir.appendingPathComponent("out/Dozable.app")
-        XCTAssertEqual(files(app), ["Contents", "Contents/Info.plist", "Contents/Library", "Contents/Library/LaunchAgents",
+        XCTAssertEqual(files(app), (["Contents", "Contents/Info.plist", "Contents/Library", "Contents/Library/LaunchAgents",
                                     "Contents/Library/LaunchAgents/com.dozable.app.daemon.plist", "Contents/MacOS",
                                     "Contents/MacOS/Dozable", "Contents/PkgInfo", "Contents/Resources",
-                                    "Contents/Resources/AppIcon.icns"])
+                                    "Contents/Resources/AppIcon.icns", "Contents/Resources/StatusIcons"] + Self.statusIcons).sorted())
+        XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("Contents/Resources/AppIcon.icns")),
+                       try Data(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/AppIcon.icns")), "the committed icon, as is")
+        for f in Self.statusIcons {
+            XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent(f)),
+                           try Data(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/StatusIcons/" + (f as NSString).lastPathComponent)), f)
+        }
         // The Info.plist is the template with its version stamped — byte for byte, nothing added.
         let template = try String(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/Info.plist"), encoding: .utf8)
         XCTAssertEqual(try String(contentsOf: app.appendingPathComponent("Contents/Info.plist"), encoding: .utf8),
@@ -79,8 +95,9 @@ final class AssembleAppTests: XCTestCase {
         XCTAssertEqual(r.code, 0, r.out)
         let app = dir.appendingPathComponent("out/Dozable Dev.app")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("out/Dozable.app").path), "never the release bundle's place")
-        XCTAssertEqual(files(app), ["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Dozable", "Contents/PkgInfo",
-                                    "Contents/Resources", "Contents/Resources/AppIcon.icns"], "no login agent in the dev build")
+        XCTAssertEqual(files(app), (["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Dozable", "Contents/PkgInfo",
+                                    "Contents/Resources", "Contents/Resources/AppIcon.icns", "Contents/Resources/StatusIcons"]
+                                    + Self.statusIcons).sorted(), "no login agent in the dev build; the same icons")
         let i = try info(app)
         XCTAssertEqual(i["CFBundleIdentifier"] as? String, "com.dozable.app.dev")
         XCTAssertEqual(i["CFBundleName"] as? String, "Dozable Dev")
@@ -109,5 +126,36 @@ final class AssembleAppTests: XCTestCase {
         XCTAssertEqual(assemble(["--dev", "--dev-doz", "relative/doz"]).code, 1, "never a relative doz")
         XCTAssertEqual(assemble(["--dev", "--dev-store", "relative/store"]).code, 1, "never a relative store")
         XCTAssertEqual(assemble(["--dev", "--commit", "not-a-sha"]).code, 1)
+    }
+
+    /// 802: every icon under Resources/MenuBar is the copy Resources/MenuBar/PROVENANCE.md records (sha256), every file
+    /// there is recorded, and each @2x image is exactly twice its @1x (the app takes its size from the file).
+    func testTheIconsAreTheRecordedCopies() throws {
+        let dir = Self.repo.appendingPathComponent("Resources/MenuBar")
+        let table = try String(contentsOf: dir.appendingPathComponent("PROVENANCE.md"), encoding: .utf8)
+        var recorded: [String: String] = [:]
+        for line in table.split(separator: "\n") where line.hasPrefix("| `") {
+            let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "`")) }
+            if cells.count == 3 { recorded[cells[0]] = cells[2] }
+        }
+        let present = ["AppIcon.icns"] + (try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("StatusIcons").path))
+            .filter { $0 != ".DS_Store" }.map { "StatusIcons/" + $0 }
+        XCTAssertEqual(Set(recorded.keys), Set(present), "PROVENANCE.md lists every icon file, and only those")
+        XCTAssertEqual(Set(present), Set(["AppIcon.icns"] + Self.statusIcons.map { "StatusIcons/" + ($0 as NSString).lastPathComponent }))
+        for f in present {
+            let d = try Data(contentsOf: dir.appendingPathComponent(f))
+            XCTAssertEqual(SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined(), recorded[f], f)
+        }
+        func size(_ f: String) throws -> (Int, Int) {
+            let b = [UInt8](try Data(contentsOf: dir.appendingPathComponent("StatusIcons/" + f)))
+            let be = { (i: Int) in Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3]) }
+            return (be(16), be(20))
+        }
+        for f in present where f.hasSuffix("@2x.png") {
+            let name = (f as NSString).lastPathComponent
+            let one = try size(name.replacingOccurrences(of: "@2x.png", with: ".png")), two = try size(name)
+            XCTAssertEqual(two.0, one.0 * 2, name)
+            XCTAssertEqual(two.1, one.1 * 2, name)
+        }
     }
 }

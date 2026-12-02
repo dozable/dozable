@@ -1,3 +1,8 @@
+// RETIRED (802): the dashboard's icons are now Dozable's own icon set, copied byte for byte and recorded in
+// Sources/DozableWeb/WebSource/icons/PROVENANCE.json (origin, commit, sha256); the SVG masters this script rendered
+// are gone, and running it would overwrite that record in the old shape. It stops at once; it is kept for its
+// technique (headless Chrome over the DevTools protocol) only.
+//
 // render-web-icons.mjs — the dashboard's app icons (`doz ui`'s web app manifest): render the PNGs the
 // manifest and Safari need from the two SVG masters in Sources/DozableWeb/WebSource/icons, ONCE, with
 // headless Chrome over the DevTools protocol, and record what was rendered from what in
@@ -19,6 +24,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { spawnChrome } from './chrome-launch.mjs';
+
+console.error('x render-web-icons.mjs is retired: the icons are copied from Dozable\'s icon set (icons/PROVENANCE.json)');
+process.exit(1);
 
 const ICONS = join(dirname(fileURLToPath(import.meta.url)), '..', 'Sources/DozableWeb/WebSource/icons');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

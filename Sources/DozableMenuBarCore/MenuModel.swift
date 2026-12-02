@@ -200,16 +200,52 @@ public struct MenuItem: Equatable, Sendable, Encodable {
     static func line(_ s: String) -> MenuItem { MenuItem(kind: .line, title: s, enabled: false) }
 }
 
+/// 802: the menu bar icon's states — one coloured image each (`Resources/MenuBar/StatusIcons/<rawValue>-<dark|light>.png`,
+/// `@2x`), drawn by the AppKit layer for the menu bar's appearance. The raw value is the file's name and `--dump-menu`'s
+/// `icon`.
+public enum MenuIcon: String, CaseIterable, Sendable {
+    /// The icon alone: the state is not read yet.
+    case normal
+    /// The daemon runs (a green wheel).
+    case running
+    /// An agent waits on you (amber): `daemon status --json`'s `needsYou` entries that need the person.
+    case needsYou = "needs-you"
+    /// The daemon is stopped (a grey wheel, the icon dimmed — in the file, never `appearsDisabled`).
+    case stopped
+    /// No doz, the state cannot be read, or a Restart is due (red).
+    case problem
+
+    /// What VoiceOver says after the app's name.
+    public var accessibilityWords: String {
+        switch self {
+        case .normal: "state not read yet"
+        case .running: "running"
+        case .needsYou: "an agent needs you"
+        case .stopped: "stopped"
+        case .problem: "needs attention"
+        }
+    }
+}
+
 /// The menu as a pure function of a `Snapshot` — what the AppKit layer draws, and what `--dump-menu` prints.
 public enum MenuModel {
-    /// The status item's icon (an SF Symbol name, drawn as a template): filled when the daemon runs, outlined when it is
-    /// stopped, a warning when it needs a Restart or the state cannot be read, hollow when there is no doz.
-    public static func icon(for s: Snapshot) -> String {
-        guard case .found = s.doz else { return "cube.transparent" }
-        if s.statusProblem != nil { return "exclamationmark.triangle" }
-        guard let st = s.status else { return "cube" }
-        if st.isRunning, needsRestart(s) != nil { return "exclamationmark.triangle" }
-        return st.isRunning ? "cube.fill" : "cube"
+    /// The status item's icon state (802: Dozable's own coloured menu bar icon, one image per state — the AppKit layer
+    /// draws the file for it and the menu bar's appearance). The order decides: a problem (no doz, the state unreadable,
+    /// a Restart due) outranks agents that need you (the same `needsYou` entries as the menu's row, `needsYouRow`),
+    /// which outrank running / stopped; nothing read yet is the icon alone.
+    public static func icon(for s: Snapshot) -> MenuIcon {
+        guard case .found = s.doz else { return .problem }
+        if s.statusProblem != nil { return .problem }
+        guard let st = s.status else { return .normal }
+        if st.isRunning, needsRestart(s) != nil { return .problem }
+        if agentsNeedingYou(s) > 0 { return .needsYou }
+        return st.isRunning ? .running : .stopped
+    }
+
+    /// How many `needsYou` entries need the person (only while the daemon runs — a stopped one reports none).
+    static func agentsNeedingYou(_ s: Snapshot) -> Int {
+        guard let st = s.status, st.isRunning else { return 0 }
+        return (st.needsYou ?? []).filter(\.needsPerson).count
     }
 
     /// Why the running daemon should be restarted (the header's words), or nil.
@@ -441,6 +477,7 @@ public struct MenuDump: Encodable, Sendable {
     public var running: Bool?
     public var daemonVersion: String?
     public var appVersion: String?
+    /// The icon state's name (`MenuIcon.rawValue`: normal, running, needs-you, stopped, problem).
     public var icon: String
     public var items: [MenuItem]
     /// Start at Login as SMAppService reports it (nil: not looked at).
@@ -466,7 +503,7 @@ public struct MenuDump: Encodable, Sendable {
         running = s.status?.isRunning
         daemonVersion = s.status?.isRunning == true ? s.status?.version : nil
         appVersion = s.appVersion
-        icon = MenuModel.icon(for: s)
+        icon = MenuModel.icon(for: s).rawValue
         items = MenuModel.items(for: s)
         loginItem = s.login.map { LoginDump(agent: $0.service.agent, mainApp: $0.service.mainApp, stablePlace: $0.stablePlace) }
         flavour = s.flavour.rawName

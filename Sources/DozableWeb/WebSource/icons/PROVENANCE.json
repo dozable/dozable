@@ -1,41 +1,42 @@
 {
-  "renderer": "Scripts/render-web-icons.mjs — headless Google Chrome over the DevTools protocol, transparent background, device scale 1",
-  "sources": [
-    {
-      "file": "icon.svg",
-      "served": true,
-      "sha256": "d1299237fa178c3d811f57cea71a7aa9b668c5d418e28e741260d993744351b6"
-    },
-    {
-      "file": "icon-maskable.svg",
-      "served": false,
-      "sha256": "af23d011fd7b3654d3925350d284fa4b210e16f3f68b6ed8b1ede8f5d9742d51"
-    }
-  ],
+  "origin": "Dozable's own icon set (the toy bulldozer, the owner's final pick, 2026-12-02), made with the workspace's icon builder and copied here byte for byte from dozable-kit/icon/final/web/ at the commit below. Nothing renders these files in this repository: Scripts/render-web-icons.mjs drew the earlier SVG mark and is retired. Never edit a PNG here; replace it from the icon set and record the new commit and sha256.",
+  "commit": "2a19886213da7aebee035106a4d1dfc940371b56",
   "files": [
     {
-      "file": "icon-192.png",
-      "from": "icon.svg",
-      "size": 192,
-      "sha256": "574d4c0403e40a580b921c78a7c5f3db544d1a5ee5882abd92b610eda3c52169"
+      "file": "favicon-16.png",
+      "from": "dozable-kit/icon/final/web/favicon-16.png",
+      "size": 16,
+      "sha256": "ea7c0135c801ff1b2cf157943d32d103408b9d6c582f723a29c4ad0da3174f67"
     },
     {
-      "file": "icon-512.png",
-      "from": "icon.svg",
-      "size": 512,
-      "sha256": "a4352d6d216ea39c62008147e6bfb313718847610119c0a5953ac504274eea2c"
-    },
-    {
-      "file": "icon-maskable-512.png",
-      "from": "icon-maskable.svg",
-      "size": 512,
-      "sha256": "3e4d1a2a93dde7038dfd0ad2fbe3aa628e13fc924f4d6fca86ea3a302ba1433a"
+      "file": "favicon-32.png",
+      "from": "dozable-kit/icon/final/web/favicon-32.png",
+      "size": 32,
+      "sha256": "2e30554aae4b6be855b7b097deda0f6fb8ded707c98413b5c05adf99857cfe13"
     },
     {
       "file": "icon-180.png",
-      "from": "icon-maskable.svg",
+      "from": "dozable-kit/icon/final/web/icon-180.png",
       "size": 180,
-      "sha256": "05b92a010472981aeedd622ea5422218b688295ac427eb4e0f5f1ea0ea4b8487"
+      "sha256": "504d26fee642a7139b002d9b6a26921ef1e4522eba1bdadc29a31a73b4241404"
+    },
+    {
+      "file": "icon-192.png",
+      "from": "dozable-kit/icon/final/web/icon-192.png",
+      "size": 192,
+      "sha256": "036028915ffac6f63eb53ad315ec918a5b1db3a4a69ef4bb75c4382ea0f38533"
+    },
+    {
+      "file": "icon-512.png",
+      "from": "dozable-kit/icon/final/web/icon-512.png",
+      "size": 512,
+      "sha256": "345baaaf5dc4cde47093d6ab37896e5a029ba8fb4c51fe56b57e5d08ea6b5a35"
+    },
+    {
+      "file": "icon-maskable-512.png",
+      "from": "dozable-kit/icon/final/web/icon-maskable-512.png",
+      "size": 512,
+      "sha256": "140fcdd94e7272ce5ac4ebafe80c6999e9df49ada05a6b86ba3f0a35b101612c"
     }
   ]
 }

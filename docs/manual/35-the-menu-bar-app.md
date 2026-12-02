@@ -41,8 +41,17 @@ The first line is the daemon's state:
 | doz is not installed | The app found no doz (it looks at `/opt/homebrew/bin/doz`, `/usr/local/bin/doz` and `~/.local/bin/doz`). **How to Install doz…** opens this manual's install page. |
 | doz 0.50.3 is older than this app needs | Upgrade doz (`doz upgrade -y`). Meanwhile the menu still shows the state and offers Start, Stop, Restart and Open Dashboard. |
 
-The icon is filled while the daemon runs, outlined when it is stopped, a warning triangle when a Restart is due, and
-hollow when there is no doz.
+The icon is Dozable's toy bulldozer; its rear wheel is a light that shows the state:
+
+| the wheel | what it means |
+|---|---|
+| green | The daemon runs. |
+| amber | An agent needs you: it stopped restarting, waits for your consent or its account, or asks a question only you can answer. The line under the first says which; choosing it opens the dashboard. |
+| grey (the icon dimmed) | The daemon is stopped. |
+| red | Something needs attention: a Restart is due, the state cannot be read, or there is no doz. The menu's first line says what. |
+| none | The app has not read the state yet (a moment after it opens). |
+
+The icon is drawn for a light and a dark menu bar, and follows when the menu bar changes.
 
 ## What it does
 
@@ -161,4 +170,3 @@ doz daemon login-item           # who starts the daemon at login
 ## Not yet
 
 - It shows the default store only (the one `doz` uses when you give it no `--store`).
-- Its icon is a placeholder.

@@ -38,7 +38,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertNil(item(items, .updateApp))
         XCTAssertNil(item(items, .installHelp))
         XCTAssertEqual(item(items, .quit)?.enabled, true)
-        XCTAssertEqual(MenuModel.icon(for: s), "cube.fill")
+        XCTAssertEqual(MenuModel.icon(for: s), .running)
     }
 
     func testStopAsksWhenSandboxesRun() {
@@ -61,7 +61,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(item(items, .stop)?.enabled, false)
         XCTAssertEqual(item(items, .restart)?.enabled, false)
         XCTAssertEqual(item(items, .dashboard)?.enabled, true, "doz ui starts the daemon itself")
-        XCTAssertEqual(MenuModel.icon(for: s), "cube")
+        XCTAssertEqual(MenuModel.icon(for: s), .stopped)
     }
 
     func testHeld() {
@@ -79,7 +79,7 @@ final class MenuModelTests: XCTestCase {
         let items = MenuModel.items(for: s)
         XCTAssertEqual(items.first?.title, "Dozable was started from ssh — it cannot read your Keychain")
         XCTAssertEqual(item(items, .restart)?.enabled, true)
-        XCTAssertEqual(MenuModel.icon(for: s), "exclamationmark.triangle")
+        XCTAssertEqual(MenuModel.icon(for: s), .problem)
         let other = snap(Fixture.runningWith { $0["version"] = "0.50.7"; $0["keychainLocked"] = "no login session" })
         XCTAssertEqual(MenuModel.header(for: other), "Dozable was started outside your login session — it cannot read your Keychain")
         // 797 (D-F14): a daemon in your live login whose keychain is locked says so, never "started from ssh".
@@ -106,7 +106,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertNil(item(items, .dashboard))
         XCTAssertEqual(item(items, .installHelp)?.enabled, true)
         XCTAssertEqual(item(items, .quit)?.enabled, true)
-        XCTAssertEqual(MenuModel.icon(for: s), "cube.transparent")
+        XCTAssertEqual(MenuModel.icon(for: s), .problem, "802: no doz is a problem (the app can do nothing)")
     }
 
     func testDozTooOldStillOffersWhatWorks() {
@@ -126,7 +126,7 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(items.first?.title, "Cannot read Dozable's state")
         XCTAssertTrue(titles(items).contains("doz did not answer within 10 seconds"))
         XCTAssertEqual(item(items, .start)?.enabled, true, "start is safe: it only starts one when none runs")
-        XCTAssertEqual(MenuModel.icon(for: s), "exclamationmark.triangle")
+        XCTAssertEqual(MenuModel.icon(for: s), .problem)
     }
 
     func testBusyDisablesEveryActionButQuit() {
@@ -240,7 +240,7 @@ final class MenuModelTests: XCTestCase {
         let d = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(MenuDump(s).json().utf8)) as? [String: Any])
         XCTAssertEqual((d["doz"] as? [String: Any])?["version"] as? String, "0.50.7")
         XCTAssertEqual(d["running"] as? Bool, true)
-        XCTAssertEqual(d["icon"] as? String, "cube.fill")
+        XCTAssertEqual(d["icon"] as? String, "running")
         XCTAssertEqual(((d["items"] as? [[String: Any]])?.first)?["title"] as? String, "Dozable is running · 0.50.7")
     }
 
@@ -396,5 +396,26 @@ final class MenuModelTests: XCTestCase {
         // It is read from daemon status --json as doz prints it (unknown fields ignored).
         let json = #"{"pid":1,"version":"0.60.10","needsYou":[{"at":"2026-11-30T00:00:00Z","feed":"accounts","kind":"account.trouble","title":"t","text":"x","source":"this Mac · a"}]}"#
         XCTAssertEqual(DozStatus.decode(Data(json.utf8))?.needsYou?.first?.needsPerson, true)
+    }
+
+    /// 802: the icon's state. Needs you comes from the same `needsYou` entries as the menu's row (those that need the
+    /// person); a problem outranks it; it outranks running; nothing read yet is the icon alone; the names are the files'.
+    func testTheIconStateAndItsOrder() {
+        var st = DozStatus(version: "0.50.7", pid: 42, alwaysOn: true)
+        XCTAssertEqual(MenuModel.icon(for: snap(st)), .running)
+        st.needsYou = [.init(kind: "health.restarted", title: "kp was restarted")]
+        XCTAssertEqual(MenuModel.icon(for: snap(st)), .running, "information only needs nobody")
+        for kind in ["health.stopped-restarting", "health.waiting-consent", "account.trouble", "claude.question"] {
+            st.needsYou = [.init(kind: kind, title: "t")]
+            XCTAssertEqual(MenuModel.icon(for: snap(st)), .needsYou, kind)
+        }
+        // A Restart due (another build runs) outranks it.
+        XCTAssertEqual(MenuModel.icon(for: snap(st, doz: "0.50.8")), .problem)
+        XCTAssertEqual(MenuModel.icon(for: snap(st, problem: "doz did not answer within 10 seconds")), .problem)
+        // A stopped daemon reports nobody waiting.
+        XCTAssertEqual(MenuModel.icon(for: snap(DozStatus())), .stopped)
+        XCTAssertEqual(MenuModel.icon(for: snap(nil)), .normal, "not read yet: the icon alone")
+        XCTAssertEqual(MenuIcon.allCases.map(\.rawValue), ["normal", "running", "needs-you", "stopped", "problem"])
+        XCTAssertEqual(Set(MenuIcon.allCases.map(\.accessibilityWords)).count, MenuIcon.allCases.count, "each state says itself")
     }
 }

@@ -4,7 +4,7 @@
 # runtime, timestamp, no entitlements, never --deep).
 #
 #   Scripts/assemble-app.sh --exe .build/debug/Dozable --version 0.50.7 --out .build/debug
-#     → .build/debug/Dozable.app/Contents/{Info.plist, PkgInfo, MacOS/Dozable, Resources/,
+#     → .build/debug/Dozable.app/Contents/{Info.plist, PkgInfo, MacOS/Dozable, Resources/{AppIcon.icns, StatusIcons/},
 #                                          Library/LaunchAgents/com.dozable.app.daemon.plist}
 #
 # The bundle is assembled beside its place and renamed into it (an old one is removed first). Every Info.plist value the
@@ -27,6 +27,8 @@ set -euo pipefail
 PACKAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE="$PACKAGE/Resources/MenuBar/Info.plist"
 AGENT="$PACKAGE/Resources/MenuBar/com.dozable.app.daemon.plist"
+ICON="$PACKAGE/Resources/MenuBar/AppIcon.icns"
+STATUS_ICONS="$PACKAGE/Resources/MenuBar/StatusIcons"
 EXE=""; VERSION=""; OUT=""
 DEV=0; DEV_DOZ="$HOME/.local/doz-dev/bin/doz"; DEV_CONFIG="$HOME/.local/doz-dev/config"; DEV_STORE="$HOME/doz-dev-store"; COMMIT=""
 while [[ $# -gt 0 ]]; do
@@ -49,6 +51,7 @@ fail() { printf 'x assemble-app: %s\n' "$*" >&2; exit 1; }
 [[ "$(file -b "$EXE")" == "Mach-O 64-bit executable arm64"* ]] || fail "$EXE is not an arm64 Mach-O executable ($(file -b "$EXE"))"
 [[ -f "$TEMPLATE" ]] || fail "missing $TEMPLATE"
 [[ -f "$AGENT" ]] || fail "missing $AGENT"
+[[ -s "$ICON" ]] || fail "missing $ICON"
 if [[ "$DEV" == 1 ]]; then
     [[ "$DEV_DOZ" == /* && "$DEV_CONFIG" == /* && "$DEV_STORE" == /* ]] \
         || fail "--dev-doz, --dev-config-home and --dev-store must be absolute paths"
@@ -69,22 +72,26 @@ cp "$EXE" "$TMP/Contents/MacOS/Dozable"
 chmod 755 "$TMP/Contents/MacOS/Dozable"
 sed "s/__VERSION__/$VERSION/g" "$TEMPLATE" > "$TMP/Contents/Info.plist"
 printf 'APPL????' > "$TMP/Contents/PkgInfo"
-# The app's icon (791: the dashboard's window puts the app in the Dock while it is open): made from the dashboard's own
-# 512 px icon, so the Dock, the app switcher and Finder show Dozable, not a blank.
-ICON_SRC="$PACKAGE/Sources/DozableWeb/WebSource/icons/icon-512.png"
-[[ -f "$ICON_SRC" ]] || fail "no icon at $ICON_SRC"
-ICONSET="$OUT/.$NAME-$$.iconset"   # iconutil wants the folder's name to end in .iconset
-rm -rf "$ICONSET"
-mkdir -p "$ICONSET"
-for s in 16 32 128 256 512; do
-    sips -z "$s" "$s" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null || fail "sips could not size the icon"
-    d=$((s * 2))
-    if (( d <= 512 )); then
-        sips -z "$d" "$d" "$ICON_SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null || fail "sips could not size the icon"
-    fi
+# The app's icon (791: the dashboard's window puts the app in the Dock while it is open; 802: Dozable's own icon, the
+# committed Resources/MenuBar/AppIcon.icns — see Resources/MenuBar/PROVENANCE.md) and the menu bar icon's images (802:
+# Resources/MenuBar/StatusIcons — one coloured pair per state and menu bar appearance, + the one-colour template; the
+# app reads them from Contents/Resources/StatusIcons). Both flavours carry the same files.
+cp "$ICON" "$TMP/Contents/Resources/AppIcon.icns"
+mkdir -p "$TMP/Contents/Resources/StatusIcons"
+for state in normal running needs-you stopped problem; do
+    for look in dark light; do
+        for scale in "" "@2x"; do
+            f="$STATUS_ICONS/$state-$look$scale.png"
+            [[ -f "$f" ]] || fail "missing $f"
+            cp "$f" "$TMP/Contents/Resources/StatusIcons/"
+        done
+    done
 done
-iconutil -c icns "$ICONSET" -o "$TMP/Contents/Resources/AppIcon.icns" || fail "iconutil could not make the icon"
-rm -rf "$ICONSET"
+for scale in "" "@2x"; do
+    [[ -f "$STATUS_ICONS/template$scale.png" ]] || fail "missing $STATUS_ICONS/template$scale.png"
+    cp "$STATUS_ICONS/template$scale.png" "$TMP/Contents/Resources/StatusIcons/"
+done
+chmod 644 "$TMP/Contents/Resources/AppIcon.icns" "$TMP/Contents/Resources/StatusIcons/"*.png
 if [[ "$DEV" == 0 ]]; then
     mkdir -p "$TMP/Contents/Library/LaunchAgents"
     cp "$AGENT" "$TMP/Contents/Library/LaunchAgents/com.dozable.app.daemon.plist"
@@ -113,6 +120,8 @@ want CFBundleIdentifier "$IDENTIFIER"
 want CFBundleExecutable Dozable
 want CFBundleIconFile AppIcon
 [[ -s "$TMP/Contents/Resources/AppIcon.icns" ]] || fail "no AppIcon.icns in the bundle"
+cmp -s "$ICON" "$TMP/Contents/Resources/AppIcon.icns" || fail "the bundle's AppIcon.icns is not Resources/MenuBar/AppIcon.icns"
+[[ "$(find "$TMP/Contents/Resources/StatusIcons" -name '*.png' | wc -l | tr -d ' ')" == 22 ]] || fail "the bundle's StatusIcons are not the 22 files"
 want CFBundleName "$NAME"
 want CFBundleDisplayName "$NAME"
 want CFBundlePackageType APPL

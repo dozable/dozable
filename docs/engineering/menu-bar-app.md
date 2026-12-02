@@ -14,9 +14,9 @@ only gains fields).
 
 | Path | What |
 |---|---|
-| `Sources/DozableMenuBarCore/` — `DashboardWindow.swift` (791: the window's pages, routing, sign-in decision, `MenuJobGate`), `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`) |
-| `Sources/DozableMenuBar/` — `main.swift`, `MenuBarController.swift`, `DashboardWindowController.swift` (791: the WebKit window, the only WebKit import), `LoginService.swift` | the executable target `DozableMenuBar`, product `Dozable` (AppKit + Core): the modes, `NSStatusItem` + `NSMenu` drawing the model, the timers, the Stop question; `LoginService.swift` is the ONE file that imports ServiceManagement (`SystemLoginItemService`: `SMAppService.agent(plistName:)` + `SMAppService.mainApp`) |
-| `Resources/MenuBar/Info.plist`, `Resources/MenuBar/com.dozable.app.daemon.plist`, `Scripts/assemble-app.sh`, `Scripts/check-agent-plist.py` | the bundle's Info.plist template, the login agent's plist (copied as is to `Contents/Library/LaunchAgents/`), the assembly (no signing; every Info.plist value checked with `plutil -extract`, the agent plist with `check-agent-plist.py`: exactly its keys, its label doz's reserved one) |
+| `Sources/DozableMenuBarCore/` — `DashboardWindow.swift` (791: the window's pages, routing, sign-in decision, `MenuJobGate`), `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)` → `MenuIcon`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`) |
+| `Sources/DozableMenuBar/` — `main.swift`, `MenuBarController.swift`, `StatusIcon.swift` (802: the icon's images), `DashboardWindowController.swift` (791: the WebKit window, the only WebKit import), `LoginService.swift` | the executable target `DozableMenuBar`, product `Dozable` (AppKit + Core): the modes, `NSStatusItem` + `NSMenu` drawing the model, the timers, the Stop question; `LoginService.swift` is the ONE file that imports ServiceManagement (`SystemLoginItemService`: `SMAppService.agent(plistName:)` + `SMAppService.mainApp`) |
+| `Resources/MenuBar/Info.plist`, `Resources/MenuBar/com.dozable.app.daemon.plist`, `Resources/MenuBar/AppIcon.icns` + `StatusIcons/` + `PROVENANCE.md` (802), `Scripts/assemble-app.sh`, `Scripts/check-agent-plist.py` | the bundle's Info.plist template, the login agent's plist (copied as is to `Contents/Library/LaunchAgents/`), the app icon and the menu bar icon's images (copied to `Contents/Resources/`; "The icon" below), the assembly (no signing; every Info.plist value checked with `plutil -extract`, the agent plist with `check-agent-plist.py`: exactly its keys, its label doz's reserved one) |
 | `Sources/DozableCLI/AppCommands.swift` | `doz app install|status|uninstall` (`MenuBarAppInstall`: the bundled copy, the destination, verify, the swap, the running copies, the open seam); `doz uninstall` lists and removes an installed copy (`UninstallCommand.swift`) |
 | `Tests/DozableMenuBarTests/` | `StatusModelTests` (fixtures captured from a real doz), `MenuModelTests` (the state table; no secret shown; Quit runs nothing), `LoginItemStateTests` (the login row: SMAppService's status × doz's owner × doz's version × where the app runs; the flow's order; the recording service; a test run never reaches SMAppService or launchctl), `AgentPlistTests` (the plist's exact keys; the script agrees), `DozLocatorTests` (+ the team check with an injected verifier), `CommandRunnerTests` (argv, no shell, stdin, cap, timeout, the log line, the dashboard's output never read), `SnapshotSourceTests`, `VersionTests` — Core only, so `make test` stays headless |
 | `Tests/DozableCLITests/AppInstallTests.swift`, `TestSafetyTests`, `DaemonLoginItemTests` | the install's decisions and an install end to end into a scratch folder; the Applications folders refused in a guarded run; doz's side of the hand-over (the agent plist's label is `DaemonLoginItem.appLabel`; an SMAppService-shaped job counts while the app is installed) |
@@ -125,12 +125,41 @@ when the copy that came with doz is newer than the running app (it runs `doz app
 Y)" instead when the copy ON DISK at the app's own place is already newer than the running one (an install swapped it in
 under it — `AppOnDisk.version` reads its Info.plist again at each refresh): it runs no doz command, opens that copy as a
 new instance (`NSWorkspace.openApplication`, `createsNewApplicationInstance`) and quits this one; "Quit Dozable Menu"
-quits the app only — never the daemon. The icon is an SF Symbol drawn as a template (a placeholder until there is art):
-`cube.fill` running, `cube` stopped, `exclamationmark.triangle` when a Restart is due or the state cannot be read,
-`cube.transparent` with no doz. 790c: right under the header, ONE row when agents need you — `daemon status --json`
-`needsYou` entries of kind `health.stopped-restarting`, `health.waiting-consent` or `account.trouble` ("1 agent needs you —
+quits the app only — never the daemon. The icon: see "The icon" below. 790c: right under the header, ONE row when agents
+need you — `daemon status --json` `needsYou` entries of kind `health.stopped-restarting`, `health.waiting-consent`,
+`account.trouble` or `claude.question` (`DozStatus.NeedsYou.needsPerson`; "1 agent needs you —
 TITLE ▸ Open", "N agents need you ▸ Open"): its action is Open Dashboard; information-only entries (a restart, a Remote
 Control nudge) add none. The app reads the field only (`DozStatus.needsYou`: kind, title, text). `MenuModelTests.testAgentsThatNeedYouAreOneRow`.
+
+## The icon (`MenuModel.icon(for:)`, 802)
+
+Dozable's own menu bar icon — the toy bulldozer seen side on, its rear wheel the coloured light — one image per state,
+COLOURED, so not a template image (macOS repaints a template in one ink). `MenuModel.icon(for:)` (Core, no AppKit) returns
+a `MenuIcon`; its raw value names the files and is `--dump-menu`'s `icon`:
+
+| `MenuIcon` | when (the first that holds, top down) | the image | before 802 |
+|---|---|---|---|
+| `problem` | no doz; the state cannot be read; a Restart is due (`needsRestart`: an older build runs, ssh / outside the login, a locked keychain) | red wheel | `cube.transparent` (no doz), `exclamationmark.triangle` |
+| `needsYou` (`needs-you`) | the daemon runs and a `needsYou` entry needs the person (`agentsNeedingYou` — the same entries as the "agents need you" row: stopped restarting, waiting for consent, account trouble, a question only you can answer) | amber wheel | — (new) |
+| `running` | the daemon runs | green wheel | `cube.fill` |
+| `stopped` | the daemon is stopped (or held) | grey wheel, the icon dimmed — in the file | `cube` |
+| `normal` | nothing read yet (the first moment after launch) | the icon alone | `cube` |
+
+The AppKit side (`Sources/DozableMenuBar/StatusIcon.swift`, `StatusIconImages`; drawn by `MenuBarController.drawIcon`):
+the status item is `NSStatusItem.variableLength` (the image is wider than tall — 26 × 18 pt today; the size is read
+from the @2x file, pixels ÷ 2, never a constant); the files are `Contents/Resources/StatusIcons/<state>-<dark|light>.png`
+and `@2x`, loaded as ONE `NSImage` with both representations (cached), `isTemplate = false`; `-dark` when
+`button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])` is dark, else `-light`, and the icon is redrawn when
+that changes (KVO on the button's `effectiveAppearance`). Never `appearsDisabled` — stopped's dimming is in its file.
+VoiceOver: "Dozable: running" etc. (`MenuIcon.accessibilityWords`, set on the image and the button). Without the
+bundle's files (the bare executable) it falls back to `template.png` (one colour), then to the old SF Symbols.
+
+The files: `Resources/MenuBar/StatusIcons/` (5 states × dark/light × @1x/@2x + `template`, 22) and
+`Resources/MenuBar/AppIcon.icns` (the app icon, every size 16–1024), copied byte for byte from the icon set and
+recorded in `Resources/MenuBar/PROVENANCE.md` (source commit, sha256 — `AssembleAppTests.testTheIconsAreTheRecordedCopies`).
+`Scripts/assemble-app.sh` copies both into every bundle it makes — `make app`, `make app-dev`, `make install-cli`'s and
+`Scripts/release.sh`'s — and fails without them (`AssembleAppTests`). The dashboard's icons are the same set
+(web.md, "The installable dashboard").
 
 ## Workspaces (`MenuModel.workspaceItems(for:)`)
 
@@ -255,7 +284,7 @@ shape changes).
 
 ## Edge cases
 
-- **No doz**: the hollow icon, the header and How to Install. A doz installed later is found at the next refresh.
+- **No doz**: the problem icon, the header and How to Install. A doz installed later is found at the next refresh.
 - **doz older than 0.50.5**: its `daemon status --json` with no daemon is only `{"running": false}`; the menu says the
   daemon is stopped and that doz is older, and offers everything those versions have.
 - **doz upgraded under the app**: the next refresh runs the new file (a new inode → its version asked again). A daemon
@@ -329,8 +358,8 @@ person can watch an unreleased build next to the release one and tell them apart
   `Contents/Library/LaunchAgents`; `--launch-daemon` starts nothing: `LaunchAgent.decide(_:flavour:)`), no
   `doz app install` ("Update Menu Bar App — not in the dev build"; `perform(.updateApp)` refuses). Why: a second
   holder of Start at Login, or an install over /Applications, would collide with the release app the person relies on.
-- **Told apart at a glance**: the status item draws "DEV" as a small heavy title beside the template icon (the menu bar
-  draws both in its own label colour, so it reads in light and dark menu bars and when highlighted); the menu's first
+- **Told apart at a glance**: the status item draws "DEV" as a small heavy title beside the icon (the menu bar
+  draws the title in its own label colour, so it reads in light and dark menu bars and when highlighted); the menu's first
   line is "Dozable Dev"; `--dump-menu` carries `flavour` and `badge`; `--self-config` the dev keys.
 - **Signature**: ad hoc, as `make app`; the login agent's team requirement only ever applied to a release build's agent,
   and the dev build has none.
