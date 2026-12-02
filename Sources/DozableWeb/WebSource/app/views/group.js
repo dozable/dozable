@@ -12,6 +12,7 @@ import { state } from '../core/state.js';
 import { currentTheme } from '../core/space-pictures.js';
 import { tildePath } from '../core/paths.js';
 import { workspaceHash } from '../core/routes.js';
+import { AGENT_MARKS } from '../core/agent-marks.js';
 import { panel, table } from '../components/blocks.js';
 import { callout } from '../components/callout.js';
 import { cmdLine } from '../components/cmd-line.js';
@@ -62,13 +63,53 @@ export function groupStackModel(d) {
 /// agent's or any other vendor's. The engine's `avatar` (0.40.1): 'orb' only for Grok; unset is its neutral session box.
 export function avatarFor(agent) { return /grok/i.test(agent || '') ? 'orb' : 'session'; }
 
-/// The model with each member's avatar set from its program: 'orb' for Grok, nothing else (the engine's default is the
-/// neutral box), so a member the drawing has no program for ("N more") is never the sphere.
-export function withAvatars(model, agents) {
-  const set = (m) => (m && avatarFor(agents[m.id]) === 'orb' ? { ...m, avatar: 'orb' } : m);
-  return { ...model,
+/// 799: each agent drawn as an agent (engine 0.42.0's `model.agents`, the v6 look), its body by its program. The owner, 2 Dec
+/// (replacing "the sphere is the Grok bot's alone"): every known program is a sphere, told apart by its colour — all light,
+/// v6's palette (avatars-v6), Cursor white like Grok (their logos tell them apart); any other program a neutral grey
+/// geodesic (no vendor's colour).
+export const AGENT_BODIES = Object.freeze({
+  grok: { shape: 'sphere', colour: '#f4f4f2' },
+  claude: { shape: 'sphere', colour: '#e2ab8e' },
+  antigravity: { shape: 'sphere', colour: '#a9c8f2' },
+  codex: { shape: 'sphere', colour: '#d7e2f2' },
+  cursor: { shape: 'sphere', colour: '#f4f4f2' },
+});
+export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#c4c6c8' });
+export function bodyFor(agent) {
+  const a = String(agent || '').toLowerCase();
+  for (const k of Object.keys(AGENT_BODIES)) if (a.includes(k)) return AGENT_BODIES[k];
+  return GENERIC_BODY;
+}
+/// 799 (the owner, 2 Dec: "Yes, all five"): a known program's agent wears its logo on the floor under it (core/agent-marks,
+/// registered with the engine before the drawing); any other program the engine's plain mark.
+export function markFor(agent) {
+  const a = String(agent || '').toLowerCase();
+  return Object.keys(AGENT_MARKS).find((k) => a.includes(k));
+}
+
+/// The model drawn with agents: each member's body from its program (`bodyFor`) and its logo (`markFor`), its avatar 'orb'
+/// only for Grok (what the engine falls back to). A floor's "N more" (no one program) is no agent — a body would say a
+/// program it does not have — so it leaves the floor's members and its count goes on the floor's name ("engine · +2").
+export function withAgents(model, agents) {
+  const look = (a) => { const k = markFor(a); return k ? { ...bodyFor(a), mark: k } : { ...bodyFor(a) }; };
+  const set = (m) => (m ? { ...m, agent: look(agents[m.id]), ...(avatarFor(agents[m.id]) === 'orb' ? { avatar: 'orb' } : {}) } : m);
+  return { ...model, agents: { mark: 'floor' },
     roof: model.roof ? { ...model.roof, members: (model.roof.members || []).map(set) } : model.roof,
-    floors: model.floors.map((f) => ({ ...f, manager: f.manager ? set(f.manager) : f.manager, members: f.members ? f.members.map(set) : f.members })) };
+    floors: model.floors.map((f) => {
+      const more = (f.members || []).filter((m) => m.id.startsWith('n-'));
+      const count = more.reduce((n, m) => n + (parseInt(m.name, 10) || 0), 0);
+      return { ...f, label: count ? f.label + ' · +' + count : f.label, manager: f.manager ? set(f.manager) : f.manager,
+        members: (f.members || []).filter((m) => !m.id.startsWith('n-')).map(set) };
+    }) };
+}
+
+/// A press on the drawing (the engine's `select`, since 0.44.0): an agent opens its workspace's page (the group manager, on the roof,
+/// has no one workspace: nothing). A floor opens or closes itself — the engine's own — and its page is the words list's link.
+export function selectTarget(detail) {
+  const id = String(detail?.modelId || detail?.id || '');
+  if (detail?.kind === 'floor') return null;
+  const m = /^(?:mgr|n)-(.+)$/.exec(id);
+  return m ? m[1] : null;
 }
 
 /// The drawing's pose: the engine's "all" opening, fully open — every floor out, a staircase.
@@ -83,10 +124,12 @@ function stack(d) {
     label: 'The group ' + d.name + ': ' + d.members.map((m) => m.workspace).join(', '), 'data-grp-drawing': '' });
   fig.append(el);
   const agents = groupAgents(d);
-  const model = withAvatars(groupStackModel(d), agents);
-  import('/vendor/isometric-engine/isometric-diagram.js').then(() => {
+  const model = withAgents(groupStackModel(d), agents);
+  el.addEventListener('select', (ev) => { const w = selectTarget(ev.detail); if (w) location.hash = workspaceHash(w); });
+  import('/vendor/isometric-engine/isometric-diagram.js').then((engine) => {
+    engine.registerAgentMarks(AGENT_MARKS);
     el.stack = model;
-    fig.dataset.grpAvatars = Object.keys(agents).map((id) => id + '=' + avatarFor(agents[id])).join(' ');
+    fig.dataset.grpAvatars = Object.keys(agents).filter((id) => !id.startsWith('n-')).map((id) => id + '=' + bodyFor(agents[id]).shape + ':' + (markFor(agents[id]) || 'plain')).join(' ');
     fig.dataset.grpDrawn = '1';
   }).catch((e) => { fig.dataset.grpDrawn = 'failed'; el.replaceWith(h('p', { class: 'muted' }, 'The drawing could not be made: ' + (e.message || e))); });
   // In words too (and the stable handles the walk reads): the roof, a floor per member, what is below.

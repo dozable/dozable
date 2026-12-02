@@ -541,14 +541,26 @@ async function walkGroup() {
     'group 3 …drawn by the pinned isometric engine\'s element, all open (its floors and gm in the picture)');
   // The owner's ruling: the sphere with eyes is the Grok bot's alone — gm and isodiag (Claude Code) are never drawn as it.
   const avatars = await evaluate(`document.querySelector('[data-grp-stack]')?.dataset.grpAvatars || ''`);
-  check(/gm-gm=session/.test(avatars) && /mgr-gengine=session/.test(avatars) && !/=orb/.test(avatars)
-    && !/orb" data-id="(gm-|mgr-)/.test(await evaluate(drawn)),
-    'group 3 …a Claude agent is never drawn as the sphere (' + avatars + ')');
-  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 1 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
-    'group 3 …the engine loaded lazily (never a page script), at most once (a full walk may have filled the resource-timing buffer)');
+  // 799: members drawn as agents, their bodies by program (the owner, 2 Dec: every known program a sphere by colour, any
+  // other a grey geodesic) — every manager drawn with a body.
+  // The owner, 2 Dec ("Yes, all five"): a known program's agent wears its logo on the floor (core/agent-marks); any other
+  // program the engine's plain mark.
+  check(/gm-gm=(sphere|geodesic):\w+/.test(avatars) && /mgr-gengine=(sphere|geodesic):\w+/.test(avatars)
+    && /=sphere:claude\b/.test(avatars),
+    'group 3 …each manager drawn as an agent, its body and logo by its program (' + avatars + ')');
+  // 799: engine 0.45.0 is two files — the element and the stack part it loads beside itself.
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 2 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
+    'group 3 …the engine loaded lazily (never a page script), each of its two files at most once (a full walk may have filled the resource-timing buffer)');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
   check(!/undefined|NaN|\[object /.test(await evaluate(text('[data-grp-page="studio"]'))), 'group 4 no "undefined" anywhere on the group\'s page');
+  // 799: the drawing's select (engine 0.44.0) — an agent opens its workspace; a floor's select is the engine's own open/close.
+  await evaluate(`document.querySelector('isometric-diagram[data-grp-drawing]').dispatchEvent(new CustomEvent('select', { detail: { kind: 'floor', id: 'w-gengine', modelId: 'w-gengine' } }))`);
+  const stayed = await evaluate(`location.hash`) === '#/g/studio';
+  await evaluate(`document.querySelector('isometric-diagram[data-grp-drawing]').dispatchEvent(new CustomEvent('select', { detail: { kind: 'agent', id: 'mgr-gengine', modelId: 'mgr-gengine' } }))`);
+  check(stayed && await waitFor(`location.hash === '#/w/gengine'`, 5000), 'group 4 …an agent\'s select opens its workspace; a floor\'s does not navigate');
+  await goHash('#/g/studio');
+  await waitFor(`state.view === 'group' && !!document.querySelector('[data-grp-page="studio"]')`, 15000);
   const watchers = await evaluate(`[...document.querySelectorAll('[data-grp-member]')].map((r) => r.dataset.grpMember + '=' + r.querySelector('[data-grp-watcher]').dataset.grpWatcher)`);
   check(JSON.stringify(watchers) === '["gengine=isodiag","gtown=gm"]', 'group 4 one row per member, who watches it (' + JSON.stringify(watchers) + ')');
   check(await evaluate(`document.querySelector('[data-grp-room="studio"]')?.getAttribute('href') === '#/chat/studio'`), 'group 5 the group room links to #/chat/studio');

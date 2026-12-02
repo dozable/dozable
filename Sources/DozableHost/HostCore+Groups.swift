@@ -9,6 +9,21 @@ import Foundation
 // The group room (named after the group) holds the group manager, each member's manager and you.
 
 extension HostCore {
+    /// 799: the agent program a session's command runs, in the words a bot's `agent` uses (claude-code, codex, cursor, grok,
+    /// antigravity), after an `env NAME=VALUE …` prefix; nil for anything else (a shell, a service).
+    nonisolated static func agentProgram(_ argv: [String]) -> String? {
+        if MacPlace.isClaude(argv) { return "claude-code" }
+        var i = 0
+        if let f = argv.first, (f as NSString).lastPathComponent == "env" {
+            i = 1
+            while i < argv.count, !argv[i].hasPrefix("-"), argv[i].contains("=") { i += 1 }
+        }
+        guard i < argv.count else { return nil }
+        let name = (argv[i] as NSString).lastPathComponent.lowercased()
+        for p in ["codex", "cursor", "grok", "antigravity"] where name.hasPrefix(p) { return p }
+        return nil
+    }
+
     nonisolated var groups: GroupStore { GroupStore(store: store) }
 
     func performGroup(_ r: HostRequest) async throws -> JSONValue {
@@ -102,7 +117,14 @@ extension HostCore {
                                        watcherWords: GroupPolicy.watcherWords(w, memberManager: own, groupManager: g.manager?.bot),
                                        seat: seat?.inRoom == true, seatWords: seatWords, room: rec?.mainRoom?.chatRoom,
                                        agents: live.count, running: running, openRun: rec?.runs.last(where: \.isOpen)?.id, problems: problems))
-            rows[rows.count - 1].managerAgent = own.flatMap { bots.readOrEmpty().bot($0)?.agent }
+            // The manager's program: its bot's, else (799: an external manager — `external: { bot: lia }`, no kind) what its
+            // live session on this Mac runs, so the group's drawing gives it its program's body rather than "unknown".
+            rows[rows.count - 1].managerAgent = own.flatMap { b in
+                bots.readOrEmpty().bot(b)?.agent ?? rec?.agents.lazy
+                    .filter { ($0.participant ?? $0.bot ?? $0.name) == b && $0.endedAt == nil }
+                    .compactMap { $0.place.session.flatMap { self.mac.records().sessions[$0]?.argv } }
+                    .compactMap(Self.agentProgram).first
+            }
         }
         var roomMembers: [String]?
         if !readOnly, let room = g.room, let chat = workspaceChat, await chat.readiness() == .ready { roomMembers = try? chat.members(room: room) }

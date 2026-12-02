@@ -318,7 +318,7 @@ final class WebTerminalUnitTests: XCTestCase {
         // space editor is pinned by its own PIN (WebModulesTests.testTheSpaceEditorShipsAsATreeAtItsPin).
         let vendored = assets.assets.values.filter { $0.publicPath.hasPrefix("/assets/vendor-") && !$0.publicPath.hasPrefix("/assets/vendor-lucide-icons-")
             && !$0.publicPath.hasPrefix("/assets/vendor-space-editor-")
-            // 792: the isometric engine likewise (WebModulesTests.testTheIsometricEngineShipsFlatAtItsPinAndLoadsOnlyFromTheGroupPage).
+            // 792: the isometric engine likewise (WebModulesTests.testTheIsometricEngineShipsAsATreeAtItsPinAndLoadsOnlyFromTheGroupPage).
             && !$0.publicPath.hasPrefix("/assets/vendor-isometric-engine-") }
         XCTAssertEqual(Set(vendored.map(\.mimeType)), ["application/javascript; charset=utf-8", "application/wasm"])
         for a in vendored {
