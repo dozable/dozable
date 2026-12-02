@@ -38,7 +38,7 @@ import { refresh, route } from './app/core/router.js';
 import './app/core/sandboxes.js';
 import { pictureStats } from './app/core/space-pictures.js';
 import { bootstrap, signedOut } from './app/core/session.js';
-import { loadSettings, resetSetting, saveSetting } from './app/core/settings.js';
+import { loadSettings, resetSetting, saveSetting, setting } from './app/core/settings.js';
 import { state } from './app/core/state.js';
 import { pageTerminals, sview, terminals, termUI } from './app/core/terminals.js';
 import './app/core/util.js';
@@ -194,12 +194,13 @@ async function startApp() {
     if (!/^#\/[a-z]/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/home');
     await loadSettings();
     if (newWorkspaceRefusal()) { $('nav-ws-new').disabled = true; $('nav-ws-new').title = newWorkspaceRefusal(); }
-    // 594 (D8): a store never onboarded opens on the setup wizard (once per page load).
+    // 594 (D8): a store never onboarded opens on the setup wizard (once per page load) — 800: unless its Don't show
+    // again turned ui.setup_on_open off.
     try {
       const o = await api('overview');
       state.overview = o;
       renderNavSandboxes();
-      if (o.onboarded === false && location.hash === '#/home') history.replaceState(null, '', location.pathname + '#/onboarding');
+      if (o.onboarded === false && setting('ui.setup_on_open', true) && location.hash === '#/home') history.replaceState(null, '', location.pathname + '#/onboarding');
     } catch (_) { /* the overview says so itself */ }
     route();
     connect();

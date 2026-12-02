@@ -47,7 +47,7 @@ export function forgetThumbs(names, place) {
 
 // ── the hero
 const narrow = matchMedia('(max-width: 760px)');
-const heroSize = () => (narrow.matches ? { w: 800, h: 560 } : { w: 1200, h: 500 });
+const heroSize = () => (narrow.matches ? { w: 640, h: 640 } : { w: 900, h: 900 });
 
 /// The hero (Home only): o {name, file, edit, plain} — plain (fixed): no link, `doz workspace doc NAME` beside it.
 /// → {el, set(o), dispose()}.

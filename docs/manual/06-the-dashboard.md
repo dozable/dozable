@@ -32,7 +32,10 @@ doz ui stop --when-unused # stop it once nothing of it has been in use for a few
 ```
 
 Stop it with **Ctrl-C** in its terminal, or `doz ui stop` from any terminal. `doz ui --detach` keeps it running
-without a terminal (its log is the file ui.log in the store) until `doz ui stop`; `doz ui restart` keeps it in the background. The address is `http://127.0.0.1:PORT` — this Mac only. The
+without a terminal (its log is the file ui.log in the store) until `doz ui stop`; `doz ui restart` keeps it in the background.
+A dashboard you started (`doz ui`, or **Open in Browser** in the menu) and did not stop comes back
+by itself after the Mac restarts or your login ends: Dozable starts it again in the background, so a page left open
+reconnects. After `doz ui stop` (or Ctrl-C) it stays stopped until you start it. The address is `http://127.0.0.1:PORT` — this Mac only. The
 port is the setting `ui.port`: `0` (the default) means the port this store's last dashboard used, when
 it's free, so a page left open reconnects by itself — still signed in — when you start `doz ui` again,
 and no new tab opens. If another program took that port, `doz ui` says which and listens elsewhere. For

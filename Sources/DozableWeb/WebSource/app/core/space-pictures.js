@@ -3,6 +3,7 @@
 // screen, after an event marks them stale, never a timer; one render per frame, the hero first.
 import { api } from './api.js';
 import { state } from './state.js';
+import { compacted } from './space-compact.js';
 
 let renderer = null;
 /// Loaded once; a failed load stays failed (the fallback says so).
@@ -88,7 +89,7 @@ function quiet(name) {
   const w = state.workspaces && state.workspaces.workspaces.find((x) => x.name === name);
   return !!w && ['asleep', 'stopped', 'finished', 'archived'].includes(w.state);
 }
-// asleep, finished, archived: read once more, then only on a file mark
+// quiet: read once more, then only on a file mark
 const stateDue = (e) => (quiet(e.name) && e.wasQuiet ? e.stateFileAt < fileEpoch : e.stateAt < stateEpoch);
 // a plain one's document is the record's: read with its state
 const needsFile = (e) => e.fileAt < fileEpoch || (e.plain && !!e.text && stateDue(e) && e.docAt < stateEpoch);
@@ -208,7 +209,7 @@ async function drawNext() {
         const prefix = (v.kind === 'hero' ? 'dzh-' : 'dzt-') + v.name + '-';
         const opts = { detail: v.kind === 'thumb' ? 'thumb' : 'hero', width: v.w, height: v.h, theme: currentTheme(), idPrefix: prefix };
         const st = (e.plain ? named(e.st, e.subjects) : e.st) || undefined, t0 = performance.now();
-        got = v.kind === 'thumb' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mod.render(e.drawn, st, opts)) : mod.renderElement(e.drawn, st, opts);
+        got = v.kind === 'thumb' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mod.render(e.drawn, st, opts)) : mod.renderElement(compacted(e.drawn), st, opts);
         pictureStats.ms[v.kind] = pictureStats.ms[v.kind].concat(Math.round(performance.now() - t0)).slice(-20);
         lru(key, got);
       }

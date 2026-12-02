@@ -170,6 +170,15 @@ function stepWelcome(d, w) {
   });
   const go = btn('Get started', () => wizGo(WIZ.base), { primary: true, lg: true, icon: 'arrow-right' });
   if (d.blocked) go.disabled = true;
+  const later = btn('Not now', () => { state.wiz = null; location.hash = '#/home'; }, { quiet: true, icon: 'x' });
+  later.dataset.setupLater = '';
+  const never = btn('Don’t show again', async () => {
+    try { await saveSetting('ui.setup_on_open', false); } catch (e) { wizFail('ui.setup_on_open was not saved: ' + (e.message || e)); return; }
+    state.wiz = null;
+    location.hash = '#/home';
+    toast('Set up any time from Onboarding in the sidebar');
+  }, { quiet: true, icon: 'eye-off' });
+  never.dataset.setupNever = '';
   return {
     title: 'Welcome',
     lead: 'Dozable runs each project in its own small Linux virtual machine on this Mac.',
@@ -181,7 +190,10 @@ function stepWelcome(d, w) {
       d.blocked ? callout('bad', { compact: true, body: 'A required check failed — fix it, then Check again.' })
         : h('p', { class: 'muted' }, 'Every required check passes. A required one that fails stops here, with what to fix and Check again; the others only say what will not work yet.'),
     ],
-    foot: [btn('Check again', async () => { w.data = await api('onboarding'); renderWizard(true); }, { quiet: true, icon: 'refresh-cw' }), gap(), go],
+    foot: [btn('Check again', async () => { w.data = await api('onboarding'); renderWizard(true); }, { quiet: true, icon: 'refresh-cw' }),
+      // 800 (owner: "it needs a way to dismiss it and don't show again"): Not now closes it for this page; Don't show
+      // again also turns ui.setup_on_open off, so the dashboard opens on Home. Onboarding in the sidebar opens it again.
+      later, never, gap(), go],
   };
 }
 

@@ -2939,7 +2939,7 @@ async function walkPictures() {
     + ` state reads ${(await evaluate('pictureStats.stateReads')) - readsBefore}; key ${await heroKey('spc2')})`));
   // 390 px: the hero fits.
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  check(await waitFor(`(${HERO('spc2')}?.dataset.picKey || '').includes('|800x560|')`, 10000), 'pictures: at 390 px the hero is drawn at its narrow size');
+  check(await waitFor(`(${HERO('spc2')}?.dataset.picKey || '').includes('|640x640|')`, 10000), 'pictures: at 390 px the hero is drawn at its narrow size (square)');
   const fit = await evaluate(`({ w: ${HERO('spc2')}.getBoundingClientRect().width, page: document.documentElement.scrollWidth })`);
   check(fit.w <= 390 && fit.page <= 390, `pictures: …and fits (${Math.round(fit.w)} px, the page ${fit.page} px)`);
   await shot('pictures-390');
