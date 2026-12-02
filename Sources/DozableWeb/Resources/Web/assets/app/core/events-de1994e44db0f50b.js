@@ -2,7 +2,7 @@
 import { upcall } from './hooks-a4b871a481b363cd.js';
 import { api } from './api-496fd9f39af2a514.js';
 import { adoptOperations, loadPreparations, trackOp } from './operations-9a6064547bc5ad66.js';
-import { buildUiOverlay, checkBuild, movedAway, uiBack, uiLost } from './reconnect-0f9f4b96c892f2ea.js';
+import { buildUiOverlay, checkBuild, movedAway, uiBack, uiLost } from './reconnect-c22c71a217158dc3.js';
 import { refresh, route } from './router-8057e59376be4c2f.js';
 import { setLive, signedOut } from './session-d1ca323148740b13.js';
 import { picturesStale } from './space-pictures-0421ea32da3ddc9e.js';

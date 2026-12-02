@@ -6,7 +6,7 @@ import { showUpdate } from '../core/session-d1ca323148740b13.js';
 import { saveSetting, setting } from '../core/settings-1dd31ee086a35147.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
-import { hostChanged } from '../components/host-1f64f74980388328.js';
+import { hostChanged } from '../components/host-893f86ffcb2e7207.js';
 import { clearNotes, notesMode } from '../components/notes-b982b305c6f4f5bc.js';
 import { banner, dropPageNotice, failureFor, pageFailure, toast } from '../components/notices-0ae09a5cb5706315.js';
 import { panel } from '../components/blocks-6b2d43608253a84f.js';
@@ -45,7 +45,7 @@ const SAMPLES = [
     { label: 'Update installed', run: () => showUpdate({ kind: 'installed', version: '0.99.0', command: 'doz daemon restart', text: 'doz 0.99.0 was installed — restart to apply: doz daemon restart (this dashboard: doz ui restart)' }) },
     { label: 'Dashboard updated', run: () => banner('ui-updated', 'info', ['Dozable was updated to 0.99.0 — reload this page to use it.'],
       [btn('Reload', () => location.reload(), { small: true, primary: true, icon: 'refresh-cw' })]) },
-    { label: 'Reconnecting', run: () => banner('ui-stopped', 'info', ['Reconnecting to Dozable…']) },
+    { label: 'Reconnecting', run: () => banner('ui-stopped', 'info', ['Reconnecting to the dashboard…']) },
     { label: 'doz ui stopped', run: () => banner('ui-stopped', 'bad', ['The doz ui process stopped (last connected 14:02).']) },
     { label: 'doz ui moved', run: () => banner('ui-stopped', 'info', ['doz ui moved to 127.0.0.1:57200.']) },
   ] },
