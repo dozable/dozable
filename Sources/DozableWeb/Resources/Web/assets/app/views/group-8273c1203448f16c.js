@@ -74,7 +74,7 @@ export const AGENT_BODIES = Object.freeze({
   codex: { shape: 'sphere', colour: '#d7e2f2' },
   cursor: { shape: 'sphere', colour: '#f4f4f2' },
 });
-export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#c4c6c8' });
+export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#b4b3ad' });   // 806: the studies' warm neutral grey
 export function bodyFor(agent) {
   const a = String(agent || '').toLowerCase();
   for (const k of Object.keys(AGENT_BODIES)) if (a.includes(k)) return AGENT_BODIES[k];
@@ -126,7 +126,7 @@ function stack(d) {
   const agents = groupAgents(d);
   const model = withAgents(groupStackModel(d), agents);
   el.addEventListener('select', (ev) => { const w = selectTarget(ev.detail); if (w) location.hash = workspaceHash(w); });
-  import('/assets/vendor-isometric-engine-5b8f57f878162f67/isometric-diagram.js').then((engine) => {
+  import('/assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-diagram.js').then((engine) => {
     engine.registerAgentMarks(AGENT_MARKS);
     el.stack = model;
     fig.dataset.grpAvatars = Object.keys(agents).filter((id) => !id.startsWith('n-')).map((id) => id + '=' + bodyFor(agents[id]).shape + ':' + (markFor(agents[id]) || 'plain')).join(' ');

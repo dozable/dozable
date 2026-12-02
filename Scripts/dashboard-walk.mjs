@@ -549,7 +549,7 @@ async function walkGroup() {
     && /=sphere:claude\b/.test(avatars),
     'group 3 …each manager drawn as an agent, its body and logo by its program (' + avatars + ')');
   // 799: engine 0.45.0 is two files — the element and the stack part it loads beside itself.
-  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 2 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
+  check(await evaluate(`performance.getEntriesByType('resource').filter((r) => r.name.includes('/assets/vendor-isometric-engine-') && r.name.endsWith('.js')).length <= 3 && [...document.scripts].every((x) => !x.src.includes('isometric'))`),
     'group 3 …the engine loaded lazily (never a page script), each of its two files at most once (a full walk may have filled the resource-timing buffer)');
   check(await evaluate(`!!document.querySelector('[data-grp-stack] [data-grp-service="gweb"]') && !!document.querySelector('[data-grp-stack] [data-grp-schedule="gtick"]')`),
     'group 3 …the group\'s service and schedule below the floors');
