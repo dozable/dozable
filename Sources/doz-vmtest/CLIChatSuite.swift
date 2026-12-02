@@ -550,7 +550,7 @@ func cliChatWebhookRows(h: CLIHarness, root: URL, paths: ChatPaths, page: Int, l
     r = h.run(["chat", "webhook", "status", "bot2"])
     check(r.out.range(of: #"set \d{4}-\d\d-\d\d \d\d:\d\d \(for"#, options: .regularExpression) != nil && !r.out.contains("Z ("), "17 webhook status: the set time in local time (\(r.out.trimmingCharacters(in: .newlines)))")
     check(h.run(["chat", "webhook", "status", "--json"]).out.range(of: #"\d\dZ""#, options: .regularExpression) != nil, "17 …and ISO in --json")
-    check(h.run(["chat", "webhook", "set", "--help"]).out.contains("Messages still waiting for this bot go to the new address."), "17 webhook set --help says where waiting messages go")
+    check(h.run(["chat", "webhook", "set", "--help"]).out.contains("waiting for this agent go to the new"), "17 webhook set --help says where waiting messages go")
     // the sample while serving
     samples.lock.withLock { samples.text += psArgs() }
     let psSamples = samples.lock.withLock { samples.text }
