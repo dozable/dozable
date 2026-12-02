@@ -74,7 +74,7 @@ export const AGENT_BODIES = Object.freeze({
   codex: { shape: 'sphere', colour: '#d7e2f2' },
   cursor: { shape: 'sphere', colour: '#f4f4f2' },
 });
-export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#c4c6c8' });
+export const GENERIC_BODY = Object.freeze({ shape: 'geodesic', colour: '#b4b3ad' });   // 806: the studies' warm neutral grey
 export function bodyFor(agent) {
   const a = String(agent || '').toLowerCase();
   for (const k of Object.keys(AGENT_BODIES)) if (a.includes(k)) return AGENT_BODIES[k];
