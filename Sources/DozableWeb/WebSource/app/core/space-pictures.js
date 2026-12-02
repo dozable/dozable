@@ -150,6 +150,33 @@ export async function pictureProblems(name) {
 }
 
 // ── drawing
+/// 800 (owner: the Home picture was a long thin strip): the hero is drawn in the engine's compact layout — every container
+/// without a flow of its own as its most square grid (`x-editor: {compact: true, gap: 1.5}`, engine 0.26.0+). Only the
+/// text handed to the renderer changes; the file is never touched. A file that sets `x-editor.compact` itself keeps it.
+export function compacted(text) {
+  if (typeof text !== 'string') return text;
+  const t = text.trimStart();
+  if (t.startsWith('{')) {
+    try {
+      const d = JSON.parse(text);
+      const xe = d['x-editor'] && typeof d['x-editor'] === 'object' ? d['x-editor'] : {};
+      if ('compact' in xe) return text;
+      return JSON.stringify({ ...d, 'x-editor': { ...xe, compact: true, gap: xe.gap ?? 1.5 } });
+    } catch (_) { return text; }
+  }
+  const m = /^x-editor:[ \t]*(#.*)?$/m.exec(text);
+  if (!m) return /^x-editor:/m.test(text) ? text : text.replace(/\s*$/, '\n') + 'x-editor:\n  compact: true\n  gap: 1.5\n';
+  // The block under `x-editor:` — its indented (or blank) lines.
+  const at = m.index + m[0].length + 1;
+  const body = [];
+  for (const l of text.slice(at).split('\n')) { if (/^[ \t]/.test(l) || l.trim() === '') body.push(l); else break; }
+  const b = body.join('\n');
+  if (/^[ \t]+compact:/m.test(b)) return text;
+  const indent = (/^([ \t]+)\S/m.exec(b) || [null, '  '])[1];
+  const head = text.slice(0, at) + (text.length < at ? '\n' : '');
+  return head + indent + 'compact: true\n' + (/^[ \t]+gap:/m.test(b) ? '' : indent + 'gap: 1.5\n') + text.slice(at);
+}
+
 const renders = new Set();
 let frame = 0, failed = false;
 const ORDER = { hero: 0, thumb: 1 };
@@ -208,7 +235,7 @@ async function drawNext() {
         const prefix = (v.kind === 'hero' ? 'dzh-' : 'dzt-') + v.name + '-';
         const opts = { detail: v.kind === 'thumb' ? 'thumb' : 'hero', width: v.w, height: v.h, theme: currentTheme(), idPrefix: prefix };
         const st = (e.plain ? named(e.st, e.subjects) : e.st) || undefined, t0 = performance.now();
-        got = v.kind === 'thumb' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mod.render(e.drawn, st, opts)) : mod.renderElement(e.drawn, st, opts);
+        got = v.kind === 'thumb' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mod.render(e.drawn, st, opts)) : mod.renderElement(compacted(e.drawn), st, opts);
         pictureStats.ms[v.kind] = pictureStats.ms[v.kind].concat(Math.round(performance.now() - t0)).slice(-20);
         lru(key, got);
       }
