@@ -130,7 +130,7 @@ func showDashboardPage(_ page: String, _ g: GlobalOptions, words: String = "the 
     let store = g.dozableStore
     guard store.socketPathFits else { throw fail(HostError(.unavailable, UnixSocket.Failure.pathTooLong(store.socket.path).localizedDescription), g) }
     let mode = WebSettingsStore(environment: ProcessInfo.processInfo.environment, flags: configFlags(g)).current.string(SettingKey.openBrowser) ?? "auto"
-    PublishedDashboard.clearStopped(store)
+    PublishedDashboard.startedByPerson(store, forAppOnly: forApp != nil)
     var running = WebControl.requestStatus(store)
     if running == nil {
         let log = DetachedLauncher.uiLog(store.root)
@@ -342,7 +342,8 @@ struct UIStop: AsyncParsableCommand {
             return
         }
         // 715: the person's word — a published dashboard is not started again by the daemon until doz ui starts it.
-        PublishedDashboard.markStopped(store)
+        // 800: nor one they had started (it is no longer wanted at login).
+        PublishedDashboard.stoppedNow(store)
         guard let pid = WebControl.lockHolder(store) else {
             if !g.quiet { Out.stdout("no doz ui is running for \(store.root.path)\n") }
             return
@@ -380,7 +381,8 @@ struct UIRunner {
         let mode = delivery.openMode(WebSettingsStore(environment: env, flags: o.flags).current)
         let passthrough = o.passthrough
         // 715: a person starting the dashboard lifts an earlier doz ui stop (the daemon keeps a published one running again).
-        if !o.launched && !o.launchDetached && !o.restarted { PublishedDashboard.clearStopped(store) }
+        // 800: and the daemon brings it back after a restart or a lost login — never one started only for the app's window.
+        if !o.launched && !o.launchDetached && !o.restarted { PublishedDashboard.startedByPerson(store, forAppOnly: o.forApp != nil) }
         if o.launchDetached {
             // The intermediate: the detached doz ui in a session of its own; its pid on stdout; exit (its parent → launchd).
             let pid = try DetachedLauncher.spawnDetached(
@@ -567,7 +569,7 @@ struct UIRunner {
         let stop: @Sendable () -> Void = {
             guard stopping.first(), !fds.restarting else { return }
             // 715: Ctrl-C of a dashboard in a terminal is the person's stop too (the daemon does not start it again).
-            if foreground { PublishedDashboard.markStopped(store) }
+            if foreground { PublishedDashboard.stoppedNow(store) }
             // 791 (W-F2): a stop always ends the process — a close held up (a terminal's last frame to a page that reads
             // nothing, a host call under way) must never leave a dashboard that answers `status` but serves nothing.
             Task.detached {

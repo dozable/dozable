@@ -503,14 +503,41 @@ final class Collected: @unchecked Sendable {
 /// way `doz ui --detach --no-open` does (the double spawn: its parent is launchd; no browser). Never after the person said
 /// stop: `doz ui stop` (or Ctrl-C of a dashboard in a terminal) writes `<store>/ui.stopped`; `doz ui` / `--detach`,
 /// `doz try --ui` and `doz ui publish` remove it.
+/// 800: the same for a dashboard a PERSON started and has not stopped (`<store>/ui.wanted`, written where `ui.stopped` is
+/// removed, never for a dashboard started only for the menu bar app's window), so after a restart or a lost login the
+/// daemon the login item starts brings the dashboard back and a page left open reconnects by itself. `doz ui stop`
+/// removes it (and writes `ui.stopped`, which wins either way).
 public enum PublishedDashboard {
     public static func stoppedFile(_ store: DozableStore) -> URL { store.root.appendingPathComponent("ui.stopped") }
     public static func markStopped(_ store: DozableStore) {
-        let fd = open(stoppedFile(store).path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
-        if fd >= 0 { close(fd) }
+        touch(stoppedFile(store))
     }
     public static func clearStopped(_ store: DozableStore) { unlink(stoppedFile(store).path) }
     public static func stoppedByPerson(_ store: DozableStore) -> Bool { FileManager.default.fileExists(atPath: stoppedFile(store).path) }
+
+    /// 800: a person started the dashboard (not only the menu bar app's window) and has not stopped it.
+    public static func wantedFile(_ store: DozableStore) -> URL { store.root.appendingPathComponent("ui.wanted") }
+    public static func markWanted(_ store: DozableStore) { touch(wantedFile(store)) }
+    public static func clearWanted(_ store: DozableStore) { unlink(wantedFile(store).path) }
+    public static func wantedByPerson(_ store: DozableStore) -> Bool { FileManager.default.fileExists(atPath: wantedFile(store).path) }
+
+    /// A person starts the dashboard: their earlier stop is lifted, and (unless it is only for the app's window) the
+    /// daemon keeps it running from now on.
+    public static func startedByPerson(_ store: DozableStore, forAppOnly: Bool) {
+        clearStopped(store)
+        if !forAppOnly { markWanted(store) }
+    }
+
+    /// The person's stop: never started again until they start it.
+    public static func stoppedNow(_ store: DozableStore) {
+        markStopped(store)
+        clearWanted(store)
+    }
+
+    private static func touch(_ url: URL) {
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        if fd >= 0 { close(fd) }
+    }
 
     /// A `doz ui` holds this store's `ui.lock` (running, or starting).
     public static func uiRunning(_ store: DozableStore) -> Bool {
@@ -521,11 +548,12 @@ public enum PublishedDashboard {
         return true
     }
 
+    /// `notPublished`: nothing asks for the dashboard to be kept running (not published, and no person's start standing).
     public enum Decision: Equatable, Sendable { case notPublished, stoppedByPerson, running, start }
 
     /// What the daemon does now (pure but for the files it reads).
     public static func decide(_ store: DozableStore) -> Decision {
-        guard TailscalePublish.readMarker(store) != nil else { return .notPublished }
+        guard TailscalePublish.readMarker(store) != nil || wantedByPerson(store) else { return .notPublished }
         if stoppedByPerson(store) { return .stoppedByPerson }
         return uiRunning(store) ? .running : .start
     }
@@ -533,12 +561,13 @@ public enum PublishedDashboard {
     /// The daemon's look (each tick): start the dashboard when `decide` says so. The line for the daemon's log, or nil.
     public static func ensure(_ store: DozableStore, program: String) -> String? {
         guard decide(store) == .start else { return nil }
+        let why = TailscalePublish.readMarker(store) != nil ? "the dashboard is published" : "the dashboard was started and not stopped"
         do {
             let pid = try DetachedLauncher.spawnViaIntermediate(
                 DetachedLauncher.uiIntermediateArgs(executable: program, store: store.root.path, extra: []), log: DetachedLauncher.uiLog(store.root))
-            return "the dashboard is published and was not running — started it in the background (pid \(pid), \(program) ui --detach)"
+            return "\(why) and was not running — started it in the background (pid \(pid), \(program) ui --detach)"
         } catch {
-            return "the dashboard is published and was not running — could not start it: \(error)"
+            return "\(why) and was not running — could not start it: \(error)"
         }
     }
 

@@ -319,6 +319,34 @@ final class TailscalePublishTests: XCTestCase {
         XCTAssertEqual(PublishedDashboard.interval(["DOZ_TEST_REAL_MAC": "1", "DOZ_TEST_UI_KEEP_INTERVAL": "2"], ), 60)
     }
 
+    /// 800: a dashboard a person started (not only for the app's window) and has not stopped comes back with the daemon
+    /// after a restart or a lost login; their stop ends that.
+    func testTheDaemonBringsBackADashboardAPersonStartedUntilTheyStopIt() throws {
+        let store = DozableStore(root: root.appendingPathComponent("store4"))
+        try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        PublishedDashboard.startedByPerson(store, forAppOnly: true)
+        XCTAssertEqual(PublishedDashboard.decide(store), .notPublished, "only for the app's window: not kept")
+        XCTAssertFalse(PublishedDashboard.wantedByPerson(store))
+        PublishedDashboard.startedByPerson(store, forAppOnly: false)
+        XCTAssertTrue(PublishedDashboard.wantedByPerson(store))
+        XCTAssertEqual(PublishedDashboard.decide(store), .start, "started by a person and not running: the daemon starts it")
+        let fd = open(store.root.appendingPathComponent("ui.lock").path, O_RDWR | O_CREAT, 0o600)
+        XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+        XCTAssertEqual(PublishedDashboard.decide(store), .running)
+        close(fd)
+        PublishedDashboard.stoppedNow(store)
+        XCTAssertFalse(PublishedDashboard.wantedByPerson(store), "the person's stop: no longer wanted")
+        XCTAssertEqual(PublishedDashboard.decide(store), .notPublished)
+        XCTAssertNil(PublishedDashboard.ensure(store, program: "/nonexistent/doz"), "stopped: nothing started")
+        // A start lifts the stop and wants it again.
+        PublishedDashboard.startedByPerson(store, forAppOnly: false)
+        XCTAssertFalse(PublishedDashboard.stoppedByPerson(store))
+        XCTAssertEqual(PublishedDashboard.decide(store), .start)
+        // A stop always wins, even with the wanted record left behind (an older build's stop wrote only ui.stopped).
+        PublishedDashboard.markStopped(store)
+        XCTAssertEqual(PublishedDashboard.decide(store), .stoppedByPerson)
+    }
+
     final class Box: @unchecked Sendable {
         var calls: [[String]] = []
         var loaded = false

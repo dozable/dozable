@@ -12,7 +12,7 @@
 // Everything else gets no respondWith() at all: the network, exactly as without a worker.
 'use strict';
 
-const CACHE = "doz-offline-45c14beaa9ffa679";
+const CACHE = "doz-offline-3b069dec4c6d1d50";
 const OFFLINE = "/offline";
 // The pages a person opens (the compiler checks this is exactly its page documents).
 const PAGES = ["/", "/chat"];
