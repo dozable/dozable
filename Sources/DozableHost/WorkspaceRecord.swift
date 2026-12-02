@@ -924,7 +924,7 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
     public static let actions: Set<String> = ["created", "room-made", "room-linked", "adopted",
                                               "released", "brief-edited", "folders-edited", "refs-edited", "renamed", "agent-renamed",
                                               "agent-removed", "manager-set", "manager-removed", "bot-invited", "kicked-off",
-                                              "manager-started", "manager-stopped", "worker-added", "worker-ended", "worker-add-undone",
+                                              "manager-started", "manager-stopped", "manager-bound", "worker-added", "worker-ended", "worker-add-undone",
                                               "brief-announced", "bot-changed", "slept", "woke", "agent-slept", "agent-woke", "stopped", "agent-stopped",
                                               "finished", "reopened", "archived", "room-archived", "room-unarchived", "worker-retired",
                                               "sandbox-removed", "template-kept", "restored", "run-opened", "run-closed", "run-archived",
@@ -967,6 +967,7 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
         case "kicked-off": return "started the work: posted the brief in \(room ?? "the room") (\(bytes ?? 0) bytes)"
         case "manager-started": return "started the manager \(agent ?? "?") (\(BotIsolation.words(isolation ?? "fenced"))" + (place.map { ", \($0)" } ?? "") + ")"
         case "manager-stopped": return "stopped the manager \(agent ?? "?")"
+        case "manager-bound": return "the manager \(agent ?? "?") took its seat in its own session" + (place.map { " (\($0))" } ?? "") + (reason.map { " — \($0)" } ?? "")
         case "worker-added": return "added the worker \(agent ?? "?") (\(BotIsolation.words(isolation ?? "fenced"))" + (place.map { ", \($0)" } ?? "")
             + "; its task \(bytes ?? 0) bytes)"
         case "worker-declared": return "declared the worker \(agent ?? "?") (its task \(bytes ?? 0) bytes) — the start starts it"

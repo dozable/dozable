@@ -302,8 +302,14 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   excludes whether it is idle now; `agent-from` acts only on the sha shown (`ifPlan`, exit 3 when changed). `--no-fence` is
   required (a running copy has no fence; a conversation nothing holds lives in your own Claude folder).
 - **The move** (`agent-from`): who asked (`acting`; "itself (a Claude Code agent, session …) for you" when the tool shell's
-  conversation IS the one moved), rule 2 for `--keep`, `superadmin` from a person only, `--now` only when idle, one move per
-  conversation and agent. The carried VALUES go to ONE keychain item of the session (`com.dozable.session-env.<store>.<S>`,
+  conversation IS the one moved), `superadmin` from a person only, `--now` only when idle, one move per
+  conversation and agent. **Kept by default** (0.60.25): `AgentFromRequest.keep` nil keeps it when the caller may keep it
+  as it runs — rule 2's ceiling, `ActingFor.keepRefusal` with No fence and the command's bypass (`AgentFromPlan.keepDecision`,
+  pure) — so the daemon restarts it when it dies and resumes it at login as itself; below the ceiling the move still goes
+  ahead UNKEPT and the plan says so (`keepRefused`, a note naming who may keep it). `--keep` (true) insists: refused
+  below the ceiling, nothing done; `--no-keep` (false) opts out. The keep is recorded on the session at the start
+  (`MacKeep.keptBy` = who asked). `AgentFromPlanTests` (`testTheMoveIsKeptByDefaultAndNoKeepOptsOut`,
+  `testACallerBelowTheCeilingGetsAnUnkeptMoveWithTheRefusal`, `testThePlanBelowTheCeilingIsUnkeptAndAskedKeepIsRefused`). The carried VALUES go to ONE keychain item of the session (`com.dozable.session-env.<store>.<S>`,
   JSON, `KeychainChunks`), names and a fingerprint in `MacSessionRecord.carriedEnvironment`; the identity is made
   (`origin` `continued`, unfenced, inbox to the session) or bound (`continuedFrom`; its token, memory, grants and ceiling
   kept); `<store>/mac-sessions/moves/<id>.json` (0600) is written and a task runs it — the request's answer comes at once.
@@ -326,7 +332,10 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   Remote Control `same` / `new` / `off` / `unknown` from `bridgeSessionId` before and after.
 - **After**: `macReopen` (a restart, the keeper's) reads the carried environment back (refused when it can't be read —
   never started without it) and delivers the token again; `mac.open` keeps `agent`/`carriedEnvironment`/`origin` across a
-  restart; forgetting the record deletes the keychain item and the token folder. A daemon start continues every unfinished
+  restart; forgetting the record deletes the keychain item and the token folder. A workspace or group whose manager names
+  the agent takes its seat IN this session — bound while it runs, resumed from its record when it has ended, never a
+  second program (workspaces.md, "A manager that is already a session of its own on this Mac"); a restart of it is never
+  re-planned as a workspace's manager (`dozableAgentRelaunch` answers nil for a record with `origin` or `agent`). A daemon start continues every unfinished
   move from its record (`resumeAgentMoves`). Done: the log, Done for you (an agent asked); failed: This Mac's Needs you.
 - **A made agent that never started goes again** (792, AD-F4): a move that MADE its agent (`AgentMove.madeIdentity`) and
   is cancelled or fails before anything started (`removesMadeIdentity`: no `heldPid`) is undone by `agentFromUnmake`:

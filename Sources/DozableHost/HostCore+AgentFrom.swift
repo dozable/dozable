@@ -24,7 +24,7 @@ extension HostCore {
         }
         switch r.op {
         case .agentFromPlan:
-            return try JSONValue(encoding: try agentFromFacts(a).plan)
+            return try JSONValue(encoding: try agentFromFacts(a, who: acting(r)).plan)
         case .agentMoveShow:
             guard let key = a.move ?? a.name, let m = agentMoves.find(key) else {
                 throw HostError(.notFound, "no move of \(a.move ?? a.name ?? "that agent") into Dozable")
@@ -62,7 +62,7 @@ extension HostCore {
     }
 
     /// Everything the move would do, checked — nothing written, nothing signalled.
-    func agentFromFacts(_ a: AgentFromRequest) throws -> AgentFromFacts {
+    func agentFromFacts(_ a: AgentFromRequest, who: Acting = .you) throws -> AgentFromFacts {
         guard let name = a.name, !name.isEmpty else { throw HostError(.usage, "which agent? doz agent new NAME --from claude:ID") }
         if let why = ChatNames.refusal(name) { throw HostError(.invalid, why) }
         guard let from = a.from else { throw HostError(.usage, "--from VENDOR:ID names the conversation it continues") }
@@ -186,7 +186,15 @@ extension HostCore {
                          "its scheduled tasks that have not expired"]
         plan.lost = lost
         plan.firstSteps = firstSteps
-        plan.keep = a.keep == true
+        // 805 (D-F20): kept by default — keeping is consenting, so only for a caller who may keep it as it runs (rule 2's
+        // ceiling); below it the move still goes ahead, unkept, and says who may keep it. `--keep` below it is refused (accept).
+        let kept = AgentFromPlan.keepDecision(asked: a.keep, who: who, agent: name, bypass: MacPlace.bypassesPermissions(command),
+                                              agentsActAsYou: agentsActAsYou)
+        plan.keep = kept.keep
+        if a.keep == nil, let why = kept.refusal {
+            plan.keepRefused = why
+            plan.notes.append("it is moved but not kept running: \(why)")
+        }
         plan.timeout = a.timeout ?? agentMoveDefaultTimeout
         plan.idle = source == nil ? "nothing runs it" : idle.words
         plan.idleNow = idle.isIdle
@@ -197,17 +205,18 @@ extension HostCore {
     // MARK: accept
 
     func agentFromAccept(_ r: HostRequest, _ a: AgentFromRequest) async throws -> AgentMoveAccepted {
-        let facts = try agentFromFacts(a)
+        let who = acting(r)
+        let facts = try agentFromFacts(a, who: who)
         let plan = facts.plan
         if let want = a.ifPlan, want != plan.sha {
             throw HostError(.planChanged, "what \(plan.agent)'s move would do changed since you looked — nothing was done; look again (--dry-run)")
         }
-        let who = acting(r)
         let by: String = r.actor?.claudeSession == plan.conversation
             ? "itself (a Claude Code agent, session \(plan.conversation.prefix(8))) for you" : who.words
-        if a.keep == true, let why = ActingFor.keepRefusal(who, agent: plan.agent, fenced: false, bypass: MacPlace.bypassesPermissions(plan.command),
-                                                           agentsActAsYou: agentsActAsYou) {
-            throw HostError(.notPermitted, why)
+        // `--keep` asked by a caller who may not keep it: refused, nothing done (the default only falls back to unkept).
+        if a.keep == true, !plan.keep {
+            throw HostError(.notPermitted, ActingFor.keepRefusal(who, agent: plan.agent, fenced: false, bypass: MacPlace.bypassesPermissions(plan.command),
+                                                                 agentsActAsYou: agentsActAsYou) ?? "\(plan.agent) may not be kept by \(who.words)")
         }
         if let role = a.role {
             guard RoleTable.isRole(role) else { throw HostError(.invalid, "--role \(role.prefix(40)): not a role (\(RoleTable.names.joined(separator: ", ")))") }
@@ -253,7 +262,7 @@ extension HostCore {
         m.carriedNames = plan.carried.isEmpty ? nil : plan.carried
         m.carriedFingerprint = fp
         m.madeIdentity = plan.binds ? nil : true
-        m.keep = a.keep == true ? true : nil
+        m.keep = plan.keep ? true : nil
         m.deadline = plan.running ? now.addingTimeInterval(plan.timeout) : nil
         m.lost = plan.lost.isEmpty ? nil : plan.lost
         m.step("accepted (asked by \(by))", at: now)

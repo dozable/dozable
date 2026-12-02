@@ -26,6 +26,9 @@ import DozableHost
 //  AF11 (792 AD-F4) a NEW agent whose move is cancelled (busy past --timeout): the agent made for it is gone again (no
 //       agent show, no participant); the retry's plan makes it, never "binds"
 //  AF12 (792 AD-F3) an agent moving itself with --wait and no terminal: accepted at once, and said
+//  AF13 (805 D-F20) a move with no --keep is KEPT (recorded as who asked); --no-keep is not
+//  AF14 (805 D-F19) a workspace whose manager is the moved agent binds to its session: nothing new started (no session of
+//       the workspace's name), the same pid; manager stop ends it; the next start resumes it — the same conversation
 func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     print("cli: an agent from a conversation you already run (doz agent new --from)")
     let fm = FileManager.default
@@ -240,6 +243,10 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         started("bgg")
         check(r.code == 0 && r.out.contains("bgg runs in Dozable now") && Date().timeIntervalSince(t0) < 30,
               "AF10 idle with a background task (status shell): moved at once, not waited out (\(r.code) \(Int(Date().timeIntervalSince(t0))) s \(r.err.prefix(200)))")
+        let row = (t.json(["sessions", "@mac"], [SessionRow].self) ?? []).first { $0.name == "bgg" }
+        // The harness's doz runs as a Claude Code agent (CLAUDECODE=1, which acts as you by default): the keep is recorded as its.
+        check(row?.keep != nil && row?.keep?.keptBy?.contains("for you") == true,
+              "AF13 no --keep: kept by default, recorded as who asked (\(row?.keep.map { "\($0.state) \($0.keptBy ?? "?")" } ?? "not kept"))")
         t.run(["sessions", "end", "@mac", "bgg", "--yes"], timeout: 30)
     }
 
@@ -254,5 +261,39 @@ func cliHostAgentFromRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         let p11 = t.json(["agent", "new", "nova", "--from", "claude:" + id11, "--no-fence", "--dry-run", "--json"], AgentFromPlan.self)
         check(p11?.binds == false, "AF11 …the retry's plan makes it afresh, never binds (\(p11.map { String($0.binds) } ?? "no plan"))")
         try? fm.removeItem(at: nw.appendingPathComponent("busy"))
+    }
+
+    // AF13 — --no-keep: moved, not kept.
+    let nk = folder("nokeep")
+    if let c13 = terminalCopy(nk, ["--name", "nk"]), let id13 = conversation(c13) {
+        r = t.run(["agent", "new", "nk", "--from", "claude:" + id13, "--no-fence", "--no-keep", "--yes", "--wait", "--timeout", "20s"], timeout: 120)
+        started("nk")
+        let row = (t.json(["sessions", "@mac"], [SessionRow].self) ?? []).first { $0.name == "nk" }
+        check(r.code == 0 && row != nil && row?.keep == nil, "AF13 --no-keep: moved, not kept (\(r.code) \(row?.keep != nil ? "kept" : "not kept"))")
+        t.run(["sessions", "end", "@mac", "nk", "--yes"], timeout: 30)
+    }
+
+    // AF14 — a workspace whose manager is the moved agent (gm, moved again in AF9) takes its seat in gm's own session.
+    if let before14 = held("gm"), let id14 = recordOf(before14)?["sessionId"] as? String {
+        r = t.run(["workspace", "new", "peerws", "--folder", again9.path, "--brief", "Say hello in the room.",
+                   "--manager", "gm", "--manager-isolation", "unfenced"], timeout: 60)
+        check(r.code == 0, "AF14 workspace new with the moved agent as its manager (\(r.code) \(r.err.prefix(200)))")
+        r = t.run(["workspace", "start", "peerws"], timeout: 90)
+        let rows = t.json(["sessions", "@mac"], [SessionRow].self) ?? []
+        check(r.code == 0 && !rows.contains { $0.name == "peerws" } && held("gm") == before14,
+              "AF14 start binds: no session of the workspace's name, gm's own the same pid (\(r.code) \(r.out.suffix(200)) \(r.err.prefix(200)))")
+        let w = t.json(["workspace", "show", "peerws"], WorkspaceDetail.self)
+        check(w?.agents.first { $0.role == "manager" }?.place == "@mac/gm", "AF14 …its manager's place is @mac/gm (\(w?.agents.first?.place ?? "?"))")
+        check(t.json(["agent", "show", "gm"], BotDetail.self)?.session == "gm", "AF14 …its inbox still names gm")
+        r = t.run(["workspace", "manager", "stop", "peerws"], timeout: 60)
+        check(r.code == 0 && t.waitFor(10) { held("gm") == nil }, "AF14 manager stop ends gm's own session (\(r.code) \(r.err.prefix(200)))")
+        r = t.run(["workspace", "start", "peerws"], timeout: 90)
+        var back: Int32?
+        check(r.code == 0 && t.waitFor(15) { back = held("gm"); return back != nil && recordOf(back!)?["sessionId"] as? String == id14 }
+              && !(t.json(["sessions", "@mac"], [SessionRow].self) ?? []).contains { $0.name == "peerws" },
+              "AF14 the next start resumes gm — the same conversation, no fresh program (\(r.code) \(r.err.prefix(200)))")
+        t.run(["workspace", "manager", "stop", "peerws"], timeout: 60)
+    } else {
+        check(false, "AF14 gm runs after AF9")
     }
 }

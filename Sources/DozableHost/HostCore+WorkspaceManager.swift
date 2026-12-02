@@ -48,6 +48,15 @@ public protocol ManagerLauncher: Sendable {
     func launch(_ o: ManagerLaunchOrder) async throws -> [String]
     /// Stop it (only called while it runs); keeps its record, disk and conversation.
     func stop(isolation: ManagerIsolation, place: String) async throws
+    /// 805 (D-F19): open the agent's OWN session on this Mac again — its program has ended — from its record: the same
+    /// conversation, its own command and flags (as a kept agent is resumed), never a fresh one. Answers what to say.
+    func resume(place: String) async throws -> [String]
+}
+
+extension ManagerLauncher {
+    public func resume(place: String) async throws -> [String] {
+        throw HostError(.notImplemented, "this launcher does not resume a session on this Mac")
+    }
 }
 
 /// The daemon's launcher: the core's own paths.
@@ -64,6 +73,10 @@ final class DaemonManagerLauncher: ManagerLauncher, @unchecked Sendable {
     func stop(isolation: ManagerIsolation, place: String) async throws {
         guard let core else { throw HostError(.unavailable, "the daemon is stopping") }
         try await core.stopManager(isolation, place)
+    }
+    func resume(place: String) async throws -> [String] {
+        guard let core else { throw HostError(.unavailable, "the daemon is stopping") }
+        return try await core.resumeAgentSession(place)
     }
 }
 
@@ -145,7 +158,9 @@ extension HostCore {
         var manager: WorkspaceSetupCheck.Manager?
         if let m = rec.manager, let bot = m.bot {
             let iso = ManagerIsolation(rawValue: m.isolation ?? "fenced") ?? .fenced
-            let place = m.place.sandbox ?? m.place.session ?? ManagerLaunch.sessionName(workspace: rec.name)
+            // 805 (D-F19): an agent that is already a session of its own here takes its seat in it (never "taken").
+            let own = iso != .vm ? agentOwnSession(bot, workspace: rec.name) : nil
+            let place = own ?? m.place.sandbox ?? m.place.session ?? ManagerLaunch.sessionName(workspace: rec.name)
             let b = bots.readOrEmpty().bot(bot)
             var check = WorkspaceSetupCheck.Manager(bot: bot, known: b != nil, retired: b?.retired ?? false,
                                                     botIsolation: b?.isolation.default ?? "fenced", keeper: b?.token.keeper ?? "none",
@@ -163,7 +178,7 @@ extension HostCore {
             let info = await managerLauncher.info(isolation: iso, place: place)
             // Ours: its record carries this bot's bot-held secret, or this manager was stopped there (a VM's shutdown revokes
             // its secrets), or an unfenced one's token folder is there.
-            let ours = info.heldBy == bot || m.stoppedAt != nil || (iso == .unfenced && managerTokenFolderExists(place))
+            let ours = own != nil || info.heldBy == bot || m.stoppedAt != nil || (iso == .unfenced && managerTokenFolderExists(place))
             check.placeTaken = info.exists && !ours
             manager = check
         }
@@ -258,6 +273,17 @@ extension HostCore {
             if let bot = rec.manager?.bot, let other = await liveWorkspace(of: bot, except: n) {
                 throw HostError(.exists, WorkspaceSetupCheck.liveElsewhereRefusal(bot: bot, other))
             }
+            // 805 (D-F19): a manager that is already a session of its own on this Mac takes its seat in it — in the mode
+            // it runs in. A seat recorded in another mode is refused before anything is posted (so the confirmation of an
+            // unfenced manager below is about the session that will hold the seat).
+            if let m = rec.manager, let bot = m.bot, (m.isolation ?? "fenced") != "vm", let own = agentOwnSession(bot, workspace: n),
+               let srec = mac.records().sessions[own] {
+                let runs = srec.fence == nil ? "unfenced" : "fenced"
+                if (m.isolation ?? "fenced") != runs {
+                    throw HostError(.invalid, "\(bot) is already a session on this Mac (@mac/\(own)) that runs \(runs == "unfenced" ? "with No fence" : "fenced") — "
+                                    + "its seat binds to that session, so name it so: doz workspace edit \(n) --manager \(bot) --manager-isolation \(runs)")
+                }
+            }
             // The dashboard asks for the person's confirmation of an unfenced manager (it acts as them): without it, refused —
             // nothing posted, nothing started. The CLI never asks for it (naming --manager-isolation unfenced is the consent).
             if w.confirmRequired == true, let m = rec.manager, m.actsAsYou, w.unfencedConfirmed != true {
@@ -329,7 +355,33 @@ extension HostCore {
                                     workspace: await startDone(n, rec))
         }
         let iso = ManagerIsolation(rawValue: m.isolation ?? "fenced") ?? .fenced
-        let place = m.place.sandbox ?? m.place.session ?? ManagerLaunch.sessionName(workspace: n)
+        // 805 (D-F19): an agent that is already a session of its own on this Mac (moved in with `doz agent new --from`, or
+        // bound with `agent set --session`) takes its seat IN that session — bound when it runs, resumed with its own flags
+        // when it has ended — never a second, fresh program (as `group start` binds a group manager that runs already).
+        if iso != .vm, let own = agentOwnSession(bot, workspace: n) {
+            let bound: (wasRunning: Bool, notes: [String])
+            do { bound = try await bindManagerSeat(n, bot: bot, isolation: iso, own: own) } catch {
+                let e = HostError.from(error)
+                throw HostError(e.code, "\(bot) did not take its seat in its session \(own): \(e.message)"
+                                + (kickoffDue ? " — nothing was posted; doz workspace start \(n) again" : " — doz workspace start \(n) again"))
+            }
+            notes += bound.notes
+            rec = try workspaceRecord(n)
+            // Resumed just now and reached by inbox: the brief once its Claude Code has recorded itself (bounded), as below.
+            if kickoffDue, !bound.wasRunning, let b = try? bots.read().bot(bot), b.deliver == "inbox",
+               !(iso == .fenced ? await managerHeldSessionRecorded(own) : await managerSessionRecorded(own)) {
+                notes.append("\(bot)'s Claude Code had not recorded its session yet — the brief may be marked not delivered to it (it is in the room)")
+            }
+            do { try await kickOff() } catch {
+                throw HostError(HostError.from(error).code, "\(bot) took its seat, but the brief could not be posted: \(HostError.from(error).message) — doz workspace start \(n) again posts it")
+            }
+            return WorkspaceStarted(name: n, kickedOff: kickedOff, manager: bot, isolation: iso.rawValue, session: own,
+                                    alreadyRunning: bound.wasRunning ? true : nil, notes: notes, workspace: await startDone(n, rec))
+        }
+        // A seat that was bound to the agent's own session, which is no longer there: a session of the workspace's own.
+        let place = isBoundSeat(m, workspace: n) && agentOwnSession(bot, workspace: n) == nil && m.place.session.map({ mac.records().sessions[$0] == nil }) == true
+            ? ManagerLaunch.sessionName(workspace: n)
+            : (m.place.sandbox ?? m.place.session ?? ManagerLaunch.sessionName(workspace: n))
         let info = await managerLauncher.info(isolation: iso, place: place)
         if info.running {
             // Its session runs (a start whose brief could not be posted, tried again): the brief now.
@@ -487,8 +539,13 @@ extension HostCore {
             return [WorkspaceLogEntry(action: "manager-stopped", agent: bot, place: r.agents[i].place.key, isolation: iso.rawValue)]
         }
         note(nil, "workspace \(n): manager \(bot) stopped (its conversation kept)")
+        // 805: a seat bound to the agent's own session ends that session, as `group stop` does — its conversation kept; a
+        // keep the agent had stays (it is not restarted until the next start: your stop is never a death).
+        let bound = isBoundSeat(m, workspace: n)
         return WorkspaceStopped(name: n, stopped: true, manager: bot,
-                                notes: ["\(bot) stopped; its conversation is kept — doz workspace start \(n) wakes it (the brief is not posted again)"],
+                                notes: [bound
+                                    ? "\(bot) stopped — its own session \(place) on this Mac ended, its conversation kept; if it was kept running it stays kept, and is not restarted until doz workspace start \(n) resumes it (the brief is not posted again)"
+                                    : "\(bot) stopped; its conversation is kept — doz workspace start \(n) wakes it (the brief is not posted again)"],
                                 workspace: await workspaceDetail(rec, withBrief: false))
     }
 

@@ -66,6 +66,11 @@ final class WorkspaceManagerTests: BotTestCase {
             lock.withLock { stops += 1; places[place]?.running = false; if isolation == .vm { places[place]?.heldBy = nil } }
             trace.add("stop \(place)")
         }
+        func resume(place: String) async throws -> [String] {
+            lock.withLock { places[place] = ManagerPlaceInfo(exists: true, running: true, heldBy: nil) }
+            trace.add("resume \(place)")
+            return []
+        }
     }
 
     var trace: Trace!
@@ -522,5 +527,123 @@ final class WorkspaceManagerTests: BotTestCase {
         await c.sweepManagerTokenFiles()
         XCTAssertFalse(FileManager.default.fileExists(atPath: c.managerTokenFolder("ghost")))
         try? FileManager.default.removeItem(atPath: c.managerTokenRoot)
+    }
+
+    // MARK: 805 — a manager that is already a session of its own on this Mac
+
+    let movedID = "0b7c1f2e-0000-4000-8000-0000000000aa"
+
+    /// An agent moved in with `doz agent new peer --from claude:ID --no-fence`: unfenced, reached by inbox in its own session
+    /// `peer`, whose record names the agent and its origin (written as the move writes it). `running` is the launcher's view.
+    func movedAgent(_ c: HostCore, _ name: String = "peer", running: Bool) async throws {
+        _ = try change(await ask(c, .botNew, name) { $0.agent = "claude-code"; $0.isolation = "unfenced"; $0.deliver = "inbox"; $0.session = name })
+        var rec = MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions", "--resume", movedID, "--name", name], workdir: work.path, openedAt: Date())
+        rec.claudeSessionID = movedID
+        rec.agent = name
+        rec.origin = MacSessionOrigin(vendor: "claude", fromPid: 4242, fromTTY: "ttys004", move: "m1", by: "you", at: Date())
+        rec.keep = MacKeep(since: Date())
+        var all = MacSessionRecords()
+        all.sessions[name] = rec
+        let dir = store.root.appendingPathComponent("mac-sessions")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try HostWire.encoder.encode(all).write(to: dir.appendingPathComponent("sessions.json"))
+        launcher.places[name] = ManagerPlaceInfo(exists: true, running: running, heldBy: nil)
+    }
+
+    /// D-F19: the seat binds to the running session — nothing started, the inbox still names it, the brief posted in the room
+    /// (it reaches the session by its inbox); the record's place is the agent's session; stop ends THAT session.
+    func testAManagerThatIsAlreadyASessionTakesItsSeatAndNothingStarts() async throws {
+        let c = await mgr()
+        try await movedAgent(c, running: true)
+        _ = try await newWorkspace(c, "peerws", manager: "peer", isolation: "unfenced")
+        let s = try started(await ws(c, .workspaceStart, "peerws"))
+        XCTAssertTrue(launcher.orders.isEmpty, "no program started: \(trace.all)")
+        XCTAssertEqual(s.session, "peer")
+        XCTAssertEqual(s.alreadyRunning, true)
+        XCTAssertTrue(s.kickedOff, "the brief is the run's first message in the room")
+        XCTAssertEqual(trace.all, ["invite peer peerws", "post peerws"])
+        XCTAssertTrue(s.notes?.contains { $0.contains("bound to its session peer") } == true, "\(s.notes ?? [])")
+        let peer = try XCTUnwrap(try BotStore(store: store).read().bot("peer"))
+        XCTAssertEqual(peer.session, "peer", "its inbox still names its own session — never the workspace's")
+        XCTAssertEqual(peer.deliver, "inbox")
+        let m = try XCTUnwrap(try record("peerws")?.manager)
+        XCTAssertEqual(m.place.session, "peer")
+        XCTAssertTrue(c.isBoundSeat(m, workspace: "peerws"))
+        XCTAssertTrue(try WorkspaceStore(store: store).log("peerws").map(\.action).contains("manager-bound"))
+        XCTAssertNil(c.mac.records().sessions["peerws"], "no session of the workspace's own")
+        // Started again while it runs: nothing again.
+        let again = try started(await ws(c, .workspaceStart, "peerws"))
+        XCTAssertEqual(again.session, "peer")
+        XCTAssertTrue(launcher.orders.isEmpty)
+        XCTAssertEqual(wchat.posts.count, 1, "the brief once")
+        // Stop ends the agent's own session (as group stop does); its record is kept.
+        let stm = await ws(c, .workspaceStop, "peerws") { $0.managerOnly = true }
+        let st = try XCTUnwrap(stm.result).decode(WorkspaceStopped.self)
+        XCTAssertTrue(st.stopped)
+        XCTAssertEqual(trace.all.last, "stop peer")
+        XCTAssertTrue(st.notes?.first?.contains("its own session peer") == true, "\(st.notes ?? [])")
+        XCTAssertNotNil(c.mac.records().sessions["peer"], "its record kept")
+        // And the next start resumes it — the same session, never a fresh program.
+        let back = try started(await ws(c, .workspaceStart, "peerws"))
+        XCTAssertEqual(back.session, "peer")
+        XCTAssertEqual(trace.all.last, "resume peer")
+        XCTAssertTrue(launcher.orders.isEmpty)
+        XCTAssertNil(try record("peerws")?.manager?.stoppedAt)
+    }
+
+    /// D-F19: its session has ended — resumed from its record (the same conversation, its own flags), never a fresh one.
+    func testAnEndedOwnSessionIsResumedWithItsOwnFlags() async throws {
+        let c = await mgr()
+        try await movedAgent(c, running: false)
+        _ = try await newWorkspace(c, "peerws", manager: "peer", isolation: "unfenced")
+        let s = try started(await ws(c, .workspaceStart, "peerws"))
+        XCTAssertTrue(launcher.orders.isEmpty, "never a fresh manager: \(trace.all)")
+        XCTAssertEqual(s.session, "peer")
+        XCTAssertNil(s.alreadyRunning)
+        XCTAssertEqual(trace.all, ["invite peer peerws", "resume peer", "post peerws"])
+        XCTAssertTrue(s.notes?.contains { $0.contains("resumed — the same conversation") } == true, "\(s.notes ?? [])")
+        // What the resume runs: its own argv kept exactly (no workspace re-plan, no START), the conversation by --resume.
+        let rec = try XCTUnwrap(c.mac.records().sessions["peer"])
+        let relaunch = await c.dozableAgentRelaunch("peer", rec: rec)
+        XCTAssertNil(relaunch, "a moved conversation keeps its argv exactly")
+        let (argv, how) = MacPlace.restartArgv(rec.argv, fresh: false, knownID: rec.claudeSessionID, transcriptExists: { _ in true }, hasConversation: true)
+        XCTAssertEqual(how, .resume(movedID))
+        XCTAssertTrue(argv.contains("--dangerously-skip-permissions"), "its own bypass flag: \(argv)")
+        XCTAssertEqual(argv.firstIndex(of: "--resume").map { argv[$0 + 1] }, movedID)
+        XCTAssertEqual(argv.filter { $0 == "--resume" }.count, 1)
+    }
+
+    /// D-F19: the seat binds in the mode the session runs in — a fenced seat for a No-fence session is refused before
+    /// anything is posted or started, naming the edit; the dashboard's confirmation of an unfenced manager still applies.
+    func testTheSeatsModeMustBeTheSessionsAndTheConfirmationStillApplies() async throws {
+        let c = await mgr()
+        try await movedAgent(c, running: true)
+        _ = try await newWorkspace(c, "peerws", manager: "peer", isolation: "fenced")
+        var m = await ws(c, .workspaceStart, "peerws")
+        XCTAssertEqual(m.error?.code, .invalid, m.error?.message ?? "")
+        XCTAssertTrue(m.error?.message.contains("--manager-isolation unfenced") == true, m.error?.message ?? "")
+        XCTAssertEqual(trace.all, [], "nothing posted, nothing started")
+        _ = await ws(c, .workspaceEdit, "peerws") { $0.manager = "peer"; $0.managerIsolation = "unfenced" }
+        m = await ws(c, .workspaceStart, "peerws") { $0.confirmRequired = true }
+        XCTAssertEqual(m.error?.code, .invalidPhase, "an unfenced manager the person did not confirm: \(m.error?.message ?? "")")
+        XCTAssertEqual(trace.all, [])
+        _ = try started(await ws(c, .workspaceStart, "peerws") { $0.confirmRequired = true; $0.unfencedConfirmed = true })
+        XCTAssertTrue(launcher.orders.isEmpty)
+    }
+
+    /// A worker never names an agent that is already a session of its own (it would be a second copy of it).
+    func testAWorkerNeverCopiesAMovedAgent() async throws {
+        let c = await mgr()
+        try await movedAgent(c, running: true)
+        _ = try await newWorkspace(c, "w2", manager: nil)
+        _ = try started(await ws(c, .workspaceStart, "w2"))
+        var r = HostRequest(.workerAdd)
+        var q = WorkerRequest(workspace: "w2", name: nil)
+        q.fromBot = "peer"; q.isolation = "unfenced"; q.task = "help"
+        r.workerRequest = q
+        let m = await c.handle(r)
+        XCTAssertEqual(m.error?.code, .exists, m.error?.message ?? "")
+        XCTAssertTrue(m.error?.message.contains("a second copy of it") == true, m.error?.message ?? "")
+        XCTAssertTrue(launcher.orders.isEmpty)
     }
 }
