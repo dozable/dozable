@@ -70,6 +70,10 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     private var closedTimer: Timer?
     private var openTimer: Timer?
     private var appearanceWatch: NSKeyValueObservation?
+    /// 804 (D-F21): what the button shows now — the icon is set only when this changes. Setting the image (or title) lays
+    /// the status item out again, which posts `effectiveAppearance` to the observer above even when nothing changed: a
+    /// redraw on every notice was a loop that held a core at ~99% in Auto Layout.
+    private var shownIcon: String?
 
     static let closedInterval: TimeInterval = 60
     static let openInterval: TimeInterval = 2
@@ -171,6 +175,11 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
         let words = flavour.name + ": " + state.accessibilityWords
         let button = statusItem.button
         let dark = button.map { StatusIconImages.isDark($0.effectiveAppearance) } ?? false
+        let tip = flavour.badge == nil ? MenuModel.header(for: s) : flavour.name + " — " + MenuModel.header(for: s)
+        if button?.toolTip != tip { button?.toolTip = tip }
+        let key = "\(state.rawValue)|\(dark ? "dark" : "light")"
+        guard key != shownIcon else { return }
+        shownIcon = key
         let image = StatusIconImages.image(state, dark: dark) ?? StatusIconImages.template() ?? Self.symbol(state)
         image?.accessibilityDescription = words
         button?.image = image
@@ -182,10 +191,8 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
             statusItem.button?.imagePosition = .imageLeading
             statusItem.button?.attributedTitle = NSAttributedString(string: image == nil ? "D " + badge : badge, attributes: [
                 .font: NSFont.systemFont(ofSize: 9, weight: .heavy), .kern: 0.5, .baselineOffset: 0.5])
-            statusItem.button?.toolTip = flavour.name + " — " + MenuModel.header(for: s)
         } else {
             statusItem.button?.title = image == nil ? "D" : ""
-            statusItem.button?.toolTip = MenuModel.header(for: s)
         }
     }
 
