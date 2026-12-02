@@ -46,9 +46,10 @@ export function noIsolationChip() {
   return h('span', { class: 'mac-chip', title: 'Runs as you on this Mac: your files, Keychain and network. No sandbox, no proxy.' },
     icon('triangle-alert'), 'No isolation');
 }
-/// A session whose own command line bypasses its permissions (Dozable never adds that).
+/// A session whose command line bypasses its permissions — its own, or (809: since 0.60.23) a workspace's No-fence worker
+/// started bypassed because the workspace asked for it (`doz workspace edit W --worker-bypass on`).
 export function bypassedChip() {
-  return h('span', { class: 'mac-chip mac-bypassed', title: 'Its own command line asked for this — nothing around it' }, 'permissions bypassed');
+  return h('span', { class: 'mac-chip mac-bypassed', title: 'It runs without asking permission: its own command asked for it, or its workspace starts No-fence workers bypassed' }, 'permissions bypassed');
 }
 /// The callout every view of these sessions starts with.
 export function noIsolationCallout(compact) {

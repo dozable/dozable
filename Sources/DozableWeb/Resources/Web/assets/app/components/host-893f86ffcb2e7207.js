@@ -1,7 +1,7 @@
 // components/host — The host (594 W18): the sidebar's foot, Start/Restart host, the host's transitions told once.
 import { $, h } from '../dom/h-f853cc7eb6672c45.js';
 import { api } from '../core/api-496fd9f39af2a514.js';
-import { liveRefresh } from '../core/events-de1af8dd9afa6462.js';
+import { liveRefresh } from '../core/events-de1994e44db0f50b.js';
 import { paintFootLine, showUpdate } from '../core/session-d1ca323148740b13.js';
 import { plural, when } from '../core/format-b2e68384da8d2f36.js';
 import { act, actOrThrow } from '../core/operations-9a6064547bc5ad66.js';

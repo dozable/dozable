@@ -12,7 +12,7 @@ import { state } from '../core/state-f551ebce9066b2c8.js';
 import { card, meter, panel } from '../components/blocks-6b2d43608253a84f.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { dialog } from '../components/dialog-b0f9a6ee539350b8.js';
-import { hostCard } from '../components/host-1f64f74980388328.js';
+import { hostCard } from '../components/host-893f86ffcb2e7207.js';
 import { rowLifecycle } from '../components/lifecycle-892fccf3f76f812e.js';
 import { inTabOrder, renderNavSandboxes, sessionGlyph } from '../components/nav-698dbe224e7a431c.js';
 import { hoverPeek } from '../components/nav-peek-5784fa4ef9f8e8f0.js';

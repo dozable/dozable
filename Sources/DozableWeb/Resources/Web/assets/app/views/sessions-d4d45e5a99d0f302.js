@@ -13,7 +13,7 @@ import { hidePeek, hoverPeek } from '../components/nav-peek-5784fa4ef9f8e8f0.js'
 import { agentChip } from '../components/agent-status-6ca01bb0957877f5.js';
 import { pageFailure } from '../components/notices-0ae09a5cb5706315.js';
 import { pictureSource } from '../components/session-thumb-6ad98c9dab666b3c.js';
-import { macSection } from './mac-0519316cadc5005f.js';
+import { macSection } from './mac-913d22bac7813f91.js';
 import { placeHash } from '../core/routes-bbf32923220ec52d.js';
 
 // ── All sessions: the grid (593) ────────────────────────────────────────────

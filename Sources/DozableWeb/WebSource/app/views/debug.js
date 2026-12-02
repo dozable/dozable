@@ -45,7 +45,7 @@ const SAMPLES = [
     { label: 'Update installed', run: () => showUpdate({ kind: 'installed', version: '0.99.0', command: 'doz daemon restart', text: 'doz 0.99.0 was installed — restart to apply: doz daemon restart (this dashboard: doz ui restart)' }) },
     { label: 'Dashboard updated', run: () => banner('ui-updated', 'info', ['Dozable was updated to 0.99.0 — reload this page to use it.'],
       [btn('Reload', () => location.reload(), { small: true, primary: true, icon: 'refresh-cw' })]) },
-    { label: 'Reconnecting', run: () => banner('ui-stopped', 'info', ['Reconnecting to Dozable…']) },
+    { label: 'Reconnecting', run: () => banner('ui-stopped', 'info', ['Reconnecting to the dashboard…']) },
     { label: 'doz ui stopped', run: () => banner('ui-stopped', 'bad', ['The doz ui process stopped (last connected 14:02).']) },
     { label: 'doz ui moved', run: () => banner('ui-stopped', 'info', ['doz ui moved to 127.0.0.1:57200.']) },
   ] },

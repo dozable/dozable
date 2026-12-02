@@ -23,7 +23,7 @@ const banner = upcall('banner'), btn = upcall('btn'), connect = upcall('connect'
 /// stopped); the overlay says the page is paused and reconnecting, what to do, and holds the one Try now.
 /// The HOST stopping is never this: the page still works then (a banner; Start host).
 ///
-/// 605 (C.2): the first 15 s are CALM — a neutral "Reconnecting to Dozable…" (doz ui restarting is routine:
+/// 605 (C.2): the first 15 s are CALM — a neutral "Reconnecting to the dashboard…" (doz ui restarting is routine:
 /// an upgrade, `doz ui restart`, the Mac waking) — and `end: restarting` keeps it calm for a minute. The
 /// alarming wording comes at once only when doz ui said it STOPPED (`end: shutdown`), else after 15 s.
 /// After a minute the overlay adds that doz ui may run on another port, and which one this page expected.
@@ -109,6 +109,14 @@ export function showUiOverlay() {
   updateUiOverlay();
   $('ui-try-now').focus();
 }
+/// 809: the words of a stopped dashboard — the offline page's (800): only the dashboard stopped, not Dozable; how to open
+/// it again; this page reconnects by itself.
+function stoppedWords() {
+  return ['Your agents and sandboxes are not affected: only the dashboard, ', h('code', null, 'doz ui'), ', is not running. ',
+    'Choose Open Dashboard in the Dozable menu, or run ', h('code', null, 'doz ui'),
+    ' in a terminal — this page reconnects by itself (same port), still signed in.'];
+}
+
 /// Built while doz ui still answers (on `hello`): the button's icon is a `<use>` of the served sprite,
 /// which a page that has lost its server can no longer fetch.
 export function buildUiOverlay() {
@@ -118,10 +126,9 @@ export function buildUiOverlay() {
     withIcon('refresh-cw', 'Try now'));
   o.replaceChildren(h('div', { class: 'ui-ov-card' },
     h('div', { class: 'ui-ov-head' }, h('span', { class: 'ui-ov-spin spin lg', 'aria-hidden': 'true' }),
-      h('h2', { id: 'ui-ov-title' }, 'Paused — reconnecting to doz ui…')),
+      h('h2', { id: 'ui-ov-title' }, 'The dashboard has stopped')),
     h('div', { id: 'ui-ov-desc' },
-      h('p', { id: 'ui-ov-what' }, 'Nothing on this page works until it reconnects. Run ', h('code', null, 'doz ui'),
-        ' in a terminal — this page reconnects by itself (same port), still signed in.'),
+      h('p', { id: 'ui-ov-what' }, ...stoppedWords()),
       h('p', { class: 'muted', id: 'ui-ov-when' }),
       h('p', { class: 'muted', id: 'ui-ov-port', hidden: true }),
       h('p', { class: 'muted', id: 'ui-ov-host' })),
@@ -141,7 +148,7 @@ function uiStoppedBanner() {
   // 647: the banner is a note in the header (state.notes); its tag says which wording it has.
   const have = state.notes && state.notes.get('banner:ui-stopped');
   if (have && have.tag === key) return;
-  const n = calm ? banner('ui-stopped', 'info', [state.uiRestarting ? 'doz ui is restarting — reconnecting…' : 'Reconnecting to Dozable…'])
+  const n = calm ? banner('ui-stopped', 'info', [state.uiRestarting ? 'doz ui is restarting — reconnecting…' : 'Reconnecting to the dashboard…'])
     : banner('ui-stopped', 'bad', [(state.uiSaid ? 'The doz ui process stopped' : 'This page lost its doz ui server') +
       ' (last connected ' + clock(state.lastConnected) + ').']);
   n.tag = key;
@@ -154,13 +161,12 @@ function paintUiOverlayTone() {
   $('ui-overlay').dataset.tone = calm ? 'calm' : 'stopped';
   setLive(calm ? '' : 'bad', state.uiRestarting && calm ? 'restarting…' : state.uiSaid ? 'stopped — retrying' : 'reconnecting…');
   if (calm) {
-    t.textContent = 'Reconnecting to Dozable…';
+    t.textContent = 'Reconnecting to the dashboard…';
     what.replaceChildren(state.uiRestarting ? 'doz ui is restarting — this page resumes by itself, still signed in, and its terminals reattach.'
       : 'This page resumes by itself as soon as doz ui answers again — still signed in, its terminals reattach.');
   } else {
-    t.textContent = 'Paused — reconnecting to doz ui…';
-    what.replaceChildren('Nothing on this page works until it reconnects. Run ', h('code', null, 'doz ui'),
-      ' in a terminal — this page reconnects by itself (same port), still signed in.');
+    t.textContent = 'The dashboard has stopped';
+    what.replaceChildren(...stoppedWords());
   }
   const port = $('ui-ov-port');
   const away = state.uiDownSince ? Date.now() - state.uiDownSince : 0;

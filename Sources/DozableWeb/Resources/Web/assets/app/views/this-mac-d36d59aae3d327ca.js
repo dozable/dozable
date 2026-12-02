@@ -9,7 +9,7 @@ import { plural } from '../core/format-b2e68384da8d2f36.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { loadLoose } from '../core/workspaces-23e8753960a816c0.js';
 import { brokenCount } from '../components/account-problems-c568a10734e5fa81.js';
-import { hostAction } from '../components/host-1f64f74980388328.js';
+import { hostAction } from '../components/host-893f86ffcb2e7207.js';
 
 function row(href, glyph, title, line, extra) {
   const k = href ? h('a', { href, class: 'tm-k', 'data-thismac-link': href }, icon(glyph), h('span', null, title))
