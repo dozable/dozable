@@ -141,4 +141,12 @@ final class DashboardFollowsUpgradesTests: XCTestCase {
         XCTAssertNil(Doctor.daemonVersionAdvice(daemon: "0.51.9", this: "0.51.9", installed: "0.52.0", upgrade: nil))
         XCTAssertNil(Doctor.daemonVersionAdvice(daemon: "0.51.9+a", this: "0.51.9+b", installed: nil, upgrade: nil))
     }
+
+    /// 800 (D-F17): a logout or shutdown (SIGTERM, SIGHUP) is not the person's stop — the daemon brings the dashboard back
+    /// after it; only Ctrl-C (SIGINT) and `doz ui stop` (which records it itself) are.
+    func testOnlyCtrlCIsAPersonsStopBySignal() {
+        XCTAssertTrue(UIRunner.signalIsPersonsStop(SIGINT))
+        XCTAssertFalse(UIRunner.signalIsPersonsStop(SIGTERM), "a shutdown or logout")
+        XCTAssertFalse(UIRunner.signalIsPersonsStop(SIGHUP), "a closed terminal or logout")
+    }
 }
