@@ -3,6 +3,7 @@
 // screen, after an event marks them stale, never a timer; one render per frame, the hero first.
 import { api } from './api.js';
 import { state } from './state.js';
+import { compacted } from './space-compact.js';
 
 let renderer = null;
 /// Loaded once; a failed load stays failed (the fallback says so).
@@ -88,7 +89,7 @@ function quiet(name) {
   const w = state.workspaces && state.workspaces.workspaces.find((x) => x.name === name);
   return !!w && ['asleep', 'stopped', 'finished', 'archived'].includes(w.state);
 }
-// asleep, finished, archived: read once more, then only on a file mark
+// quiet: read once more, then only on a file mark
 const stateDue = (e) => (quiet(e.name) && e.wasQuiet ? e.stateFileAt < fileEpoch : e.stateAt < stateEpoch);
 // a plain one's document is the record's: read with its state
 const needsFile = (e) => e.fileAt < fileEpoch || (e.plain && !!e.text && stateDue(e) && e.docAt < stateEpoch);
@@ -150,33 +151,6 @@ export async function pictureProblems(name) {
 }
 
 // ── drawing
-/// 800 (owner: the Home picture was a long thin strip): the hero is drawn in the engine's compact layout — every container
-/// without a flow of its own as its most square grid (`x-editor: {compact: true, gap: 1.5}`, engine 0.26.0+). Only the
-/// text handed to the renderer changes; the file is never touched. A file that sets `x-editor.compact` itself keeps it.
-export function compacted(text) {
-  if (typeof text !== 'string') return text;
-  const t = text.trimStart();
-  if (t.startsWith('{')) {
-    try {
-      const d = JSON.parse(text);
-      const xe = d['x-editor'] && typeof d['x-editor'] === 'object' ? d['x-editor'] : {};
-      if ('compact' in xe) return text;
-      return JSON.stringify({ ...d, 'x-editor': { ...xe, compact: true, gap: xe.gap ?? 1.5 } });
-    } catch (_) { return text; }
-  }
-  const m = /^x-editor:[ \t]*(#.*)?$/m.exec(text);
-  if (!m) return /^x-editor:/m.test(text) ? text : text.replace(/\s*$/, '\n') + 'x-editor:\n  compact: true\n  gap: 1.5\n';
-  // The block under `x-editor:` — its indented (or blank) lines.
-  const at = m.index + m[0].length + 1;
-  const body = [];
-  for (const l of text.slice(at).split('\n')) { if (/^[ \t]/.test(l) || l.trim() === '') body.push(l); else break; }
-  const b = body.join('\n');
-  if (/^[ \t]+compact:/m.test(b)) return text;
-  const indent = (/^([ \t]+)\S/m.exec(b) || [null, '  '])[1];
-  const head = text.slice(0, at) + (text.length < at ? '\n' : '');
-  return head + indent + 'compact: true\n' + (/^[ \t]+gap:/m.test(b) ? '' : indent + 'gap: 1.5\n') + text.slice(at);
-}
-
 const renders = new Set();
 let frame = 0, failed = false;
 const ORDER = { hero: 0, thumb: 1 };

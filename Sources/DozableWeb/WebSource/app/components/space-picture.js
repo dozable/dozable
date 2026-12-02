@@ -47,7 +47,6 @@ export function forgetThumbs(names, place) {
 
 // ── the hero
 const narrow = matchMedia('(max-width: 760px)');
-// 800 (owner): drawn square — the Home tab gives it a square area (app.css, "A workspace's Home").
 const heroSize = () => (narrow.matches ? { w: 640, h: 640 } : { w: 900, h: 900 });
 
 /// The hero (Home only): o {name, file, edit, plain} — plain (fixed): no link, `doz workspace doc NAME` beside it.
