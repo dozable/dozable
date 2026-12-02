@@ -185,7 +185,10 @@ struct BotNew: AsyncParsableCommand {
         --from claude:ID continues a Claude Code conversation you started yourself, in a terminal: when it is idle, Dozable \
         ends the terminal's copy (a hang-up, as closing the window does) and runs it on this Mac as NAME — the same \
         conversation, Remote Control link, name, folder, flags and environment. It needs --no-fence (it acts as you, as it \
-        does now). It waits up to --timeout for its turn to end (60 s by default, agent.move_timeout) and is cancelled with \
+        does now). It is kept running — restarted when it dies and resumed at login as itself — unless --no-keep; when you \
+        may not keep it (an agent that does not act as you), it is moved unkept and the plan says who may keep it. A \
+        workspace or group that names it as its manager binds to this session rather than starting another. It waits up \
+        to --timeout for its turn to end (60 s by default, agent.move_timeout) and is cancelled with \
         nothing done when the time runs out; --dry-run shows what would happen. claude:self is the conversation of the \
         Claude Code that runs this command. Exit codes: 0 done or accepted · 2 no such conversation · 3 not possible now \
         (two programs hold it, not idle with --now, the plan changed) · 4 the name is taken or retired · 5 not confirmed · \
@@ -207,7 +210,8 @@ struct BotNew: AsyncParsableCommand {
     @Option(name: .long, help: "VENDOR:ID — continue this conversation (claude:ID, or claude:self from inside Claude Code).") var from: String?
     @Option(name: .customLong("where"), help: "With --from: where it runs — mac (the default, and the only one for now).") var place: String?
     @Flag(name: .customLong("no-fence"), help: "With --from: run it with No fence — it acts as you, as it does now (required).") var noFence = false
-    @Flag(name: .long, help: "With --from: keep it running (restarted when it dies, resuming the same conversation).") var keep = false
+    @Flag(name: .long, help: "With --from: keep it running, which is the default — and insist: refused when the caller may not keep it (only you, an agent that runs as you, or a trusted agent may).") var keep = false
+    @Flag(name: .customLong("no-keep"), help: "With --from: do not keep it running (by default it is kept: restarted when it dies and at login, resuming the same conversation).") var noKeep = false
     @Option(name: .long, help: "With --from: a role to grant it everywhere (superadmin only from a person).") var role: String?
     @Flag(name: .customLong("dry-run"), help: "With --from: show what would happen; change nothing.") var dryRun = false
     @Flag(name: .long, help: "With --from: only if it is idle now — never wait.") var now = false
@@ -220,7 +224,7 @@ struct BotNew: AsyncParsableCommand {
 
     func validate() throws {
         if from == nil && !cancel {
-            let fromOnly: [(Bool, String)] = [(place != nil, "--where"), (noFence, "--no-fence"), (keep, "--keep"), (role != nil, "--role"),
+            let fromOnly: [(Bool, String)] = [(place != nil, "--where"), (noFence, "--no-fence"), (keep, "--keep"), (noKeep, "--no-keep"), (role != nil, "--role"),
                                               (dryRun, "--dry-run"), (now, "--now"), (wait != nil, "--wait"), (timeout != nil, "--timeout"),
                                               (quietWait, "--quiet-wait"), (!command.isEmpty, "-- COMMAND")]
             if let f = fromOnly.first(where: { $0.0 }) { throw ValidationError("\(f.1) goes with --from VENDOR:ID") }
@@ -232,6 +236,7 @@ struct BotNew: AsyncParsableCommand {
                                              (instructionsFile != nil, "--instructions-file"), (account != nil, "--account"), (avatar != nil, "--avatar")]
             if let f = notWith.first(where: { $0.0 }) { throw ValidationError("\(f.1) is not for --from: the agent runs the conversation's own program, with No fence, reached by its inbox") }
         }
+        if keep && noKeep { throw ValidationError("--keep and --no-keep contradict each other") }
         if let t = timeout, AgentMoveWords.seconds(t) == nil { throw ValidationError("--timeout \(t): a time like 60s, 5m or 1h (1 s to 24 h)") }
     }
 

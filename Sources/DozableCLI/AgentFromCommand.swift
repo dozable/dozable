@@ -17,7 +17,8 @@ struct AgentFromCLI {
         var a = AgentFromRequest(name: cmd.name, from: try resolvedFrom())
         a.place = cmd.place
         a.noFence = cmd.noFence ? true : nil
-        a.keep = cmd.keep ? true : nil
+        // Kept by default (nil): `--keep` insists (refused when you may not keep it), `--no-keep` opts out.
+        a.keep = cmd.keep ? true : cmd.noKeep ? false : nil
         a.role = cmd.role
         a.session = cmd.session
         a.command = cmd.command.isEmpty ? nil : cmd.command
@@ -84,6 +85,7 @@ struct AgentFromCLI {
         guard follow else {
             if g.json { Out.json(acc); return }
             Out.stdout("Accepted: \(plan.agent) moves into Dozable " + (plan.running ? "when this turn ends" : "now")
+                       + (plan.keep ? " and is kept running" : plan.keepRefused != nil ? ", not kept running (the note above says who may keep it)" : ", not kept running")
                        + " (\(CommandName.current) agent show \(plan.agent) follows it)\n")
             return
         }
@@ -127,7 +129,7 @@ struct AgentFromCLI {
         } else {
             s += "  it runs now    nothing — Dozable starts it, resuming the conversation\n"
         }
-        s += "  as             @mac/\(p.session) · \(p.fence)\(p.keep ? " · kept running" : "")\n"
+        s += "  as             @mac/\(p.session) · \(p.fence) · \(p.keep ? "kept running (restarted when it dies, resumed at login)" : "not kept running")\n"
         s += "  folder         \(DisplayPath.tilde(p.folder))\n"
         s += "  command        \(p.command.joined(separator: " "))\n"
         if let n = p.displayName { s += "  its name       \(n)\n" }

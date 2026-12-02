@@ -19,6 +19,8 @@ public struct AgentFromRequest: Codable, Equatable, Sendable {
     /// `--where`: `mac` (nil: mac).
     public var place: String?
     public var noFence: Bool?
+    /// Kept running: true (`--keep`, asked — refused when the caller may not keep it), false (`--no-keep`), nil (the
+    /// default since 0.60.25: kept when the caller may keep it, else moved unkept and said).
     public var keep: Bool?
     public var role: String?
     /// The held session's name (nil: the agent's).
@@ -85,7 +87,11 @@ public struct AgentFromPlan: Codable, Equatable, Sendable {
     /// "Make these services and schedules first": one command per child server.
     public var firstSteps: [String]
     public var fence: String
+    /// It will be kept running (restarted when it dies, resumed at login as itself).
     public var keep: Bool
+    /// 805 (D-F20): kept by default, but the caller may not keep it — why (rule 2's ceiling, naming who may); it is moved
+    /// unkept. nil: kept, or not asked. Additive.
+    public var keepRefused: String?
     public var notes: [String]
     /// Whether it is idle now, in words (not part of the sha).
     public var idle: String
@@ -105,6 +111,17 @@ public struct AgentFromPlan: Codable, Equatable, Sendable {
         c.idle = ""; c.idleNow = false; c.sha = ""; c.timeout = 0; c.source?.status = nil
         let d = (try? HostWire.encoder.encode(c)) ?? Data()
         return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined().prefix(16).description
+    }
+
+    /// 805 (D-F20): whether a move is kept. `asked` true (`--keep`): kept, or the move is REFUSED (`refusal` thrown by the
+    /// caller); false (`--no-keep`): not kept; nil (the default): kept when `who` may keep it (rule 2's ceiling:
+    /// `ActingFor.keepRefusal` — a moved conversation always runs with No fence), else moved unkept with the refusal said.
+    /// Pure.
+    public static func keepDecision(asked: Bool?, who: Acting, agent: String, bypass: Bool,
+                                    agentsActAsYou: Bool) -> (keep: Bool, refusal: String?) {
+        if asked == false { return (false, nil) }
+        let why = ActingFor.keepRefusal(who, agent: agent, fenced: false, bypass: bypass, agentsActAsYou: agentsActAsYou)
+        return (why == nil, why)
     }
 }
 

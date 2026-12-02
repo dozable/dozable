@@ -696,4 +696,71 @@ final class AgentFromPlanTests: XCTestCase {
         XCTAssertEqual(p.command, ["claude", "--resume", conv, "--name", "gm"])
         XCTAssertTrue(p.carried.isEmpty)
     }
+
+    /// 805 (D-F20): a move is kept by default — `--no-keep` opts out; the plan says so either way.
+    func testTheMoveIsKeptByDefaultAndNoKeepOptsOut() async throws {
+        try terminalClaude()
+        let c = await core()
+        let p = try plan(await ask(c, .agentFromPlan))
+        XCTAssertTrue(p.keep, "kept by default")
+        XCTAssertNil(p.keepRefused)
+        let off = try plan(await ask(c, .agentFromPlan) { $0.keep = false })
+        XCTAssertFalse(off.keep)
+        XCTAssertNil(off.keepRefused)
+        XCTAssertNotEqual(off.sha, p.sha, "the keep is part of what the move does")
+        let asked = try plan(await ask(c, .agentFromPlan) { $0.keep = true })
+        XCTAssertTrue(asked.keep)
+        XCTAssertEqual(asked.sha, p.sha, "--keep and the default are the same move for you")
+    }
+
+    /// 805 (D-F20): who may keep it is rule 2's ceiling. Below it the default falls back to an unkept move, said with who
+    /// may keep it; `--keep` itself is refused (nothing done); `--no-keep` is never refused.
+    func testACallerBelowTheCeilingGetsAnUnkeptMoveWithTheRefusal() {
+        let bypass = ["claude", "--dangerously-skip-permissions", "--resume", conv]
+        let below: [Acting] = [.agent(workspace: "t", name: "mira", trusted: false), .claudeCode(conv)]
+        for who in below {
+            let d = AgentFromPlan.keepDecision(asked: nil, who: who, agent: "gm", bypass: MacPlace.bypassesPermissions(bypass), agentsActAsYou: false)
+            XCTAssertFalse(d.keep, "\(who)")
+            XCTAssertTrue(d.refusal?.contains("may not keep gm") == true, d.refusal ?? "")
+            XCTAssertTrue(d.refusal?.contains("only you, an agent that runs as you, or a trusted agent (superadmin) may keep it") == true, d.refusal ?? "")
+            XCTAssertEqual(AgentFromPlan.keepDecision(asked: false, who: who, agent: "gm", bypass: true, agentsActAsYou: false).keep, false)
+            XCTAssertNil(AgentFromPlan.keepDecision(asked: false, who: who, agent: "gm", bypass: true, agentsActAsYou: false).refusal)
+        }
+        for who in [Acting.you, .agent(workspace: "t", name: "diag", trusted: true)] {
+            let d = AgentFromPlan.keepDecision(asked: nil, who: who, agent: "gm", bypass: true, agentsActAsYou: false)
+            XCTAssertTrue(d.keep, "\(who)"); XCTAssertNil(d.refusal)
+        }
+        // An agent that runs as you keeps it only while trust.agents_act_as_you is on.
+        XCTAssertTrue(AgentFromPlan.keepDecision(asked: nil, who: .runsAsYou("gm"), agent: "gm", bypass: true, agentsActAsYou: true).keep)
+        XCTAssertFalse(AgentFromPlan.keepDecision(asked: nil, who: .runsAsYou("gm"), agent: "gm", bypass: true, agentsActAsYou: false).keep)
+        // The same ceiling as `--keep` on any session (`ActingFor.keepRefusal`).
+        for who in below + [.you] {
+            XCTAssertEqual(AgentFromPlan.keepDecision(asked: nil, who: who, agent: "gm", bypass: false, agentsActAsYou: false).refusal,
+                           ActingFor.keepRefusal(who, agent: "gm", fenced: false, bypass: false, agentsActAsYou: false))
+        }
+    }
+
+    /// 805 (D-F20): through the daemon — a request made as an untrusted agent below the ceiling plans an UNKEPT move that says
+    /// so in its notes, and an explicit `--keep` from it is refused with the same words, nothing done.
+    func testThePlanBelowTheCeilingIsUnkeptAndAskedKeepIsRefused() async throws {
+        try terminalClaude()
+        // trust.agents_act_as_you off, in a scratch config of this test's own (the store and projects folder scratch too).
+        let config = root.appendingPathComponent("config")
+        try FileManager.default.createDirectory(at: config.appendingPathComponent("doz"), withIntermediateDirectories: true)
+        try Data("[store]\npath = \"\(store.root.path)\"\n\n[defaults]\nprojects_dir = \"\(root.appendingPathComponent("projects").path)\"\n\n[trust]\nagents_act_as_you = false\n".utf8)
+            .write(to: config.appendingPathComponent("doz/doz.toml"))
+        let was = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
+        setenv("XDG_CONFIG_HOME", config.path, 1)
+        defer { if let was { setenv("XDG_CONFIG_HOME", was, 1) } else { unsetenv("XDG_CONFIG_HOME") } }
+        let c = await core()
+        XCTAssertFalse(c.agentsActAsYou, "the scratch config is read")
+        let other = RequestActor(claudeCode: true, claudeSession: "11111111-0000-4000-8000-00000000000b")
+        let p = try plan(await ask(c, .agentFromPlan, { _ in }, actor: other))
+        XCTAssertFalse(p.keep)
+        XCTAssertTrue(p.keepRefused?.contains("may not keep gm") == true, p.keepRefused ?? "")
+        XCTAssertTrue(p.notes.contains { $0.hasPrefix("it is moved but not kept running: ") }, "\(p.notes)")
+        let m = await ask(c, .agentFrom, { $0.keep = true }, actor: other)
+        XCTAssertEqual(m.error?.code, .notPermitted, m.error?.message ?? "")
+        XCTAssertTrue(AgentMoveStore(store: store.root).all().isEmpty, "nothing was done")
+    }
 }
