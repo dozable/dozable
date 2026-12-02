@@ -152,3 +152,78 @@ public enum WorkerLaunch {
         return first.count > limit ? String(first.prefix(limit - 1)) + "…" : first
     }
 }
+
+/// 803: a workspace's opt-in (`WorkspaceDefaults.workerBypass`, off by default) — its No-fence Claude Code WORKERS start with
+/// their permissions bypassed, as the owner's own kept `--unfenced` sessions run. Pure (`WorkerBypassTests`). Only a worker
+/// (never a manager), only No fence (a Fenced worker may use every tool already — `WorkerLaunch.fencedAllowedTools` — and a
+/// Sandbox's approvals are skipped), only Claude Code (Codex has no such mode Dozable starts it with). The bypass is the
+/// worker's own argv — the flag Dozable already gives a `--permissions bypass` worker (`AgentLaunch.plan`) —, so every place
+/// that marks a bypassed session marks it (`MacPlace.bypassesPermissions`). docs/engineering/workspaces.md, "Workers".
+public enum WorkerBypass {
+    /// The flag: Claude Code's own permission mode, as `AgentLaunch.plan` writes it for a `bypass` worker.
+    public static let flag = ["--permission-mode", "bypassPermissions"]
+
+    /// Whether the workspace's setting applies to a worker of this isolation running this agent.
+    public static func applies(isolation: ManagerIsolation, agent: String) -> Bool {
+        isolation == .unfenced && ManagerLaunch.program(agent: agent) == "claude"
+    }
+
+    /// The permission mode a new worker is launched with: its own ask wins (`bypass`); else the workspace's bypass when it
+    /// applies; else none (Claude Code's own prompts — and `dontAsk` when fenced, `AgentLaunch.plan`).
+    public static func launchMode(asked: String?, workspaceBypass: Bool, isolation: ManagerIsolation, agent: String) -> String? {
+        if asked == "bypass" { return "bypass" }
+        return workspaceBypass && applies(isolation: isolation, agent: agent) ? "bypass" : nil
+    }
+
+    /// A No-fence Claude Code worker's stored argv at its restart (the daemon's relaunch, after `AgentLaunch.replannedArgv`):
+    /// the workspace's setting as it is NOW. `asked` is the worker's record (`WorkspaceAgent.permissionMode`): `bypass` — its
+    /// own: unchanged; `standard` — it follows the workspace: the flag added when on, removed when off; nil — a worker added
+    /// before the setting: the flag only ever added (an older own `--permissions bypass` is not told apart, so never removed).
+    /// Any other argv (not Claude Code, not one Dozable made — no `--allowedTools`) is returned unchanged.
+    public static func relaunchArgv(_ argv: [String], asked: String?, workspaceBypass: Bool) -> [String] {
+        guard asked != "bypass", MacPlace.isClaude(argv), let p = MacPlace.programIndex(argv), let a = argv.lastIndex(of: "--allowedTools"), a > p else {
+            return argv
+        }
+        let has = MacPlace.bypassesPermissions(argv)
+        if workspaceBypass, !has {
+            // Where `AgentLaunch.plan` puts it: before the allow-list (which takes every word after it). An explicit other mode
+            // (none Dozable gives a No-fence worker) is replaced, never left beside it.
+            var out = removingMode(argv)
+            let at = out.lastIndex(of: "--allowedTools") ?? out.count
+            out.insert(contentsOf: flag, at: at)
+            return out
+        }
+        if !workspaceBypass, has, asked == "standard" { return removingMode(argv) }
+        return argv
+    }
+
+    /// `argv` without its `--permission-mode M` / `--permission-mode=M` (the program's own words only, never the prompt's).
+    static func removingMode(_ argv: [String]) -> [String] {
+        guard let p = MacPlace.programIndex(argv) else { return argv }
+        var out = Array(argv[...p])
+        var i = p + 1
+        while i < argv.count {
+            if argv[i] == "--permission-mode", i + 1 < argv.count { i += 2; continue }
+            if argv[i].hasPrefix("--permission-mode=") { i += 1; continue }
+            out.append(argv[i]); i += 1
+        }
+        return out
+    }
+
+    /// The edit's one line on how a change takes effect (and what it is).
+    public static func effectNote(workspace w: String, on: Bool, changed: Bool) -> String {
+        guard changed else {
+            return on ? "\(w)'s No-fence Claude Code workers already start with their permissions bypassed"
+                : "\(w)'s No-fence Claude Code workers already ask for permission (their permissions are not bypassed)"
+        }
+        return on
+            ? "from its next start, each No-fence Claude Code worker of \(w) runs with its permissions bypassed (Claude Code's own --permission-mode bypassPermissions in its command, marked wherever it shows) — not its manager, not a Fenced or Sandbox worker; none running is changed now: a worker you add, \(CommandName.current) workspace start or wake, or a restart starts it so"
+            : "from its next start, each No-fence Claude Code worker of \(w) asks for permission again (one added with --permissions bypass keeps its own); none running is changed now: a worker you add, \(CommandName.current) workspace start or wake, or a restart starts it so"
+    }
+
+    /// Claude Code's one question about bypass mode: Dozable never answers it by itself for a No-fence agent (that would mean
+    /// writing into your own Claude settings) — you do, or an allowed caller with `doz worker answer`.
+    public static func questionNote(workspace w: String) -> String {
+        "Claude Code may ask once to accept bypass mode: answer it in the agent, or with \(CommandName.current) worker answer \(w) NAME bypass"
+    }
+}

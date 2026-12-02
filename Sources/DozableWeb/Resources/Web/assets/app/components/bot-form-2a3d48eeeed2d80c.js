@@ -12,7 +12,7 @@ import { isRemote } from '../core/session-d1ca323148740b13.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { callout } from './callout-a906e34ef11cba9d.js';
 import { cmdLine } from './cmd-line-a5ed11036d5d5e13.js';
-import { programName } from './ws-panel-39641e562bef4ab7.js';
+import { programName } from './ws-panel-be217565505aeb5f.js';
 
 /// Why this browser may not change a bot (null: it may) — only this Mac's own browser does.
 export const BOT_REMOTE = 'Only from this Mac’s own browser';

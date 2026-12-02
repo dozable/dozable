@@ -1872,6 +1872,9 @@ public struct WebWorkspaceDetail: Codable, Equatable, Sendable {
     public var sites: [String]?
     /// New workers' default isolation (`defaults.isolation`; nil: fenced).
     public var workerIsolation: String?
+    /// Its No-fence Claude Code workers start with their permissions bypassed (`defaults.workerBypass`; nil: off). Shown,
+    /// never changed here: `doz workspace edit W --worker-bypass on|off`. Additive.
+    public var workerBypass: Bool?
     /// While it is setting up: what its start would refuse now, each with its fix and the New workspace wizard's step
     /// (`workspace-show`'s `gaps` — a look, never the keychain). nil otherwise.
     public var gaps: [WebWorkspacePlan.Gap]?
@@ -1892,6 +1895,7 @@ public struct WebWorkspaceDetail: Codable, Equatable, Sendable {
         finishedAt = d.flags.finishedAt; archivedAt = d.flags.archivedAt
         startedAt = d.flags.startedAt; network = d.defaults.network; sites = (d.defaults.sites ?? []).isEmpty ? nil : d.defaults.sites
         workerIsolation = d.defaults.isolation
+        workerBypass = d.defaults.workerBypass == true ? true : nil
         gaps = d.gaps.map { $0.map { WebWorkspacePlan.Gap(item: $0.item, why: $0.why, fix: $0.fix, step: WebWorkspacePlan.step($0.item)) } }
         hidden = 0
         space = d.space.map(WebWorkspaceSpace.init)
@@ -1956,9 +1960,12 @@ public struct WebWorkspaceAgent: Codable, Equatable, Sendable {
     public var consent: StartConsent.Record?
     public var consentQuestion: String?
     public var consentCommand: String?
+    /// Its session's own command line bypasses its permissions (an agent on this Mac) — marked as on This Mac. Additive.
+    public var bypassed: Bool?
 
     public init(_ a: WorkspaceAgentRow) {
         keep = a.keep
+        bypassed = a.bypassed
         oldLogin = a.oldLogin; consentNeeded = a.consentNeeded; consent = a.consent
         consentQuestion = a.consentQuestion; consentCommand = a.consentCommand
         name = a.name; role = a.role; place = a.place; state = a.state; activity = a.activity; bot = a.bot; isolation = a.isolation

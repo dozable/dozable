@@ -590,6 +590,27 @@ manager's). A worker's own place is `W-NAME`, or NAME when it already starts wit
 skipped, no list. The paths are the manager's, made role-aware: `launchAgentOnMac` (`AgentMacLaunch`) and
 `launchAgentInVM` (`AgentVMLaunch`); the manager's own launch is unchanged.
 
+**No-fence workers bypassing their permissions** (803; `WorkerBypass`, `HostCore+WorkerBypass`). A workspace's
+`defaults.workerBypass` (nil/false: off — every older record; `doz workspace edit W --worker-bypass on|off`, a space file's
+held top-level `x-dozable: { workers: { bypass: true } }`, shown by `show` and `--json` `defaults.workerBypass`, the dashboard
+read-only) makes each No-fence **Claude Code** WORKER start with `--permission-mode bypassPermissions` in its OWN argv —
+the flag a `--permissions bypass` worker already gets from `AgentLaunch.plan` —, so `MacPlace.bypassesPermissions`, the
+session's record (`bypassed`), This Mac, `WorkspaceAgentRow.bypassed` and the workspace page all mark it. Never the
+manager, never a Fenced worker (it may use every tool already) or a Sandbox one, never Codex (`WorkerBypass.applies`). A
+new worker: `WorkerBypass.launchMode` (its own ask wins); its identity records what it asked, `permissionMode` `bypass`
+or `standard` (nil: added before 803). A restart (`dozableAgentRelaunch`, after `replannedArgv`): `relaunchArgv` — `bypass`
+kept, `standard` follows the setting NOW (added or removed), nil only ever added. Nothing running changes: the edit says it
+takes effect at each worker's next start. **Who:** turning it on is rule 2's (`ActingFor.workerBypassRefusal` — the
+ceiling of keeping a No-fence, bypassed agent: you, an agent that runs as you while `trust.agents_act_as_you` is on, a
+trusted agent), in `workspaceEdit(by:)` and at the start of a space's `up`; an agent's request needs `isolation.unfenced`
+(`ActionClasses`, `workspace-edit` — off needs `worker.stop`: it narrows); an agent turning it on is in Done for you (high
+impact). Turning it on is a raise (`ActingFor.raised`): each kept live No-fence Claude Code worker it would raise
+(`workerBypassRaised`: not bypassing already) is no longer kept (`agent-unkept` by `doz`, a `health.keep-voided` notice)
+until kept again; off clears nothing. Log: `worker-bypass-on` / `-off`. **Claude's bypass question:** 792's acceptance
+(`MacAgentConfig.prepare(acceptBypass:)`) writes into a FENCED agent's private home only; for a No-fence one it would mean
+writing the person's own `~/.claude.json`/settings beyond pre-trust's one key, so it is NOT done — the question is the
+person's, or `doz worker answer W NAME bypass` (`session-answer`), and the edit's notes say so.
+
 **The token kinds.** From a bot: its bot-held launch secret (`botLaunchSecret`, never deleted). Anonymous: a throwaway
 participant made by the daemon (`BotChat.add`, polls) and its token as a **daemon-made launch secret** of its place
 (`daemonWorkerSecret`: `checkedLaunchSecrets(daemon: true)` — no source file, the reach check kept — then

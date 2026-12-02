@@ -9,7 +9,7 @@ import { state } from '../core/state-f551ebce9066b2c8.js';
 import { startWithBootView } from '../components/lifecycle-892fccf3f76f812e.js';
 import { renderNavSandboxes } from '../components/nav-698dbe224e7a431c.js';
 import { paintStartProgress } from '../components/start-progress-d961e644425d63df.js';
-import { drawPendingTry } from './sandbox-d1c394b035a65023.js';
+import { drawPendingTry } from './sandbox-fc724b2f69dae33c.js';
 import { placeHash } from '../core/routes-bbf32923220ec52d.js';
 
 /// plan: the host's plan; agent/title: the tool; account: the setup's account choice (kept for Back); back: 'onboarding'

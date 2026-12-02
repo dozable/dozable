@@ -105,6 +105,10 @@ public enum ActionClasses {
             p += folders((w?.folders ?? []) + (w?.addFolders ?? []))
             // 790a: keeping an agent running is starting it again whenever it dies.
             if !(w?.keepAgents ?? []).isEmpty { p.append("agent.start") }
+            // 803: its No-fence workers bypassing their permissions is starting agents that act as you (rule 2 is the
+            // daemon's too, `ActingFor.workerBypassRefusal`); turning it off narrows what its workers may — a worker change.
+            if w?.workerBypass == true { p.append("isolation.unfenced") }
+            if w?.workerBypass == false { p.append("worker.stop") }
             return needs(p, ws)
         // the network
         case .netPolicy, .portOpen, .ports:

@@ -23,7 +23,7 @@ import { wsCard } from '../components/ws-card-0a8103780a64d027.js';
 import { gapsList } from '../components/ws-gaps-15c7aaeee0b547f7.js';
 import { lifecycleCommand, lifecycleRefusal, openLifecycle, transitional } from '../components/ws-lifecycle-b52e04543bec6254.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
-import { agentsBox, foldersBox, networkBox } from '../components/ws-panel-39641e562bef4ab7.js';
+import { agentsBox, foldersBox, networkBox } from '../components/ws-panel-be217565505aeb5f.js';
 import { servicesBox } from '../components/ws-services-408277442586e789.js';
 import { schedulesBox } from '../components/ws-schedules-fc60e0e1d1546a65.js';
 

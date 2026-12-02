@@ -16,6 +16,7 @@ import DozableHost
 //  26. worker ls wk (and --json): its place, fenced, "proxy · placeholders · guard", locked, its task
 //  27. worker add wk carl --isolation unfenced: "acts as you"; its token file 0600 in 0700; with defaults.isolation unfenced
 //      and no flag a worker is still fenced
+//  27b. --worker-bypass on: a new unfenced worker's (the FAKE claude's) own argv bypasses, marked; carl running unchanged; off
 //  28. carl's token works (dozchat rooms), then worker end wk carl: the file and the participant gone; dozchat rooms with
 //      the same token → 401
 //  29. bot new oscar; worker add wk --from-bot oscar → bot ls "works in: wk"; workspace start w2 (oscar its manager) and
@@ -181,6 +182,27 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
           "27 its token file is 0600 in 0700 (\(carlDirs.count), \(String(mode(carlFile), radix: 8)))")
     check(h.waitFor(30) { isUp("wk", "carl") }, "27 carl is up (it read its token file)")
     check(listing("wk")?.agents.first { $0.name == "carl" }?.control == "no proxy · no placeholders · no guard · acts as you", "27 worker ls: acts as you")
+    // 27b (803). The workspace's No-fence workers' bypass: off by default (carl's argv asks), on → a new unfenced worker's
+    // OWN argv carries Claude Code's bypass flag (the FAKE claude's command line, its session's record marks it), off again.
+    check(macRow("wk-carl").map { !MacPlace.bypassesPermissions($0.argv ?? []) && $0.bypassed != true } == true, "27b off by default: carl's command asks")
+    r = h.run(["workspace", "edit", "wk", "--worker-bypass", "on"], timeout: 60)
+    check(r.code == 0 && r.out.contains("workers  No-fence Claude Code workers start with their permissions bypassed")
+          && r.out.contains("from its next start") && r.out.contains("unchanged until their next start: carl"),
+          "27b workspace edit wk --worker-bypass on: said, and how it takes effect (\(r.code) \(r.out.prefix(400)) \(r.err.prefix(160)))")
+    check(h.json(["workspace", "show", "wk"], WorkspaceDetail.self)?.defaults.workerBypass == true, "27b show --json: defaults.workerBypass")
+    r = h.run(["worker", "add", "wk", "dave", "--isolation", "unfenced", "--task", "wait"], timeout: 120)
+    if r.code == 0 { started.insert("wk-dave") }
+    check(r.code == 0 && r.out.contains("dave starts with its permissions bypassed"), "27b worker add wk dave --isolation unfenced (\(r.code) \(r.out.prefix(300)) \(r.err.prefix(160)))")
+    let dave = macRow("wk-dave")
+    check(dave.map { ($0.argv ?? []).contains("bypassPermissions") && $0.bypassed == true } == true,
+          "27b the FAKE claude's argv carries --permission-mode bypassPermissions, marked (\(dave?.argv ?? []))")
+    check(macRow("wk-carl").map { !MacPlace.bypassesPermissions($0.argv ?? []) } == true, "27b carl, running, is unchanged")
+    h.run(["worker", "end", "wk", "dave", "--rm"], timeout: 60)
+    r = h.run(["workspace", "edit", "wk", "--worker-bypass", "off"], timeout: 60)
+    check(r.code == 0 && !r.out.contains("workers  No-fence") && h.json(["workspace", "show", "wk"], WorkspaceDetail.self)?.defaults.workerBypass == nil,
+          "27b --worker-bypass off (\(r.code) \(r.err.prefix(160)))")
+    r = h.run(["workspace", "edit", "wk", "--worker-bypass", "maybe"], timeout: 60)
+    check(r.code != 0 && r.err.contains("--worker-bypass is on or off"), "27b --worker-bypass maybe refused (\(r.code))")
     // defaults.isolation unfenced, no flag: still fenced.
     let recPath = ws.folder("wk") + "/workspace.json"
     var obj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: recPath)))) as? [String: Any] ?? [:]

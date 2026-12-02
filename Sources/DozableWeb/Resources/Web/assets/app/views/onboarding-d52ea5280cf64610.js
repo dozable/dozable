@@ -25,7 +25,7 @@ import { pageFailure, toast } from '../components/notices-0ae09a5cb5706315.js';
 import { rulesStep } from '../components/rules-step-cac5aa73d2ddfdaa.js';
 import { stepperNode } from '../components/stepper-9f1fb5c64eac92d6.js';
 import { renderOps } from './operations-b8168c7da0813a0e.js';
-import { startQuickMade } from './quick-make-ca9a4a8c1774bd68.js';
+import { startQuickMade } from './quick-make-f8d609e7618606e7.js';
 
 // The First sandbox's tools (the four published coding agents), in this order; a family by its recommended major.
 const FIRST_TOOLS = ['claude-code', 'pi', 'opencode', 'codex'];

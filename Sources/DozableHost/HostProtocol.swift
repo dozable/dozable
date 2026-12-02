@@ -2042,6 +2042,9 @@ public struct WorkspaceRequest: Codable, Equatable, Sendable {
     /// 790a edit: keep these agents running (`--keep-agent NAME`) / stop keeping them (`--no-keep-agent NAME`). Additive.
     public var keepAgents: [String]?
     public var unkeepAgents: [String]?
+    /// 803 edit: its No-fence Claude Code workers start with their permissions bypassed (true) or not (false)
+    /// (`--worker-bypass on|off`; `defaults.workerBypass`). Additive: an older daemon ignores it.
+    public var workerBypass: Bool?
     public var removeFolders: [String]?
     /// new: link this existing room as the main one instead of making one (nothing is posted there).
     public var room: String?
@@ -2300,6 +2303,9 @@ public struct WorkspaceAgentRow: Codable, Equatable, Sendable {
     public var consentCommand: String? = nil
     /// 792: the helpers it directs (`doz helper promote`). Additive.
     public var directs: [String]? = nil
+    /// 803: an agent on this Mac whose session's own argv bypasses its permissions (its session's record) — marked wherever
+    /// it shows. Additive.
+    public var bypassed: Bool? = nil
     public init(name: String, role: String, place: String, state: String, startedAt: Date, bot: String? = nil, isolation: String? = nil,
                 actsAsYou: Bool? = nil, task: String? = nil, control: String? = nil, activity: String? = nil, startedBy: String? = nil,
                 session: String? = nil) {

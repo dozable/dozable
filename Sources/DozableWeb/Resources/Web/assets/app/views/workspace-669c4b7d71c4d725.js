@@ -27,17 +27,17 @@ import { briefCard } from '../components/ws-brief-02d1e8e968d725e8.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { renderNavWorkspaces } from '../components/ws-nav-c3f3d5a6e0afc1a6.js';
 import { lifecycleItems, primaryButton, transitional } from '../components/ws-lifecycle-b52e04543bec6254.js';
-import { agentMeta, wsPanel } from '../components/ws-panel-39641e562bef4ab7.js';
+import { agentMeta, wsPanel } from '../components/ws-panel-be217565505aeb5f.js';
 import { chatLeave, chatNavCheck, chatRefresh, mountChat } from './chat-a790e8614d0eb3f8.js';
 import { chatOnForm } from '../components/chat-on-eda7ba133ba924bc.js';
 import { drawSys } from './chat-messages-fc4398242730a233.js';
 import { openRoom, refreshState } from './chat-rooms-719c0566b012c047.js';
-import { agentsTab } from './ws-agents-09419d2b5826c690.js';
+import { agentsTab } from './ws-agents-d0a8d1f67f41f925.js';
 import { networkTab } from './ws-network-0d358b5e9eea5acc.js';
 import { foldersTab } from './ws-folders-7bbcfc996168e1b4.js';
 import { activityTab } from './ws-activity-9746a4ca43063c09.js';
 import { runsTab } from './ws-runs-b75c13ab3fa8a7fe.js';
-import { homeDispose, homeTab } from './ws-home-f4a6825a4f9ffcf8.js';
+import { homeDispose, homeTab } from './ws-home-a5ce8ade3ce98a2d.js';
 
 /// The permissions tab's name — ONE constant (the owner's choice; every place that names the tab reads it).
 export const PERMISSIONS_TAB = 'Permissions';

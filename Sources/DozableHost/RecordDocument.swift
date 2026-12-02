@@ -113,7 +113,10 @@ public enum RecordDocument {
         if let s = rec.defaults.sites, !s.isEmpty {
             notes.append("its sites on top of the network (\(s.joined(separator: ", "))) are not in the document — a place's network can name them")
         }
-        top.append(JMember(SpaceDozable.key, .object([JMember("lifetime", .string("standing"))])))
+        var held: [JMember] = [JMember("lifetime", .string("standing"))]
+        // 803: its No-fence Claude Code workers bypass their permissions (held: `x-dozable.workers.bypass`).
+        if rec.defaults.workerBypass == true { held.append(JMember("workers", .object([JMember("bypass", .bool(true))]))) }
+        top.append(JMember(SpaceDozable.key, .object(held)))
 
         // agent_defaults: where its new workers run.
         if let iso = rec.defaults.isolation {

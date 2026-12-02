@@ -469,6 +469,8 @@ extension HostCore {
         e.keep = q.keep == true ? AgentKeep() : lasting?.keep
         e.anonymous = bot == nil ? true : nil
         e.pendingAt = now
+        // 803: what it asked for — its own bypass is kept at every restart; `standard` follows the workspace's setting.
+        e.permissionMode = q.permissionMode == "bypass" ? "bypass" : "standard"
         // 776: the identity — a name given (or a bot) lasts; none is the run's. A lasting one added again keeps its id. Its
         // token is issued now (a bot's is the bot's own).
         e.kind = agent
@@ -479,7 +481,10 @@ extension HostCore {
         if let m = rec.manager, let mb = m.bot, await managerRunning(m) { director = mb }
         var prepared = WorkerPrepared(record: rec, entry: e, isolation: iso, bot: bot, agent: agent, place: place, session: session, shared: shared,
                                       rooms: rooms, permissions: rec.defaults.network ?? "locked", sites: rec.defaults.sites ?? [], director: director, cpus: q.cpus,
-                                      memoryMiB: memoryMiB, allowTools: q.allowTools ?? [], permissionMode: q.permissionMode == "bypass" ? "bypass" : nil, notes: notes)
+                                      memoryMiB: memoryMiB, allowTools: q.allowTools ?? [],
+                                      // 803: its own ask, else the workspace's bypass for a No-fence Claude Code worker.
+                                      permissionMode: WorkerBypass.launchMode(asked: q.permissionMode, workspaceBypass: rec.defaults.workerBypass == true,
+                                                                              isolation: iso, agent: agent), notes: notes)
         prepared.reuse = lasting != nil
         if lasting != nil { prepared.notes.append("\(name) is a lasting identity of \(n): it comes back as itself, with its memory and a new token") }
         return prepared
@@ -516,6 +521,9 @@ extension HostCore {
             plan.rooms = p.rooms
             plan.allowTools = p.isolation == .fenced && program == "claude" ? WorkerLaunch.allowedTools(isolation: .fenced, extra: p.allowTools) : []
             plan.actsAsYou = p.isolation == .unfenced
+            if p.permissionMode == "bypass", q.permissionMode != "bypass" {
+                plan.notes.append("it starts with its permissions bypassed: \(n)'s No-fence Claude Code workers do (\(CommandName.current) workspace edit \(n) --worker-bypass off)")
+            }
             plan.director = p.director ?? "you"
             plan.notes += p.notes
             if p.shared { plan.notes.append("\(p.entry.name) shares \(p.place): workers there can read each other's placeholders") }
@@ -700,6 +708,9 @@ extension HostCore {
             made.tokenFolder = dir
             made.fingerprint = BotTokens.fingerprint(value)
             notes.append("unfenced: \(name) acts as you; its token is in a 0600 file named by $\(ManagerLaunch.tokenFileVariable), deleted at doz worker end")
+            if p.permissionMode == "bypass", p.entry.permissionMode != "bypass" {
+                notes.append("\(name) starts with its permissions bypassed: \(n)'s No-fence Claude Code workers do — \(WorkerBypass.questionNote(workspace: n))")
+            }
             if let b = p.bot { notes += await pointBotInbox(n, bot: b, place: p.place) }
             plan = try WorkerLaunch.plan(isolation: .unfenced, agent: p.agent, model: p.bot?.model, bot: p.bot?.name, startFile: files.startFile,
                                          pagePort: pagePort, fingerprint: made.fingerprint ?? "", tokenFile: files.tokenFile, name: name, shared: false,

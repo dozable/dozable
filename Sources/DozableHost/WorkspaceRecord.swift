@@ -374,12 +374,18 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
     /// 792 (promote): the helpers of its workspace it directs (`doz helper promote W NAME --directs A,B`); nil: none. On the
     /// identity, additive: an older doz keeps it as an unknown field.
     public var directs: [String]?
+    /// 803: the permission mode a worker was ASKED for at its add — `bypass` (its own `--permissions bypass`, a space file's
+    /// `permissions: bypass`: kept at every restart) or `standard` (it follows its workspace's `defaults.workerBypass` at
+    /// each start). nil: a worker added before it — its argv's own mode is kept, and the workspace's bypass only ever added.
+    /// On the identity, additive.
+    public var permissionMode: String?
     public var unknown = UnknownFields()
     /// 776: the fields of its session's half (`sessions[]`) this build does not know — kept and written back there.
     public var sessionUnknown = UnknownFields()
     static let known: Set<String> = ["name", "role", "place", "startedBy", "startedAt", "bot", "isolation", "stoppedAt", "task", "anonymous",
                                      "pendingAt", "endedAt", "template", "participant", "tokenFingerprint", "placeName",
-                                     "identityID", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep"]
+                                     "identityID", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep",
+                                     "permissionMode"]
 
     public init(name: String, role: String = "worker", place: AgentPlace, startedBy: String = "you", startedAt: Date, bot: String? = nil,
                 isolation: String? = nil) {
@@ -458,6 +464,7 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         tokenTakenAt = try c.decodeIfPresent(Date.self, forKey: "tokenTakenAt")
         retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
         keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
+        permissionMode = try c.decodeIfPresent(String.self, forKey: "permissionMode")
         unknown = try UnknownFields(c, known: Self.known)
     }
 
@@ -488,6 +495,7 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         try c.encodeIfPresent(tokenTakenAt, forKey: "tokenTakenAt")
         try c.encodeIfPresent(retiredAt, forKey: "retiredAt")
         try c.encodeIfPresent(keep, forKey: "keep")
+        try c.encodeIfPresent(permissionMode, forKey: "permissionMode")
     }
 }
 
@@ -514,7 +522,8 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
     public init(_ a: WorkspaceAgent) { agent = a }
 
     static let known: Set<String> = ["id", "name", "role", "bot", "isolation", "task", "anonymous", "template", "participant", "tokenFingerprint",
-                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep", "directs"]
+                                     "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep", "directs",
+                                     "permissionMode"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicKey.self)
@@ -536,6 +545,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         a.retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
         a.keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
         a.directs = try c.decodeIfPresent([String].self, forKey: "directs")
+        a.permissionMode = try c.decodeIfPresent(String.self, forKey: "permissionMode")
         a.identityID = try c.decodeIfPresent(String.self, forKey: "id")
         a.unknown = try UnknownFields(c, known: Self.known)
         agent = a
@@ -564,6 +574,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         try c.encodeIfPresent(a.retiredAt, forKey: "retiredAt")
         try c.encodeIfPresent(a.keep, forKey: "keep")
         try c.encodeIfPresent(a.directs, forKey: "directs")
+        try c.encodeIfPresent(a.permissionMode, forKey: "permissionMode")
     }
 }
 
@@ -646,8 +657,14 @@ public struct WorkspaceDefaults: Codable, Equatable, Sendable {
     public var network: String?
     /// 775: sites on top of the network preset, for every agent it starts (its manager and workers). Additive.
     public var sites: [String]?
-    public init(isolation: String? = nil, network: String? = nil, sites: [String]? = nil) {
-        self.isolation = isolation; self.network = network; self.sites = sites
+    /// 803: its No-fence Claude Code WORKERS start with their permissions bypassed — Claude Code's own
+    /// `--permission-mode bypassPermissions` in each one's argv, marked wherever its session shows (`doz workspace edit W
+    /// --worker-bypass on|off`, a space file's `x-dozable.workers.bypass`). Not its manager, not a Fenced or Sandbox worker
+    /// (a Fenced one may use every tool already), not Codex. nil or false: off — every record written before it. Taken at
+    /// each worker's start (its add, a workspace's start or wake, a restart); one running keeps how it started. Additive.
+    public var workerBypass: Bool?
+    public init(isolation: String? = nil, network: String? = nil, sites: [String]? = nil, workerBypass: Bool? = nil) {
+        self.isolation = isolation; self.network = network; self.sites = sites; self.workerBypass = workerBypass
     }
 
     /// The network as a person reads it: the preset, and the sites on top.
@@ -915,6 +932,7 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
                                               "granted", "revoked", "ceiling-set", "request-recorded", "permission-decided",
                                               "agent-joined", "agent-crashed", "worker-declared",
                                               "agent-restarted", "agent-stopped-restarting", "agent-kept", "agent-unkept",
+                                              "worker-bypass-on", "worker-bypass-off",
                                               "addendum-added", "proposal-made", "proposal-applied", "proposal-declined"]
 
     /// The line as a person reads it.
@@ -941,7 +959,11 @@ public struct WorkspaceLogEntry: Codable, Equatable, Sendable {
         case "agent-restarted": return "\(agent ?? "?") restarted" + (reason.map { " (\($0))" } ?? "")
         case "agent-stopped-restarting": return "\(agent ?? "?") \(reason ?? "stopped restarting")"
         case "agent-kept": return "\(agent ?? "?") is kept running (restarted when it dies)"
-        case "agent-unkept": return "\(agent ?? "?") is no longer kept running"
+        case "agent-unkept": return "\(agent ?? "?") is no longer kept running" + (reason.map { " — \($0)" } ?? "")
+        case "worker-bypass-on": return "its No-fence Claude Code workers start with their permissions bypassed from their next start"
+            + (agent.map { " (set by \($0))" } ?? "")
+        case "worker-bypass-off": return "its No-fence Claude Code workers ask for permission again from their next start"
+            + (agent.map { " (set by \($0))" } ?? "")
         case "kicked-off": return "started the work: posted the brief in \(room ?? "the room") (\(bytes ?? 0) bytes)"
         case "manager-started": return "started the manager \(agent ?? "?") (\(BotIsolation.words(isolation ?? "fenced"))" + (place.map { ", \($0)" } ?? "") + ")"
         case "manager-stopped": return "stopped the manager \(agent ?? "?")"

@@ -24,7 +24,7 @@ import { btn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { renderModal, wizardCloseRequest } from '../components/modal-48ab84bf0e0516af.js';
 import { pageFailure, toast } from '../components/notices-0ae09a5cb5706315.js';
-import { startQuickMade } from './quick-make-ca9a4a8c1774bd68.js';
+import { startQuickMade } from './quick-make-f8d609e7618606e7.js';
 import { planCommand, reachList } from '../components/plan-view-48ceaf16f5edb6ac.js';
 import { LOCAL, localNodes, modelPicker, noKeyNodes, resetModelSearch, sourceCommand, sourceList } from '../components/model-source-861a5217f6ca184a.js';
 import { prepCard } from '../components/prep-card-9b28b7e72b14133a.js';

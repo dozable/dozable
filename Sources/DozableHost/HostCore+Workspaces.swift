@@ -222,7 +222,7 @@ extension HostCore {
         case .workspaceNew: return try JSONValue(encoding: try await workspaceNew(w))
         case .workspaceAdopt: return try JSONValue(encoding: try await workspaceAdopt(w))
         case .workspaceRelease: return try JSONValue(encoding: try await workspaceRelease(w))
-        case .workspaceEdit: return try JSONValue(encoding: try await workspaceEdit(w))
+        case .workspaceEdit: return try JSONValue(encoding: try await workspaceEdit(w, by: acting(r)))
         case .workspaceRename: return try JSONValue(encoding: try await workspaceRename(w))
         default: throw HostError(.invalid, "not a workspace operation: \(r.op.rawValue)")
         }
@@ -299,6 +299,8 @@ extension HostCore {
                 row.consent = macs[s]?.consent
                 row.consentQuestion = macs[s]?.consentQuestion
                 row.consentCommand = macs[s]?.consentCommand
+                // 803: its session's own argv bypasses its permissions — marked here as on This Mac.
+                row.bypassed = macs[s]?.bypassed == true ? true : nil
             }
             out.append((row, counted))
         }
@@ -882,11 +884,26 @@ extension HostCore {
         return await workspaceDetail(rec, withBrief: false)
     }
 
-    func workspaceEdit(_ w: WorkspaceRequest) async throws -> WorkspaceDetail {
+    func workspaceEdit(_ w: WorkspaceRequest, by who: Acting = .you) async throws -> WorkspaceDetail {
         let n = try workspaceName(w)
         var rec = try workspaceRecord(n)
         let now = Date()
         var log: [WorkspaceLogEntry] = []
+        // 803: its No-fence Claude Code workers bypassing their permissions — on only for whom rule 2 allows (checked before
+        // anything is written); off narrows and is never asked.
+        var bypassNotes: [String] = []
+        var bypassUnkept: [(name: String, session: String)] = []
+        var bypassTurnedOn = false
+        if let on = w.workerBypass {
+            bypassTurnedOn = on && rec.defaults.workerBypass != true
+            if on, rec.defaults.workerBypass != true, let why = ActingFor.workerBypassRefusal(who, workspace: n, agentsActAsYou: agentsActAsYou) {
+                throw HostError(.notPermitted, why)
+            }
+            let change = workerBypassApply(&rec, on: on, by: who, at: now)
+            log += change.log
+            bypassNotes = change.notes
+            bypassUnkept = change.unkept
+        }
         // Everything is checked first — the brief as the editor read it first of all (a change since: nothing written). A
         // space's brief is its file, hashed as it is now through its descriptor; the path is the record's, never a request's.
         let spaceBrief = SpaceRecordRef.of(rec)?.brief.flatMap { $0.path.isEmpty ? nil : $0.path }
@@ -958,8 +975,9 @@ extension HostCore {
         let keepLog = try Self.applyKeepEdits(&rec, keep: w.keepAgents ?? [], unkeep: w.unkeepAgents ?? [])
         let keepAsked = !(w.keepAgents ?? []).isEmpty || !(w.unkeepAgents ?? []).isEmpty
         log += keepLog
-        guard brief != nil || refsAdded + refsRemoved + foldersAdded + foldersRemoved > 0 || chat != nil || managerChanged || keepAsked else {
-            throw HostError(.invalid, "nothing to change — give --prompt-file, --add-ref, --remove-ref, --add-folder, --remove-folder, --make-room, --manager, --no-manager, --keep-agent or --no-keep-agent")
+        guard brief != nil || refsAdded + refsRemoved + foldersAdded + foldersRemoved > 0 || chat != nil || managerChanged || keepAsked
+              || w.workerBypass != nil else {
+            throw HostError(.invalid, "nothing to change — give --prompt-file, --add-ref, --remove-ref, --add-folder, --remove-folder, --make-room, --manager, --no-manager, --keep-agent, --no-keep-agent or --worker-bypass")
         }
         // Then the room, then the files.
         if let chat {
@@ -987,11 +1005,15 @@ extension HostCore {
         try workspaces.write(rec)
         for e in log { try? workspaces.append(n, e) }
         var keepNotes: [String] = []
+        if !bypassUnkept.isEmpty || (bypassTurnedOn && who.isAgent) {
+            await workerBypassAfter(n, unkept: bypassUnkept, turnedOn: bypassTurnedOn, by: who)
+        }
         if !keepLog.isEmpty {
             await syncWorkspaceKeeps()
             keepNotes = keepLog.map(\.sentence)
             if SpaceRecordRef.of(rec) != nil { keepNotes.append("its space file decides again at the next up (restart: on-failure keeps an agent running)") }
         }
+        keepNotes += bypassNotes
         // After the start, a new brief is announced as your message in the main room — once per edit; while setting up
         // nothing is posted (the start posts the brief). The edit is kept whatever the chat server says.
         var notes: [String] = keepNotes

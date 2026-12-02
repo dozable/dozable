@@ -1,5 +1,6 @@
 // components/ws-panel — A workspace page's side panel, "who's here and in what": its agents (state, name, role, where and
-// how isolated — micro VM, fenced, unfenced, elsewhere — "acts as you" for an unfenced one, a worker's task and what
+// how isolated — micro VM, fenced, unfenced, elsewhere — "acts as you" for an unfenced one, "permissions bypassed" for one
+// whose own command line bypasses them (and the workspace's No-fence workers' bypass, read-only), a worker's task and what
 // isolates it; each links to its screen in the workspace, #/w/NAME/agent/AGENT), every worker under the main room; "In this
 // room" (the chat surface's own people list, moved here — a slot); its folders; its network. "+ Worker" opens the Add a
 // worker page (#/w/NAME/agents/new; another computer: the command). Also the meta line each sender's name carries in the room (`agentMeta`).
@@ -54,7 +55,8 @@ function agentRow(w, a, asleep) {
         : asleep && a.state !== 'elsewhere' && a.state !== 'gone' ? ' · asleep · resumes on wake' : ' · ' + a.state))),
       h('div', { class: 'ws-agent-chips' },
         isolationChip(iso),
-        a.actsAsYou ? h('span', { class: 'ws-chip acts-as-you', title: 'Unfenced on this Mac: it acts as you' }, icon('triangle-alert'), 'acts as you') : null),
+        a.actsAsYou ? h('span', { class: 'ws-chip acts-as-you', title: 'Unfenced on this Mac: it acts as you' }, icon('triangle-alert'), 'acts as you') : null,
+        a.bypassed ? h('span', { class: 'ws-chip acts-as-you', title: 'Its own command line bypasses its permissions — nothing asks before it acts' }, 'permissions bypassed') : null),
       a.task ? h('div', { class: 'ws-agent-task', title: a.task }, a.task) : null,
       a.control ? h('div', { class: 'ws-agent-control' }, a.control) : null));
 }
@@ -69,6 +71,8 @@ export function agentsBox(d, opts = {}) {
   const body = [
     d.agents.length ? h('ul', { class: 'ws-agents' }, ...managers.map((a) => agentRow(d.name, a, asleep)), ...adopted.map((a) => agentRow(d.name, a, asleep))) : h('p', { class: 'muted' }, 'No agent yet.'),
     workers.length ? h('div', { class: 'ws-sub' }, 'Workers — in ' + (opts.mainRoom ? '# ' + opts.mainRoom : 'the main room')) : null,
+    d.workerBypass ? h('p', { class: 'muted ws-worker-bypass', title: 'Changed only in a terminal: doz workspace edit ' + d.name + ' --worker-bypass off' },
+      'No-fence workers start with their permissions bypassed (Claude Code).') : null,
     workers.length ? h('ul', { class: 'ws-agents' }, ...workers.map((a) => agentRow(d.name, a, asleep))) : null,
     d.hidden ? h('p', { class: 'muted ws-hidden' }, d.hidden + ' on this Mac not shown to this browser (serve.mac_sessions).') : null,
     h('div', { class: 'ws-box-acts' }, addWorkerLink(d.name, [icon('plus'), 'Worker'], 'btn sm quiet'))];
