@@ -31,6 +31,7 @@ makes and starts a workspace (the New workspace wizard), adds and ends its worke
 | `Sources/DozableHost/WorkerKickoff.swift` | pure: a worker's START |
 | `Sources/DozableHost/WorkerPlan.swift` | `worker-plan`'s answer `WorkerPlan` (and `WorkerPlanProblem`); `WorkerFieldRefusal` (an add's refusal tagged with its field); `WorkerAddCommand` (the ONE command source: `argv`, `text`, a long task in `task.txt`); the plan's lines |
 | `Sources/DozableHost/HostCore+AgentRelaunch.swift` | a workspace's manager or worker restarted on this Mac planned again (`dozableAgentRelaunch`: its allow-list and START this build's; `workspaceAgentOfSession`) |
+| `Sources/DozableHost/HostCore+SeatBinding.swift` | a manager seat that names an agent which is already a session of its own on this Mac: `agentOwnSession`, `bindManagerSeat` (bound, or resumed — `resumeAgentSession`), `isBoundSeat` |
 | `Sources/DozableHost/HostCore+Workers.swift` | `worker-add` / `-ls` / `-end` / `-plan` (`workerBasics`, `workerPrepare` — the add's checks, shared with the plan), the `WorkerLauncher` seam and `DaemonWorkerLauncher`, `sweepPendingWorkers` |
 | `Sources/DozableHost/WorkspaceLifecycle.swift` | pure: `WorkspaceVerb` (its HostOp, how it is confirmed), `WorkspaceLifecycle.plan(verb:record:state:facts:options:)` — the ONE builder of a verb's plan (each agent's row, kept and goes, every refusal, the queue, the commands, the sha) —, `binRefusal`, `WorkspaceLifecyclePlan` / `Row` / `Item` / `Queue` |
 | `Sources/DozableHost/HostCore+WorkspaceLifecycle.swift` | the `WorkspaceAgentLifecycle` seam (`DaemonAgentLifecycle`: hibernate, wake, start, shut down, template, rm, a session's end, restart and forgetting), the facts (`agentFacts`, `workspaceLifecycleFacts`), `workspace-lifecycle-plan`, the seven verbs (`workspaceLifecycle`: the gate, `ifPlan`, the queue), `workerWake`, `retireWorker`, `removeOwnSandboxes`, `WorkspaceBin` |
@@ -522,6 +523,40 @@ the dozchat commands kept. Nothing is written into `~/.claude` or any agent's co
 - **A start after a stop** re-opens the same session (`macReopen` with the environment, a fresh bot-held secret and START:
   Claude Code resumes the conversation recorded at the stop — `MacPlace.restartArgv`) or starts the same sandbox
   (`claude --continue`); no kick-off.
+
+**A manager that is already a session of its own on this Mac** (`HostCore+SeatBinding.swift`). An agent moved in with
+`doz agent new NAME --from claude:ID` is ONE conversation, held in its own session (`BotRecord.session`; the session's
+record names the agent, `MacSessionRecord.agent`); so is one bound to a session with `doz agent set NAME --session S`.
+Before 0.60.25 a workspace whose `--manager` named it started a SECOND, fresh Claude as the seat `S` = the workspace's
+name — no `--resume`, its own conversation, the workspace's START, no bypass — and pointed the agent's inbox at it, the
+real one left idle and out of the loop (a VM rehearsal). Now the start does what `group start` does for a group manager
+that already runs (`groupStart`: "running already: bound to its session …, nothing started"): `agentOwnSession` finds the
+agent's own session — its record names the agent, or it is a session no other workspace holds as an agent's and no
+group's own seat; the workspace's own seat name is never "bound" — and `bindManagerSeat` takes the seat IN it:
+
+- **running** — nothing is started; `managerInbox` (a no-op when the inbox names it already); the entry's place becomes
+  `mac:<its session>`, `stoppedAt` cleared, `manager-bound` logged; the answer carries `alreadyRunning`;
+- **ended** — opened again from its record by `ManagerLauncher.resume` → `resumeAgentSession` (the keeper's loose restart:
+  its folder checked, `macHeldElsewhere` — never into a conversation another Claude holds, never two holders — then
+  `macReopen`): the same conversation by `--resume`, its OWN command and flags (a bypass flag kept); a moved conversation
+  and a bound seat are never re-planned (`dozableAgentRelaunch` answers nil: no allow-list change, no START).
+
+Nothing is written into the session: no START (the group path sends none either); the brief reaches it as the run's first
+message in the room, by its inbox — the kick-off is the start's usual one. Who may: unchanged — the unfenced manager's
+checks (`confirmRequired` / `unfencedConfirmed` from the dashboard; naming `--manager-isolation unfenced` is the CLI's
+consent), checked before anything is posted; the seat's recorded isolation must be the mode the session runs in (a
+fenced seat for a No-fence session is refused naming `doz workspace edit W --manager BOT --manager-isolation unfenced`),
+so that confirmation is about the session that holds the seat. The set-up check counts the agent's own session as the
+seat's (never "a session of its name that is not this manager's"). **Stop** (`workspaceStop`) ends that session, as
+`group stop` does — its conversation and record kept; unlike a group, a workspace start never keeps its manager, so its
+stop never unkeeps: an agent kept by its move stays kept and, ended by you, is not restarted until the next start resumes
+it. **Delete** never forgets it (`isBoundSeat`: it is the agent's, not the workspace's). A seat whose own session record is
+gone gets a session of the workspace's own again. A **worker** never names such an agent (`--from-bot` refused: it would
+be a second copy of it — make it the manager, or file its session with `doz workspace adopt W @mac/S`). Sleep, wake and
+finish are not specialised: a wake re-opens the bound session through the restart path, its argv kept.
+`WorkspaceManagerTests` (`testAManagerThatIsAlreadyASessionTakesItsSeatAndNothingStarts`,
+`testAnEndedOwnSessionIsResumedWithItsOwnFlags`, `testTheSeatsModeMustBeTheSessionsAndTheConfirmationStillApplies`,
+`testAWorkerNeverCopiesAMovedAgent`).
 
 **The token** never travels: a fenced or VM manager's is a **bot-held launch secret** — `LaunchSecret {variable:
 CHAT_TOKEN, fileVariable: CHAT_TOKEN_FILE, bot, fingerprint, keychainService: nil}` (`botLaunchSecret`: the item read to

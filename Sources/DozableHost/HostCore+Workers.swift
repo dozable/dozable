@@ -372,6 +372,11 @@ extension HostCore {
             if let other = await liveWorkspace(of: b.name, except: n) {
                 throw no("fromBot", HostError(.exists, WorkspaceSetupCheck.liveElsewhereRefusal(bot: b.name, other)))
             }
+            // 805: an agent moved in from a conversation IS its session on this Mac — a worker would be a second program
+            // speaking as it. Refused (a worker seat does not bind to it); it takes a manager's seat, or is filed as it runs.
+            if let s = b.session, mac.records().sessions[s]?.agent == b.name {
+                throw no("fromBot", HostError(.exists, "\(b.name) is already a session on this Mac (@mac/\(s)): a worker would be a second copy of it — make it \(n)'s manager (doz workspace edit \(n) --manager \(b.name) --manager-isolation unfenced), or file its session into \(n) as it runs (doz workspace adopt \(n) @mac/\(s))"))
+            }
             guard b.holdsToken else { throw no("fromBot", HostError(.invalid, "\(b.name)'s token is not held by Dozable — doz agent token \(b.name) --new")) }
             if b.deliver == "inbox", iso != .unfenced {
                 throw no("fromBot", HostError(.invalid, "\(b.name) is reached by inbox, which only an unfenced session gets; a fenced or sandboxed worker polls — doz agent set \(b.name) --deliver poll"))

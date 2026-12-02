@@ -471,6 +471,17 @@ poll`); a manager is never reached by a webhook. An agent elsewhere runs on its 
 Dozable. **For now an agent runs in one live workspace at a time**, as a manager or a worker: starting a second workspace
 with the same agent is refused — stop the first one, or end it as a worker there. A manager is not removed, replaced or released while it runs: stop it first.
 
+**An agent you already run as a manager.** An agent moved in from a conversation you started yourself
+([Continue an agent you already run](49-continue-an-agent-you-already-run.md)) is already a session on this Mac. Name it
+as the manager with the way it runs (`--manager gm --manager-isolation unfenced` for one moved with `--no-fence`), and
+`doz workspace start` **binds** the manager's seat to that session: nothing new is started, its inbox and its place in
+the room stay its own, and the brief arrives in it as the room's first message. If its session has ended, `start`
+resumes it — the same conversation, with its own command and flags — never a fresh one. `doz workspace manager stop`
+ends that session, its conversation kept; if it was kept running it stays kept and is not restarted until the next
+`start`. Deleting the workspace leaves its session as it is: it is the agent's, not the workspace's. Such an agent is
+never added as a worker (it would be a second copy of it): make it the manager, or adopt its session
+(`doz workspace adopt demo @mac/gm`).
+
 ## Workers
 
 A workspace is an environment set up for getting work done: its agents, its rooms, the brief that says what the work is

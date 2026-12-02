@@ -35,7 +35,10 @@ extension HostCore {
 
     /// The relaunch of session `s` (record `rec`) when it is a workspace's agent; nil otherwise.
     func dozableAgentRelaunch(_ s: String, rec: MacSessionRecord) async -> AgentRelaunch? {
-        guard let (w, a) = workspaceAgentOfSession(s) else { return nil }
+        // 805: a moved conversation, and any session a workspace's manager seat is bound to (its agent's own), is still the
+        // person's program: its argv kept exactly, no START written.
+        if rec.origin != nil || rec.agent != nil { return nil }
+        guard let (w, a) = workspaceAgentOfSession(s), !isBoundSeat(a, workspace: w.name) else { return nil }
         let fenced = rec.fence != nil
         let iso: ManagerIsolation = fenced ? .fenced : .unfenced
         let manager = a.isManager

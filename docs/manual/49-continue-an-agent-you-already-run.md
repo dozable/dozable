@@ -4,12 +4,23 @@ You started Claude Code yourself, in a terminal, and it has been working for day
 history of the work, and maybe Remote Control is on. `doz agent new NAME --from claude:ID` moves it into Dozable as an
 agent — a lasting identity with its own name in chat and its own token — without losing anything: Dozable then keeps it
 running ([Keep an agent running](45-keep-an-agent-running.md)), brings it back after a restart or a lost login
-([After a restart or a lost login](46-after-a-restart-or-a-lost-login.md)), and it can become a group's manager.
+([After a restart or a lost login](46-after-a-restart-or-a-lost-login.md)), and it can become a workspace's or a
+group's manager — in its own session, never as a second copy.
 
 ```bash
 doz agent new gm --from claude:0b7c1f2e-… --no-fence --dry-run   # what would happen; nothing changes
-doz agent new gm --from claude:0b7c1f2e-… --no-fence --keep      # move it, and keep it running
+doz agent new gm --from claude:0b7c1f2e-… --no-fence             # move it; it is kept running
+doz agent new gm --from claude:0b7c1f2e-… --no-fence --no-keep   # move it, but don't keep it running
 ```
+
+## Kept running
+
+A moved agent is **kept** by default: when it dies Dozable restarts it, and after a restart of your Mac or a new login
+it comes back as itself — the same conversation, the same command. Keeping is your consent to that, so only someone who
+may run it as it runs may keep it: you, an agent that runs as you (while `trust.agents_act_as_you` is on), or a trusted
+agent. When an agent below that moves a conversation, the move still happens, but the agent is not kept, and the plan
+says so and who may keep it (`doz sessions keep @mac gm` keeps it later). `--keep` insists: below that line it is
+refused and nothing is done. `--no-keep` moves it unkept.
 
 The id is the conversation's (Claude Code shows it with `/status`; `doz sessions find-conversation @mac --folder DIR`
 lists a folder's). From inside Claude Code itself, `claude:self` names its own conversation.
@@ -60,11 +71,11 @@ before the move can go on, so waiting for the move would only wait on itself.
 ## An agent can move itself
 
 Run from Claude Code's own tool shell, the command returns at once ("Accepted: gm moves into Dozable when this turn
-ends"), because its own turn must end first. The agent says what it did and ends its turn; Dozable then finishes the
+ends and is kept running"), because its own turn must end first. The agent says what it did and ends its turn; Dozable then finishes the
 move by itself — even if Dozable restarts in between. The moved agent reads what happened with `doz agent show gm`.
 
 ```bash
-doz agent new gm --from claude:self --no-fence --keep --yes --timeout 5m
+doz agent new gm --from claude:self --no-fence --yes --timeout 5m
 ```
 
 ## What is lost, and how to keep it
@@ -91,6 +102,16 @@ so the link stays the same. If Claude says the old session is gone, Dozable make
 If the resumed Claude exits at once (a flag it no longer accepts, say), the move says so with its last lines and the
 exact command to run it by hand in a terminal (`cd ~/work/town && claude --resume … (with its variables FOO, …)` — the
 variables are named, never shown). The conversation is intact: nothing deletes it. The agent stays.
+
+## In a workspace or a group
+
+The moved agent is one conversation in one session, and stays so. Make it a workspace's manager
+(`doz workspace new town --folder ~/work/town --manager gm --manager-isolation unfenced`) or a group's
+(`doz group new studio --manager gm`), and `start` **binds** the seat to its session: nothing new is started, chat
+reaches it by its inbox as before, its Remote Control stays, and the workspace's brief arrives in it as the room's first
+message. If its session has ended, `start` resumes it — the same conversation, with its own command and flags. A
+workspace's seat must say the way it runs: one moved with `--no-fence` is named with `--manager-isolation unfenced`
+(start says so if not). It is never added as a worker: that would be a second copy of it.
 
 ## What is refused, and why
 

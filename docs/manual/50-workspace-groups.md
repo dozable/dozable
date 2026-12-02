@@ -52,7 +52,8 @@ doz group stop studio       # a person's stop, never a crash: not kept until the
   It gets its chat token and the chat address as a workspace's manager does, and it is **kept**: restarted when it
   dies and at login, never for being quiet ([Keep an agent running](45-keep-an-agent-running.md)).
 - A group manager already running, such as an agent made from a conversation you already run, is **bound** to its
-  session by `start`. Nothing is started, and nothing of it changes but how chat reaches it (below).
+  session by `start`. Nothing is started, and nothing of it changes but how chat reaches it (below). A workspace whose
+  manager is such an agent does the same ([Workspaces](37-workspaces.md#the-manager)): one agent, one session.
 - **A Claude Code group manager is reached by inbox** (and so is every Claude Code worker of its members). A Claude Code
   session never polls by itself, so `start` sets its agent's delivery to `inbox` in the session it runs in, and says so.
   Its START tells it to run each `dozchat` command on its own (`dozchat journal --in W` once per member, never a loop). What is said to it in its rooms then arrives

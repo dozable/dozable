@@ -961,6 +961,12 @@ extension HostCore {
         // token folder swept.
         for a in rec.agents where (a.isManager || a.isWorker) && a.place.mac == true {
             guard let s = a.place.session else { continue }
+            // 805: a manager seated in its agent's OWN session (moved in, bound) — the session is the agent's, never the
+            // workspace's: it is left as it is, its record kept.
+            if isBoundSeat(a, workspace: n) {
+                results.append(WorkspaceAgentResult(name: a.name, ok: true, text: "its own session \(s) is kept: it is the agent's, not the workspace's"))
+                continue
+            }
             if a.actsAsYou { removeManagerTokenFolder(s) }
             do {
                 try await agentLifecycle.forgetSession(s)
