@@ -6,7 +6,7 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "87d82994709061aa1a9604fb8174db5ee8d9deddef9c8cf6583e6f594b67a770"
+      "sha256" : "6ac5baf22c4bf605ca0a9c144dc84afbc9ab0526bbe988d36115910c0805c3fc"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -28,9 +28,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-a90acd1119c530bb.js",
-      "resourcePath" : "assets/app-a90acd1119c530bb.js",
-      "sha256" : "a90acd1119c530bb022ebad428475dd610859dfb4ecd50ed624b50e5d2617ecd"
+      "publicPath" : "/assets/app-fc4d5acbb7227b80.js",
+      "resourcePath" : "assets/app-fc4d5acbb7227b80.js",
+      "sha256" : "fc4d5acbb7227b80d68a67b6308a2aa153af8f1d15c9b6afdd0cdc40af8a7769"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1164,9 +1164,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/group-b557aade81a80ab3.js",
-      "resourcePath" : "assets/app/views/group-b557aade81a80ab3.js",
-      "sha256" : "b557aade81a80ab33522bd274460404ee72c4bd4cbb71aa40a335a8ef7426008"
+      "publicPath" : "/assets/app/views/group-8273c1203448f16c.js",
+      "resourcePath" : "assets/app/views/group-8273c1203448f16c.js",
+      "sha256" : "8273c1203448f16c4ea0c3ee3e6337dd5abfbeab7942fe06127e23ebb6078465"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1596,17 +1596,25 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "vendor",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/vendor-isometric-engine-5b8f57f878162f67/isometric-diagram.js",
-      "resourcePath" : "assets/vendor-isometric-engine-5b8f57f878162f67/isometric-diagram.js",
-      "sha256" : "697f81e01cbca20469726c112e23e446715997edd083c836eade2ab8ead4f956"
+      "publicPath" : "/assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-block.js",
+      "resourcePath" : "assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-block.js",
+      "sha256" : "1429675630208646fdb20d47722c1eec7c24993a8a0d2575566ba591444392ec"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "vendor",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/vendor-isometric-engine-5b8f57f878162f67/isometric-stack.js",
-      "resourcePath" : "assets/vendor-isometric-engine-5b8f57f878162f67/isometric-stack.js",
-      "sha256" : "fca9a801c4ebaa6c87cd379851929ec8f853287e74865e5ee903595a6e96f416"
+      "publicPath" : "/assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-diagram.js",
+      "resourcePath" : "assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-diagram.js",
+      "sha256" : "5e82557c3504d8c5660d2f38bf1042e05f746c1c00bd41f23cd16e5d919ab0db"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "vendor",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-stack.js",
+      "resourcePath" : "assets/vendor-isometric-engine-745e3dbed8d372c9/isometric-stack.js",
+      "sha256" : "8267b6e54b9fdf7c65f7c96c58f5bf0500b08e0da93c2e16d75f7ce4bb3c85e1"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",

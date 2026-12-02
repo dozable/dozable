@@ -1,15 +1,15 @@
 {
   "package": "isometric-engine",
   "provenance": "peer-commit",
-  "commit": "04011110f4393b452578e6159b2eae26d4652e80",
-  "source": "the isometric engine's published build, @johnoscott/isometric-engine 0.48.0 (package-sha256 d318e94e956058d7f1e77ed06349329c6c2ceee4721ecbd3c1317253e47b7dda), from that commit: its <isometric-diagram> element (isometric-diagram.js) and the stack part it loads beside itself (isometric-stack.js)",
+  "commit": "c8b4414556738e3cf13d80ab71876305f31a3440",
+  "source": "the isometric engine's published build, @johnoscott/isometric-engine 0.49.2 (package-sha256 2fea5c29225aa19282beaea32d969cbf899573338c04b541a543f7f8fc8952c4), from that commit: its <isometric-diagram> element (isometric-diagram.js), the stack part it loads beside itself (isometric-stack.js) and the block part the stack part loads (isometric-block.js)",
   "pinFile": "PIN",
-  "pinSha256": "5b8f57f878162f67f72328efcc1f912975d564ba861405b1804414fb4d1d0869",
+  "pinSha256": "745e3dbed8d372c95c1d40b0fb16fd8fdcc21fc13a99de8d68ee995547a359b7",
   "publish": "tree",
   "components": [
     {
       "name": "isometric-engine",
-      "version": "0.48.0",
+      "version": "0.49.2",
       "licence": "MIT",
       "licenceFile": "LICENSE"
     },
@@ -35,13 +35,18 @@
   "files": [
     {
       "file": "isometric-diagram.js",
-      "sha256": "697f81e01cbca20469726c112e23e446715997edd083c836eade2ab8ead4f956",
+      "sha256": "5e82557c3504d8c5660d2f38bf1042e05f746c1c00bd41f23cd16e5d919ab0db",
       "serve": "module",
       "lazyReference": "/vendor/isometric-engine/isometric-diagram.js"
     },
     {
       "file": "isometric-stack.js",
-      "sha256": "fca9a801c4ebaa6c87cd379851929ec8f853287e74865e5ee903595a6e96f416",
+      "sha256": "8267b6e54b9fdf7c65f7c96c58f5bf0500b08e0da93c2e16d75f7ce4bb3c85e1",
+      "serve": "module"
+    },
+    {
+      "file": "isometric-block.js",
+      "sha256": "1429675630208646fdb20d47722c1eec7c24993a8a0d2575566ba591444392ec",
       "serve": "module"
     },
     {

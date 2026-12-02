@@ -452,10 +452,10 @@ final class WebSecurityTests: XCTestCase {
         // (744) the space editor's tree, loaded lazily: 34 modules (the core, 8 features, 23 chunks, the renderer,
         // Monaco), Monaco's worker, 2 styles and the icon font.
         // (792) the isometric engine, which the group's page loads lazily: (799) a tree of two modules, the element and its
-        // stack part.
-        XCTAssertEqual(loaded.assets.count, 22 + 38 + 2 + modules.count)
+        // stack part; (806) three, with the block part the stack part loads.
+        XCTAssertEqual(loaded.assets.count, 22 + 38 + 3 + modules.count)
         XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/app-") && $0.hasSuffix(".css") }.count, 1, "app.css once, for both documents")
-        XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/vendor-") }.count, 3 + 38 + 2)
+        XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/vendor-") }.count, 3 + 38 + 3)   // 806: the engine is three modules
     }
 
     func testAnAlteredAssetRefusesToLoad() throws {

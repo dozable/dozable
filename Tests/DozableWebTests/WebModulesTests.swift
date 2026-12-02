@@ -1011,17 +1011,19 @@ final class WebModulesTests: XCTestCase {
         struct V: Decodable { struct F: Decodable { let file: String; let sha256: String; let serve: String }; let commit: String; let publish: String; let pinSha256: String; let files: [F] }
         let v = try JSONDecoder().decode(V.self, from: Data(contentsOf: dir.appendingPathComponent("VENDOR.json")))
         XCTAssertEqual(v.publish, "tree")
-        XCTAssertEqual(v.commit, "04011110f4393b452578e6159b2eae26d4652e80")   // 801: 0.48.0
+        XCTAssertEqual(v.commit, "c8b4414556738e3cf13d80ab71876305f31a3440")   // 806: 0.49.2
         XCTAssertEqual(WebAssets.sha256Hex(pin), v.pinSha256)
         let folder = "/assets/vendor-isometric-engine-\(v.pinSha256.prefix(16))/"
         let modules = v.files.filter { $0.serve == "module" }
-        XCTAssertEqual(modules.map(\.file).sorted(), ["isometric-diagram.js", "isometric-stack.js"])
+        XCTAssertEqual(modules.map(\.file).sorted(), ["isometric-block.js", "isometric-diagram.js", "isometric-stack.js"])
         for m in modules {
             XCTAssertTrue(String(decoding: pin, as: UTF8.self).contains(m.sha256 + "  " + m.file))
             XCTAssertEqual(a.assets[folder + m.file]?.sha256, m.sha256, "\(m.file) ships at its pin")
         }
-        XCTAssertEqual(a.assets.keys.filter { $0.hasPrefix("/assets/vendor-isometric-engine-") }.count, 2, "nothing else under the tree")
+        XCTAssertEqual(a.assets.keys.filter { $0.hasPrefix("/assets/vendor-isometric-engine-") }.count, 3, "nothing else under the tree")
         XCTAssertTrue(String(decoding: a.assets[folder + "isometric-diagram.js"]!.data, as: UTF8.self).contains("import(\"./isometric-stack.js\")"))
+        // 806: 0.49's stack part loads the block part beside itself the same way.
+        XCTAssertTrue(String(decoding: a.assets[folder + "isometric-stack.js"]!.data, as: UTF8.self).contains("import(\"./isometric-block.js\")"))
         let lit = "import('/vendor/isometric-engine/isometric-diagram.js')"
         let (twice, out) = try compileScratch { src in try Self.edit(src, "app/views/group.js") { $0 + "\nexport const again = () => \(lit);\n" } }
         XCTAssertNotEqual(twice, 0)
