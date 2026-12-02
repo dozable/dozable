@@ -113,6 +113,18 @@ message. If its session has ended, `start` resumes it — the same conversation,
 workspace's seat must say the way it runs: one moved with `--no-fence` is named with `--manager-isolation unfenced`
 (start says so if not). It is never added as a worker: that would be a second copy of it.
 
+## A conversation that bypasses its permission prompts
+
+A Claude Code started with `--dangerously-skip-permissions` (or `--permission-mode bypassPermissions`) guards itself: a
+message another program writes into it waits at its own prompt — "Held message from another session … The sender did
+not attest its permission mode" — unless the sender says it runs with the same permissions. Dozable says so only when it
+is true: **your own messages** in its rooms (the workspace's brief included), Dozable's own notices, and messages of
+another agent that also runs with No fence and its permissions bypassed on this Mac arrive at once. A message from an
+agent with fewer permissions — a Fenced or Sandbox agent, say — still waits for you there: press Deliver (or `ctrl+x a`
+to deliver every message for as long as that session runs), or Deny. `doz sessions` shows it as "blocked: needs
+permission". Dozable never presses it for you and never changes Claude's settings; to have Claude deliver every message
+in every session, that is your own `"crossSessionInbound": "accept"` in `~/.claude/settings.json`.
+
 ## What is refused, and why
 
 - **Another place:** `--where` is `mac` only for now — a conversation started on this Mac can't move into a Sandbox and

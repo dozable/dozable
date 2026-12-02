@@ -69,6 +69,7 @@ extension HostCore {
                 let eff = effectiveMode(rec)
                 let from = eff.from == "settings" ? "settings" : "screen"
                 await mac.updateRecord(s) { $0.bypassFrom = from }
+                await writeHeldInboxes()   // 807: its inbox lines are attested from now
                 note(MacPlace.name, "session \(s) on this Mac runs with its permissions bypassed (from its \(from)) — the consent rule applies to it")
             }
             // Account trouble: an error on its screen, after the minutes a resume needs.

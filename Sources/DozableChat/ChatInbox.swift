@@ -80,7 +80,12 @@ public struct ChatHeldSession: Codable, Sendable, Equatable {
 public struct ChatHeldSessions: Codable, Sendable, Equatable {
     public var version = 1
     public var held: [String: ChatHeldSession] = [:]
-    public init(held: [String: ChatHeldSession] = [:]) { self.held = held }
+    /// 807: the inbox participants whose own Claude Code session on this Mac runs UNFENCED with its permissions bypassed (by
+    /// its command, its Claude settings or its screen — the daemon's record of that session), by name. Claude Code holds a
+    /// line handed to such a session unless its sender attests the same permission class (`ChatServerCore.attestedMode`).
+    /// nil or absent: none (every file before 807; an older server ignores it).
+    public var bypassed: [String]? = nil
+    public init(held: [String: ChatHeldSession] = [:], bypassed: [String]? = nil) { self.held = held; self.bypassed = bypassed }
 
     public static func read(_ file: String) -> ChatHeldSessions? {
         guard let d = FileManager.default.contents(atPath: file), let v = try? JSONDecoder().decode(ChatHeldSessions.self, from: d), v.version == 1 else { return nil }
@@ -133,6 +138,27 @@ extension ChatServerCore {
               let d = ChatHeldSession.readHeld(folder: h.sessions, "\(h.pid).json"),
               let v = try? ChatJSON.parse(d), v.isObject else { return nil }
         return v
+    }
+
+    // MARK: - 807: the sender's permission class, attested only where it is true
+
+    /// The permission class Dozable states for a line it hands to participant `p`'s Claude Code session — Claude Code's own
+    /// `from-mode` (`ChatInbox.envelope`), which a session that bypasses its permission prompts needs to deliver a line
+    /// without holding it ("The sender did not attest its permission mode"). Only ever "bypass", and only when that is
+    /// true of whoever the line is from, never to get a line through:
+    ///   - `p`'s own session bypasses (`ChatHeldSessions.bypassed`, the daemon's) — any other session gets no attestation,
+    ///     exactly as before (an attested "bypass" into a session that prompts would be held for the mismatch);
+    ///   - and the line is the server's own words (`m` nil), or the PERSON's own line (verified as the human), or the line of
+    ///     an agent verified by its token whose own session on this Mac is No-fence and bypassed too.
+    /// Anyone else — a fenced or Sandbox agent, one that polls, an unverified name, a feed — gets none, so Claude Code still
+    /// holds its line in a bypassed session: Dozable never speaks for an agent, and never lifts the guard for one.
+    func attestedMode(to p: ChatParticipant, from m: ChatStored?) -> String? {
+        guard let f = heldSessionsFile, let by = ChatHeldSessions.read(f)?.bypassed, by.contains(p.name) else { return nil }
+        guard let m else { return "bypass" }
+        guard let s = m.sender, s.verified, s.name == m.from else { return nil }
+        if s.kind == "human", participant(m.from)?.isHuman == true { return "bypass" }
+        if s.kind == "bot", by.contains(m.from) { return "bypass" }
+        return nil
     }
 
     /// The status of participant `p`'s running Claude Code session: the one Dozable holds for it in a fence (794), else
@@ -225,7 +251,7 @@ extension ChatServerCore {
         let t0 = chatNow()
         do {
             guard let s = claudeSession(p) else { throw ChatStoreError(description: Self.noSession) }
-            try Self.writeInbox(s, msgID: m.msgID, text: inboxText(room, m, p))
+            try Self.writeInbox(s, msgID: m.msgID, text: inboxText(room, m, p), fromMode: attestedMode(to: p, from: m))
             lock.withLock {
                 live.last[p.name] = ChatLastHanded(room: room, msgID: m.msgID, privateFrom: m.isPrivate ? m.from : "")
                 live.pending[p.name] = chatNow()
@@ -287,17 +313,21 @@ extension ChatServerCore {
             ? "[room \(room) · from \(m.from) · msg \(Self.short(m.msgID)) · edited]\n\(Self.indent(m.content))\n\n\(Self.editedNote(m.msgID))"
             : "[room \(room) · msg \(Self.short(m.msgID)) · deleted] \(deletedNote(m, by: by))"
         let (target, id, to) = (p, m.msgID, p.name)
+        // 807: an edit carries the sender's new text — the sender's class; a delete notice is the server's own words.
+        let mode = attestedMode(to: p, from: kind == "edited" ? m : nil)
         background {
             do {
                 guard let s = self.claudeSession(target) else { throw ChatStoreError(description: Self.noSession) }
-                try Self.writeInbox(s, msgID: chatNewID(), text: text)
+                try Self.writeInbox(s, msgID: chatNewID(), text: text, fromMode: mode)
             } catch { self.log("chat: notice of \(kind) \(id) to \(to): \(error)") }
         }
     }
 
     /// A short notice from the server into a session's inbox.
-    func note(_ s: ChatClaudeSession, _ text: String) {
-        do { try Self.writeInbox(s, msgID: chatNewID(), text: "[switchboard] " + text) } catch { log("chat: could not tell a session: \(error)") }
+    /// `to`: the participant it is for — the server's own words are attested when its session bypasses (807).
+    func note(_ s: ChatClaudeSession, _ text: String, to: ChatParticipant? = nil) {
+        let mode = to.flatMap { attestedMode(to: $0, from: nil) }
+        do { try Self.writeInbox(s, msgID: chatNewID(), text: "[switchboard] " + text, fromMode: mode) } catch { log("chat: could not tell a session: \(error)") }
     }
 
     /// Marks a message started when the Claude session it was handed to went busy after the hand-off (its record's
@@ -321,14 +351,46 @@ extension ChatServerCore {
     /// Writes one message line (after an auth line when there is a token) into a session's inbox socket, as the server.
     /// The server is not a Claude Code peer, so the line is from "switchboard" (the reference's wire text) and the text
     /// is not wrapped.
-    static func writeInbox(_ s: ChatClaudeSession, msgID: String, text: String) throws {
+    /// `fromMode` (807): the sender's permission class, attested in Claude Code's own envelope (`ChatInbox.envelope`) —
+    /// nil: none, the text as it was.
+    static func writeInbox(_ s: ChatClaudeSession, msgID: String, text: String, fromMode: String? = nil) throws {
+        try UnixLine.send(inboxLine(s, msgID: msgID, text: text, fromMode: fromMode), to: s.socket, seconds: 5, peerPID: s.peerPID)
+    }
+
+    /// The bytes written: an auth line (when there is a token), then the message line.
+    static func inboxLine(_ s: ChatClaudeSession, msgID: String, text: String, fromMode: String? = nil) -> [UInt8] {
         var out: [UInt8] = []
         if !s.token.isEmpty { out += ChatJSON.encode(.map(["type": .string("auth"), "token": .string(s.token)])) + [0x0A] }
+        let content = fromMode.flatMap { ChatInbox.envelope(text, fromMode: $0) } ?? text
         out += ChatJSON.encode(.map([
             "msgV": .int(Int64(ChatProtocol.msgV)), "msg_id": .string(msgID), "type": .string("user"),
-            "message": .map(["role": .string("user"), "content": .string(text)]), "priority": .string("next"), "from": .string("switchboard"),
+            "message": .map(["role": .string("user"), "content": .string(content)]), "priority": .string("next"), "from": .string("switchboard"),
         ])) + [0x0A]
-        try UnixLine.send(out, to: s.socket, seconds: 5, peerPID: s.peerPID)
+        return out
+    }
+}
+
+/// 807: Claude Code's cross-session envelope, the one place a sender states its permission class. A Claude Code session
+/// that bypasses its permission prompts HOLDS a line from another process ("Held message from another session … The
+/// sender did not attest its permission mode") unless the line's text is exactly
+/// `<cross-session-message from-mode="bypass">\nTEXT\n</cross-session-message>` — what Claude Code itself writes for a
+/// sending session of that class (probed against Claude Code 2.1.333: the attribute is read from the text, accepted only when
+/// rebuilding the envelope from what was read gives the same bytes, and compared with the receiving session's own class —
+/// "bypass" for `bypassPermissions`, "prompting" for every other mode; a different class is held as a mismatch). No
+/// `from` attribute: that is an address Claude Code would reply to, and the line says to answer with dozchat.
+public enum ChatInbox {
+    /// The tag Claude Code reads.
+    public static let tag = "cross-session-message"
+    /// The classes Claude Code knows.
+    public static let modes: Set<String> = ["bypass", "prompting"]
+
+    /// `text` in the envelope, attesting `fromMode`; nil (the text goes as it is, and a bypassing session holds it) for a
+    /// class Claude Code does not know, or a text that names the tag at all — Claude Code would escape it inside the
+    /// envelope, and the envelope would no longer read back as its own (it then attests nothing: fail closed, never open).
+    public static func envelope(_ text: String, fromMode: String) -> String? {
+        let letters = String(text.lowercased().unicodeScalars.filter { CharacterSet.lowercaseLetters.contains($0) })
+        guard modes.contains(fromMode), !letters.contains("crosssessionmessage") else { return nil }
+        return "<\(tag) from-mode=\"\(fromMode)\">\n\(text)\n</\(tag)>"
     }
 }
 

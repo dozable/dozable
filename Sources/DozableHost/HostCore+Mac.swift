@@ -1538,21 +1538,26 @@ extension HostCore {
         guard let d = try? ChatDirectory.load(paths) else { return }
         var held: [String: ChatHeldSession] = [:]
         let records = mac.records().sessions
-        guard let places = try? mac.fencePlaces() else { return }
+        let places = try? mac.fencePlaces()
+        // 807: whose own session runs No-fence and bypassed — the chat server attests a line's class only into these.
+        let bypassed = HeldInbox.bypassed(participants: d.participants.compactMap { p in p.inboxSession.map { (p.name, $0) } },
+                                          records: records)
         for p in d.participants {
             guard let s = p.inboxSession, let rec = records[s], let f = rec.fence, f.agentConfig == MacAgentConfig.privateMode,
                   case .info(let line) = await mac.state(s), let pid = SessionInfo.parseList(line).first?.pid, pid > 0 else { continue }
+            guard let places else { return }   // never written without the fenced sessions it must name
             held[p.name] = ChatHeldSession(session: s, sessions: f.sessionFolder + "/agent/sessions", pid: Int32(pid),
                                            sockets: MacFence.claudeSocketFolder(runtime: MacFence.runtimeFolder(userTemp: places.userTemp, sessionFolder: f.sessionFolder)))
         }
-        let want = ChatHeldSessions(held: held)
+        let want = ChatHeldSessions(held: held, bypassed: bypassed.isEmpty ? nil : bypassed)
         if ChatHeldSessions.read(paths.held) == want { return }
-        if held.isEmpty && FileManager.default.contents(atPath: paths.held) == nil { return }
+        if held.isEmpty && bypassed.isEmpty && FileManager.default.contents(atPath: paths.held) == nil { return }
         guard let data = try? HostWire.prettyEncoder.encode(want) else { return }
         do {
             try paths.ensureFolder()
             try paths.write("held-sessions.json", data + Data("\n".utf8))
             HostLog.line("chat: inbox delivery into fenced sessions: " + (held.isEmpty ? "none" : held.keys.sorted().map { "\($0) → \(held[$0]!.session)" }.joined(separator: ", ")))
+            if !bypassed.isEmpty { HostLog.line("chat: inbox delivery into bypassed sessions, attested for you and their own kind only: " + bypassed.joined(separator: ", ")) }
         } catch {
             note(MacPlace.name, "the chat server's list of fenced inbox sessions could not be written: \(HostError.from(error).message)")
         }

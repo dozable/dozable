@@ -393,6 +393,24 @@ handed ("delivers into Claude Code sessions on this Mac: reads ~/.claude/session
   0700, made and emptied at each open, removed at forget), which its profile lets it write and — the one Unix socket rule
   — bind and accept in `cc-socks` (`(allow network-bind network-inbound (local unix-socket (subpath …)))`), never connect
   out. A fenced session NOT named by an inbox participant is not a target; a VM's Claude Code polls.
+- **The sender's permission class** (807, D-F22). Claude Code holds a line from another process in a session that
+  bypasses its permission prompts ("Held message from another session … The sender did not attest its permission mode")
+  unless the line's text is exactly its own cross-session envelope, `<cross-session-message from-mode="bypass">\nTEXT\n
+  </cross-session-message>` (probed against Claude Code 2.1.333: the attribute is read from the text and accepted only when
+  rebuilding the envelope gives the same bytes; then compared with the receiving session's class — "bypass" for
+  `bypassPermissions`, "prompting" for every other mode; a different class is held as a mismatch, none is held only by a
+  bypassed session). The daemon adds to `held-sessions.json` `bypassed`: the inbox participants whose own session on this
+  Mac runs No-fence with its permissions bypassed (its command, or its settings or screen as recorded —
+  `HeldInbox.bypassed`; never a fenced one; absent when none, so the file is as before). `ChatServerCore.attestedMode`
+  wraps a line (`ChatInbox.envelope`; no `from` attribute — Claude Code would reply to it, and the line says to answer
+  with dozchat) ONLY into such a participant's session, and only when it is true of the line: the chat server's own words
+  (`/protocol`, a refusal, a delete notice), the person's own line (verified as the human — the brief is one), or the
+  line of an agent verified by its token that is itself in `bypassed`; an edit carries its sender's class. Any other
+  sender — a fenced or Sandbox agent, one that polls, a name no token verified, a feed — and every line into a session
+  that prompts go as before, with no class: Claude Code still holds them in a bypassed session (its guard), and delivers
+  them in one that prompts (where an attested "bypass" would be held). A text that names the tag, in any spelling, is
+  never wrapped (Claude Code would escape it, and the envelope would not read back: it then fails closed). An ask's
+  outcome is not attested. Dozable never writes Claude Code's `crossSessionInbound` setting or answers its hold.
 - **Answering.** The participant keeps its own token (made, or `--from-stdin`, like any): it sends with the agent calls
   (`dozchat send ROOM --re MSG_ID "…"`, as the text written into its inbox says; or the Python client). `add --inbox`
   prints what the session needs in its environment when it is started: `CHAT_TOKEN_FILE=<the --to-file file>`, and

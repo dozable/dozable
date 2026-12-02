@@ -337,6 +337,21 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   second program (workspaces.md, "A manager that is already a session of its own on this Mac"); a restart of it is never
   re-planned as a workspace's manager (`dozableAgentRelaunch` answers nil for a record with `origin` or `agent`). A daemon start continues every unfinished
   move from its record (`resumeAgentMoves`). Done: the log, Done for you (an agent asked); failed: This Mac's Needs you.
+- **Room lines into a moved session that bypasses its prompts** (807, D-F22). A Claude Code session whose permission mode is
+  `bypassPermissions` (`--dangerously-skip-permissions`, as a conversation started in a terminal often is) HOLDS every line
+  another process writes into its inbox unless the line attests the sender's permission class — "Held message from another
+  session … The sender did not attest its permission mode" (Deny / Deliver, `ctrl+x a`), shown as `blocked: needs
+  permission`. Sessions Dozable starts itself run Claude Code's "prompting" class (no flag, or `dontAsk` when fenced),
+  which never holds a line for that, so only a bypassed session hit it. Dozable attests, in Claude Code's own envelope,
+  only what is true (chat.md, "The sender's permission class"): the daemon names each inbox participant whose own session
+  runs No-fence and bypassed (`HeldInbox.bypassed`, in `held-sessions.json`), and into those sessions the person's own
+  lines, the chat server's own words and the lines of another agent that is itself No-fence and bypassed on this Mac go
+  attested "bypass"; every other agent's line (fenced, in a Sandbox, polling, unverified) is still held by Claude Code —
+  its guard, kept on purpose. Nothing is written into Claude Code's settings and no flag is added to the moved command:
+  Claude Code's own "always deliver" is the person's, in its screen (`ctrl+x a`, for that session until it restarts) or
+  `crossSessionInbound` in their own settings (every session), and Dozable sets neither. `ChatSessionsAndFilesTests`
+  (807), `HeldInboxTests.testOnlyANoFenceBypassedClaudeSessionIsListed`,
+  `HeldInboxTests.testABypassedNoFenceInboxSessionIsNamedForTheChatServer`.
 - **A made agent that never started goes again** (792, AD-F4): a move that MADE its agent (`AgentMove.madeIdentity`) and
   is cancelled or fails before anything started (`removesMadeIdentity`: no `heldPid`) is undone by `agentFromUnmake`:
   its chat participant, its token's keychain item, its record (removed, not retired — nothing ever spoke as it), grants
