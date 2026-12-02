@@ -102,6 +102,11 @@ extension HostCore {
         // 797 (D-F11): each adopted Claude Code agent is reached by inbox in its session, as every (re)open does — one started
         // by an older build (on poll) is moved now, at any daemon's start (an upgrade, a restart), with no restart of its own.
         await holdAdoptedClaudeInboxes(live)
+        // 808 (D-F22a): the chat server's file of held and bypassed inbox sessions, from THIS build's records, at every
+        // daemon start. `holdClaudeInboxes` writes it only when it moves someone, so an agent already on inbox in a session
+        // adopted from an older build (an upgrade: a file written before 807 has no `bypassed`) kept the old file until its
+        // next turn or restart — and the person's first line into a bypassed session was held by Claude Code.
+        await writeHeldInboxes()
     }
 
     /// 798 (D-F15): `MacFenceSessionFolder.refreshShims` for each adopted fenced session (said once when any changed; a
@@ -1566,8 +1571,9 @@ extension HostCore {
     /// Learn a Claude Code session's conversation `seconds` after it opened (it writes its record once it starts).
     func macScheduleLearn(_ s: String, after seconds: Double = 10) {
         guard !readOnly, let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv) else { return }
-        // 794: a fenced inbox session is known to the chat server by its pid at once (its Claude Code records itself soon).
-        if rec.fence != nil { Task { [weak self] in await self?.writeHeldInboxes() } }
+        // 794: a fenced inbox session is known to the chat server by its pid at once (its Claude Code records itself soon);
+        // 808: and a No-fence bypassed one is named as such at once — not only once its conversation is learnt.
+        Task { [weak self] in await self?.writeHeldInboxes() }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             await self?.macLearnClaudeID(s)

@@ -125,6 +125,9 @@ to deliver every message for as long as that session runs), or Deny. `doz sessio
 permission". Dozable never presses it for you and never changes Claude's settings; to have Claude deliver every message
 in every session, that is your own `"crossSessionInbound": "accept"` in `~/.claude/settings.json`.
 
+After an update, nothing needs restarting for this: when the daemon starts again (`doz daemon restart`, or by itself),
+it looks at the sessions it already holds and your messages into such a conversation arrive at once, as before the update.
+
 ## What is refused, and why
 
 - **Another place:** `--where` is `mac` only for now — a conversation started on this Mac can't move into a Sandbox and
