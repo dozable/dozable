@@ -1,11 +1,12 @@
-// components/space-picture — The workspace drawn (core/space-pictures.js): thumbnails and the hero, every workspace — a
-// space file's hero links to its editor; a plain one's (from its document) links nowhere. A tile when not readable or drawn.
+// components/space-picture — The workspace drawn (core/space-pictures.js): thumbnails and the hero (a space file's
+// links to its editor, a plain one's nowhere). A tile when it can't be drawn.
 import { h } from '../dom/h.js';
 import { icon } from '../dom/icons.js';
 import { dropPicture, pictureProblems, pictureView, setPictureSize, setPictureVisible } from '../core/space-pictures.js';
 import { spaceHash } from '../core/routes.js';
 import { cmdLine } from './cmd-line.js';
 import { watchVisible } from './grid-feed.js';
+import { fitToContent } from '../core/space-compact.js';
 
 const THUMB = { w: 160, h: 100 };     // CSS sizes it
 const slots = new Map();
@@ -49,7 +50,7 @@ export function forgetThumbs(names, place) {
 const narrow = matchMedia('(max-width: 760px)');
 const heroSize = () => (narrow.matches ? { w: 640, h: 640 } : { w: 900, h: 900 });
 
-/// The hero (Home only): o {name, file, edit, plain} — plain (fixed): no link, `doz workspace doc NAME` beside it.
+/// The hero (Home only): o {name, file, edit, plain} — plain: no link, its doc command beside it.
 /// → {el, set(o), dispose()}.
 export function spaceHero(o) {
   let cur = o, view = null, unwatch = null, problemFor = null;
@@ -64,7 +65,7 @@ export function spaceHero(o) {
     h('div', { class: 'ws-hero-head' }, label, open), hero, problem);
   function paint(r) {
     if (r.reading) { if (!pic.childElementCount) pic.replaceChildren(why('drawing…')); return; }
-    if (r.svg) { pic.replaceChildren(r.svg); hero.dataset.picKey = r.key; } else { bigTile(pic, r.fallback); delete hero.dataset.picKey; }
+    if (r.svg) { pic.replaceChildren(r.svg); fitToContent(r.svg); hero.dataset.picKey = r.key; } else { bigTile(pic, r.fallback); delete hero.dataset.picKey; }
     hero.classList.toggle('is-fallback', !r.svg);
     showProblem(!!r.problem);
   }

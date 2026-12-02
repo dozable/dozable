@@ -3156,12 +3156,12 @@ body.chat-window .notes { --notes-right: var(--sp-2); }
    the cards beside it at a smaller size on a wide window, below it on a narrow one. */
 .ws-home .ws-hero { height: auto; aspect-ratio: 1 / 1; width: min(100%, calc(100dvh - 13rem)); min-height: 18rem; margin-inline: auto; }
 @media (min-width: 1100px) {
-  .ws-home { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(17rem, 1fr); grid-template-areas: "pic needs" "pic cards";
+  .ws-home { display: grid; grid-template-columns: min(calc(100dvh - 13rem), 62%) minmax(17rem, 1fr); grid-template-areas: "pic needs" "pic cards";
     grid-template-rows: auto 1fr; align-items: start; column-gap: var(--sp-4); }
   .ws-home-pic { grid-area: pic; min-width: 0; }
   .ws-home-needs { grid-area: needs; min-width: 0; }
   .ws-home > .ws-cards { grid-area: cards; grid-template-columns: minmax(0, 1fr); }
-  .ws-home .ws-hero { margin-inline: 0; }
+  .ws-home .ws-hero { margin-inline: 0; width: 100%; }
 }
 .ws-home-list, .ws-home-log { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .ws-home-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }

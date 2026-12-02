@@ -367,6 +367,9 @@ struct UIRunner {
     static let stopDeadline: Double = 8
     /// 791 (W-F2): how often a dashboard started for an app looks whether the app still runs.
     static let appWatchTick: Double = 2
+    /// 800 (D-F17): only Ctrl-C (SIGINT) is a person stopping a dashboard by a signal; SIGTERM and SIGHUP come from a
+    /// logout, a shutdown or a closed terminal (and from `doz ui stop`, which records the stop itself first).
+    static func signalIsPersonsStop(_ sig: Int32) -> Bool { sig == SIGINT }
 
     let o: UIStartOptions
     var g: GlobalOptions { o.g }
@@ -566,10 +569,12 @@ struct UIRunner {
         // One stop, from a signal or (645, the LAN option) serve.sock's `stop` (`doz serve stop`, an earlier client).
         let stopping = StopOnce()
         let foreground = !o.launched
-        let stop: @Sendable () -> Void = {
+        // 715: Ctrl-C of a dashboard in a terminal is the person's stop too (the daemon does not start it again). 800
+        // (D-F17): a SIGTERM or SIGHUP is NOT — that is a logout, a shutdown or a closed terminal, after which the daemon
+        // brings the dashboard back; `doz ui stop` records its own stop before it sends SIGTERM.
+        let stopAs: @Sendable (_ byPerson: Bool) -> Void = { byPerson in
             guard stopping.first(), !fds.restarting else { return }
-            // 715: Ctrl-C of a dashboard in a terminal is the person's stop too (the daemon does not start it again).
-            if foreground { PublishedDashboard.stoppedNow(store) }
+            if byPerson { PublishedDashboard.stoppedNow(store) }
             // 791 (W-F2): a stop always ends the process — a close held up (a terminal's last frame to a page that reads
             // nothing, a host call under way) must never leave a dashboard that answers `status` but serves nothing.
             Task.detached {
@@ -589,6 +594,7 @@ struct UIRunner {
                 Darwin.exit(0)
             }
         }
+        let stop: @Sendable () -> Void = { stopAs(foreground) }
         var sources: [DispatchSourceSignal] = []
         for sig in [SIGINT, SIGTERM, SIGHUP] {
             signal(sig, SIG_IGN)
@@ -598,7 +604,7 @@ struct UIRunner {
                 if !stopping.started {
                     Out.stderr("doz ui: \(sig == SIGINT ? "SIGINT" : sig == SIGTERM ? "SIGTERM" : "SIGHUP") — stopping (\(server.inUse.reasons.isEmpty ? "nothing in use" : server.inUse.reasons.joined(separator: ", ")))\n")
                 }
-                stop()
+                stopAs(foreground && UIRunner.signalIsPersonsStop(sig))
             }
             src.resume()
             sources.append(src)

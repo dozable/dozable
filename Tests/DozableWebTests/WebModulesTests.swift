@@ -1011,7 +1011,7 @@ final class WebModulesTests: XCTestCase {
         struct V: Decodable { struct F: Decodable { let file: String; let sha256: String; let serve: String }; let commit: String; let publish: String; let pinSha256: String; let files: [F] }
         let v = try JSONDecoder().decode(V.self, from: Data(contentsOf: dir.appendingPathComponent("VENDOR.json")))
         XCTAssertEqual(v.publish, "tree")
-        XCTAssertEqual(v.commit, "cd2faaf49dfe8716c162617c02d1a22c67b78d1d")
+        XCTAssertEqual(v.commit, "04011110f4393b452578e6159b2eae26d4652e80")   // 801: 0.48.0
         XCTAssertEqual(WebAssets.sha256Hex(pin), v.pinSha256)
         let folder = "/assets/vendor-isometric-engine-\(v.pinSha256.prefix(16))/"
         let modules = v.files.filter { $0.serve == "module" }

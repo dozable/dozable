@@ -11,3 +11,13 @@ export function compacted(t) {
   const i = b.index + b[0].length, ind = (/^\n([ \t]+)\S/.exec(t.slice(i)) || [0, '  '])[1];
   return t.slice(0, i) + '\n' + ind + 'compact: true\n' + ind + 'gap: 1.5' + t.slice(i);
 }
+
+/// 800: the drawing fills its square — the svg's viewBox is its content's box (a small margin), once it is on screen.
+export function fitToContent(svg) {
+  requestAnimationFrame(() => {
+    try {
+      const b = svg.getBBox(), p = Math.max(b.width, b.height) * 0.03;
+      if (b.width > 0 && b.height > 0) svg.setAttribute('viewBox', [b.x - p, b.y - p, b.width + 2 * p, b.height + 2 * p].join(' '));
+    } catch (_) { /* not drawn: kept as it is */ }
+  });
+}
