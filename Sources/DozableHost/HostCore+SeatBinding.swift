@@ -18,7 +18,8 @@ import Foundation
 extension HostCore {
     /// The session on this Mac that IS agent `bot`, for a seat of workspace `w` — its record's `session`, when this Mac
     /// holds a record of it and it is the agent's own: moved in for it (the session's record names the agent), or a
-    /// session no workspace holds as one of its other agents and that is no group's own seat. nil: none — the seat gets a
+    /// session no workspace ever held as one of its other agents (an ended worker's included — `worker end` keeps its
+    /// record, and its inbox may still name it) and that is no group's own seat. nil: none — the seat gets a
     /// session of its own (`ManagerLaunch.sessionName`). This workspace's own seat name is never "bound" (the usual path).
     func agentOwnSession(_ bot: String, workspace w: String) -> String? {
         guard let b = try? bots.read().bot(bot), !b.retired, b.isolation.default != "elsewhere", let s = b.session,
@@ -27,7 +28,7 @@ extension HostCore {
         if rec.agent == bot { return s }
         for r in workspaces.records() {
             let held = r.agents.contains { a in
-                a.endedAt == nil && a.place.mac == true && a.place.session == s && !(r.name == w && a.isManager && a.bot == bot)
+                a.place.mac == true && a.place.session == s && !(r.name == w && a.isManager && a.bot == bot)
             }
             if held { return nil }
         }

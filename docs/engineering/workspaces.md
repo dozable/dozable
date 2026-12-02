@@ -531,8 +531,8 @@ Before 0.60.25 a workspace whose `--manager` named it started a SECOND, fresh Cl
 name — no `--resume`, its own conversation, the workspace's START, no bypass — and pointed the agent's inbox at it, the
 real one left idle and out of the loop (a VM rehearsal). Now the start does what `group start` does for a group manager
 that already runs (`groupStart`: "running already: bound to its session …, nothing started"): `agentOwnSession` finds the
-agent's own session — its record names the agent, or it is a session no other workspace holds as an agent's and no
-group's own seat; the workspace's own seat name is never "bound" — and `bindManagerSeat` takes the seat IN it:
+agent's own session — its record names the agent, or it is a session no workspace ever held as another agent's (an ended
+worker's included: `worker end` keeps its record) and no group's own seat; the workspace's own seat name is never "bound" — and `bindManagerSeat` takes the seat IN it:
 
 - **running** — nothing is started; `managerInbox` (a no-op when the inbox names it already); the entry's place becomes
   `mac:<its session>`, `stoppedAt` cleared, `manager-bound` logged; the answer carries `alreadyRunning`;
