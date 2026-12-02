@@ -446,6 +446,9 @@ public enum SettingKey {
     /// 647: where the dashboard's notifications show — cards, pills or bell.
     public static let notifications = "ui.notifications"
     public static let detailsOpen = "ui.details_open"
+    /// 800 (owner: "the onboarding popup is always appearing"): the dashboard opens on the setup wizard while this store is
+    /// not set up — false after the wizard's Don't show again.
+    public static let setupOnOpen = "ui.setup_on_open"
     public static let gridLiveTiles = "ui.grid_live_tiles"
     public static let gridTileSize = "ui.grid_tile_size"
     /// 648: how often the painted session pictures are brought up to date.
@@ -836,6 +839,9 @@ public struct DozableSettings: Sendable {
                   applies: .now),
             .init("ui", "details_open", .bool, .bool(true),
                   "A sandbox's page shows its details panel (restore points, network, keys) beside the terminals; false: collapsed.",
+                  applies: .now),
+            .init("ui", "setup_on_open", .bool, .bool(true),
+                  "The dashboard opens on the setup wizard while this Mac's sandboxes are not set up (doz onboard). false: it opens on Home; the wizard stays in the sidebar (Onboarding). The wizard's Don't show again sets it.",
                   applies: .now),
             .init("ui", "allow_secret_entry", .bool, .bool(true),
                   "The web UI takes an Anthropic API key or a Claude setup token in a masked field — an account (the setup wizard, Accounts & keys: stored exactly as doz account add stores it, the login keychain) or a sandbox's own key (its page: exactly as doz key set does, held by the daemon) — sent once, in a request body. false: the pages show the command instead. The UI can turn this off, never on.",

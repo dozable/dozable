@@ -38,7 +38,7 @@ import { refresh, route } from './app/core/router-153f010165d28406.js';
 import './app/core/sandboxes-00ef9eae41f10eb7.js';
 import { pictureStats } from './app/core/space-pictures-7b553dd8f7bded0c.js';
 import { bootstrap, signedOut } from './app/core/session-d1ca323148740b13.js';
-import { loadSettings, resetSetting, saveSetting } from './app/core/settings-1dd31ee086a35147.js';
+import { loadSettings, resetSetting, saveSetting, setting } from './app/core/settings-1dd31ee086a35147.js';
 import { state } from './app/core/state-f551ebce9066b2c8.js';
 import { pageTerminals, sview, terminals, termUI } from './app/core/terminals-e2028f16ee8fa887.js';
 import './app/core/util-0745432f65992dcb.js';
@@ -79,7 +79,7 @@ import { viewImages } from './app/views/images-995013f6f3d8f8e5.js';
 import { viewMetrics } from './app/views/metrics-0f52b3a3c6af4040.js';
 import { newSandboxWizard, viewNew } from './app/views/new-sandbox-ca7a201efd682b58.js';
 import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-73420e2b022f3b6a.js';
-import { renderWizard, viewOnboarding, wizardStopPolling, wizGo } from './app/views/onboarding-dcb55f01a6db77b6.js';
+import { renderWizard, viewOnboarding, wizardStopPolling, wizGo } from './app/views/onboarding-4123ce17190f0e07.js';
 import { acknowledgeOps, renderOperations, renderOps, viewOperations } from './app/views/operations-427ddcb25d383ebd.js';
 import { viewBots } from './app/views/bots-06ce30ff3d884eee.js';
 import { viewBot } from './app/views/bot-48d1c3ddf43604df.js';
@@ -194,12 +194,13 @@ async function startApp() {
     if (!/^#\/[a-z]/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/home');
     await loadSettings();
     if (newWorkspaceRefusal()) { $('nav-ws-new').disabled = true; $('nav-ws-new').title = newWorkspaceRefusal(); }
-    // 594 (D8): a store never onboarded opens on the setup wizard (once per page load).
+    // 594 (D8): a store never onboarded opens on the setup wizard (once per page load) — 800: unless its Don't show
+    // again turned ui.setup_on_open off.
     try {
       const o = await api('overview');
       state.overview = o;
       renderNavSandboxes();
-      if (o.onboarded === false && location.hash === '#/home') history.replaceState(null, '', location.pathname + '#/onboarding');
+      if (o.onboarded === false && setting('ui.setup_on_open', true) && location.hash === '#/home') history.replaceState(null, '', location.pathname + '#/onboarding');
     } catch (_) { /* the overview says so itself */ }
     route();
     connect();
