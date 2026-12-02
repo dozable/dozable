@@ -294,7 +294,7 @@ public final class ChatServerCore: @unchecked Sendable {
             case "webhook": protocolWebhook(p)
             case "inbox-socket":
                 if let s = claudeSession(p) {
-                    note(s, "The message protocol was updated. No action is needed unless you want to use what is new.\n\n" + ChatProtocol.markdown)
+                    note(s, "The message protocol was updated. No action is needed unless you want to use what is new.\n\n" + ChatProtocol.markdown, to: p)
                 }
             default: break
             }
@@ -611,7 +611,7 @@ public final class ChatServerCore: @unchecked Sendable {
             guard let p = participant(sender), p.deliver == "inbox-socket" else { return ChatReceipt("info", ChatProtocol.markdown) }
             // A Claude session on this Mac sees no receipt for what it sends, so the text goes to its inbox.
             guard let s = claudeSession(p) else { return .refused(Self.noSession) }
-            note(s, ChatProtocol.markdown)
+            note(s, ChatProtocol.markdown, to: p)
             return ChatReceipt("queued")
         case "/rooms":
             if f.count != 1 { return .refused("use /rooms on its own: it lists the rooms you are in") }

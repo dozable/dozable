@@ -24,6 +24,17 @@ public enum HeldInbox {
         return out
     }
 
+    /// 807: the inbox participants (name, the session it names) whose own session on this Mac runs No-fence with its
+    /// permissions bypassed — by its command (`bypassed`) or as seen since (`bypassFrom`: its Claude settings, its screen)
+    /// — sorted, once each. A fenced session is never one (it runs `dontAsk`, Claude Code's "prompting" class), nor one with
+    /// no record in this store. The chat server attests "bypass" only into these (`ChatServerCore.attestedMode`).
+    public static func bypassed(participants: [(name: String, session: String)], records: [String: MacSessionRecord]) -> [String] {
+        Array(Set(participants.compactMap { p -> String? in
+            guard let r = records[p.session], r.fence == nil, MacPlace.isClaude(r.argv), r.bypassed == true || r.bypassFrom != nil else { return nil }
+            return p.name
+        })).sorted()
+    }
+
     /// One participant to move: its name and how it was reached (`poll`, or `inbox` naming another session).
     public struct Move: Equatable, Sendable {
         public var name: String

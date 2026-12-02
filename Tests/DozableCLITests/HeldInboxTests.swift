@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import DozableHost
+import DozableChat
 
 /// 795 (D-F7): every Claude Code agent Dozable holds a session for on this Mac — worker or manager, fenced or not — is
 /// reached by inbox bound to that session, at every (re)open; never a webhook bot, never another kind, never another
@@ -16,6 +17,28 @@ final class HeldInboxTests: BotTestCase {
         var w = WorkspaceRecord(name: n, createdAt: at, brief: WorkspaceBrief(sha256: "", bytes: 0, updatedAt: at), folders: [])
         w.agents = agents
         return w
+    }
+
+    // MARK: 807: whose own session bypasses (pure)
+
+    /// The chat server attests "bypass" only into a session that is one: No-fence, Claude Code, bypassed by its command or
+    /// as seen since (its settings, its screen). Never a fenced one, one that prompts, another program, or one with no record.
+    func testOnlyANoFenceBypassedClaudeSessionIsListed() {
+        var seen = MacSessionRecord(argv: ["claude", "--resume", "x"], workdir: "/tmp", openedAt: at)
+        seen.bypassFrom = "screen"
+        var fenced = MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions"], workdir: "/tmp", openedAt: at, bypassed: true)
+        fenced.fence = MacFenceRecord(profile: "agent", keychain: false, readable: [], writable: [], sessionFolder: "/tmp/f",
+                                      grants: MacFenceGrants(profile: "agent", keychain: false, readable: [], writable: []), tag: "t", templateVersion: 1,
+                                      profileSHA256: "x", gitBaseline: nil, stoppedForGit: nil, stoppedPids: nil)
+        let records: [String: MacSessionRecord] = [
+            "moved": MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions", "--resume", "x"], workdir: "/tmp", openedAt: at, bypassed: true),
+            "seen": seen,
+            "fenced": fenced,
+            "prompts": MacSessionRecord(argv: ["claude", "--permission-mode", "dontAsk"], workdir: "/tmp", openedAt: at),
+            "shell": MacSessionRecord(argv: ["sh", "--dangerously-skip-permissions"], workdir: "/tmp", openedAt: at, bypassed: true),
+        ]
+        let ps = [("test-peer2", "moved"), ("b", "seen"), ("c", "fenced"), ("d", "prompts"), ("e", "shell"), ("f", "none"), ("test-peer2", "moved")]
+        XCTAssertEqual(HeldInbox.bypassed(participants: ps.map { (name: $0.0, session: $0.1) }, records: records), ["b", "test-peer2"])
     }
 
     // MARK: who is delivered into a session (pure)
@@ -87,6 +110,28 @@ final class HeldInboxTests: BotTestCase {
         // Every later (re)open: nothing more to do.
         let again = await c.holdClaudeInboxes(session: "town-ivy")
         XCTAssertEqual(again, [])
+    }
+
+    /// 807 (D-F22): a conversation moved in with its permissions bypassed (`--from`, `--no-fence`) is named in the daemon's
+    /// file for the chat server, so the person's lines reach it attested; written only when it changes.
+    func testABypassedNoFenceInboxSessionIsNamedForTheChatServer() async throws {
+        let c = await core()
+        try await newBot(c, "peer2")
+        await c.mac.record("peer2", MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions", "--resume", "x"], workdir: "/tmp",
+                                                     openedAt: Date(), pid: 1, bypassed: true))
+        await c.mac.updateRecord("peer2") { $0.agent = "peer2" }
+        _ = await c.holdClaudeInboxes(session: "peer2")
+        let paths = ChatPaths(store: store)
+        try paths.ensureFolder()
+        try paths.write("directory.json", try chat.directory().bytes())   // the fake keeps it in memory; the daemon reads the file
+        await c.writeHeldInboxes()
+        let file = paths.held
+        XCTAssertEqual(ChatHeldSessions.read(file)?.bypassed, ["peer2"])
+        XCTAssertEqual(ChatHeldSessions.read(file)?.held, [:], "no fenced session")
+        // Its bypass gone from the record: the name goes too.
+        await c.mac.updateRecord("peer2") { $0.bypassed = nil }
+        await c.writeHeldInboxes()
+        XCTAssertNil(ChatHeldSessions.read(file)?.bypassed)
     }
 
     /// 797 (D-F11): a daemon that starts (an upgrade, a restart) moves each ADOPTED Claude Code agent to inbox in its session —

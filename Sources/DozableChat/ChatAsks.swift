@@ -361,7 +361,7 @@ extension ChatServerCore {
     /// inbox, to it alone. Nothing of a refusal is written into the room.
     func tellRefused(_ sender: String, _ cmd: String, _ rc: ChatReceipt) {
         guard rc.state == "refused", let p = participant(sender), p.deliver == "inbox-socket", let s = claudeSession(p) else { return }
-        note(s, "Your \(cmd) was refused, and nothing was written in the room: \(rc.detail)")
+        note(s, "Your \(cmd) was refused, and nothing was written in the room: \(rc.detail)", to: p)
     }
 
     // MARK: - Expiry
