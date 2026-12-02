@@ -192,6 +192,11 @@ folders:
 agent_defaults: { x-dozable: { isolation: vm } }              # where a workspace's new workers run (3.1: where: sandbox)
 ```
 
+`x-dozable: { workers: { bypass: true } }` at the top makes the workspace's No-fence Claude Code workers start with their
+permissions bypassed, as `doz workspace edit W --worker-bypass on` does ([Workers](37-workspaces.md#workers)): each up
+sets the workspace's setting as the file says (not written is off), the plan names it beside each No-fence agent, and
+an up that turns it on is yours, or an agent's that runs as you, or a trusted agent's.
+
 ### Places: `x-dozable.places` and `where:`
 
 A **place** is where an agent runs: a Sandbox, a fenced session on this Mac, or an unfenced one that acts as you. Declare your

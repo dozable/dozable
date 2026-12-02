@@ -440,6 +440,7 @@ Pure, in DozableHost; it produces the ordered merged JSON the daemon already han
 | `brief.md` + `brief.refs` | `brief: {text, refs}` |
 | `defaults.network` (a preset) | `network:` |
 | `defaults.isolation` fenced / vm | `agent_defaults.isolation: fenced` / `agent_defaults.x-dozable.isolation: vm` (held) |
+| `defaults.workerBypass` true | `x-dozable.workers.bypass: true` (held; nothing when off) |
 | each folder | `folders.NAME: {external: PATH, access: ro?}`; the main one `main: true` |
 | the manager (a bot) | `agents.NAME: {external: {bot: B}, role: manager}` (its isolation: a note — not carried yet) |
 | a worker from a bot | `agents.NAME: {external: {bot: B}, role: worker}` (its task: a note) |
@@ -482,7 +483,7 @@ validator checks a key by place and name whichever form it is in (`Schema.dozVal
 
 | where | first-class in 3.1 | held: `x-dozable` only |
 |---|---|---|
-| top level | `brief:` a path, `{text}` or `{file}` with `refs:` (and `addenda: [{run, at, by, text}]`, written by the document — up keeps the record's own), `about: {title, summary, description, icon, tags, category, needs}` (`about.title` in place of the top-level `title:`), `layout: {…}` (never acted on), `network: locked\|standard\|open` or `{preset, allow: [HOST…]}` | `lifetime: standing\|runs` (never required), `permissions: {IDENTITY: [ROLE or PERMISSION, …]}` (requests only), `places: {NAME: {isolation, image?, cpus?, memory?, view?, network?, credentials?, external?}}` ("Place", above) |
+| top level | `brief:` a path, `{text}` or `{file}` with `refs:` (and `addenda: [{run, at, by, text}]`, written by the document — up keeps the record's own), `about: {title, summary, description, icon, tags, category, needs}` (`about.title` in place of the top-level `title:`), `layout: {…}` (never acted on), `network: locked\|standard\|open` or `{preset, allow: [HOST…]}` | `lifetime: standing\|runs` (never required), `permissions: {IDENTITY: [ROLE or PERMISSION, …]}` (requests only), `places: {NAME: {isolation, image?, cpus?, memory?, view?, network?, credentials?, external?}}` ("Place", above), `workers: {bypass?: bool}` (803: the record's `defaults.workerBypass` — its No-fence Claude Code workers bypass their permissions; set as written at each up, rule 2 to turn on; the document writes it when on) |
 | a folder | `main: true` (at most one) | `lifetime: run` |
 | an agent | `restart: no\|on-failure`, `network:`, `external: {sandbox: NAME}` | `lifetime: run`, `keep: {at_login?: bool}` (790a; `restart: no` beside it → 65) |
 | a room, a sandbox | — | `lifetime: run` |

@@ -511,6 +511,19 @@ nothing is made. To have workers from the start, declare them when you make it: 
   may use every tool without asking — any shell command, edit, write, read, search — because the fence is what limits
   its files and network; `--allow-tool` (repeatable) adds a narrower rule of your own. An unfenced worker acts as you, so it
   may use only the chat client without asking. A fenced Claude Code **manager** may use every tool the same way.
+- **No-fence workers that ask nothing (off by default).** `doz workspace edit demo --worker-bypass on` makes the
+  workspace's No-fence Claude Code workers start with their permissions bypassed — Claude Code's own
+  `--permission-mode bypassPermissions` in each one's command, marked "permissions bypassed" wherever its session shows
+  (This Mac, `doz workspace show`, the workspace's Agents list). It is for the setup where your trusted agents run as
+  you on your own login and you do not want to answer each tool request. It never applies to the manager, to a Fenced
+  worker (which may use every tool already) or a Sandbox worker, or to Codex. It is taken at each worker's next start —
+  a worker you add, the workspace's start or wake, a restart; a worker that is running is not changed. `--worker-bypass
+  off` undoes it the same way; a worker added with `--permissions bypass` keeps its own. Turning it on is yours (or an
+  agent's that runs as you, or a trusted agent's — recorded in Done for you); a kept worker it would make more powerful
+  is no longer kept until you keep it again (`doz workspace edit demo --keep-agent NAME`). Claude Code may ask each
+  worker once to accept bypass mode: answer in the agent, or `doz worker answer demo NAME bypass` — Dozable does not
+  answer it for a No-fence agent by itself. `doz workspace show demo` says when it is on; the dashboard shows it, and
+  it is changed only in a terminal.
 - **A restart uses what it is now.** Whenever a workspace's manager or worker is started again — `doz sessions restart`,
   kept agents, your next login, the workspace's start or wake — Dozable plans its launch again: its permissions and its
   instructions are this version's (written again before it starts), while its name, its model, its own rules and its
@@ -660,6 +673,7 @@ doz workspace edit demo --prompt-file brief.md      # a new brief
 doz workspace edit demo --add-ref https://example.com/spec --remove-ref ~/notes.md
 doz workspace edit demo --add-folder ~/code/site:ro --remove-folder ~/code/old
 doz workspace edit demo --make-room                 # its room, now that chat is on
+doz workspace edit demo --worker-bypass on          # its No-fence Claude Code workers ask nothing (see Workers)
 doz workspace rename demo launch-video              # its room keeps its own name
 ```
 
