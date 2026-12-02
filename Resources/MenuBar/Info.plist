@@ -12,7 +12,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Dozable</string>
 	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
+	<string>__ICON__</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.dozable.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>

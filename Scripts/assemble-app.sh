@@ -4,7 +4,7 @@
 # runtime, timestamp, no entitlements, never --deep).
 #
 #   Scripts/assemble-app.sh --exe .build/debug/Dozable --version 0.50.7 --out .build/debug
-#     → .build/debug/Dozable.app/Contents/{Info.plist, PkgInfo, MacOS/Dozable, Resources/{AppIcon.icns, StatusIcons/},
+#     → .build/debug/Dozable.app/Contents/{Info.plist, PkgInfo, MacOS/Dozable, Resources/{Dozable-<sha8>.icns, StatusIcons/},
 #                                          Library/LaunchAgents/com.dozable.app.daemon.plist}
 #
 # The bundle is assembled beside its place and renamed into it (an old one is removed first). Every Info.plist value the
@@ -70,13 +70,16 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
 cp "$EXE" "$TMP/Contents/MacOS/Dozable"
 chmod 755 "$TMP/Contents/MacOS/Dozable"
-sed "s/__VERSION__/$VERSION/g" "$TEMPLATE" > "$TMP/Contents/Info.plist"
+# 804 (D-F18): the icon file is named after its content — macOS's icon cache keys on the bundle's path and its
+# CFBundleIconFile, so an app replaced in place under the same icon name kept showing the old icon (through a restart).
+ICON_NAME="Dozable-$(shasum -a 256 "$ICON" | cut -c1-8)"
+sed -e "s/__VERSION__/$VERSION/g" -e "s/__ICON__/$ICON_NAME/g" "$TEMPLATE" > "$TMP/Contents/Info.plist"
 printf 'APPL????' > "$TMP/Contents/PkgInfo"
 # The app's icon (791: the dashboard's window puts the app in the Dock while it is open; 802: Dozable's own icon, the
 # committed Resources/MenuBar/AppIcon.icns — see Resources/MenuBar/PROVENANCE.md) and the menu bar icon's images (802:
 # Resources/MenuBar/StatusIcons — one coloured pair per state and menu bar appearance, + the one-colour template; the
 # app reads them from Contents/Resources/StatusIcons). Both flavours carry the same files.
-cp "$ICON" "$TMP/Contents/Resources/AppIcon.icns"
+cp "$ICON" "$TMP/Contents/Resources/$ICON_NAME.icns"
 mkdir -p "$TMP/Contents/Resources/StatusIcons"
 for state in normal running needs-you stopped problem; do
     for look in dark light; do
@@ -91,7 +94,7 @@ for scale in "" "@2x"; do
     [[ -f "$STATUS_ICONS/template$scale.png" ]] || fail "missing $STATUS_ICONS/template$scale.png"
     cp "$STATUS_ICONS/template$scale.png" "$TMP/Contents/Resources/StatusIcons/"
 done
-chmod 644 "$TMP/Contents/Resources/AppIcon.icns" "$TMP/Contents/Resources/StatusIcons/"*.png
+chmod 644 "$TMP/Contents/Resources/$ICON_NAME.icns" "$TMP/Contents/Resources/StatusIcons/"*.png
 if [[ "$DEV" == 0 ]]; then
     mkdir -p "$TMP/Contents/Library/LaunchAgents"
     cp "$AGENT" "$TMP/Contents/Library/LaunchAgents/com.dozable.app.daemon.plist"
@@ -118,9 +121,9 @@ want() {   # want KEY VALUE — plutil's raw value of KEY must be VALUE
 }
 want CFBundleIdentifier "$IDENTIFIER"
 want CFBundleExecutable Dozable
-want CFBundleIconFile AppIcon
-[[ -s "$TMP/Contents/Resources/AppIcon.icns" ]] || fail "no AppIcon.icns in the bundle"
-cmp -s "$ICON" "$TMP/Contents/Resources/AppIcon.icns" || fail "the bundle's AppIcon.icns is not Resources/MenuBar/AppIcon.icns"
+want CFBundleIconFile "$ICON_NAME"
+[[ -s "$TMP/Contents/Resources/$ICON_NAME.icns" ]] || fail "no $ICON_NAME.icns in the bundle"
+cmp -s "$ICON" "$TMP/Contents/Resources/$ICON_NAME.icns" || fail "the bundle's $ICON_NAME.icns is not Resources/MenuBar/AppIcon.icns"
 [[ "$(find "$TMP/Contents/Resources/StatusIcons" -name '*.png' | wc -l | tr -d ' ')" == 22 ]] || fail "the bundle's StatusIcons are not the 22 files"
 want CFBundleName "$NAME"
 want CFBundleDisplayName "$NAME"
