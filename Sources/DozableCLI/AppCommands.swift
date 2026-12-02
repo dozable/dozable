@@ -319,6 +319,9 @@ enum MenuBarAppInstall {
                 throw Failure("could not move the copy into \(target.path) (\(why))")
             }
         }
+        // 804 (D-F18): tell Launch Services the bundle at this path is new, so Finder and the Dock read its (content-named)
+        // icon rather than the one they cached for the app that was here.
+        registerWithLaunchServices(target, env: env)
         var opened = false
         var left: [pid_t] = []
         if open {
@@ -329,6 +332,14 @@ enum MenuBarAppInstall {
         }
         return Installed(path: target.path, version: version, previousVersion: previous, quit: running.count - left.count, opened: opened,
                          stillRunning: left.isEmpty ? nil : left.map(Int.init))
+    }
+
+    /// 804: `lsregister -f` on the installed bundle (an argv — no shell; best effort: a failure changes nothing the install
+    /// did). A guarded test run never touches this Mac's Launch Services database: it is skipped there.
+    static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    static func registerWithLaunchServices(_ app: URL, env: [String: String] = ProcessInfo.processInfo.environment) {
+        guard !TestSafety.guarded(env), FileManager.default.isExecutableFile(atPath: lsregister) else { return }
+        _ = runTool(lsregister, ["-f", app.path])
     }
 
     /// Open an app through LaunchServices (`open`, an argv — no shell). A guarded test run never opens anything: it writes

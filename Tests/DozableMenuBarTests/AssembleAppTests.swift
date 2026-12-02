@@ -48,6 +48,12 @@ final class AssembleAppTests: XCTestCase {
     }
 
     /// 802: what Resources/MenuBar/StatusIcons holds — five states × dark/light × @1x/@2x, + the template's two.
+    /// 804 (D-F18): the bundle's icon file is named after its content, `Dozable-<first 8 hex of its sha256>`.
+    static let iconName: String = {
+        let d = (try? Data(contentsOf: repo.appendingPathComponent("Resources/MenuBar/AppIcon.icns"))) ?? Data()
+        return "Dozable-" + String(SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined().prefix(8))
+    }()
+
     static let statusIcons: [String] = {
         var out = ["template.png", "template@2x.png"]
         for state in ["normal", "running", "needs-you", "stopped", "problem"] {
@@ -68,8 +74,8 @@ final class AssembleAppTests: XCTestCase {
         XCTAssertEqual(files(app), (["Contents", "Contents/Info.plist", "Contents/Library", "Contents/Library/LaunchAgents",
                                     "Contents/Library/LaunchAgents/com.dozable.app.daemon.plist", "Contents/MacOS",
                                     "Contents/MacOS/Dozable", "Contents/PkgInfo", "Contents/Resources",
-                                    "Contents/Resources/AppIcon.icns", "Contents/Resources/StatusIcons"] + Self.statusIcons).sorted())
-        XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("Contents/Resources/AppIcon.icns")),
+                                    "Contents/Resources/\(Self.iconName).icns", "Contents/Resources/StatusIcons"] + Self.statusIcons).sorted())
+        XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("Contents/Resources/\(Self.iconName).icns")),
                        try Data(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/AppIcon.icns")), "the committed icon, as is")
         for f in Self.statusIcons {
             XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent(f)),
@@ -78,7 +84,7 @@ final class AssembleAppTests: XCTestCase {
         // The Info.plist is the template with its version stamped — byte for byte, nothing added.
         let template = try String(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/Info.plist"), encoding: .utf8)
         XCTAssertEqual(try String(contentsOf: app.appendingPathComponent("Contents/Info.plist"), encoding: .utf8),
-                       template.replacingOccurrences(of: "__VERSION__", with: "1.2.3"))
+                       template.replacingOccurrences(of: "__VERSION__", with: "1.2.3").replacingOccurrences(of: "__ICON__", with: Self.iconName))
         XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("Contents/Library/LaunchAgents/com.dozable.app.daemon.plist")),
                        try Data(contentsOf: Self.repo.appendingPathComponent("Resources/MenuBar/com.dozable.app.daemon.plist")))
         XCTAssertEqual(try String(contentsOf: app.appendingPathComponent("Contents/PkgInfo"), encoding: .utf8), "APPL????")
@@ -96,8 +102,9 @@ final class AssembleAppTests: XCTestCase {
         let app = dir.appendingPathComponent("out/Dozable Dev.app")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("out/Dozable.app").path), "never the release bundle's place")
         XCTAssertEqual(files(app), (["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Dozable", "Contents/PkgInfo",
-                                    "Contents/Resources", "Contents/Resources/AppIcon.icns", "Contents/Resources/StatusIcons"]
+                                    "Contents/Resources", "Contents/Resources/\(Self.iconName).icns", "Contents/Resources/StatusIcons"]
                                     + Self.statusIcons).sorted(), "no login agent in the dev build; the same icons")
+        XCTAssertEqual(try info(app)["CFBundleIconFile"] as? String, Self.iconName)
         let i = try info(app)
         XCTAssertEqual(i["CFBundleIdentifier"] as? String, "com.dozable.app.dev")
         XCTAssertEqual(i["CFBundleName"] as? String, "Dozable Dev")
