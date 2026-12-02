@@ -91,6 +91,12 @@
 # (boolean; applies at once (the UI re-reads it))
 # details_open = true
 
+# The dashboard opens on the setup wizard while this Mac's sandboxes are not set up (doz onboard).
+# false: it opens on Home; the wizard stays in the sidebar (Onboarding). The wizard's Don't show
+# again sets it.
+# (boolean; applies at once (the UI re-reads it))
+# setup_on_open = true
+
 # The web UI takes an Anthropic API key or a Claude setup token in a masked field — an account
 # (the setup wizard, Accounts & keys: stored exactly as doz account add stores it, the login
 # keychain) or a sandbox's own key (its page: exactly as doz key set does, held by the daemon) —
