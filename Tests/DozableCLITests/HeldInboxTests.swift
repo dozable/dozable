@@ -134,6 +134,51 @@ final class HeldInboxTests: BotTestCase {
         XCTAssertNil(ChatHeldSessions.read(file)?.bypassed)
     }
 
+    /// 808 (D-F22a): an upgrade's daemon names a bypassed session it ADOPTS — its agent on inbox there already, nothing to
+    /// move — in the chat server's file at its start. The file an older build wrote (no `bypassed`) stayed until the agent's
+    /// next turn or restart, and the person's first line was held.
+    func testADaemonsStartNamesAnAdoptedBypassedSessionForTheChatServer() async throws {
+        let c = await core()
+        try await newBot(c, "peer2")
+        await c.mac.record("test-peer2", MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions", "--resume", "x"], workdir: "/tmp",
+                                                          openedAt: Date(), pid: 1, bypassed: true))
+        await c.mac.updateRecord("test-peer2") { $0.agent = "peer2" }
+        _ = await c.holdClaudeInboxes(session: "test-peer2")
+        let paths = ChatPaths(store: store)
+        try paths.ensureFolder()
+        try paths.write("directory.json", try chat.directory().bytes())
+        XCTAssertEqual(try chat.directory().participants.first { $0.name == "peer2" }?.inboxSession, "test-peer2", "on inbox there already")
+        // As the older build left it: no `bypassed`.
+        try paths.write("held-sessions.json", try HostWire.prettyEncoder.encode(ChatHeldSessions()))
+        XCTAssertNil(ChatHeldSessions.read(paths.held)?.bypassed)
+        // A new daemon's start (a fresh core, as after `doz daemon restart`).
+        let next = await core()
+        await next.adoptMacSessions()
+        XCTAssertEqual(ChatHeldSessions.read(paths.held)?.bypassed, ["peer2"])
+    }
+
+    /// 808: a No-fence bypassed session is named at its open, not only once its conversation is learnt (10 s later).
+    func testABypassedSessionIsNamedAtItsOpen() async throws {
+        let c = await core()
+        try await newBot(c, "peer2")
+        await c.mac.record("test-peer2", MacSessionRecord(argv: ["claude", "--dangerously-skip-permissions"], workdir: "/tmp",
+                                                          openedAt: Date(), pid: 1, bypassed: true))
+        await c.mac.updateRecord("test-peer2") { $0.agent = "peer2" }
+        _ = await c.holdClaudeInboxes(session: "test-peer2")
+        let paths = ChatPaths(store: store)
+        try paths.ensureFolder()
+        try paths.write("directory.json", try chat.directory().bytes())
+        try? FileManager.default.removeItem(atPath: paths.held)
+        await c.macScheduleLearn("test-peer2", after: 3600)
+        var named: [String]? = nil
+        for _ in 0..<40 {
+            named = ChatHeldSessions.read(paths.held)?.bypassed
+            if named != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(named, ["peer2"])
+    }
+
     /// 797 (D-F11): a daemon that starts (an upgrade, a restart) moves each ADOPTED Claude Code agent to inbox in its session —
     /// one started by an older build stayed on poll until `sessions restart`.
     func testADaemonsStartMovesEachAdoptedClaudeSessionToInbox() async throws {

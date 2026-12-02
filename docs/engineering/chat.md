@@ -380,7 +380,8 @@ handed ("delivers into Claude Code sessions on this Mac: reads ~/.claude/session
 - **A fenced session is found by the session Dozable holds** (794). A fenced session's Claude Code keeps its config — and so
   its session records — under the session's own folder (`CLAUDE_CONFIG_DIR` = `<session>/agent`, `MacAgentConfig`) under a
   name of its own. The daemon writes `<store>/chat/held-sessions.json` (`ChatHeldSessions`, `writeHeldInboxes`: at a
-  session's open, at each conversation learnt, at a `chat-set`) naming, for every inbox participant whose session is a
+  session's open, at each conversation learnt, at a `chat-set`, and at every daemon start once the adopted sessions are
+  looked at — 808: an upgrade's daemon must rewrite a file an older build left even when nobody moves) naming, for every inbox participant whose session is a
   fenced one with a private agent folder, the session, its records folder, the pid of its Claude Code (the holder's
   child: the daemon's own knowledge, never a record's) and the one folder its socket may be in; the supervisor hands
   the server `--held-sessions FILE` beside `--claude-sessions` (the daemon's flag only). For such a participant the server
@@ -401,7 +402,12 @@ handed ("delivers into Claude Code sessions on this Mac: reads ~/.claude/session
   `bypassPermissions`, "prompting" for every other mode; a different class is held as a mismatch, none is held only by a
   bypassed session). The daemon adds to `held-sessions.json` `bypassed`: the inbox participants whose own session on this
   Mac runs No-fence with its permissions bypassed (its command, or its settings or screen as recorded —
-  `HeldInbox.bypassed`; never a fenced one; absent when none, so the file is as before). `ChatServerCore.attestedMode`
+  `HeldInbox.bypassed`; never a fenced one; absent when none, so the file is as before). The server reads the file at
+  each line it hands over (no restart, no control message); the daemon brings it up to date at the session's open (at once,
+  not only when its conversation is learnt) and at its own start (808, D-F22a: after `brew upgrade` and `doz daemon
+  restart`, a session started by a build before 807 and already on inbox kept the older file — no `bypassed` — until its
+  next turn or restart, so the person's first line was held; `HeldInboxTests.testADaemonsStartNamesAnAdoptedBypassedSessionForTheChatServer`,
+  `testABypassedSessionIsNamedAtItsOpen`). `ChatServerCore.attestedMode`
   wraps a line (`ChatInbox.envelope`; no `from` attribute — Claude Code would reply to it, and the line says to answer
   with dozchat) ONLY into such a participant's session, and only when it is true of the line: the chat server's own words
   (`/protocol`, a refusal, a delete notice), the person's own line (verified as the human — the brief is one), or the

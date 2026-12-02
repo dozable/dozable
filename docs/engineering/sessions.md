@@ -351,7 +351,9 @@ state machine `AgentMoveRunner` on an injected `AgentMoveSystem`), `HostCore+Age
   Claude Code's own "always deliver" is the person's, in its screen (`ctrl+x a`, for that session until it restarts) or
   `crossSessionInbound` in their own settings (every session), and Dozable sets neither. `ChatSessionsAndFilesTests`
   (807), `HeldInboxTests.testOnlyANoFenceBypassedClaudeSessionIsListed`,
-  `HeldInboxTests.testABypassedNoFenceInboxSessionIsNamedForTheChatServer`.
+  `HeldInboxTests.testABypassedNoFenceInboxSessionIsNamedForTheChatServer`. 808 (D-F22a): the daemon names them at each
+  session's open and at its own start, so an upgrade's daemon that adopts such a session needs no `sessions restart`
+  (`HeldInboxTests.testADaemonsStartNamesAnAdoptedBypassedSessionForTheChatServer`).
 - **A made agent that never started goes again** (792, AD-F4): a move that MADE its agent (`AgentMove.madeIdentity`) and
   is cancelled or fails before anything started (`removesMadeIdentity`: no `heldPid`) is undone by `agentFromUnmake`:
   its chat participant, its token's keychain item, its record (removed, not retired — nothing ever spoke as it), grants
