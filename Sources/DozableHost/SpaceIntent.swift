@@ -127,6 +127,9 @@ public struct SpaceIntent: Codable, Equatable, Sendable {
     /// network of its own). nil: none written — Dozable's default, `locked`. Optional (an older plan decodes).
     public var network: String? = nil
     public var sites: [String]? = nil
+    /// 803: `x-dozable.workers.bypass: true` (and where): the workspace's `defaults.workerBypass`, which `up` sets and clears
+    /// as the file says (`SpaceUp.workerBypassChange`). nil: not written — off. Optional (an older plan decodes).
+    public var workerBypass: Sourced? = nil
     /// 756: the owned resources whose own `x-dozable.lifetime` is `run` — inside a standing workspace, the ones its finish
     /// removes (archived first): `agent:NAME`, `room:CHATROOM`, `sandbox:PLACE`, `folder:NAME`. Optional (an older plan decodes).
     public var runLifetime: [String]? = nil
@@ -208,6 +211,8 @@ extension SpaceIntent {
                 i.refusals.append(Refusal(pointer: "/network/allow", message: m, code: "invalid"))
             }
         }
+        // 803: `x-dozable.workers.bypass: true` — the workspace's No-fence Claude Code workers bypass their permissions.
+        if SpaceDozable.workerBypass(doc) == true { i.workerBypass = Sourced("on", src("/" + SpaceDozable.key + "/workers/bypass")) }
         i.archiveKeep = model.archiveKeep
         i.risks = model.risks
         i.skipped = model.skipped.map(\.name)

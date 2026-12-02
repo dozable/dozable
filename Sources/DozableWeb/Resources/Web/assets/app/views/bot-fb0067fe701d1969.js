@@ -20,11 +20,11 @@ import { cmdLine } from '../components/cmd-line-a5ed11036d5d5e13.js';
 import { dialog } from '../components/dialog-b0f9a6ee539350b8.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
 import { toast } from '../components/notices-0ae09a5cb5706315.js';
-import { botChangeRefusal, botForm, elsewhereCommand, ISOLATION_WORDS, REACHED_WORDS, SECTIONS } from '../components/bot-form-fdbd33d62f167713.js';
+import { botChangeRefusal, botForm, elsewhereCommand, ISOLATION_WORDS, REACHED_WORDS, SECTIONS } from '../components/bot-form-2a3d48eeeed2d80c.js';
 import { chatRooms, includeInRoom } from '../components/bot-invite-d83566a2e461b6b9.js';
 import { isolationChip } from '../components/iso-chip-d2c5a0a835f9f951.js';
 import { workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
-import { programName } from '../components/ws-panel-39641e562bef4ab7.js';
+import { programName } from '../components/ws-panel-be217565505aeb5f.js';
 import { openNewWorkspace } from './new-workspace-c11a11f75641f7d4.js';
 
 /// The key, as a person reads it: who keeps it and its fingerprint shortened (3f9a…c2) — the whole one in `title`.

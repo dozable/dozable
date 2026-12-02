@@ -35,7 +35,7 @@ public enum SpaceDozable {
         /// What `x-dozable` holds here (the x-dozable form: every 3.1 key, first-class or held).
         public var dozableKeys: [String] {
             switch self {
-            case .top: ["lifetime", "brief", "network", "about", "layout", "permissions", "places", "feeds", "schedules"]
+            case .top: ["lifetime", "brief", "network", "about", "layout", "permissions", "places", "feeds", "schedules", "workers"]
             case .folder: ["main", "lifetime"]
             case .agent: ["restart", "network", "external", "lifetime", "keep"]
             case .room, .sandbox: ["lifetime"]
@@ -156,6 +156,9 @@ public enum SpaceDozable {
     public static let criterionKeys = ["id", "text", "check"]
     /// 790a: `x-dozable.keep` (held — a space/3.2 key later): `{ at_login?: bool }` keeps the agent running.
     public static let keepKeys = ["at_login"]
+    /// 803: `x-dozable.workers` (held, top level): `{ bypass?: bool }` — its No-fence Claude Code workers start with their
+    /// permissions bypassed (`WorkspaceDefaults.workerBypass`). Read by the CLI's merge and planned by the daemon.
+    public static let workersKeys = ["bypass"]
     public static let networks = ["locked", "standard", "open"]
     public static let defaultsIsolations = ["fenced", "vm"]
 
@@ -182,6 +185,11 @@ public enum SpaceDozable {
     public static func member(_ v: JValue?, _ k: String, at place: Place) -> JValue? {
         if place.firstClass.contains(k), let x = SpaceDoc.member(v, k) { return x }
         return SpaceDoc.member(of(v), k)
+    }
+
+    /// 803: `x-dozable.workers.bypass` as written (nil: not written).
+    public static func workerBypass(_ doc: JValue?) -> Bool? {
+        SpaceDoc.bool(SpaceDoc.member(SpaceDoc.member(of(doc), "workers"), "bypass"))
     }
 
     /// The document's lifetime as written (nil: it says none): 3.2's `lives:` (workspace → `standing`, run → `runs`), else
@@ -723,6 +731,10 @@ extension SpaceValidator.Schema {
                 err(q, "\"\(name)\" is external, so nobody here owns it: lives can't apply", "remove lives: — an external thing outlives every run and every down")
             }
         case (.top, "schedules"): schedules(x, q)
+        case (.top, "workers"):
+            // 803: `{ bypass: true }` — its No-fence Claude Code workers start with their permissions bypassed.
+            guard strictMap(x, q, SpaceDozable.workersKeys, label) else { break }
+            if let b = SpaceDoc.member(x, "bypass") { _ = type(b, "boolean", q + "/bypass") }
         case (.agent, "folders"):
             // 791d: the folders of `folders:` this agent works in (its own clone, beside the main folder).
             strings(x, q, nonEmpty: true)

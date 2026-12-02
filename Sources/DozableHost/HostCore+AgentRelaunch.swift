@@ -6,6 +6,8 @@ import Foundation
 ///   · its allow-list is this build's (`AgentLaunch.replannedArgv`: every tool when fenced, the Read rules for START and the
 ///     skill files at their stable paths), its name, model, permission mode, first prompt and its own rules kept, and its
 ///     conversation resumed as before (`MacPlace.restartArgv`);
+///   · 803: a No-fence worker's permission mode follows its workspace's `workerBypass` as it is now
+///     (`WorkerBypass.relaunchArgv`); its own `--permissions bypass` is kept;
 ///   · its START is written again — a fenced session's `etc/` is emptied at every open (`MacFenceSessionFolder.seed`), so a
 ///     restart that did not write it left the agent told to read a file that was gone; an unfenced one's in its token folder.
 /// A session a PERSON started (`doz run @mac … -- claude …`, an adopted agent, a moved conversation) is not a workspace's
@@ -40,8 +42,12 @@ extension HostCore {
         let folder = manager ? "manager" : "worker"
         let startFile = fenced ? (rec.fence?.sessionFolder ?? "") + "/etc/" + folder + "/start.md" : managerTokenFolder(s) + "/start.md"
         let skills = manager ? AgentSkillFiles.manager : AgentSkillFiles.worker
-        let argv = AgentLaunch.replannedArgv(rec.argv, fenced: fenced, startFile: startFile,
+        var argv = AgentLaunch.replannedArgv(rec.argv, fenced: fenced, startFile: startFile,
                                              readFiles: AgentSkillFiles.readFiles(skills, isolation: iso))
+        // 803: a No-fence worker follows its workspace's bypass setting as it is NOW (never a manager, never a fenced one).
+        if !manager, !fenced, a.isWorker {
+            argv = WorkerBypass.relaunchArgv(argv, asked: a.permissionMode, workspaceBypass: w.defaults.workerBypass == true)
+        }
         let bot = a.bot.flatMap { try? bots.read().bot($0) }
         let room = w.mainRoom?.chatRoom ?? w.name
         var text: String?

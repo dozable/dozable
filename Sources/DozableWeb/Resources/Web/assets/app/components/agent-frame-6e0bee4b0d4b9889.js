@@ -15,7 +15,7 @@ import { isolationChip } from './iso-chip-d2c5a0a835f9f951.js';
 import { moreMenu } from './menus-2bfb74f31fa5969c.js';
 import { addCommand, endWorkerItem, workerRefusal } from './worker-end-3bbc2bbf5a927020.js';
 import { takeOut } from './put-in-workspace-4db371eb9c019060.js';
-import { isolationWords, programName } from './ws-panel-39641e562bef4ab7.js';
+import { isolationWords, programName } from './ws-panel-be217565505aeb5f.js';
 
 /// The frame of the page showing `place` (a sandbox's name, or a session on this Mac) — null when it is not framed.
 export function frameOf(kind, place) {

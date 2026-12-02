@@ -207,6 +207,14 @@ public enum SpaceUp {
         return "network \(have.networkWords ?? "locked") → \(want.networkWords ?? "locked")"
     }
 
+    /// 803: how the file's `x-dozable.workers.bypass` differs from the workspace's `defaults.workerBypass` — the plan's diff
+    /// line, and what the edit step writes; nil: the same (not written is off).
+    public static func workerBypassChange(_ rec: WorkspaceRecord, _ i: SpaceIntent) -> String? {
+        let have = rec.defaults.workerBypass == true, want = i.workerBypass != nil
+        guard have != want else { return nil }
+        return "No-fence workers' bypassed permissions \(have ? "on" : "off") → \(want ? "on" : "off")" + (i.workerBypass.map { " (\($0.source))" } ?? "")
+    }
+
     /// An agent's task when the file gives it no prompt.
     public static let defaultTask = "Read the brief (BRIEF.md beside the space file, posted in the room) and do the work it describes."
 
@@ -353,6 +361,7 @@ public enum SpaceUp {
                 for x in have.subtracting(want).sorted() { diff.append("- folder \(DisplayPath.tilde(x))") }
                 if rec.manager?.bot != manager?.bot { diff.append("manager \(rec.manager?.bot ?? "none") → \(manager?.bot ?? "none")") }
                 if let c = Self.networkChange(rec, i) { diff.append(c) }
+                if let c = Self.workerBypassChange(rec, i) { diff.append(c) }
                 if let a = ref?.brief?.sha256, let b = f.brief?.sha256, a != b { diff.append("the brief changed since the last up") }
                 let edits = diff.contains { !$0.hasPrefix("the brief") }
                 step("workspace-edit", "workspace \(i.space)", "persisted", diff.isEmpty ? "the workspace \(i.space): as the file says" : "the workspace \(i.space): " + diff.joined(separator: "; "),
@@ -370,6 +379,7 @@ public enum SpaceUp {
             if !folderPaths.isEmpty { parts.append("folders " + folderPaths.map { DisplayPath.tilde($0.path) + ($0.mode == "ro" ? " (read-only)" : "") }.joined(separator: ", ")) }
             if let m = i.mainRoom { parts.append(m.external ? "its room: the existing \(m.chatRoom), linked" : "its room \(m.chatRoom), made as you") }
             if let m = manager?.bot { parts.append("managed by \(m)") }
+            if let b = i.workerBypass { parts.append("its No-fence Claude Code workers bypass their permissions (\(b.source))") }
             parts.append(i.briefText != nil ? "the brief written in the file (kept with the workspace)" : "the brief from \(i.brief) (read from the file, never copied)")
             text += ": " + parts.joined(separator: "; ")
             // 762 (F12): the workspace itself outlives every run (its record stays at down), so it is never labelled a run's.
@@ -509,6 +519,8 @@ public enum SpaceUp {
                 }
             }
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
+            // 803: the workspace's own setting, for a No-fence one (the add takes it from the record).
+            else if let b = i.workerBypass, w.isolation == "unfenced" { text += ", bypassing permissions (the workspace's workers.bypass from \(b.source))" }
             // 791e: its lasting folders, read-write in its fence.
             if a.home == true { text += "; its own folder \(DisplayPath.tilde(f.projectsDir + "/" + i.space))/agents/\(a.name) (kept)" }
             if let fs = a.folders { text += "; its own folders \(fs.joined(separator: ", "))" }
@@ -602,6 +614,7 @@ public enum SpaceUp {
             var r: [String] = []
             if let x = a.isolation, x.value == "unfenced" { r.append("unfenced from \(x.source)") }
             if let x = a.permissions, x.value == "bypass" { r.append("bypass from \(x.source)") }
+            else if let b = i.workerBypass, a.isolation?.value == "unfenced", a.sandbox == nil { r.append("bypass from \(b.source)") }
             if let x = a.remoteControl { r.append("Remote Control from \(x.source)") }
             return r.joined(separator: ", ")
         }
@@ -610,7 +623,7 @@ public enum SpaceUp {
             starts.append("\(plural(list.count, words)) (" + list.map(each).joined(separator: "; ") + ")")
         }
         if !unfenced.isEmpty {
-            let allBypass = unfenced.allSatisfy { $0.permissions?.value == "bypass" }
+            let allBypass = unfenced.allSatisfy { $0.permissions?.value == "bypass" || i.workerBypass != nil }
             starts.append("\(unfenced.count) unfenced\(allBypass ? " bypass" : "") agent\(unfenced.count == 1 ? "" : "s") with full access to your user ("
                           + unfenced.map { "\($0.name): \(risky($0))" }.joined(separator: "; ") + ")")
         }

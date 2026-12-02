@@ -11,15 +11,15 @@ import { agentHash, botHash, workspaceHash } from '../core/routes-bbf32923220ec5
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { loadBots, loadRetiredBots, loadWorkspaces } from '../core/workspaces-23e8753960a816c0.js';
 import { panel, table } from '../components/blocks-6b2d43608253a84f.js';
-import { botChangeRefusal, REACHED_WORDS } from '../components/bot-form-fdbd33d62f167713.js';
+import { botChangeRefusal, REACHED_WORDS } from '../components/bot-form-2a3d48eeeed2d80c.js';
 import { chatRooms } from '../components/bot-invite-d83566a2e461b6b9.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { cmdLine } from '../components/cmd-line-a5ed11036d5d5e13.js';
 import { dialog } from '../components/dialog-b0f9a6ee539350b8.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
 import { toast } from '../components/notices-0ae09a5cb5706315.js';
-import { programName } from '../components/ws-panel-39641e562bef4ab7.js';
-import { adoptDialog, botAvatar, botMenuItems, isolationChips } from './bot-be3ee1213266fc48.js';
+import { programName } from '../components/ws-panel-be217565505aeb5f.js';
+import { adoptDialog, botAvatar, botMenuItems, isolationChips } from './bot-fb0067fe701d1969.js';
 
 const KEY = { dozable: 'held', elsewhere: 'elsewhere', none: 'none' };
 

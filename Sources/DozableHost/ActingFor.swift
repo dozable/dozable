@@ -89,6 +89,20 @@ public enum ActingFor {
         return "\(byWhom) may not keep \(agent): \(what) — only you, an agent that runs as you, or a trusted agent (superadmin) may keep it"
     }
 
+    /// 803 — rule 2 (pure): why `who` may not turn ON a workspace's `workerBypass` (nil: it may) — its No-fence Claude Code
+    /// workers would start with their permissions bypassed, acting as you with nothing asked. The same ceiling as keeping a
+    /// No-fence or bypassed agent (`keepRefusal`): you, an agent that runs as you while `trust.agents_act_as_you` is on, a
+    /// trusted agent. Turning it OFF narrows: anyone allowed to edit the workspace may (never asked here).
+    public static func workerBypassRefusal(_ who: Acting, workspace: String, agentsActAsYou: Bool) -> String? {
+        if who.actsAsYou(agentsActAsYou: agentsActAsYou) { return nil }
+        let byWhom: String
+        switch who {
+        case .agent(_, let n, _): byWhom = n
+        default: byWhom = "an agent acting as you (trust.agents_act_as_you is off)"
+        }
+        return "\(byWhom) may not make \(workspace)'s No-fence workers bypass their permissions: they act as you — only you, an agent that runs as you, or a trusted agent (superadmin) may"
+    }
+
     /// What stays a person's (rule 5): making an agent trusted or untrusted, and the switch. nil: `who` may.
     public static func personOnlyRefusal(_ who: Acting, what: String) -> String? {
         guard who != .you else { return nil }

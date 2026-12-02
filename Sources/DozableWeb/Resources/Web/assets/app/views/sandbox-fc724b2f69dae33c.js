@@ -31,7 +31,7 @@ import { filesPanel, syncFiles } from './sandbox-files-4a4c124bedd1dc52.js';
 import { paintStripActs, paintTabs, renderTerminals, syncBuildLogTab, syncConsoleTab } from './sandbox-terminals-6f597d9cbb7036ec.js';
 import { paintHome, soundLine } from './sandbox-home-ed29dddecfa99777.js';
 import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
-import { frameBar, frameBlock, frameOf, memberStrip } from '../components/agent-frame-b81309970be7fe26.js';
+import { frameBar, frameBlock, frameOf, memberStrip } from '../components/agent-frame-6e0bee4b0d4b9889.js';
 import { putInWorkspace } from '../components/put-in-workspace-4db371eb9c019060.js';
 import { loadWorkspace } from '../core/workspaces-23e8753960a816c0.js';
 import { agentsHash, placeHash } from '../core/routes-bbf32923220ec52d.js';

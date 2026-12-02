@@ -18,7 +18,7 @@ import Foundation
 
 public enum SpacePicture {
     /// The top-level `x-dozable` keys the renderer at its pin does not read (Dozable's own, newer than it).
-    public static let unreadTopKeys = ["places", "feeds", "schedules"]
+    public static let unreadTopKeys = ["places", "feeds", "schedules", "workers"]
 
     /// `doc` in the renderer's words, or nil when it already is (no place, no feed). 791d: a space/3.2 document is lowered
     /// to the 3.1 form the renderer reads first (`SpaceDozable.lower32`).

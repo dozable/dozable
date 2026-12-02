@@ -111,6 +111,10 @@ extension HostCore {
             }
         }
         guard let intent = plan.intent else { throw HostError(.invalid, "workspace-up needs the space's brief") }
+        // 803: the file turning its No-fence workers' bypass on is rule 2's, as a person's edit is (off narrows: never asked).
+        if intent.workerBypass != nil, (try? workspaces.read(name))??.defaults.workerBypass != true {
+            if let why = ActingFor.workerBypassRefusal(who, workspace: name, agentsActAsYou: agentsActAsYou) { throw HostError(.notPermitted, why) }
+        }
         let brief: SpaceBriefFile.Read
         if let text = intent.briefText {
             // 755: the brief held in the document (`x-dozable.brief.text`): kept in the store's brief.md, as `new` keeps one.
@@ -136,7 +140,7 @@ extension HostCore {
                 continue
             }
             do {
-                let notes = try await spaceUpStep(st, intent: intent, facts: facts, ref: &ref, brief: brief, noRun: q.noRun == true)
+                let notes = try await spaceUpStep(st, intent: intent, facts: facts, ref: &ref, brief: brief, noRun: q.noRun == true, by: who)
                 out.results.append(.init(n: st.n, kind: st.kind, subject: st.subject, status: "done", text: st.text, notes: notes.isEmpty ? nil : notes))
             } catch {
                 failed = true
@@ -214,7 +218,7 @@ extension HostCore {
 
     /// One step of `up`, through the daemon's own operation; answers what to say.
     func spaceUpStep(_ st: SpacePlan.Step, intent i: SpaceIntent, facts f: SpaceFacts, ref: inout SpaceRecordRef,
-                     brief: SpaceBriefFile.Read, noRun: Bool = false) async throws -> [String] {
+                     brief: SpaceBriefFile.Read, noRun: Bool = false, by who: Acting = .you) async throws -> [String] {
         let n = i.space
         switch st.kind {
         // A kept folder (made when missing, never deleted) — told from a scratch one by what it is, not by its label: 762 labels
@@ -242,6 +246,15 @@ extension HostCore {
             await workspaceGate.lock("workspaces")
             defer { workspaceGate.unlock("workspaces") }
             let d = try await workspaceNew(w, space: (ref, brief))
+            // 803: the file's `x-dozable.workers.bypass` (rule 2 checked at the up's start): a new workspace has no worker yet.
+            if i.workerBypass != nil {
+                var now = try workspaceRecord(n)
+                let c = workerBypassApply(&now, on: true, by: who, at: Date())
+                try workspaces.write(now)
+                for e in c.log { try? workspaces.append(n, e) }
+                await workerBypassAfter(n, unkept: c.unkept, turnedOn: true, by: who)
+                return (d.notes ?? []) + c.notes
+            }
             return d.notes ?? []
 
         case "workspace-edit":
@@ -267,6 +280,18 @@ extension HostCore {
                 now.defaults.network = i.network
                 now.defaults.sites = i.sites
                 try workspaces.write(now)
+            }
+            // 803: the file's `x-dozable.workers.bypass` changed since the last up: the workspace's setting follows it (each
+            // worker at its next start; turned on, a kept worker it raises is no longer kept).
+            if SpaceUp.workerBypassChange(rec, i) != nil {
+                var now = try workspaceRecord(n)
+                let on = i.workerBypass != nil
+                let turnedOn = on && now.defaults.workerBypass != true
+                let c = workerBypassApply(&now, on: on, by: who, at: Date())
+                try workspaces.write(now)
+                for e in c.log { try? workspaces.append(n, e) }
+                await workerBypassAfter(n, unkept: c.unkept, turnedOn: turnedOn, by: who)
+                notes += c.notes
             }
             guard w.addFolders != nil || w.removeFolders != nil || w.manager != nil || w.noManager != nil else { return notes }
             notes += try await workspaceEdit(w).notes ?? []

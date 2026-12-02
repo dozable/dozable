@@ -107,6 +107,7 @@ func printWorkspace(_ d: WorkspaceDetail) {
         s += (i == 0 ? "  folders  " : "           ") + DisplayPath.tilde(f.path) + " (" + (f.main ? "main, " : "") + (f.mode == "ro" ? "read-only" : "read-write") + ")\n"
     }
     s += "  room     " + (d.rooms.first { $0.main }.map { "#" + $0.chatRoom } ?? "none") + "\n"
+    if d.defaults.workerBypass == true { s += "  workers  No-fence Claude Code workers start with their permissions bypassed\n" }
     let declared = d.declaredWorkers ?? []
     if d.agents.isEmpty, declared.isEmpty { s += "  agents   none yet — doz workspace adopt \(d.name) SANDBOX|@mac/SESSION\n" }
     for (i, a) in d.agents.enumerated() {
@@ -114,6 +115,7 @@ func printWorkspace(_ d: WorkspaceDetail) {
         var what = a.role
         if a.role == "worker", let l = a.lifetime { what += l == "run" ? ", the run's" : ", lasting" }
         if let iso = a.isolation { what += ", " + iso + (a.actsAsYou == true ? " · acts as you" : "") }
+        if a.bypassed == true { what += " · " + MacPlace.bypassedMark }
         s += (i == 0 ? "  agents   " : "           ") + "\(a.name) (\(what)\(place), \(a.state == "not started" ? "not started" : Out.phaseLabel(a.state)))\n"
     }
     for (i, w) in declared.enumerated() {
@@ -511,6 +513,11 @@ struct WorkspaceRelease: AsyncParsableCommand {
 struct WorkspaceEdit: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "edit", abstract: "Change a workspace's brief, references, folders or manager, or make its room.",
         discussion: """
+        --worker-bypass on makes its No-fence Claude Code workers start with their permissions bypassed (Claude Code's \
+        own --permission-mode bypassPermissions, marked wherever the session shows) — not its manager, and not a Fenced \
+        or Sandbox worker; off (the default) undoes it. It is taken at each worker's next start (a worker added, doz \
+        workspace start or wake, a restart): a running one is not changed. Turning it on is yours, an agent's that runs \
+        as you, or a trusted agent's, and a kept worker it would raise is no longer kept until it is kept again. \
         Once the work has started, a new brief is announced in its room as your message ("I edited the work:" and the new \
         text); while it is setting up nothing is posted. --addendum TEXT (alone, with --run RUN to say which run it comes \
         from) adds TEXT to the work description's addenda directly — no proposal, no Ask; every later run with no goal \
@@ -540,6 +547,8 @@ struct WorkspaceEdit: AsyncParsableCommand {
     @Option(name: .customLong("keep-agent"), help: "Keep this agent running: its program on this Mac is restarted when it exits or dies, never when it is quiet (repeatable).")
     var keepAgents: [String] = []
     @Option(name: .customLong("no-keep-agent"), help: "Stop keeping this agent running (repeatable).") var unkeepAgents: [String] = []
+    @Option(name: .customLong("worker-bypass"), help: "on: its No-fence Claude Code workers start with their permissions bypassed (they act as you, and ask nothing); off (the default): they ask. Taken at each worker's next start — none running is changed.")
+    var workerBypass: String?
     func run() async throws {
         if addendum != nil || run != nil { return try addAddendum() }
         if spaceFile != nil || ifMatch != nil { return try saveSpaceFile() }
@@ -564,6 +573,10 @@ struct WorkspaceEdit: AsyncParsableCommand {
         if let both = keepAgents.first(where: unkeepAgents.contains) {
             throw fail(HostError(.usage, "--keep-agent \(both) and --no-keep-agent \(both) contradict each other — pick one"), g)
         }
+        if let b = workerBypass {
+            guard b == "on" || b == "off" else { throw fail(HostError(.usage, "--worker-bypass is on or off, not \(b.prefix(20))"), g) }
+            w.workerBypass = b == "on"
+        }
         var req = workspaceRequest(.workspaceEdit, w)
         if !keepAgents.isEmpty || !unkeepAgents.isEmpty { req.v = HostProtocol.keepVersion }      // 790a: an older daemon refuses it
         let d = try decode(try call(req, g), WorkspaceDetail.self, g)
@@ -575,7 +588,7 @@ struct WorkspaceEdit: AsyncParsableCommand {
     func addAddendum() throws {
         guard let text = addendum else { throw fail(HostError(.usage, "--run goes with --addendum"), g) }
         let others = promptFile != nil || !addRefs.isEmpty || !removeRefs.isEmpty || !addFolders.isEmpty || !removeFolders.isEmpty || makeRoom
-            || manager != nil || managerIsolation != nil || noManager || ifBrief != nil || spaceFile != nil || ifMatch != nil
+            || manager != nil || managerIsolation != nil || noManager || ifBrief != nil || spaceFile != nil || ifMatch != nil || workerBypass != nil
         if others { throw fail(HostError(.usage, "--addendum adds to the work description alone — change the rest in another edit"), g) }
         var w = WorkspaceRequest(name: name)
         w.addendum = text
@@ -590,7 +603,7 @@ struct WorkspaceEdit: AsyncParsableCommand {
     func saveSpaceFile() throws {
         guard let f = spaceFile, let sha = ifMatch else { throw fail(HostError(.invalid, "--space-file and --if-match go together"), g) }
         let others = promptFile != nil || !addRefs.isEmpty || !removeRefs.isEmpty || !addFolders.isEmpty || !removeFolders.isEmpty || makeRoom
-            || manager != nil || managerIsolation != nil || noManager || ifBrief != nil
+            || manager != nil || managerIsolation != nil || noManager || ifBrief != nil || workerBypass != nil
         if others { throw fail(HostError(.invalid, "--space-file saves the space file alone — change the rest with up, or in another edit"), g) }
         guard sha.count == 64, sha.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
             throw fail(HostError(.invalid, "--if-match: the space file's sha256, 64 lower-case hex digits (doz workspace show \(name) --space --json)"), g)

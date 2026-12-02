@@ -29,7 +29,7 @@ import { dialog } from '../components/dialog-b0f9a6ee539350b8.js';
 import { panel, table } from '../components/blocks-6b2d43608253a84f.js';
 import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities-da90baae53d33513.js';
 import { openMacWizard } from './mac-wizard-221a4d8763c6e1e1.js';
-import { frameBar, frameOf, memberStrip } from '../components/agent-frame-b81309970be7fe26.js';
+import { frameBar, frameOf, memberStrip } from '../components/agent-frame-6e0bee4b0d4b9889.js';
 import { moreMenu } from '../components/menus-2bfb74f31fa5969c.js';
 import { consentLine, keepChip, keepLine, keepSwitch, looseNeedsYouNotice, macNoticesList, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running-7fef62fbb0159a1a.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace-4db371eb9c019060.js';
