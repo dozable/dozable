@@ -7,8 +7,8 @@
 //   Sources/DozableWeb/WebSource/{offline.html, offline.css, offline.js}  605: the page shown while doz ui is down
 //   Sources/DozableWeb/WebSource/{sw.js, app.webmanifest}        605: the service worker (served at /sw.js) and the
 //                                                               web app manifest (hashed, like the css/js)
-//   Sources/DozableWeb/WebSource/icons/                          605: the app icons — SVG masters + PNGs rendered
-//                                                               from them, admitted by icons/PROVENANCE.json
+//   Sources/DozableWeb/WebSource/icons/                          605: the app icons — 802: PNGs copied from Dozable's
+//                                                               icon set, admitted by icons/PROVENANCE.json
 //   Sources/DozableWeb/WebSource/vendor/<package>/               591: VENDORED third-party files, each
 //                                                               byte-identical to its registry tarball
 //                                                               and pinned in that directory's VENDOR.json —
@@ -298,54 +298,6 @@ func iconBody(_ file: String, _ text: String) throws -> String {
     }
     guard ns.substring(from: covered).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.source("\(file): text after the drawing") }
     return body
-}
-
-/// 605: an app icon master (`icons/*.svg`): ONE `<svg>` holding only rect / circle / ellipse / path /
-/// polygon / g elements with geometry, literal colours (#rgb / #rrggbb, or none) and stroke widths —
-/// no text (no font), script, style, link, image, reference or event handler.
-func appIconCheck(_ file: String, _ text: String) throws {
-    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard t.hasPrefix("<svg"), t.hasSuffix("</svg>") else { throw Failure.source("\(file): not one <svg> element") }
-    let allowedTags: Set<String> = ["svg", "rect", "circle", "ellipse", "path", "polygon", "g"]
-    let allowedAttributes: Set<String> = ["xmlns", "viewBox", "width", "height", "x", "y", "rx", "ry", "cx", "cy", "r", "d", "points",
-                                          "fill", "stroke", "stroke-width", "opacity", "fill-opacity", "transform"]
-    let tag = try NSRegularExpression(pattern: #"<\s*(/?)\s*([A-Za-z:-]+)([^<>]*)>"#)
-    let attr = try NSRegularExpression(pattern: #"([A-Za-z:_-]+)\s*=\s*"([^"]*)""#)
-    let ns = t as NSString
-    var covered = 0
-    for m in tag.matches(in: t, range: NSRange(location: 0, length: ns.length)) {
-        guard ns.substring(with: NSRange(location: covered, length: m.range.location - covered)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw Failure.source("\(file): text outside an element")
-        }
-        covered = m.range.location + m.range.length
-        let name = ns.substring(with: m.range(at: 2))
-        guard allowedTags.contains(name) else { throw Failure.source("\(file): <\(name)> is not allowed in an app icon") }
-        let attrs = ns.substring(with: m.range(at: 3))
-        let an = attrs as NSString
-        var rest = "", at = 0
-        for a in attr.matches(in: attrs, range: NSRange(location: 0, length: an.length)) {
-            rest += an.substring(with: NSRange(location: at, length: a.range.location - at))
-            at = a.range.location + a.range.length
-            let key = an.substring(with: a.range(at: 1)), value = an.substring(with: a.range(at: 2))
-            guard allowedAttributes.contains(key) else { throw Failure.source("\(file): attribute \(key) is not allowed") }
-            switch key {
-            case "xmlns": guard value == "http://www.w3.org/2000/svg" else { throw Failure.source("\(file): xmlns is the SVG namespace") }
-            case "fill", "stroke":
-                guard value == "none" || value.range(of: #"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"#, options: .regularExpression) != nil else {
-                    throw Failure.source("\(file): \(key) is a literal colour or none")
-                }
-            default:
-                guard value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || " .,-()".contains($0)) }) else {
-                    throw Failure.source("\(file): \(key) holds more than geometry")
-                }
-            }
-        }
-        rest += an.substring(from: at)
-        guard rest.replacingOccurrences(of: "/", with: "").trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw Failure.source("\(file): an attribute that is not name=\"value\"")
-        }
-    }
-    guard ns.substring(from: covered).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.source("\(file): text after the drawing") }
 }
 
 /// 607: the page script's native ES modules — `WebSource/app.js` (the entry, loaded `type="module"`) and every
@@ -822,46 +774,35 @@ func main() throws {
         }
     }
 
-    // ── 605: the app icons — admitted by PROVENANCE (the PNGs were rendered from the SVG masters by
-    //    Scripts/render-web-icons.mjs; a master or a PNG that is not the recorded one fails), the SVGs
-    //    by their content (drawing elements and literal colours only). `refs` maps what the sources
-    //    write ("/icons/icon-192.png") to the hashed public path.
+    // ── 605: the app icons — admitted by PROVENANCE. 802: they are Dozable's own icon set, copied byte for byte (no
+    //    master here, nothing rendered): PROVENANCE.json records each file's origin, size and sha256 and the set's
+    //    commit; a PNG that is not the recorded one, of another size, or unlisted fails. Only icon-*.png and
+    //    favicon-*.png. `refs` maps what the sources write ("/icons/icon-192.png") to the hashed public path.
     var refs: [String: String] = [:]
     let iconDir = sources.appendingPathComponent("icons")
     struct Provenance: Decodable {
-        struct Source: Decodable { let file: String; let served: Bool; let sha256: String }
-        struct Rendered: Decodable { let file: String; let from: String; let size: Int; let sha256: String }
-        let renderer: String
-        let sources: [Source]
-        let files: [Rendered]
+        struct Copied: Decodable { let file: String; let from: String; let size: Int; let sha256: String }
+        let origin: String
+        let commit: String
+        let files: [Copied]
     }
     guard let pd = try? Data(contentsOf: iconDir.appendingPathComponent("PROVENANCE.json")) else { throw Failure.source("icons/ has no PROVENANCE.json") }
     let prov: Provenance
     do { prov = try JSONDecoder().decode(Provenance.self, from: pd) } catch { throw Failure.source("icons/PROVENANCE.json: \(error)") }
-    let iconListed = Set(prov.sources.map(\.file) + prov.files.map(\.file) + ["PROVENANCE.json"])
+    guard prov.commit.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil, !prov.origin.isEmpty else {
+        throw Failure.source("icons/PROVENANCE.json: the icon set's origin and its full commit id")
+    }
+    let iconListed = Set(prov.files.map(\.file) + ["PROVENANCE.json"])
     let iconPresent = Set(((try? fm.contentsOfDirectory(atPath: iconDir.path)) ?? []).filter { $0 != ".DS_Store" })
     guard iconPresent == iconListed else {
         throw Failure.source("icons/ holds \(iconPresent.subtracting(iconListed).sorted()) unlisted / misses \(iconListed.subtracting(iconPresent).sorted()) — PROVENANCE.json lists every file")
     }
-    for src in prov.sources {
-        guard isPlainName(src.file), src.file.hasPrefix("icon"), src.file.hasSuffix(".svg") else { throw Failure.source("icons/\(src.file): a master is icon….svg") }
-        let data = try Data(contentsOf: iconDir.appendingPathComponent(src.file))
-        guard sha256(data) == src.sha256 else {
-            throw Failure.source("icons/\(src.file) is not the master the PNGs were rendered from — run node Scripts/render-web-icons.mjs")
-        }
-        try appIconCheck("icons/\(src.file)", String(decoding: data, as: UTF8.self))
-        guard src.served else { continue }
-        let path = "assets/\(src.file.dropLast(4))-\(sha256(data).prefix(16)).svg"
-        refs["/icons/\(src.file)"] = "/" + path
-        expected[path] = data
-        assets.append(Asset(publicPath: "/" + path, resourcePath: path, mimeType: "image/svg+xml", sha256: sha256(data), cachePolicy: immutable, class: "page"))
-    }
     for f in prov.files {
-        guard isPlainName(f.file), f.file.hasPrefix("icon-"), f.file.hasSuffix(".png"), prov.sources.contains(where: { $0.file == f.from }) else {
-            throw Failure.source("icons/\(f.file): a rendered icon is icon-….png from a listed master")
+        guard isPlainName(f.file), f.file.hasPrefix("icon-") || f.file.hasPrefix("favicon-"), f.file.hasSuffix(".png") else {
+            throw Failure.source("icons/\(f.file): an app icon is icon-….png or favicon-….png")
         }
         let data = try Data(contentsOf: iconDir.appendingPathComponent(f.file))
-        guard sha256(data) == f.sha256 else { throw Failure.source("icons/\(f.file) is not the PNG PROVENANCE.json records — run node Scripts/render-web-icons.mjs") }
+        guard sha256(data) == f.sha256 else { throw Failure.source("icons/\(f.file) is not the PNG PROVENANCE.json records — copy it from the icon set and record it") }
         // A PNG (its signature) of exactly the recorded size (IHDR: width and height, big-endian).
         let b = [UInt8](data)
         let be = { (i: Int) in Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3]) }
@@ -942,11 +883,11 @@ func main() throws {
     }
 
     // ── 605: the service worker, at its STABLE path /sw.js (no-store — a browser checks it for an update
-    //    on every navigation). Its precache list (the offline page, its css/js, the icon) is written here
+    //    on every navigation). Its precache list (the offline page, its css/js, its icons — 802: the mark and the favicons) is written here
     //    with the hashed names, and its cache's name carries their digest: a new build is a new worker.
     var sw = swText
     var precacheDigest = ""
-    for ref in ["/offline.css", "/offline.js", "/icons/icon.svg"] {
+    for ref in ["/offline.css", "/offline.js", "/icons/icon-192.png", "/icons/favicon-16.png", "/icons/favicon-32.png"] {
         guard sw.contains("\"\(ref)\""), let to = hashed[ref] ?? refs[ref] else { throw Failure.source("sw.js must precache \"\(ref)\"") }
         sw = sw.replacingOccurrences(of: "\"\(ref)\"", with: "\"\(to)\"")
         precacheDigest += to

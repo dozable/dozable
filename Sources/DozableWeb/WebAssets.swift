@@ -24,7 +24,7 @@ public struct WebAssets: Sendable {
 
     static let allowedTypes: Set<String> = [
         "text/html; charset=utf-8", "text/css; charset=utf-8", "application/javascript; charset=utf-8", "image/svg+xml",
-        // 605: the web app manifest, and the app icons' PNGs (only under /assets/icon-*: `isIconPNG`).
+        // 605: the web app manifest, and the app icons' PNGs (only under /assets/icon-* and, 802, /assets/favicon-*: `isIconPNG`).
         "application/manifest+json", "image/png",
     ]
     /// 591: types only a VENDORED file may have (the terminal engine's WebAssembly). The page's own
@@ -82,7 +82,7 @@ public struct WebAssets: Sendable {
             }
             guard allowedTypes.contains(e.mimeType) || (vendor && vendorOnlyTypes.contains(e.mimeType)) else { throw WebAssetError.unsupportedType }
             guard !vendor || e.publicPath.hasPrefix("/assets/vendor-") else { throw WebAssetError.unsafePath }
-            // 605: a PNG is an app icon of the page's own (rendered from its SVG master), nothing else.
+            // 605: a PNG is an app icon of the page's own (802: copied from Dozable's icon set, PROVENANCE.json), nothing else.
             guard e.mimeType != "image/png" || (!vendor && isIconPNG(e.publicPath)) else { throw WebAssetError.unsupportedType }
             guard documents.contains(e.publicPath) ? e.cachePolicy == "no-store" : e.cachePolicy == immutable else { throw WebAssetError.malformedManifest }
             guard out[e.publicPath] == nil else { throw WebAssetError.malformedManifest }
@@ -119,7 +119,7 @@ public struct WebAssets: Sendable {
     }
 
     static func isIconPNG(_ publicPath: String) -> Bool {
-        publicPath.hasPrefix("/assets/icon-") && publicPath.hasSuffix(".png")
+        (publicPath.hasPrefix("/assets/icon-") || publicPath.hasPrefix("/assets/favicon-")) && publicPath.hasSuffix(".png")
     }
 
     public static func sha256Hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }

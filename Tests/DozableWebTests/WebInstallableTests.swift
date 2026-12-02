@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import DozableKit
@@ -98,13 +97,19 @@ final class WebInstallableTests: XCTestCase {
                 XCTAssertEqual("\(w)x\(w)", i["sizes"], src)
             }
         }
-        XCTAssertEqual(Set(purposes["any"] ?? []), ["192x192", "512x512", "any"], "Chrome needs 192 and 512")
+        XCTAssertEqual(Set(purposes["any"] ?? []), ["192x192", "512x512"], "Chrome needs 192 and 512")
         XCTAssertEqual(purposes["maskable"], ["512x512"])
-        // The page links it, the SVG favicon, the apple-touch-icon and a theme colour for each scheme.
+        // The page links it, the PNG favicons (802: 16 and 32 px, Dozable's icon set — no SVG mark any more), the
+        // apple-touch-icon and a theme colour for each scheme.
         let index = String(decoding: a.assets["/"]!.data, as: UTF8.self)
         XCTAssertTrue(index.contains("<link rel=\"manifest\" href=\"\(m.publicPath)\">"))
-        let svg = try XCTUnwrap(a.assets.keys.first { $0.hasPrefix("/assets/icon-") && $0.hasSuffix(".svg") })
-        XCTAssertTrue(index.contains("<link rel=\"icon\" href=\"\(svg)\" type=\"image/svg+xml\">"))
+        XCTAssertFalse(a.assets.keys.contains { $0.hasPrefix("/assets/icon") && $0.hasSuffix(".svg") }, "the old SVG mark is gone")
+        for size in [16, 32] {
+            let fav = try XCTUnwrap(a.assets.keys.first { $0.hasPrefix("/assets/favicon-\(size)-") && $0.hasSuffix(".png") })
+            let b = [UInt8](a.assets[fav]!.data)
+            XCTAssertEqual(Int(b[16]) << 24 | Int(b[17]) << 16 | Int(b[18]) << 8 | Int(b[19]), size, fav)
+            XCTAssertTrue(index.contains("<link rel=\"icon\" href=\"\(fav)\" type=\"image/png\" sizes=\"\(size)x\(size)\">"), fav)
+        }
         XCTAssertFalse(index.contains("href=\"data:,\""), "the empty favicon is gone")
         let touch = try XCTUnwrap(a.assets.keys.first { $0.hasPrefix("/assets/icon-180-") })
         XCTAssertTrue(index.contains("<link rel=\"apple-touch-icon\" href=\"\(touch)\">"))
@@ -120,10 +125,10 @@ final class WebInstallableTests: XCTestCase {
         let text = String(decoding: sw.data, as: UTF8.self)
         let line = try XCTUnwrap(text.split(separator: "\n").first { $0.hasPrefix("const PRECACHE = ") })
         let list = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(line.dropFirst("const PRECACHE = ".count).dropLast().utf8)) as? [String])
-        XCTAssertEqual(list.count, 4)
+        XCTAssertEqual(list.count, 6, "the offline page, its css/js, its mark and its two favicons")
         XCTAssertEqual(list[0], WebAssets.offlineDocument)
         for p in list { XCTAssertNotNil(a.assets[p], "precached \(p) is served") }
-        XCTAssertEqual(Set(list.dropFirst().map { String($0.split(separator: "-")[0]) }), ["/assets/offline", "/assets/icon"])
+        XCTAssertEqual(Set(list.dropFirst().map { String($0.split(separator: "-")[0]) }), ["/assets/offline", "/assets/icon", "/assets/favicon"])
         XCTAssertFalse(list.contains { $0.hasPrefix("/api") || $0 == "/" || $0 == WebAssets.frameDocument })
         // Its cache's name is per build; it loads nothing; it answers only navigations of / and its list.
         XCTAssertFalse(text.contains("@build@"))
@@ -161,8 +166,9 @@ final class WebInstallableTests: XCTestCase {
         XCTAssertThrowsError(try WebAssets.load(webRoot: tmp)) { XCTAssertEqual($0 as? WebAssetError, .unsupportedType) }
     }
 
-    /// The compiler's 605 rules, run on a scratch copy of the sources: a worker that loads code, an SVG
-    /// master edited without a re-render, a PNG nobody recorded and an icon that draws text are refused.
+    /// The compiler's 605 rules, run on a scratch copy of the sources: a worker that loads code, an icon that is not
+    /// the recorded copy (802: Dozable's icon set, PROVENANCE.json), a PNG nobody recorded, one of another size than
+    /// recorded and a record without its set's commit are refused.
     func testTheAssetCompilerRefusesWhatItMustNot() throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("doz-webc-\(UUID().uuidString)")
@@ -200,24 +206,28 @@ final class WebInstallableTests: XCTestCase {
         XCTAssertNotEqual(r.0, 0)
         XCTAssertTrue(r.1.contains("sw.js uses importScripts"), r.1)
         try fresh()
-        try append("icons/icon.svg", "\n")
+        let pngURL = src.appendingPathComponent("icons/icon-192.png")
+        try (try Data(contentsOf: pngURL) + Data([0])).write(to: pngURL)
         r = try compile()
-        XCTAssertTrue(r.1.contains("icons/icon.svg is not the master the PNGs were rendered from"), r.1)
+        XCTAssertTrue(r.1.contains("icons/icon-192.png is not the PNG PROVENANCE.json records"), r.1)
         try fresh()
         try Data([0x89, 0x50]).write(to: src.appendingPathComponent("icons/icon-64.png"))
         r = try compile()
         XCTAssertTrue(r.1.contains("unlisted"), r.1)
-        try fresh()
-        // An icon that draws text (a font), with its provenance updated to match: refused by content.
-        let svgURL = src.appendingPathComponent("icons/icon.svg")
-        let svg = String(decoding: try Data(contentsOf: svgURL), as: UTF8.self).replacingOccurrences(of: "</svg>", with: "<text x=\"1\" y=\"1\">Z</text></svg>")
-        try Data(svg.utf8).write(to: svgURL)
         let provURL = src.appendingPathComponent("icons/PROVENANCE.json")
-        let oldSHA = SHA256.hash(data: try Data(contentsOf: Self.root.appendingPathComponent("Sources/DozableWeb/WebSource/icons/icon.svg"))).map { String(format: "%02x", $0) }.joined()
-        let newSHA = SHA256.hash(data: Data(svg.utf8)).map { String(format: "%02x", $0) }.joined()
-        try Data(String(decoding: try Data(contentsOf: provURL), as: UTF8.self).replacingOccurrences(of: oldSHA, with: newSHA).utf8).write(to: provURL)
+        func editProvenance(_ from: String, _ to: String) throws {
+            let t = String(decoding: try Data(contentsOf: provURL), as: UTF8.self)
+            XCTAssertTrue(t.contains(from), from)
+            try Data(t.replacingOccurrences(of: from, with: to).utf8).write(to: provURL)
+        }
+        try fresh()
+        try editProvenance("\"size\": 16,", "\"size\": 17,")
         r = try compile()
-        XCTAssertTrue(r.1.contains("<text> is not allowed in an app icon"), r.1)
+        XCTAssertTrue(r.1.contains("icons/favicon-16.png is not a 17×17 PNG"), r.1)
+        try fresh()
+        try editProvenance("\"commit\": \"", "\"commit\": \"x")
+        r = try compile()
+        XCTAssertTrue(r.1.contains("the icon set's origin and its full commit id"), r.1)
         try fresh()
         try append("app.webmanifest", "\n")
         try Data(String(decoding: try Data(contentsOf: src.appendingPathComponent("app.webmanifest")), as: UTF8.self)

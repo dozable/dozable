@@ -69,6 +69,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     private var lastError: String?
     private var closedTimer: Timer?
     private var openTimer: Timer?
+    private var appearanceWatch: NSKeyValueObservation?
 
     static let closedInterval: TimeInterval = 60
     static let openInterval: TimeInterval = 2
@@ -76,13 +77,18 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     init(source: SnapshotSource, flavour: MenuBarFlavour) {
         self.source = source
         self.flavour = flavour
-        // The dev flavour's item is wider: its icon and the "DEV" badge beside it.
-        statusItem = NSStatusBar.system.statusItem(withLength: flavour.badge == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength)
+        // 802: the icon is wider than it is tall (its width is the file's), and the dev flavour's "DEV" badge sits beside it.
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         snapshot = Snapshot(doz: .missing, appVersion: source.appVersion, flavour: flavour)
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        // 802: the coloured icon is drawn for the menu bar's appearance — redrawn when it changes (a dark/light switch,
+        // a wallpaper that turns the menu bar dark).
+        appearanceWatch = statusItem.button?.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.drawIcon() } }
+        }
         draw()
         refresh()
         let t = Timer(timeInterval: Self.closedInterval, repeats: true) { [weak self] _ in
@@ -153,13 +159,25 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     }
 
     private func draw() {
+        drawIcon()
+        fill(menu, MenuModel.items(for: current))
+    }
+
+    /// 802: the state's coloured image for the menu bar's appearance (`StatusIconImages`); without the bundle's files (the
+    /// bare executable) the one-colour template, else an SF Symbol as before.
+    private func drawIcon() {
         let s = current
-        let symbol = MenuModel.icon(for: s)
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: flavour.name)
-        image?.isTemplate = true
-        statusItem.button?.image = image
+        let state = MenuModel.icon(for: s)
+        let words = flavour.name + ": " + state.accessibilityWords
+        let button = statusItem.button
+        let dark = button.map { StatusIconImages.isDark($0.effectiveAppearance) } ?? false
+        let image = StatusIconImages.image(state, dark: dark) ?? StatusIconImages.template() ?? Self.symbol(state)
+        image?.accessibilityDescription = words
+        button?.image = image
+        button?.appearsDisabled = false
+        button?.setAccessibilityLabel(words)
         if let badge = flavour.badge {
-            // A title beside the template icon: the status bar draws both in its own label colour, so the badge reads
+            // A title beside the icon: the status bar draws it in its own label colour, so the badge reads
             // in a light and a dark menu bar alike (and when the item is highlighted).
             statusItem.button?.imagePosition = .imageLeading
             statusItem.button?.attributedTitle = NSAttributedString(string: image == nil ? "D " + badge : badge, attributes: [
@@ -169,8 +187,19 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
             statusItem.button?.title = image == nil ? "D" : ""
             statusItem.button?.toolTip = MenuModel.header(for: s)
         }
+    }
 
-        fill(menu, MenuModel.items(for: s))
+    /// The SF Symbol an icon state was drawn with before 802 — only when the bundle carries no icon file.
+    private static func symbol(_ state: MenuIcon) -> NSImage? {
+        let name = switch state {
+        case .running: "cube.fill"
+        case .stopped, .normal: "cube"
+        case .needsYou: "exclamationmark.bubble"
+        case .problem: "exclamationmark.triangle"
+        }
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        image?.isTemplate = true
+        return image
     }
 
     /// Same shape: the same separators, and a submenu where the model has one, of the same shape.

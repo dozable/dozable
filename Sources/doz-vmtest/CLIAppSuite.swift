@@ -118,7 +118,7 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
 
     // 1. no doz; then a fresh store.
     var d = dump(base.appendingPathComponent("nowhere/doz").path)
-    check(header(d) == "doz is not installed" && d["icon"] as? String == "cube.transparent" && item(d, "start") == nil
+    check(header(d) == "doz is not installed" && d["icon"] as? String == "problem" && item(d, "start") == nil
           && enabled(d, "installHelp") == true && enabled(d, "quit") == true,
           "app 1: no doz → \"doz is not installed\", the hollow icon, How to Install, Quit — no daemon action (\(header(d)))")
     d = dump(nil)
@@ -126,7 +126,7 @@ func cliAppSuite(binary: String, app: String, devApp: String? = nil) async {
     d = dump(binary)
     let dozSeen = (d["doz"] as? [String: Any])?["version"] as? String
     check(header(d) == "Dozable is stopped" && dozSeen == version && enabled(d, "start") == true && enabled(d, "stop") == false
-          && enabled(d, "dashboard") == true && d["icon"] as? String == "cube",
+          && enabled(d, "dashboard") == true && d["icon"] as? String == "stopped",
           "app 1: the real doz on a fresh store → \"Dozable is stopped\", doz \(dozSeen ?? "?"), Start enabled (\(header(d)))")
     check(!h.hostRunning, "app 1: looking started no daemon")
     let plists = (try? fm.contentsOfDirectory(atPath: agents.path)) ?? []

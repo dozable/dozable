@@ -8,7 +8,7 @@
 // included), /terminal-frame, or any response with a cookie. It answers exactly two kinds of request:
 //   · a top-level navigation of a page (/, or /chat — the chat window) whose network request FAILS → the precached
 //     /offline page (it reloads the same address once doz ui answers);
-//   · the precached files themselves (the offline page's style, script and icon) → from its cache.
+//   · the precached files themselves (the offline page's style, script, mark and favicons) → from its cache.
 // Everything else gets no respondWith() at all: the network, exactly as without a worker.
 'use strict';
 
@@ -16,7 +16,7 @@ const CACHE = "doz-offline-@build@";
 const OFFLINE = "/offline";
 // The pages a person opens (the compiler checks this is exactly its page documents).
 const PAGES = ["/", "/chat"];
-const PRECACHE = ["/offline", "/offline.css", "/offline.js", "/icons/icon.svg"];
+const PRECACHE = ["/offline", "/offline.css", "/offline.js", "/icons/icon-192.png", "/icons/favicon-16.png", "/icons/favicon-32.png"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

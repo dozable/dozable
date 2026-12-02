@@ -326,11 +326,11 @@ final class WebSecurityTests: XCTestCase {
         for (path, asset) in a.assets {
             XCTAssertEqual(WebAssets.sha256Hex(asset.data), asset.sha256, path)
             // 591: the page's files are app-*, the terminal frame's frame-*, vendored ones vendor-*; 605: the
-            // offline page's offline-*, the app icons icon-*; 607: the page script's modules app/<layer>/*.
+            // offline page's offline-*, the app icons icon-* (802: and favicon-*); 607: the page script's modules app/<layer>/*.
             if documents.contains(path) {
                 XCTAssertEqual(asset.cachePolicy, "no-store", path)
             } else {
-                XCTAssertTrue(["/assets/app-", "/assets/app/", "/assets/chat-", "/assets/frame-", "/assets/vendor-", "/assets/offline-", "/assets/icon-"].contains { path.hasPrefix($0) }, path)
+                XCTAssertTrue(["/assets/app-", "/assets/app/", "/assets/chat-", "/assets/frame-", "/assets/vendor-", "/assets/offline-", "/assets/icon-", "/assets/favicon-"].contains { path.hasPrefix($0) }, path)
                 XCTAssertEqual(asset.cachePolicy, WebAssets.immutable)
             }
         }
@@ -446,14 +446,14 @@ final class WebSecurityTests: XCTestCase {
         }
         // index + app.css + app.js; (591) the terminal frame + frame.css + frame.js; the engine's script and
         // WebAssembly; (593) the icon sprite; (605) the offline page + offline.css + offline.js, the service
-        // worker, the web app manifest, the SVG icon and its four PNGs; (607) one per module of app.js; (745) the chat
+        // worker, the web app manifest and (802) the six icon PNGs — two favicons, 180, 192, 512, maskable 512; (607) one per module of app.js; (745) the chat
         // window's document and its entry, chat.js (its stylesheet is the page's: one asset).
         let modules = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".js") }
         // (744) the space editor's tree, loaded lazily: 34 modules (the core, 8 features, 23 chunks, the renderer,
         // Monaco), Monaco's worker, 2 styles and the icon font.
         // (792) the isometric engine, which the group's page loads lazily: (799) a tree of two modules, the element and its
         // stack part.
-        XCTAssertEqual(loaded.assets.count, 21 + 38 + 2 + modules.count)
+        XCTAssertEqual(loaded.assets.count, 22 + 38 + 2 + modules.count)
         XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/app-") && $0.hasSuffix(".css") }.count, 1, "app.css once, for both documents")
         XCTAssertEqual(loaded.assets.keys.filter { $0.hasPrefix("/assets/vendor-") }.count, 3 + 38 + 2)
     }
