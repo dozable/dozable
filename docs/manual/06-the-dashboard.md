@@ -386,7 +386,7 @@ you can see how each looks in each style. Nothing on it asks the daemon or chang
 ## When `doz ui` restarts or stops
 
 A restart is routine — an upgrade, `doz ui restart`, the Mac waking up. For the first seconds the page
-says, calmly, **Reconnecting to Dozable…**; nothing behind it can be clicked meanwhile. When `doz ui`
+says, calmly, **Reconnecting to the dashboard…**; nothing behind it can be clicked meanwhile. When `doz ui`
 answers again the page carries on where it was, still signed in, with no reload:
 
 - **Terminals reattach by themselves**, with their screens (what you typed while it was away is
@@ -397,7 +397,7 @@ answers again the page carries on where it was, still signed in, with no reload:
   **Reload**; the page reloads by itself as soon as nothing would be lost (no wizard or dialog open, no
   terminal you're typing in, nothing typed in a field).
 
-If `doz ui` was stopped (Ctrl-C), or doesn't come back within 15 seconds, the overlay says what to run,
+If `doz ui` was stopped (Ctrl-C), or doesn't come back within 15 seconds, the overlay says **The dashboard has stopped** — your agents and sandboxes are not affected — and what to run,
 when it was last connected and whether the daemon was running, with **Try now**; after a minute it adds
 the port the page expected. The page retries every second and comes back by itself when you start
 `doz ui` again (it says "doz ui restarted").
