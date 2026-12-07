@@ -1233,6 +1233,9 @@ extension HostCore {
             reopenRec.workdir = f
             notes.append("its folder is now \(DisplayPath.tilde(f))")
         }
+        // #673: a terminal attached to it stays attached — its relay sees this restart and attaches to the new program.
+        macRestarting.insert(s)
+        defer { macRestarting.remove(s) }
         let how = try await mac.end(s)
         if how == .stuck { throw HostError(.failed, "session \(s) on this Mac did not end, even after SIGKILL") }
         var out = try await macReopen(s, rec: mac.records().sessions[s] ?? reopenRec, holder: holder, fresh: r.fresh == true, size: size,
@@ -1385,6 +1388,14 @@ extension HostCore {
         // any other session keeps its argv exactly.
         let relaunch = await dozableAgentRelaunch(s, rec: rec)
         let base = relaunch?.argv ?? rec.argv
+        // #668 (Bug 3): a No-fence manager or worker gets its chat token file again, as its start gave it.
+        // The token note already says it runs without CHAT_TOKEN_FILE: the generic note below leaves it out.
+        var saidMissing: Set<String> = []
+        if let rl = relaunch, !rl.fenced, extra?[ManagerLaunch.tokenFileVariable] == nil {
+            let t = unfencedAgentTokenFile(s)
+            if let f = t.file { extra = (extra ?? [:]).merging([ManagerLaunch.tokenFileVariable: f]) { mine, _ in mine } }
+            if let n = t.note { notes.append(n); saidMissing.insert(ManagerLaunch.tokenFileVariable) }
+        }
         if let rl = relaunch, !rl.fenced, let start = rl.start, let n = rewriteUnfencedStart(s, start) { notes.append(n) }
         let (argv, how) = MacPlace.restartArgv(base, fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
                                                transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
@@ -1393,7 +1404,8 @@ extension HostCore {
         if claude, !fresh, how == .none {
             notes.append("no earlier conversation in \(DisplayPath.tilde(rec.workdir)) — claude starts a new one")
         }
-        if extraGiven == nil, carried == nil, let keys = rec.environmentKeys, !keys.isEmpty {
+        // Only the ones this reopen does not give again (a workspace agent's CHAT_URL and CHAT_TOKEN_FILE come back above).
+        if extraGiven == nil, carried == nil, let keys = rec.environmentKeys?.filter({ extra?[$0] == nil && !saidMissing.contains($0) }), !keys.isEmpty {
             notes.append("the variables it was opened with (\(keys.joined(separator: ", "))) are not kept — it runs without them")
         }
         // The id the new program holds from its start (a resumed or re-opened id); else it learns its own.

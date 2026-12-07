@@ -115,6 +115,10 @@ public actor HostCore {
     /// 790a: the kept sessions on this Mac with a restart scheduled (the backoff's task is sleeping), and those whose exit
     /// the keeper is handling now — one exit, one decision (`HostCore+Keep`).
     var keeperPending: Set<String> = []
+    /// #673: the sessions on this Mac a `doz sessions restart` is ending and opening again (under `sessionGate`).
+    var macRestarting: Set<String> = []
+    /// #673: true while session `s` on this Mac is being restarted — an attached terminal waits for its new program.
+    func macRestartInProgress(_ s: String) -> Bool { macRestarting.contains(s) }
     var keeperBusy: Set<String> = []
     /// 792 (K-F1): this daemon is stopping (its SIGTERM, `doz daemon stop`, a shutdown) — a kept agent ending now is not a death.
     var daemonStopping = false

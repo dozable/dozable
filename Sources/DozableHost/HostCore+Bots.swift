@@ -115,6 +115,8 @@ extension HostCore {
             d.running = await runningManagers()[n]
             d.worksIn = liveWorkers()[n]
             d.move = agentMoves.all().first { $0.agent == n }
+            // A token the record says Dozable holds is checked against its keychain item (its fingerprint only, never shown).
+            if let t = heldTokenProblem(n, d.token) { d.notes = (d.notes ?? []) + [t] }
             // The instructions' text only when asked: `doz bot show --instructions` and the dashboard's bot screen.
             if b.withInstructions == true, d.instructions != nil { d.instructionsText = bots.readInstructions(n) }
             return try JSONValue(encoding: d)
@@ -247,6 +249,19 @@ extension HostCore {
     }
 
     func botService(_ name: String) -> String { BotTokens.service(store: store.root, name: name) }
+
+    /// What is wrong with a token the record says Dozable holds: its keychain item gone, locked or not the one made. nil: fine
+    /// (or not held by Dozable).
+    func heldTokenProblem(_ name: String, _ t: BotTokenState) -> String? {
+        guard t.keeper == "dozable" else { return nil }
+        let fix = "\(CommandName.current) agent token \(name) --new"
+        switch services.keychain.read(service: botService(name), account: Keychain.user) {
+        case .found(let v): return BotTokens.fingerprint(v) == t.fingerprint ? nil : "its token in the login keychain is not the one Dozable made — \(fix)"
+        case .absent: return "its token is no longer in the login keychain (the item is gone) — \(fix)"
+        case .locked: return "its token cannot be checked: the login keychain is locked"
+        case .failed: return "its token could not be read from the login keychain"
+        }
+    }
 
     func botKeep(_ name: String, _ token: String) throws {
         do { try services.keychain.write(service: botService(name), account: Keychain.user, secret: token) } catch {

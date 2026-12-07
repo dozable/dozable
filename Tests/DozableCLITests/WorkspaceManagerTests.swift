@@ -529,6 +529,36 @@ final class WorkspaceManagerTests: BotTestCase {
         try? FileManager.default.removeItem(atPath: c.managerTokenRoot)
     }
 
+    /// #668 (Bug 3): a restart of an unfenced manager gives it its chat token file again — written back from its login
+    /// keychain item even when the folder was swept (a daemon's start) — and a session that is no workspace's agent gets none.
+    func testARestartedUnfencedManagerGetsItsTokenFileAgain() async throws {
+        let c = await mgr()
+        try await newBot(c, "otto", isolation: "unfenced")
+        _ = try await newWorkspace(c, "solo", manager: "otto", isolation: "unfenced")
+        _ = try started(await ws(c, .workspaceStart, "solo"))
+        let place = try XCTUnwrap(try record("solo")?.agents.first { $0.isManager }?.place.session)
+        try FileManager.default.removeItem(atPath: c.managerTokenFolder(place))
+        let t = await c.unfencedAgentTokenFile(place)
+        XCTAssertNil(t.note, t.note ?? "")
+        let file = try XCTUnwrap(t.file)
+        XCTAssertEqual(file, c.managerTokenFolder(place) + "/chat-token")
+        var st = stat()
+        XCTAssertEqual(lstat(file, &st), 0)
+        XCTAssertEqual(st.st_mode & 0o777, 0o600)
+        XCTAssertEqual(try String(contentsOfFile: file, encoding: .utf8), item("otto"))
+        let none = await c.unfencedAgentTokenFile("not-a-workspace-agent")
+        XCTAssertNil(none.file)
+        XCTAssertNil(none.note)
+        // Its keychain item gone (not locked): said as no longer held, with the fix — never "unlock the keychain".
+        try await c.services.keychain.delete(service: c.botService("otto"), account: Keychain.user)
+        let gone = await c.unfencedAgentTokenFile(place)
+        XCTAssertNil(gone.file)
+        let n = try XCTUnwrap(gone.note)
+        XCTAssertTrue(n.contains("no longer held") && n.contains("agent token otto --new"), n)
+        XCTAssertFalse(n.contains("unlock"), n)
+        try? FileManager.default.removeItem(atPath: c.managerTokenRoot)
+    }
+
     // MARK: 805 — a manager that is already a session of its own on this Mac
 
     let movedID = "0b7c1f2e-0000-4000-8000-0000000000aa"
