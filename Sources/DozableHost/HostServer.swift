@@ -1123,15 +1123,35 @@ public final class HostServer: @unchecked Sendable {
         await pump(c, to: conn, state: state, core: core, sandbox: place, session: session)
     }
 
-    /// Session → client, until the session connection ends.
-    private static func pump(_ c: SessionConnection, to conn: HostConnection, state: AttachState, core: HostCore,
+    /// #673: session `session` on this Mac ended because `doz sessions restart` is opening it again: once the restart is
+    /// over, its new program — this viewer stays attached and sees it. nil: not a restart, the viewer left, or the new
+    /// program did not come up (the end notice follows, as before).
+    private static func macReattach(_ session: String, state: AttachState, core: HostCore) async -> SessionConnection? {
+        guard await core.macRestartInProgress(session) else { return nil }
+        let deadline = ContinuousClock.now + .seconds(120)
+        while await core.macRestartInProgress(session), ContinuousClock.now < deadline, !state.gone {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard !state.gone, case .info(_) = await core.mac.state(session) else { return nil }
+        let key = MacPlace.name + "|" + session
+        let n = core.mac.attach(session, size: state.size)
+        guard state.adopt(n, key: key) else { n.close(); return nil }
+        if state.size.cols > 0, state.size.rows > 0 { core.sizeOwners.claim(key, ObjectIdentifier(state)) }
+        return n
+    }
+
+    /// Session → client, until the session connection ends (a session on this Mac: across its restarts — #673).
+    private static func pump(_ first: SessionConnection, to conn: HostConnection, state: AttachState, core: HostCore,
                              sandbox: String, session: String) async {
         // 599 (594.B1/B2): the bridges' sequences are read here, once for every kind of viewer, and removed.
         var scanner = SessionBridgeScanner()
         // 599d: this terminal hears the notices that come from elsewhere (the GitHub login, the SSH agent).
         core.bridgeState.addViewer(sandbox, conn)
         defer { core.bridgeState.removeViewer(sandbox, conn) }
-        for await out in c.output {
+        var c = first
+        while true {
+            var next: SessionConnection?
+            for await out in c.output {
             switch out {
             case .snapshot(let d):
                 scanner.reset()                     // a replayed screen never copies or opens anything
@@ -1143,6 +1163,10 @@ public final class HostServer: @unchecked Sendable {
                     if let n = await core.bridge(e, sandbox: sandbox, session: session) { conn.write(ClientWire.notice(n)) }
                 }
             case .ended(let code):
+                if sandbox == MacPlace.name, let n = await macReattach(session, state: state, core: core) {
+                    next = n                        // #673: restarted — the new program's screen comes next
+                    break
+                }
                 let text = code.map { "the \(session) session has ended (exit \($0))" } ?? "there is no \(session) session in \(sandbox)"
                 conn.write(ClientWire.endedNotice(code.map { .exited($0) } ?? .noSession, text: text))
                 await core.sessionEnded(sandbox, session: session, exitCode: code)
@@ -1158,8 +1182,14 @@ public final class HostServer: @unchecked Sendable {
             case .status:
                 break                               // 612: a viewer never gets one (only a status watcher)
             }
+            if next != nil { break }
+            }
+            state.release(c)
+            guard let n = next else { return }
+            c.close()
+            c = n
+            scanner.reset()
         }
-        state.release(c)
     }
 }
 

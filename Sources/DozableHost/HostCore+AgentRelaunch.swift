@@ -74,6 +74,32 @@ extension HostCore {
         return AgentRelaunch(argv: argv, start: text.map { Data($0.utf8) }, startFolder: folder, fenced: fenced, startFile: startFile)
     }
 
+    /// #668 (Bug 3): the chat token file a No-fence workspace manager or worker of session `s` gets again at its restart — its
+    /// start gave it `CHAT_TOKEN_FILE`, and a restart that did not left it with `CHAT_URL` alone, unable to reach its room.
+    /// An agent's token is written again from its login keychain item (the daemon's start sweeps the folder); a worker's
+    /// daemon-made token only exists in the file its start wrote. `note`: why it runs without one.
+    func unfencedAgentTokenFile(_ s: String) -> (file: String?, note: String?) {
+        guard let (w, a) = workspaceAgentOfSession(s) else { return (nil, nil) }
+        let dir = managerTokenFolder(s), file = dir + "/chat-token"
+        if let name = a.bot, let b = try? bots.read().bot(name) {
+            TestSafety.enforce(TestSafety.managerTokenViolation(store: store.root))
+            guard let v = services.keychain.read(service: botService(b.name), account: Keychain.user).value,
+                  BotTokens.fingerprint(v) == b.token.fingerprint else {
+                return (nil, "\(b.name)'s chat token cannot be read from the login keychain — it runs without it (unlock the keychain, then restart it)")
+            }
+            do {
+                try MacFenceHostFS.ensureDirectory(managerTokenRoot, mode: 0o700)
+                try MacFenceHostFS.ensureDirectory(dir, mode: 0o700)
+                try MacFenceHostFS.writeAtomically(Data(v.utf8), dir: dir, name: "chat-token", mode: 0o600)
+            } catch {
+                return (nil, "\(b.name)'s chat token file could not be written (\(error)) — it runs without it")
+            }
+            return (file, nil)
+        }
+        if MacFenceHostFS.kind(file) == S_IFREG { return (file, nil) }
+        return (nil, "\(a.name)'s chat token is no longer held — it runs without it: \(CommandName.current) worker end \(w.name) \(a.name), then add it again")
+    }
+
     /// An unfenced agent's START written again in its token folder (only when that folder is there: the token beside it is
     /// written only by a start that holds it). A failure is a note.
     func rewriteUnfencedStart(_ s: String, _ start: Data) -> String? {

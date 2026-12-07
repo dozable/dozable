@@ -1233,6 +1233,9 @@ extension HostCore {
             reopenRec.workdir = f
             notes.append("its folder is now \(DisplayPath.tilde(f))")
         }
+        // #673: a terminal attached to it stays attached — its relay sees this restart and attaches to the new program.
+        macRestarting.insert(s)
+        defer { macRestarting.remove(s) }
         let how = try await mac.end(s)
         if how == .stuck { throw HostError(.failed, "session \(s) on this Mac did not end, even after SIGKILL") }
         var out = try await macReopen(s, rec: mac.records().sessions[s] ?? reopenRec, holder: holder, fresh: r.fresh == true, size: size,
@@ -1385,6 +1388,12 @@ extension HostCore {
         // any other session keeps its argv exactly.
         let relaunch = await dozableAgentRelaunch(s, rec: rec)
         let base = relaunch?.argv ?? rec.argv
+        // #668 (Bug 3): a No-fence manager or worker gets its chat token file again, as its start gave it.
+        if let rl = relaunch, !rl.fenced, extra?[ManagerLaunch.tokenFileVariable] == nil {
+            let t = unfencedAgentTokenFile(s)
+            if let f = t.file { extra = (extra ?? [:]).merging([ManagerLaunch.tokenFileVariable: f]) { mine, _ in mine } }
+            if let n = t.note { notes.append(n) }
+        }
         if let rl = relaunch, !rl.fenced, let start = rl.start, let n = rewriteUnfencedStart(s, start) { notes.append(n) }
         let (argv, how) = MacPlace.restartArgv(base, fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
                                                transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
