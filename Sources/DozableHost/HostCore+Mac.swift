@@ -915,6 +915,10 @@ extension HostCore {
             var out = SessionLive(sandbox: MacPlace.name, session: s, live: true, text: l.text, cols: l.cols, rows: l.rows,
                                   cursorX: l.cursorX, cursorY: l.cursorY, screen: l.screen)
             out.status = statuses[MacPlace.name]?[s]
+            // 816 (791.B14): a Claude Code prompt box — a draft or Claude's suggestion, told apart by the cells.
+            if let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv) {
+                out.input = ClaudeScreenSignals.read(l.text, grid: await claudePromptGrid(MacPlace.name, s, text: l.text)).input
+            }
             return out
         }
         let state = await mac.state(s)

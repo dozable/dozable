@@ -73,6 +73,10 @@ extension HostCore {
                                       cursorX: s.cursorX, cursorY: s.cursorY, screen: s.screen)
                 out.status = statuses[m.name]?[session]
                 out.woke = woke
+                // 816 (791.B14): a Claude Code prompt box on screen — a draft or Claude's suggestion.
+                if ClaudeScreenSignals.read(s.text).promptFound {
+                    out.input = ClaudeScreenSignals.read(s.text, grid: await claudePromptGrid(m.name, session, text: s.text)).input
+                }
                 return out
             case .answered(nil):
                 throw HostError(.notFound, "no session \(session) in \(m.name) (doz sessions \(m.name) lists them)")

@@ -318,7 +318,8 @@ struct SessionsScreen: AsyncParsableCommand {
         abstract: "A session's screen as it is now (its rows as text).",
         discussion: """
             While the sandbox runs: the screen now. Asleep or hibernated: its last saved screen, and stderr says so — \
-            nothing is woken unless --wake. --json adds the cursor, the size, primary or alt, and the session's status. \
+            nothing is woken unless --wake. --json adds the cursor, the size, primary or alt, the session's status and, for \
+            Claude Code, its prompt box (input: the text, and whether it is Claude's suggestion rather than typed). \
             Shut down: it has no sessions. A sandbox named screen needs doz sessions ls screen.
             """)
     @OptionGroup var g: GlobalOptions
@@ -344,6 +345,11 @@ struct SessionsScreen: AsyncParsableCommand {
                 : "\(name) is not running — this is the screen\(when), not live (--wake wakes it)\n")
         }
         Out.stdout(s.text.isEmpty ? "" : s.text + "\n")
+        // 816 (791.B14): the screen's text cannot show Claude's dimming — say which it is.
+        if let i = s.input, !i.text.isEmpty {
+            Out.stderr(i.suggested ? "its prompt box shows Claude's suggestion (dimmed), not text anyone typed\n"
+                                   : "its prompt box holds text typed and not sent\n")
+        }
     }
 }
 
