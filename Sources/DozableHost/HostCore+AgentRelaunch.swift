@@ -83,9 +83,18 @@ extension HostCore {
         let dir = managerTokenFolder(s), file = dir + "/chat-token"
         if let name = a.bot, let b = try? bots.read().bot(name) {
             TestSafety.enforce(TestSafety.managerTokenViolation(store: store.root))
-            guard let v = services.keychain.read(service: botService(b.name), account: Keychain.user).value,
-                  BotTokens.fingerprint(v) == b.token.fingerprint else {
-                return (nil, "\(b.name)'s chat token cannot be read from the login keychain — it runs without it (unlock the keychain, then restart it)")
+            let read = services.keychain.read(service: botService(b.name), account: Keychain.user)
+            guard let v = read.value, BotTokens.fingerprint(v) == b.token.fingerprint else {
+                let fix = "\(CommandName.current) agent token \(b.name) --new, then restart it"
+                let why: String
+                switch read {
+                case .locked: why = "cannot be read: the login keychain is locked — it runs without it (unlock the keychain, then restart it)"
+                case .absent: why = "is no longer held (its keychain item is gone) — it runs without it: \(fix)"
+                case .found: why = "in the login keychain is not the one Dozable made (replaced underneath) — it runs without it: \(fix)"
+                case .failed: why = "could not be read from the login keychain — it runs without it (unlock the keychain, or \(fix))"
+                }
+                note(MacPlace.name, "session \(s): \(b.name)'s chat token \(why)")
+                return (nil, "\(b.name)'s chat token \(why)")
             }
             do {
                 try MacFenceHostFS.ensureDirectory(managerTokenRoot, mode: 0o700)

@@ -549,6 +549,13 @@ final class WorkspaceManagerTests: BotTestCase {
         let none = await c.unfencedAgentTokenFile("not-a-workspace-agent")
         XCTAssertNil(none.file)
         XCTAssertNil(none.note)
+        // Its keychain item gone (not locked): said as no longer held, with the fix — never "unlock the keychain".
+        try await c.services.keychain.delete(service: c.botService("otto"), account: Keychain.user)
+        let gone = await c.unfencedAgentTokenFile(place)
+        XCTAssertNil(gone.file)
+        let n = try XCTUnwrap(gone.note)
+        XCTAssertTrue(n.contains("no longer held") && n.contains("agent token otto --new"), n)
+        XCTAssertFalse(n.contains("unlock"), n)
         try? FileManager.default.removeItem(atPath: c.managerTokenRoot)
     }
 
