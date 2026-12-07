@@ -163,6 +163,17 @@ final class BotTokenTests: BotTestCase {
         XCTAssertTrue(events.text.contains("agent mira: made (fenced, inbox), token fp \(BotTokens.fingerprint(token))"), events.text)
     }
 
+    /// Show checks a held token against its keychain item: gone → a note with the fix (never the value).
+    func testShowSaysWhenAHeldTokensItemIsGone() async throws {
+        let c = await core()
+        _ = try change(await ask(c, .botNew, "gone") { $0.agent = "claude-code"; $0.isolation = "fenced"; $0.deliver = "inbox" })
+        let before = try shown(await ask(c, .botShow, "gone")).notes ?? []
+        XCTAssertFalse(before.contains { $0.contains("keychain") }, "\(before)")
+        try keychain.delete(service: BotTokens.service(store: store.root, name: "gone"), account: Keychain.user)
+        let notes = try shown(await ask(c, .botShow, "gone")).notes ?? []
+        XCTAssertTrue(notes.contains { $0.contains("no longer in the login keychain") && $0.contains("agent token gone --new") }, "\(notes)")
+    }
+
     func testElsewhereIsShownOnceAndNeverKept() async throws {
         let c = await core()
         let m = await ask(c, .botNew, "far") { $0.agent = "codex"; $0.isolation = "elsewhere" }
