@@ -1126,8 +1126,11 @@ public final class HostServer: @unchecked Sendable {
     /// #673: session `session` on this Mac ended because `doz sessions restart` is opening it again: once the restart is
     /// over, its new program — this viewer stays attached and sees it. nil: not a restart, the viewer left, or the new
     /// program did not come up (the end notice follows, as before).
-    private static func macReattach(_ session: String, state: AttachState, core: HostCore) async -> SessionConnection? {
+    private static func macReattach(_ session: String, old: SessionConnection, state: AttachState, core: HostCore) async -> SessionConnection? {
         guard await core.macRestartInProgress(session) else { return nil }
+        // Let go of the ended program's holder FIRST: it exits only once its viewers have gone, and the restart waits for it.
+        state.release(old)
+        old.close()
         let deadline = ContinuousClock.now + .seconds(120)
         while await core.macRestartInProgress(session), ContinuousClock.now < deadline, !state.gone {
             try? await Task.sleep(for: .milliseconds(100))
@@ -1163,7 +1166,7 @@ public final class HostServer: @unchecked Sendable {
                     if let n = await core.bridge(e, sandbox: sandbox, session: session) { conn.write(ClientWire.notice(n)) }
                 }
             case .ended(let code):
-                if sandbox == MacPlace.name, let n = await macReattach(session, state: state, core: core) {
+                if sandbox == MacPlace.name, let n = await macReattach(session, old: c, state: state, core: core) {
                     next = n                        // #673: restarted — the new program's screen comes next
                     break
                 }
@@ -1186,7 +1189,6 @@ public final class HostServer: @unchecked Sendable {
             }
             state.release(c)
             guard let n = next else { return }
-            c.close()
             c = n
             scanner.reset()
         }
