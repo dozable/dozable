@@ -1128,7 +1128,7 @@ public final class HostServer: @unchecked Sendable {
     /// program did not come up (the end notice follows, as before).
     private static func macReattach(_ session: String, old: SessionConnection, state: AttachState, core: HostCore) async -> SessionConnection? {
         guard await core.macRestartInProgress(session) else { return nil }
-        // Let go of the ended program's holder FIRST: it exits only once its viewers have gone, and the restart waits for it.
+        // The ended program's connection carries nothing more: let it go before the wait.
         state.release(old)
         old.close()
         let deadline = ContinuousClock.now + .seconds(120)
