@@ -48,7 +48,7 @@ public enum MacTranscripts {
                 if inFolder(cwd) { here = true } else if here { return "line \(n) was written in another folder" } else { elsewhere = true }
             }
         }
-        return here || !elsewhere ? nil : "no line of it was written in this folder"
+        return here || !elsewhere ? nil : "it was written in another folder, never in this one"
     }
 
     public struct Outcome: Sendable, Equatable {
