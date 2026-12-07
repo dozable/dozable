@@ -300,6 +300,62 @@ final class BridgeState: @unchecked Sendable {
     func resetFirstUse(_ sandbox: String) { lock.withLock { announced = announced.filter { !$0.hasPrefix(sandbox + "|") } } }
 }
 
+/// 816: what a terminal sends by itself, not because a person typed: focus in/out (`ESC[I`, `ESC[O`), answers to the
+/// program's questions — device attributes (`ESC[?…c`, `ESC[>…c`, `ESC[=…c`), status and cursor reports (`ESC[…n`,
+/// `ESC[…R`), modes (`ESC[?…$y`), the keyboard protocol's flags (`ESC[?…u`), window reports (`ESC[…t`) — and every
+/// OSC, DCS and APC string (colours, the terminal's version, capabilities, graphics). With two terminals attached such
+/// a reply must not take the session's size: the program redraws after a resize and asks again, both terminals
+/// answer, and each answer would swap the size back — the two terminals flickered.
+public enum TerminalReplies {
+    /// True when `d` holds at least one byte and every byte belongs to such a reply.
+    public static func only(_ d: Data) -> Bool {
+        let b = [UInt8](d)
+        guard !b.isEmpty else { return false }
+        var i = 0
+        while i < b.count {
+            guard b[i] == 0x1B, i + 1 < b.count else { return false }
+            switch b[i + 1] {
+            case UInt8(ascii: "["):
+                var j = i + 2
+                let prefix: UInt8? = j < b.count && [UInt8(ascii: "?"), UInt8(ascii: ">"), UInt8(ascii: "=")].contains(b[j]) ? b[j] : nil
+                if prefix != nil { j += 1 }
+                var hasParams = false
+                while j < b.count, (0x30...0x3B).contains(b[j]) { hasParams = true; j += 1 }   // digits ; :
+                var inter: UInt8? = nil
+                while j < b.count, (0x20...0x2F).contains(b[j]) { inter = b[j]; j += 1 }
+                guard j < b.count else { return false }
+                let final = b[j]
+                let reply: Bool
+                switch final {
+                case UInt8(ascii: "I"), UInt8(ascii: "O"): reply = prefix == nil && !hasParams && inter == nil
+                case UInt8(ascii: "c"): reply = prefix != nil && inter == nil
+                case UInt8(ascii: "y"): reply = inter == UInt8(ascii: "$")
+                case UInt8(ascii: "u"): reply = prefix == UInt8(ascii: "?") && inter == nil
+                case UInt8(ascii: "n"), UInt8(ascii: "t"): reply = prefix == nil && hasParams && inter == nil
+                case UInt8(ascii: "R"): reply = inter == nil && hasParams
+                default: reply = false
+                }
+                guard reply else { return false }
+                i = j + 1
+            case UInt8(ascii: "]"), UInt8(ascii: "P"), UInt8(ascii: "_"):
+                // A string: to BEL or ST (ESC \).
+                var j = i + 2
+                var end: Int? = nil
+                while j < b.count {
+                    if b[j] == 0x07 { end = j + 1; break }
+                    if b[j] == 0x1B, j + 1 < b.count, b[j + 1] == UInt8(ascii: "\\") { end = j + 2; break }
+                    j += 1
+                }
+                guard let e = end else { return false }
+                i = e
+            default:
+                return false
+            }
+        }
+        return true
+    }
+}
+
 /// 609: which viewer set each session's size last. A session has ONE size, and the attach relay's viewers
 /// each send theirs (an attach's HELLO, a RESIZE when their terminal changes) — the last one wins. A viewer
 /// that types while another viewer's size is in force first re-applies its own (`takeForInput`): the

@@ -1057,8 +1057,11 @@ public final class HostServer: @unchecked Sendable {
                     // viewer's keys would reach a program drawing for the OTHER size: an agent's TUI then
                     // draws past this screen's edge and leaves stale glyphs where it means blanks (the web
                     // pane's "space doesn't work"). The viewer a person types in owns the size: re-apply it.
+                    // 816: a terminal's own reply (focus, a colour or attribute answer) is not a person typing: it
+                    // never takes the size (two attached terminals swapped it back and forth on every redraw).
                     let size = state.size
                     if let c = state.session, size.cols > 0, size.rows > 0, let key = state.key,
+                       !TerminalReplies.only(d),
                        core.sizeOwners.takeForInput(key, ObjectIdentifier(state)) {
                         c.resize(size)
                     }
