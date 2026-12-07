@@ -36,7 +36,11 @@ works only in this Mac's own browser; another computer sees it, and is told to u
   again when you start it; **`restart: always`** (space/3.2) restarts any exit.
 - **You ending it never does.** `doz sessions end @mac admin`, `doz worker end`, a workspace's stop or sleep: the agent
   stays kept, but is not restarted until you start it again (`doz sessions restart @mac admin`, or the workspace's wake).
-  `doz sessions end` says so.
+  `doz sessions end` says so. Ending it while its restart is pending (it already exited, and the restart is due) cancels
+  that restart the same way.
+- **An attached terminal stays.** `doz attach` shows a panel while the program is not running — "restarting in 2 s",
+  counting down — and then the new program, in the same terminal; `e` there cancels the restart (see
+  [Sessions on this Mac](34-sessions-on-this-mac.md), "When the program is not running").
 - **Silence never does.** There is no watchdog on what the agent prints. A long resume of a long conversation is not a
   death either: only the program ending counts.
 - **Shutting down your Mac is not a crash.** An agent that ends while Dozable itself is stopping (a shutdown, a restart,

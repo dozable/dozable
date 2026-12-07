@@ -1,0 +1,199 @@
+import XCTest
+@testable import DozableCLI
+@testable import DozableHost
+import DozableKit
+
+/// 818: a terminal that stays attached to a session on this Mac whose program is not running — the state from every record
+/// shape (pure), the `not-running` notice through every viewer's stream, the panel's rows and its keys' HostOps.
+final class NotRunningTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let utc = TimeZone(identifier: "UTC")!
+
+    func record(_ argv: [String] = ["claude"], pid: Int? = 50, keep: MacKeep? = nil) -> MacSessionRecord {
+        var r = MacSessionRecord(argv: argv, workdir: "/tmp", openedAt: t0, pid: pid)
+        r.keep = keep
+        return r
+    }
+
+    func state(_ r: MacSessionRecord?, code: Int32? = 0, byYou: Bool = false, restarting: Bool = false) -> NotRunning {
+        NotRunning.state(session: "s", record: r, endedPid: 50, exitCode: code, endedAt: t0, endedByYou: byYou, restartInProgress: restarting)
+    }
+
+    func testNotKept() {
+        let n = state(record())
+        XCTAssertEqual(n.state, "ended")
+        XCTAssertFalse(n.kept)
+        XCTAssertEqual(n.program, "Claude Code")
+        XCTAssertEqual(n.exitCode, 0)
+        XCTAssertEqual(n.actions, ["restart", "keep", "detach"], "not kept: restart, keep, detach — no end")
+        let w = n.words(now: t0, timeZone: utc)
+        XCTAssertTrue(w.lines[0].contains("Claude Code exited (exit 0) at "), w.lines[0])
+        XCTAssertTrue(w.lines[1].contains("Not kept"), w.lines[1])
+        XCTAssertEqual(w.keys, "r restart    k keep running    d detach")
+        XCTAssertEqual(w.title, "s · not running")
+    }
+
+    func testNotKeptEndedByYouAndARestartUnderWay() {
+        XCTAssertEqual(state(record(), byYou: true).state, "ended-by-you")
+        XCTAssertTrue(state(record(), byYou: true).words(now: t0).lines[1].contains("Ended by you"))
+        let r = state(record(), restarting: true)
+        XCTAssertEqual(r.state, "restarting")
+        XCTAssertEqual(r.actions, ["detach"])
+        XCTAssertTrue(r.words(now: t0).lines[1].hasPrefix("Restarting now"), r.words(now: t0).lines[1])
+    }
+
+    func testAnotherProgramIsNamedByItsFile() {
+        let n = state(record(["/bin/sh", "-c", "exit 3"]), code: 3)
+        XCTAssertEqual(n.program, "sh")
+        XCTAssertTrue(n.words(now: t0).lines[0].hasPrefix("sh exited (exit 3)"))
+        XCTAssertFalse(n.words(now: t0).lines[1].contains("conversation"), "only Claude Code carries its conversation")
+        let gone = state(record(["/bin/sh"]), code: nil)
+        XCTAssertTrue(gone.words(now: t0).lines[0].contains("its holder is gone"), gone.words(now: t0).lines[0])
+    }
+
+    func testRemoved() {
+        let n = state(nil)
+        XCTAssertEqual(n.state, "removed")
+        XCTAssertEqual(n.actions, ["detach"])
+        XCTAssertTrue(n.words(now: t0).lines[1].contains("run @mac --session s"))
+    }
+
+    func testKeptDecidingThenDueThenUnderWay() {
+        let k = MacKeep(since: t0).startedNow(t0)
+        XCTAssertEqual(state(record(keep: k)).state, "deciding", "the keeper has not decided this exit")
+        let (after, d) = KeepPolicy.onExit(k, pid: 50, code: 0, now: t0)
+        XCTAssertEqual(d, .restart(after: 2))
+        let due = state(record(keep: after), code: nil)
+        XCTAssertEqual(due.state, "restarting")
+        XCTAssertTrue(due.kept)
+        XCTAssertEqual(due.dueAt, t0.addingTimeInterval(2))
+        XCTAssertEqual(due.exitCode, 0, "the keeper's record of the exit")
+        XCTAssertEqual(due.actions, ["restart", "end", "detach"])
+        XCTAssertEqual(due.words(now: t0).lines[1], "Kept: restarting in 2 s — the same conversation.")
+        XCTAssertEqual(due.words(now: t0.addingTimeInterval(1.2)).lines[1], "Kept: restarting in 1 s — the same conversation.")
+        XCTAssertTrue(due.words(now: t0).keys.contains("r restart now") && due.words(now: t0).keys.contains("e end (no restart)"))
+        var underWay = after
+        underWay.nextAt = nil
+        let u = state(record(keep: underWay))
+        XCTAssertEqual(u.state, "restarting")
+        XCTAssertNil(u.dueAt)
+        XCTAssertTrue(u.words(now: t0).lines[1].hasPrefix("Kept: restarting now"))
+        XCTAssertEqual(state(record(keep: after), restarting: true).actions, ["end", "detach"], "a person's restart under way")
+        var other = record(keep: after)
+        other.keep?.handledPid = 49
+        XCTAssertEqual(state(other).state, "deciding", "another program's exit was decided, not this one")
+    }
+
+    func testKeptEveryOtherShape() {
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 137, now: t0)
+        let byYou = state(record(keep: KeepPolicy.endedByYou(after, now: t0)))
+        XCTAssertEqual(byYou.state, "ended-by-you")
+        XCTAssertEqual(byYou.actions, ["restart", "detach"])
+        var stopped = after
+        stopped.stoppedAt = t0
+        stopped.stoppedWhy = "stopped restarting after 5 restarts in 3 min"
+        let s = state(record(keep: stopped))
+        XCTAssertEqual(s.state, "stopped")
+        XCTAssertEqual(s.actions, ["restart", "detach"], "nothing pending: no end")
+        XCTAssertTrue(s.words(now: t0).lines[1].contains("stopped restarting after 5"))
+        var waiting = after
+        waiting.nextAt = nil
+        waiting.waiting = "consent"
+        waiting.waitingWhy = "restarting it needs your consent"
+        let w = state(record(keep: waiting))
+        XCTAssertEqual(w.state, "waiting")
+        XCTAssertEqual(w.why, "restarting it needs your consent")
+        XCTAssertEqual(w.actions, ["restart", "end", "detach"])
+        var clean = MacKeep(since: t0).startedNow(t0)
+        clean.restart = "on-failure"
+        let (exited, _) = KeepPolicy.onExit(clean, pid: 50, code: 0, now: t0)
+        XCTAssertEqual(state(record(keep: exited)).state, "exited-cleanly")
+        var suspended = after
+        suspended.suspendedAt = t0
+        suspended.suspendedWhy = "the agent that kept it is no longer trusted"
+        XCTAssertEqual(state(record(keep: suspended)).state, "suspended")
+        var long = stopped
+        long.stoppedWhy = String(repeating: "x", count: 1000)
+        XCTAssertEqual(state(record(keep: long)).why?.count, NotRunning.whyLimit, "a long why is cut")
+    }
+
+    // MARK: the notice, through every viewer's stream
+
+    func testTheNoticeRoundTripsWholeWhereverAReadCutsIt() {
+        var stopped = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 137, now: t0).0
+        stopped.stoppedAt = t0
+        stopped.stoppedWhy = "stopped: it can't start (exit 3 twice) — its last line: " + String(repeating: "é;\u{07}\u{1B}", count: 200)
+        let n = state(record(keep: stopped))
+        let frame = Array(ClientWire.notRunningNotice(n))
+        XCTAssertLessThanOrEqual(frame.count, ClientWire.notRunningLimit, "well under the 1 KiB a viewer holds back")
+        XCTAssertEqual(frame.filter { $0 == 0x07 }.count, 1, "one BEL: its end")
+        // The frame's own words were cut to fit: what it carries is the state with a shorter why.
+        var once = ClientWire.ViewerStream()
+        guard let sent = once.feed(frame).notices.first.flatMap(ClientWire.notRunning) else { return XCTFail("the frame decodes") }
+        XCTAssertEqual(sent.state, n.state)
+        XCTAssertEqual(sent.actions, n.actions)
+        XCTAssertTrue(sent.why.map { $0.hasSuffix("…") && n.why!.hasPrefix(String($0.dropLast())) } == true, sent.why ?? "none")
+        let screen = Array("last screen\r\n".utf8)
+        let stream = screen + frame
+        for cut in 1..<stream.count {
+            var v = ClientWire.ViewerStream()
+            let a = v.feed(stream[..<cut]), b = v.feed(stream[cut...])
+            XCTAssertEqual(a.screen + b.screen, screen, "cut at \(cut): nothing of the notice drawn")
+            let notices = a.notices + b.notices
+            XCTAssertEqual(notices.count, 1, "cut at \(cut)")
+            XCTAssertEqual(notices.first.flatMap(ClientWire.notRunning), sent, "cut at \(cut): the state, whole")
+            XCTAssertNil(a.ending ?? b.ending)
+        }
+        var v = ClientWire.ViewerStream()
+        var got: [BridgeNotice] = []
+        for byte in stream { got += v.feed([byte]).notices }
+        XCTAssertEqual(got.compactMap(ClientWire.notRunning), [sent], "one byte per read")
+        let short = state(record(keep: KeepPolicy.endedByYou(stopped, now: t0)))
+        XCTAssertEqual(ClientWire.notRunning(BridgeNotice(NotRunning.kind, String(decoding: Array(ClientWire.notRunningNotice(short)).dropFirst(ClientWire.noticePrefix.utf8.count + NotRunning.kind.utf8.count + 1).dropLast(), as: UTF8.self))), short,
+                       "a short state goes whole")
+        XCTAssertNil(ClientWire.notRunning(BridgeNotice("open", "{}")), "another kind is not the panel")
+        XCTAssertNil(ClientWire.notRunning(BridgeNotice(NotRunning.kind, "not json")))
+    }
+
+    // MARK: the panel
+
+    func testThePanelsRowsFitTheTerminal() {
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        let n = state(record(keep: after))
+        for cols in [20, 40, 80, 200] {
+            let rows = NotRunningPanel.rows(n, note: "restarting…", cols: cols, now: t0)
+            XCTAssertEqual(rows.count, 7, "a rule, two lines, a blank, the keys, the note, a rule")
+            for r in rows {
+                let plain = r.replacingOccurrences(of: "\u{1B}[1m", with: "").replacingOccurrences(of: "\u{1B}[2m", with: "").replacingOccurrences(of: "\u{1B}[0m", with: "")
+                XCTAssertLessThanOrEqual(plain.count, max(20, cols - 1), "cols \(cols): \(plain)")
+            }
+        }
+        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, now: t0).count, 6, "no note: no row for it")
+        XCTAssertTrue(NotRunningPanel.rows(n, note: nil, cols: 80, now: t0)[0].contains("s · not running"))
+    }
+
+    func testThePanelsKeysAreTheCommandsHostOps() {
+        let size = TermSize(cols: 100, rows: 30)
+        let r = PanelStep.request(.restart, sandbox: "@mac", session: "s", size: size)
+        XCTAssertEqual(r.op, .sessionRestart)
+        XCTAssertEqual(r.name, "@mac")
+        XCTAssertEqual(r.session, "s")
+        XCTAssertNil(r.fresh, "the conversation continues, as doz sessions restart does")
+        let e = PanelStep.request(.end, sandbox: "@mac", session: "s", size: size)
+        XCTAssertEqual(e.op, .sessionEnd)
+        XCTAssertNil(e.onlyRunning)
+        let k = PanelStep.request(.keep, sandbox: "@mac", session: "s", size: size)
+        XCTAssertEqual(k.op, .sessionKeep)
+        XCTAssertEqual(k.keep, true)
+        XCTAssertEqual(k.v, HostProtocol.keepVersion)
+    }
+
+    func testAnOlderClientSendsNoStay() throws {
+        let old = try HostWire.encoder.encode(HostRequest(.attach, name: "@mac"))
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("stay"), "an attach without stay says nothing of it")
+        var r = HostRequest(.attach, name: "@mac")
+        r.stay = true
+        let back = try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r))
+        XCTAssertEqual(back.stay, true)
+    }
+}

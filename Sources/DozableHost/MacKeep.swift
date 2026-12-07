@@ -362,3 +362,132 @@ public enum KeptViewer {
         return .leave("it is kept: it restarts in \(KeepPolicy.minutes(after)) — \(CommandName.current) attach @mac \(s) then")
     }
 }
+
+/// 818: a terminal that STAYS attached to a session on this Mac whose program is not running (`doz attach` sends
+/// `HostRequest.stay`): what it shows, sent as the `not-running` notice (`ClientWire.notRunningNotice`) and drawn by the
+/// client as a panel. Pure (`NotRunningTests`); the relay builds it from the record every 250 ms and sends it when it
+/// changes. `KeptViewer` stays the answer for a terminal that does not stay (an older client, `doz run`).
+public struct NotRunning: Codable, Equatable, Sendable {
+    /// `restarting` (kept: due at `dueAt`, or under way when nil — also a person's restart), `deciding` (kept: the keeper
+    /// has not decided this exit yet), `waiting`, `stopped` (stopped restarting), `ended-by-you`, `exited-cleanly`
+    /// (kept `on-failure`, exit 0), `suspended`, `ended` (not kept), `removed` (its record is gone).
+    public var state: String
+    public var session: String
+    /// What ran, in words ("Claude Code", else the program's file name).
+    public var program: String?
+    /// Its last exit's code (nil: unknown — its holder was gone).
+    public var exitCode: Int32?
+    public var endedAt: Date?
+    public var kept: Bool
+    /// The kept restart is due at this time (the client counts down to it).
+    public var dueAt: Date?
+    /// Why it waits, stopped or is suspended, in words.
+    public var why: String?
+    /// The keys the panel offers: `restart`, `end`, `keep`, `detach`.
+    public var actions: [String]
+
+    public init(state: String, session: String, program: String? = nil, exitCode: Int32? = nil, endedAt: Date? = nil,
+                kept: Bool = false, dueAt: Date? = nil, why: String? = nil, actions: [String]) {
+        self.state = state; self.session = session; self.program = program; self.exitCode = exitCode; self.endedAt = endedAt
+        self.kept = kept; self.dueAt = dueAt; self.why = why; self.actions = actions
+    }
+
+    /// The notice's kind.
+    public static let kind = "not-running"
+    /// `why` is cut to this many characters (the whole notice stays well under the 1 KiB a viewer holds back).
+    static let whyLimit = 240
+
+    /// The state of session `s` whose program (`endedPid`) is not running. `exitCode`/`endedAt`: what the relay saw;
+    /// `endedByYou`: `doz sessions end` ended that program (a session that is not kept has no mark of it in its record);
+    /// `restartInProgress`: a person's restart is opening it again.
+    public static func state(session s: String, record rec: MacSessionRecord?, endedPid: Int?, exitCode: Int32?, endedAt: Date?,
+                             endedByYou: Bool = false, restartInProgress: Bool = false) -> NotRunning {
+        guard let rec else { return NotRunning(state: "removed", session: s, exitCode: exitCode, endedAt: endedAt, actions: ["detach"]) }
+        var n = NotRunning(state: "ended", session: s, program: programName(rec.argv), exitCode: exitCode, endedAt: endedAt,
+                           kept: rec.keep != nil, actions: [])
+        guard let k = rec.keep else {
+            if restartInProgress { n.state = "restarting"; n.actions = ["detach"]; return n }
+            n.state = endedByYou ? "ended-by-you" : "ended"
+            n.actions = ["restart", "keep", "detach"]
+            return n
+        }
+        // The keeper's record of this exit, once it handled it.
+        let handled = endedPid != nil && k.handledPid == endedPid
+        if handled || endedPid == nil {
+            n.exitCode = k.lastExit ?? exitCode
+            n.endedAt = k.lastExitAt ?? endedAt
+        }
+        func cut(_ w: String?) -> String? { w.map { $0.count > whyLimit ? String($0.prefix(whyLimit - 1)) + "…" : $0 } }
+        if restartInProgress {
+            n.state = "restarting"; n.actions = ["end", "detach"]
+        } else if k.endedByYou != nil {
+            n.state = "ended-by-you"; n.actions = ["restart", "detach"]
+        } else if k.suspendedAt != nil {
+            n.state = "suspended"; n.why = cut(k.suspendedWhy); n.actions = ["restart", "detach"]
+        } else if k.exitedCleanly != nil {
+            n.state = "exited-cleanly"; n.actions = ["restart", "detach"]
+        } else if k.stoppedAt != nil {
+            n.state = "stopped"; n.why = cut(k.stoppedWhy ?? "stopped restarting"); n.actions = ["restart", "detach"]
+        } else if let w = k.waiting {
+            n.state = "waiting"; n.why = cut(k.waitingWhy ?? w); n.actions = ["restart", "end", "detach"]
+        } else if !handled, endedPid != nil {
+            n.state = "deciding"; n.actions = ["restart", "end", "detach"]
+        } else {
+            // Due (`nextAt`), or under way (the keeper clears `nextAt` as it starts one).
+            n.state = "restarting"; n.dueAt = k.nextAt; n.actions = ["restart", "end", "detach"]
+        }
+        return n
+    }
+
+    /// "Claude Code" for Claude Code, else the program's file name.
+    public static func programName(_ argv: [String]) -> String? {
+        if MacPlace.isClaude(argv) { return "Claude Code" }
+        return MacPlace.program(argv).map { ($0 as NSString).lastPathComponent }
+    }
+
+    /// The panel's words: its title, its lines, and the keys it offers — what the client draws (`now`: the countdown).
+    public func words(now: Date = Date(), timeZone: TimeZone = .current) -> (title: String, lines: [String], keys: String) {
+        let what = program ?? "Its program"
+        var first: String
+        if state == "removed" {
+            first = "This session's record is gone."
+        } else if let c = exitCode {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            f.timeZone = timeZone
+            first = "\(what) exited (exit \(c))" + (endedAt.map { " at \(f.string(from: $0))" } ?? "") + "."
+        } else {
+            first = "\(what) is not running (its holder is gone)."
+        }
+        let same = program == "Claude Code" ? " — the same conversation" : ""
+        let second: String
+        switch state {
+        case "restarting":
+            if let due = dueAt {
+                let s = max(0, Int(due.timeIntervalSince(now).rounded(.up)))
+                second = s > 0 ? "Kept: restarting in \(KeepPolicy.minutes(TimeInterval(s)))\(same)." : "Kept: restarting now\(same)…"
+            } else {
+                second = (kept ? "Kept: restarting now" : "Restarting now") + "\(same)…"
+            }
+        case "deciding": second = "Kept: it restarts shortly unless something stops it…"
+        case "waiting": second = "Kept, and waiting before it restarts: \(why ?? "it waits for you")."
+        case "stopped": second = "Kept, but \(why ?? "stopped restarting") — r starts it again."
+        case "suspended": second = "Kept, but suspended: \(why ?? "its keeper lost its role")."
+        case "exited-cleanly": second = "Kept to restart only when it fails: it exited cleanly, so it stays ended."
+        case "ended-by-you": second = "Ended by you: it is not restarted until you start it."
+        case "removed": second = "\(CommandName.current) run @mac --session \(session) -- CMD starts a new one."
+        default: second = "Not kept: it stays ended until you restart it."
+        }
+        var keys: [String] = []
+        for a in actions {
+            switch a {
+            case "restart": keys.append(state == "restarting" ? "r restart now" : "r restart")
+            case "end": keys.append(state == "restarting" || state == "deciding" ? "e end (no restart)" : "e end")
+            case "keep": keys.append("k keep running")
+            case "detach": keys.append("d detach")
+            default: break
+            }
+        }
+        return ("\(session) · not running", [first, second], keys.joined(separator: "    "))
+    }
+}

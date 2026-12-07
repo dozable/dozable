@@ -437,6 +437,50 @@ These are the same commands as for a sandbox's sessions ([Terminals and sessions
 Looking (`doz sessions @mac`, `screen`) never starts a daemon. `doz ls` ends with one line for this Mac: how many run,
 fenced or not.
 
+### When the program is not running
+
+A session on this Mac is more than its program: its record keeps the command, the folder, the fence, its grants and the
+conversation, and the program comes and goes. When the program ends while you are attached with `doz attach` — Ctrl-C
+twice in Claude Code, `/exit`, a crash, or `doz sessions end` from another terminal — the terminal stays attached. Over
+the bottom of its last screen it draws a panel that says what happened and what comes next:
+
+```
+ ─ deckosaurus · not running ──────────────────────────────
+   Claude Code exited (exit 0) at 08:41.
+   Kept: restarting in 2 s — the same conversation.
+
+   r restart now    e end (no restart)    d detach
+ ──────────────────────────────────────────────────────────
+```
+
+What it says, by state:
+
+| It says | When | What comes next |
+|---|---|---|
+| Kept: restarting in N s | kept, and its restart is due (it counts down) or under way | the new program, in this terminal |
+| Kept, and waiting before it restarts | kept, and it waits for something (your login, your consent, a question, its conversation open elsewhere) | that thing; or you |
+| Kept, but stopped restarting | kept, and it died too often | you (`r`) |
+| Kept to restart only when it fails | kept with `restart: on-failure`, and it exited cleanly | you (`r`) |
+| Ended by you | you ended it (`doz sessions end`, or `e` here) | you (`r`) |
+| Not kept | not kept, and its program ended | you (`r`, or `k` to keep it running) |
+
+The keys (only those that apply are offered):
+
+- **r** restarts it now — exactly `doz sessions restart @mac SESSION` (Claude Code continues the same conversation). Its
+  new program appears in this terminal.
+- **e** ends it while a kept restart is pending — exactly `doz sessions end @mac SESSION --yes`: the restart is
+  cancelled, the session stays kept and is not restarted until you start it.
+- **k** keeps it running and starts it — exactly `doz sessions keep @mac SESSION`, then the restart.
+- **d** (or Ctrl-] twice) detaches, with exit status 0. Ctrl-] still opens the menu, to move to another session.
+
+Each key goes to the daemon as its command does; if the daemon refuses (a permission, a session that changed), the
+panel says why. When another terminal or the keeper starts the session again, its program appears here too. Resizing
+the terminal draws the panel again at the new size.
+
+This is for `doz attach` on a terminal. A foreground `doz run @mac … -- CMD` still ends when its program does, with the
+program's exit code, and so does `doz attach` when its output is not a terminal (a pipe or a file). A sandbox's sessions
+end the attach as before.
+
 ## What `@mac` is, and is not
 
 - **It is a place, not a sandbox.** Its name starts with `@`, so it can never be a sandbox's name (those are `a-z`,

@@ -35,7 +35,7 @@ extension HostCore {
         case .sessionSend:
             return try JSONValue(encoding: try await macSend(r))
         case .sessionEnd:
-            return try JSONValue(encoding: try await macEnd(r))
+            return try JSONValue(encoding: try await macEnd(r, cancelPending: true))
         case .sessionRestart:
             return try JSONValue(encoding: try await macRestart(r))
         case .sessionWait:
@@ -1012,7 +1012,10 @@ extension HostCore {
         }
     }
 
-    func macEnd(_ r: HostRequest) async throws -> SessionEnded {
+    /// `cancelPending` (818): the `session-end` HostOp itself (`doz sessions end`, the attached panel's `e`) — a kept session
+    /// whose program is not running but whose restart is pending is marked ended by you and kept, not forgotten. The
+    /// daemon's own callers (a worker's end and `--rm`, a manager's stop, a workspace's lifecycle) keep the behaviour before.
+    func macEnd(_ r: HostRequest, cancelPending: Bool = false) async throws -> SessionEnded {
         guard !readOnly else { throw HostError(.unavailable, "session-end needs the daemon") }
         let s = try macSession(r, "doz sessions end @mac SESSION")
         await sessionGate.lock(MacPlace.name)
@@ -1034,12 +1037,27 @@ extension HostCore {
         // 790a: your end is never a death — a kept session is not restarted until you start it (marked BEFORE it ends, so
         // neither the watcher nor the backstop can take its exit for one).
         let kept = mac.records().sessions[s]?.keep
-        if kept != nil, case .info = await mac.state(s) {
+        let running: Bool
+        if case .info = await mac.state(s) { running = true } else { running = false }
+        if kept != nil, running {
             let at = Date()
             await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.endedByYou($0, now: at) } }
             keeperPending.remove(s)
             syncLoginItemForKeepers()
         }
+        // 818: a kept session whose program is not running but whose restart is pending (due, under way, or waiting): your
+        // end cancels it — "ended by you", its record kept (never forgotten from here while something was pending).
+        if cancelPending, let k = kept, !running, k.endedByYou == nil, k.stoppedAt == nil, k.exitedCleanly == nil, k.suspendedAt == nil {
+            let at = Date()
+            await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.endedByYou($0, now: at) } }
+            keeperPending.remove(s)
+            syncLoginItemForKeepers()
+            note(MacPlace.name, "session \(s) on this Mac: its kept restart was cancelled (ended by you)")
+            var out = SessionEnded(name: MacPlace.name, session: s, how: "not-running")
+            out.notice = "its restart is cancelled: it stays kept, and is not restarted until you start it — \(CommandName.current) sessions restart @mac \(s) starts it again"
+            return out
+        }
+        if kept == nil, running, let pid = mac.records().sessions[s]?.pid { macEndedByYouPids[s] = pid }
         let how = try await mac.end(s)
         // Whatever of the fence outlived its program (a detached child) ends with it: nothing would watch it any more.
         // Its proxy ends too (its holder, gone, closed its copy of the socket; this host closes its own).

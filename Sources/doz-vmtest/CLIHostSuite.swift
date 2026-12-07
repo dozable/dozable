@@ -137,6 +137,11 @@ func cliHostSuite(binary: String) async {
         cliHostAgentFromRows(t, root: root, started: { started.insert($0) })
         return
     }
+    // `CLI_HOST_ONLY=keep` runs the kept rows alone (NR1–NR6, then KR1–KR13).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "keep" {
+        cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })

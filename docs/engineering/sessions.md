@@ -162,7 +162,14 @@ quiet (manual: "Keep an agent running").
   agent of a workspace not changing, finished or archived. `macReopen` knows the keeper's restart by the task-local
   `HostCore.keeperRestarting`; every other reopen is a person's. A restart that did not come up is the next exit.
 - **You ending it**: `macEnd` marks `endedByYou` BEFORE the program ends (so no watcher or tick can take that exit for a
-  death) and says "it stays kept"; every workspace stop, sleep and finish goes through `macEnd`.
+  death) and says "it stays kept"; every workspace stop, sleep and finish goes through `macEnd`. 818: through the
+  `session-end` HostOp itself (`macEnd(cancelPending: true)`: `doz sessions end`, the attached panel's `e`), a kept session
+  whose program is NOT running but whose restart is pending (due, under way, undecided or waiting — not stopped, exited
+  cleanly, suspended or already ended by you) is marked `endedByYou` too and its record kept (`how` `not-running`, a
+  notice saying the restart is cancelled) — before 818 that end forgot the record. An end of a session that is not kept,
+  or of one with nothing pending, forgets it as before; the daemon's own callers (a worker's end and `--rm`, a manager's
+  stop, a workspace's lifecycle) are unchanged.
+- **A terminal that stays (818)**: see "An attached terminal when the program is not running" below.
 - **Stopped restarting**: the daemon's log; for a workspace's agent the health feed's `health.stopped-restarting` notice
   and Dozable's own Ask in the main room (`systemAsk`: Restart again / Leave it stopped), whose outcome is read after a
   `chat-decide` and at each tick (`keeperAsksAnswered`): Restart again is a person's restart. A loose agent has no room:
@@ -180,6 +187,45 @@ quiet (manual: "Keep an agent running").
 - **Not in 790a**: a Sandbox agent is never kept; starting at login and replacing a survivor of a dead login (790b);
   Remote Control and account trouble (790c); the child programs a restart loses, with their ports (790b's "what a restart
   loses").
+
+### An attached terminal when the program is not running (818)
+
+A session on this Mac outlives its program; a terminal attached with `doz attach` outlives it too (owner rulings: it
+stays in every no-program state, ended and not kept included; a foreground `doz run` still exits with its program's
+code). Additive on the wire — an older side gets the behaviour before:
+
+- **`HostRequest.stay`** (optional). `AttachClient.run(stay:)` is true for `doz attach` and `doz sessions restart`'s
+  attach, and the request carries it only when stdin and stdout are terminals and the place is `@mac`. `doz run`, `up`,
+  `new`, `try` and every older client never send it; a daemon that does not know it ignores it. Sandboxes ignore it.
+- **The relay** (`HostServer.attachMac`, `pump(stay:)`, `stayNotRunning`): with `stay`, a program's `.ended` does not end
+  the viewer: the old connection is released and the record is watched every 250 ms. A program that runs again (the
+  holder answers `.info` and the record's pid is not the ended one): `reattachNew`, and its snapshot is the next bytes.
+  Otherwise `NotRunning.state(...)` (pure, `MacKeep.swift`) is sent as a `not-running` notice whenever it changes; a kept
+  exit the keeper has not decided yet (`deciding`) is held up to 5 s so a flash of a wrong state is not drawn. An attach
+  to a session already not running (ended, or its holder gone, with a record) answers `attached`, writes its last screen
+  (`endedScreen`), then the same loop. The viewer leaving (`AttachState.gone`, a failed write) ends it. Without `stay`,
+  816's `macReattach`/`keptReattach` are unchanged (a restart due within 15 s followed, else the end with words).
+- **The frame**: `ClientWire.notRunningNotice` — a bridge notice of kind `not-running` whose text is one `NotRunning`
+  JSON object (`HostWire`'s encoding, ISO dates): `state` (`restarting` · `deciding` · `waiting` · `stopped` ·
+  `ended-by-you` · `exited-cleanly` · `suspended` · `ended` · `removed`), `session`, `program`, `exitCode`, `endedAt`,
+  `kept`, `dueAt`, `why` (cut to 240), `actions` (`restart`, `end`, `keep`, `detach` — only those that apply: `end` only
+  while something is pending, `keep` only when not kept). The whole frame is at most `ClientWire.notRunningLimit` (900)
+  bytes — `why` is cut further — so `ViewerStream`'s 1 KiB hold-back always keeps it whole across reads.
+  `ClientWire.notRunning(notice)` decodes it. "Ended by you" for a session that is not kept comes from
+  `HostCore.macEndedByYouPids` (the pid `macEnd` ended; a later program never matches).
+- **The client** (`AttachClient`, `NotRunningPanel`): the notice sets the panel, drawn over the bottom rows of the last
+  screen (`drawPanel`: DECSC, each row cleared and written, DECRC), redrawn each second while `dueAt` counts down, on
+  SIGWINCH (the screen cleared first: the rows moved), and instead of a repaint (there is no program to snapshot) when a
+  notice line or the Ctrl-] menu closes. While it shows, a key is a panel key (a single key or its CSI-u form, never a
+  piece of a mouse report): `r` `session-restart` (`doz sessions restart @mac S -d`), `e` `session-end`
+  (`doz sessions end @mac S --yes`), `k` `session-keep` with `keepVersion` then `session-restart`, `d` detach — each step
+  a HostOp of its own over its own connection (`PanelStep.request`, `NotRunningTests`), one action at a time, a refusal
+  shown on the panel's note line. The detach key and the Ctrl-] menu work as always. Screen bytes arriving while the
+  panel shows (the next program's snapshot) drop it and clear both screens first.
+- **Tests**: `NotRunningTests` (every record shape, the words, the frame through `ViewerStream` cut at every offset, the
+  rows' width, the keys' HostOps, `stay` on the wire); `make test-cli-host` NR1–NR6 (`CLIHostKeepRows.swift`, before the
+  KR rows: the daemon's own 2 s first restart) and KR4b; `CLI_HOST_ONLY=keep make test-cli-host` runs the NR and KR rows
+  alone.
 
 ### After a lost login (790b)
 

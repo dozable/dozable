@@ -714,6 +714,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var fileCopy: CopyRequest?
     /// 617: `attach` with no session named — open the image's own session when it is not running (`doz attach`).
     public var openDefault: Bool?
+    /// 818: `attach` to a session on this Mac — stay connected when its program is not running (the `not-running` notice,
+    /// then the next program). `doz attach` on a terminal sends it; `doz run` and an older client do not, and get the end.
+    public var stay: Bool?
     public var plan: String?
     /// 617 (RP-1) `ports`: a forward to add (kept in the sandbox's record) or a guest port to stop forwarding.
     public var portAdd: PortForwardEntry?
