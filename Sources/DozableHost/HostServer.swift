@@ -1209,7 +1209,8 @@ public final class HostServer: @unchecked Sendable {
         old.close()
         let exit = code.map { "exit \($0)" } ?? "its holder is gone"
         _ = conn.write(ClientWire.notice(BridgeNotice("kept-restart",
-            "the \(session) session ended (\(exit)) — it is kept: restarting in \(KeepPolicy.minutes(after)) (Ctrl-] twice to detach)")))
+            // Short enough for 80 columns with a usual name (the peer's look: the hint was cut); seconds rounded up.
+            "\(session) ended (\(exit)) — kept: restarting in \(KeepPolicy.minutes(after.rounded(.up))) · Ctrl-] twice detaches")))
         // Until its new program runs (another pid), it stops being due (stopped, waiting, ended by you), or the viewer left.
         let deadline = ContinuousClock.now + .seconds(Int(after) + 90)
         while ContinuousClock.now < deadline, !state.gone {

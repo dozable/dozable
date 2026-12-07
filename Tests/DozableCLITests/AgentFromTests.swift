@@ -635,7 +635,8 @@ final class AgentFromPlanTests: XCTestCase {
         try FileManager.default.removeItem(atPath: root.appendingPathComponent("bin/claude").path)
         try FileManager.default.createSymbolicLink(atPath: root.appendingPathComponent("bin/claude").path, withDestinationPath: bg)
         let pid = try terminalClaude(status: "shell")
-        usleep(200_000)
+        // Its fork and exec can take longer than a moment on a busy runner (a red CI run at 200 ms): up to 3 s.
+        for _ in 0..<30 where ChildProgram.of(pid_t(pid)).isEmpty { usleep(100_000) }
         XCTAssertFalse(ChildProgram.of(pid_t(pid)).isEmpty, "the fake has a live background child")
         let p = try plan(await ask(await core(), .agentFromPlan))
         XCTAssertTrue(p.idleNow, "idle by its turn: \(p.idle)")
