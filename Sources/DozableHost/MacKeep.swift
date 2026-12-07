@@ -334,3 +334,31 @@ public enum KeepPolicy {
         t < 60 ? "\(max(0, Int(t))) s" : "\(Int((t / 60).rounded())) min"
     }
 }
+
+/// 816: a terminal attached to a KEPT session whose program just exited (pid `endedPid`) — stay attached through the
+/// keeper's restart when it is due soon, or end with words that say when it comes back or why it does not. Pure
+/// (`KeepPolicyTests.testAnAttachedTerminalFollowsASoonKeptRestart`).
+public enum KeptViewer {
+    /// A restart due within this long is waited for; a longer one (the backoff's 1 and 5 min) ends the terminal.
+    public static let follow: TimeInterval = 15
+
+    public enum Look: Equatable, Sendable {
+        /// The keeper has not decided this exit yet.
+        case undecided
+        /// Stay attached: the restart is due in this many seconds (0: under way).
+        case follow(after: TimeInterval)
+        /// End the terminal, with these words after "has ended (exit N)" (nil: none to add).
+        case leave(String?)
+    }
+
+    public static func look(_ k: MacKeep?, endedPid: Int?, now: Date, session s: String) -> Look {
+        guard let k, k.endedByYou == nil, k.suspendedAt == nil, k.exitedCleanly == nil else { return .leave(nil) }
+        if k.stoppedAt != nil { return .leave("it is kept but \(k.stoppedWhy ?? "stopped restarting") — \(CommandName.current) sessions restart @mac \(s) starts it again") }
+        if let w = k.waiting { return .leave("it is kept and waits before it restarts: \(k.waitingWhy ?? w)") }
+        guard let pid = endedPid, k.handledPid == pid else { return .undecided }
+        // Decided: a restart due (`nextAt`), or under way (the keeper clears `nextAt` as it starts one).
+        let after = max(0, k.nextAt.map { $0.timeIntervalSince(now) } ?? 0)
+        if after <= follow { return .follow(after: after) }
+        return .leave("it is kept: it restarts in \(KeepPolicy.minutes(after)) — \(CommandName.current) attach @mac \(s) then")
+    }
+}

@@ -257,4 +257,35 @@ final class KeepPolicyTests: XCTestCase {
         XCTAssertEqual(KeepPolicy.shutdownGrace(["DOZ_TEST_GUARD": "1", "DOZ_TEST_KEEP_SHUTDOWN_GRACE": "0.1"]), 0.1)
         XCTAssertEqual(KeepPolicy.shutdownGrace([:]), 3)
     }
+
+    /// 816: a terminal attached to a kept session whose program exited stays attached through a restart due soon, and ends
+    /// with words that say when or why not otherwise; a session not kept, or ended by you, ends as before.
+    func testAnAttachedTerminalFollowsASoonKeptRestart() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let k = MacKeep(since: t0).startedNow(t0)
+        XCTAssertEqual(KeptViewer.look(nil, endedPid: 50, now: t0, session: "s"), .leave(nil), "not kept")
+        XCTAssertEqual(KeptViewer.look(k, endedPid: 50, now: t0, session: "s"), .undecided, "the keeper has not decided this exit")
+        let (after, d) = KeepPolicy.onExit(k, pid: 50, code: 0, now: t0)
+        XCTAssertEqual(d, .restart(after: 2))
+        XCTAssertEqual(KeptViewer.look(after, endedPid: 50, now: t0, session: "s"), .follow(after: 2), "the first restart: followed")
+        var underWay = after
+        underWay.nextAt = nil
+        XCTAssertEqual(KeptViewer.look(underWay, endedPid: 50, now: t0, session: "s"), .follow(after: 0), "a restart under way")
+        var later = after
+        later.nextAt = t0.addingTimeInterval(60)
+        guard case .leave(let w?) = KeptViewer.look(later, endedPid: 50, now: t0, session: "s") else { return XCTFail("a 1 min wait ends the terminal") }
+        XCTAssertTrue(w.contains("restarts in 1 min") && w.contains("attach @mac s"), w)
+        XCTAssertEqual(KeptViewer.look(KeepPolicy.endedByYou(after, now: t0), endedPid: 50, now: t0, session: "s"), .leave(nil), "ended by you")
+        var stopped = after
+        stopped.stoppedAt = t0
+        stopped.stoppedWhy = "stopped restarting after 5 restarts in 3 min"
+        guard case .leave(let s?) = KeptViewer.look(stopped, endedPid: 50, now: t0, session: "s") else { return XCTFail("stopped") }
+        XCTAssertTrue(s.contains("stopped restarting after 5") && s.contains("sessions restart @mac s"), s)
+        var waiting = after
+        waiting.waiting = "consent"
+        waiting.waitingWhy = "restarting it needs your consent"
+        guard case .leave(let c?) = KeptViewer.look(waiting, endedPid: 50, now: t0, session: "s") else { return XCTFail("waiting") }
+        XCTAssertTrue(c.contains("needs your consent"), c)
+        XCTAssertEqual(KeptViewer.look(after, endedPid: 51, now: t0, session: "s"), .undecided, "another program's exit was decided, not this one")
+    }
 }

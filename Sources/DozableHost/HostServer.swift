@@ -1129,8 +1129,11 @@ public final class HostServer: @unchecked Sendable {
     /// #673: session `session` on this Mac ended because `doz sessions restart` is opening it again: once the restart is
     /// over, its new program — this viewer stays attached and sees it. nil: not a restart, the viewer left, or the new
     /// program did not come up (the end notice follows, as before).
-    private static func macReattach(_ session: String, old: SessionConnection, state: AttachState, core: HostCore) async -> SessionConnection? {
-        guard await core.macRestartInProgress(session) else { return nil }
+    private static func macReattach(_ session: String, old: SessionConnection, state: AttachState, core: HostCore,
+                                    conn: HostConnection, code: Int32?, leaving: inout String?) async -> SessionConnection? {
+        guard await core.macRestartInProgress(session) else {
+            return await keptReattach(session, old: old, state: state, core: core, conn: conn, code: code, leaving: &leaving)
+        }
         // The ended program's connection carries nothing more: let it go before the wait.
         state.release(old)
         old.close()
@@ -1138,6 +1141,49 @@ public final class HostServer: @unchecked Sendable {
         while await core.macRestartInProgress(session), ContinuousClock.now < deadline, !state.gone {
             try? await Task.sleep(for: .milliseconds(100))
         }
+        return await reattachNew(session, state: state, core: core)
+    }
+
+    /// 816: a KEPT session's program ended by itself: this viewer waits for the keeper's decision and, when the restart
+    /// is due soon (`KeptViewer.follow`), stays attached and sees the new program — Ctrl-C twice in a kept Claude Code is
+    /// a short "restarting…", not the shell. A longer wait, a stop or a wait for you ends it as before, `leaving` saying
+    /// when it comes back or why not. Not kept, or ended by you: nil at once (unchanged).
+    private static func keptReattach(_ session: String, old: SessionConnection, state: AttachState, core: HostCore,
+                                     conn: HostConnection, code: Int32?, leaving: inout String?) async -> SessionConnection? {
+        guard let rec = core.mac.records().sessions[session], rec.keep != nil else { return nil }
+        let endedPid = rec.pid
+        // The status watcher hands the exit to the keeper within moments; the 15 s backstop is the slow case.
+        let decideBy = ContinuousClock.now + .seconds(5)
+        var look = KeptViewer.look(rec.keep, endedPid: endedPid, now: Date(), session: session)
+        while look == .undecided, ContinuousClock.now < decideBy, !state.gone {
+            try? await Task.sleep(for: .milliseconds(100))
+            look = KeptViewer.look(core.mac.records().sessions[session]?.keep, endedPid: endedPid, now: Date(), session: session)
+        }
+        guard case .follow(let after) = look, !state.gone else {
+            if case .leave(let w) = look { leaving = w }
+            return nil
+        }
+        state.release(old)
+        old.close()
+        let exit = code.map { "exit \($0)" } ?? "its holder is gone"
+        _ = conn.write(ClientWire.notice(BridgeNotice("kept-restart",
+            "the \(session) session ended (\(exit)) — it is kept: restarting in \(KeepPolicy.minutes(after)) (Ctrl-] twice to detach)")))
+        // Until its new program runs (another pid), it stops being due (stopped, waiting, ended by you), or the viewer left.
+        let deadline = ContinuousClock.now + .seconds(Int(after) + 90)
+        while ContinuousClock.now < deadline, !state.gone {
+            let r = core.mac.records().sessions[session]
+            if r?.pid != endedPid, case .info(_) = await core.mac.state(session) { break }
+            if case .leave(let w) = KeptViewer.look(r?.keep, endedPid: endedPid, now: Date(), session: session) {
+                leaving = w
+                return nil
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return await reattachNew(session, state: state, core: core)
+    }
+
+    /// The session's new program, attached for this viewer (nil: it is not running, or the viewer left).
+    private static func reattachNew(_ session: String, state: AttachState, core: HostCore) async -> SessionConnection? {
         guard !state.gone, case .info(_) = await core.mac.state(session) else { return nil }
         let key = MacPlace.name + "|" + session
         let n = core.mac.attach(session, size: state.size)
@@ -1169,11 +1215,13 @@ public final class HostServer: @unchecked Sendable {
                     if let n = await core.bridge(e, sandbox: sandbox, session: session) { conn.write(ClientWire.notice(n)) }
                 }
             case .ended(let code):
-                if sandbox == MacPlace.name, let n = await macReattach(session, old: c, state: state, core: core) {
-                    next = n                        // #673: restarted — the new program's screen comes next
+                var leaving: String?
+                if sandbox == MacPlace.name, let n = await macReattach(session, old: c, state: state, core: core, conn: conn, code: code, leaving: &leaving) {
+                    next = n                        // #673, 816: restarted — the new program's screen comes next
                     break
                 }
-                let text = code.map { "the \(session) session has ended (exit \($0))" } ?? "there is no \(session) session in \(sandbox)"
+                let text = (code.map { "the \(session) session has ended (exit \($0))" } ?? "there is no \(session) session in \(sandbox)")
+                    + (leaving.map { " — " + $0 } ?? "")
                 conn.write(ClientWire.endedNotice(code.map { .exited($0) } ?? .noSession, text: text))
                 await core.sessionEnded(sandbox, session: session, exitCode: code)
                 conn.shutdownIO()
