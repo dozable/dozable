@@ -1681,6 +1681,20 @@ public struct SessionLive: Codable, Equatable, Sendable {
     public var woke: Bool?
     /// 685 M1: `reason` `ended` (a session on this Mac whose program exited): its exit code, when it is known.
     public var exitCode: Int32?
+    /// 816 (791.B14): a live Claude Code screen's prompt box — what it holds, and whether that is Claude's own dimmed
+    /// suggestion rather than text a person typed and has not sent (nil: no prompt box on screen).
+    public var input: PromptInput?
+}
+
+/// 816 (791.B14): what a Claude Code prompt box holds. `text` is what a person typed and has not sent ("" none) — or,
+/// with `suggested`, Claude's suggestion shown dimmed in an empty box. A restart keeps a draft and drops a suggestion.
+public struct PromptInput: Codable, Equatable, Sendable {
+    public var text: String
+    public var suggested: Bool
+    public init(text: String, suggested: Bool) {
+        self.text = text
+        self.suggested = suggested
+    }
 }
 
 /// `session-wait`'s answer: the state reached, or `timedOut` (the CLI exits 124).

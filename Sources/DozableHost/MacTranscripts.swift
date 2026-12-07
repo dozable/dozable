@@ -30,19 +30,25 @@ public enum MacTranscripts {
         n.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.jsonl$", options: .regularExpression) != nil
     }
 
-    /// Why `data` is not a transcript of `workdir` (nil: it is) — every non-empty line a JSON object, every `cwd` field
-    /// present the folder.
+    /// Why `data` is not a transcript of `workdir` (nil: it is) — every non-empty line a JSON object; from its first line
+    /// written in the folder, every `cwd` field present the folder or one under it; at least one such line.
+    /// 816 (791.B13): a conversation resumed here from another folder starts with that folder's lines — its history.
+    /// Those are carried too: refusing them left the fenced turns behind, and an unfenced resume silently continued
+    /// from the person's older copy. A conversation that LEAVES the folder after being in it is still refused.
     public static func contentProblem(_ data: Data, workdir: String) -> String? {
         var n = 0
+        var here = false, elsewhere = false
+        func inFolder(_ cwd: String) -> Bool { cwd == workdir || cwd.hasPrefix(workdir.hasSuffix("/") ? workdir : workdir + "/") }
         for line in data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true) {
             n += 1
             if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) { continue }
             guard let o = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] else { return "line \(n) is not a JSON object" }
             if let c = o["cwd"] {
-                guard let cwd = c as? String, cwd == workdir else { return "line \(n) was written in another folder" }
+                guard let cwd = c as? String else { return "line \(n) has a cwd that is not a folder" }
+                if inFolder(cwd) { here = true } else if here { return "line \(n) was written in another folder" } else { elsewhere = true }
             }
         }
-        return nil
+        return here || !elsewhere ? nil : "it was written in another folder, never in this one"
     }
 
     public struct Outcome: Sendable, Equatable {

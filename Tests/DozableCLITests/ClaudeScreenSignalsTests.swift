@@ -44,6 +44,24 @@ final class ClaudeScreenSignalsTests: XCTestCase {
         XCTAssertTrue(ClaudeScreenSignals.isSuggestion(ScreenGrid.Run(col: 0, text: "x", fg: "#808080", cells: 1)))
     }
 
+    /// 816 (791.B14): the prompt box's input says which it holds — a manager reading the screen mistook Claude's dimmed
+    /// suggestion for a draft, and a restart must keep a draft and drop a suggestion.
+    func testThePromptBoxsInputTellsASuggestionFromADraft() throws {
+        let text = try String(contentsOf: Self.fixtures.appendingPathComponent("suggestion-dim.txt"), encoding: .utf8)
+        let dim = try XCTUnwrap(ClaudeScreenSignals.read(text, grid: try Self.grid("suggestion-dim")).input)
+        XCTAssertTrue(dim.suggested)
+        XCTAssertFalse(dim.text.isEmpty, "the suggestion's words are given, marked as such")
+        let typed = try XCTUnwrap(ClaudeScreenSignals.read(text, grid: try Self.grid("draft-typed")).input)
+        XCTAssertFalse(typed.suggested)
+        XCTAssertEqual(ClaudeScreenSignals.collapse(typed.text), ClaudeScreenSignals.collapse(dim.text), "the same words, typed")
+        var ghost = try Self.grid("draft-typed")
+        ghost.lines[3] = [ScreenGrid.Run(col: 0, text: "❯ ", cells: 2), ScreenGrid.Run(col: 2, text: "echo", cells: 4),
+                          ScreenGrid.Run(col: 6, text: #" "$(date +%H:%M) v2" >> notes.txt"#, flags: 8, cells: 33)]
+        XCTAssertEqual(ClaudeScreenSignals.read(text, grid: ghost).input, PromptInput(text: "echo", suggested: false),
+                       "a draft with a dim completion after it: only what was typed")
+        XCTAssertEqual(try screen("idle-bypass").input, PromptInput(text: "", suggested: false), "an empty box")
+    }
+
     func testIdleIsTheScreenAlone() throws {
         for name in ["idle-bypass", "idle-placeholder", "done-idle"] {
             let r = try screen(name)

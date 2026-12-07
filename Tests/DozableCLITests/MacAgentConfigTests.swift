@@ -407,6 +407,21 @@ final class MacTranscriptsTests: XCTestCase {
         XCTAssertNotNil(MacTranscripts.contentProblem(Data("{\"cwd\":\"/elsewhere\"}\n".utf8), workdir: w.work))
     }
 
+    /// 816 (791.B13): a conversation resumed here from another folder starts with that folder's lines. It is carried —
+    /// refusing it left the fenced turns behind, and an unfenced resume continued from the person's older copy. One that
+    /// leaves the folder after being in it is still refused; a folder under it is the folder.
+    func testAConversationResumedHereFromAnotherFolderIsCarried() {
+        func at(_ cwd: String) -> String { "{\"type\":\"user\",\"cwd\":\"\(cwd)\"}\n" }
+        XCTAssertNil(MacTranscripts.contentProblem(Data((at("/elsewhere") + line() + line("b")).utf8), workdir: w.work))
+        XCTAssertNil(MacTranscripts.contentProblem(Data((line() + at(w.work + "/sub")).utf8), workdir: w.work))
+        XCTAssertNotNil(MacTranscripts.contentProblem(Data((line() + at("/elsewhere")).utf8), workdir: w.work), "it left the folder")
+        XCTAssertNotNil(MacTranscripts.contentProblem(Data(at(w.work + "x").utf8), workdir: w.work),
+                        "a sibling whose name starts the same is another folder")
+        let d = agent + "/" + rel
+        w.write(d + "/\(u1).jsonl", at("/elsewhere") + line())
+        XCTAssertEqual(carry().carried, [u1 + ".jsonl"])
+    }
+
     func testOnlyConversationsAreCarried_andArchivedUnderKeep() throws {
         let d = agent + "/" + rel
         w.write(d + "/\(u1).jsonl", line())

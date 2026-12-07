@@ -39,6 +39,9 @@ public enum ClaudeScreenSignals {
         public var promptEmpty = false
         /// A spinner line (a turn under way).
         public var working = false
+        /// 816 (791.B14): what the prompt box holds — typed and unsent, or Claude's suggestion (nil: no box found).
+        /// Without the grid a box's text that is not a `Try "…"` counts as typed (it cannot be told apart).
+        public var input: PromptInput?
 
         /// Idle, from the screen alone: an empty prompt box, no spinner, no question.
         public var idle: Bool { promptFound && promptEmpty && !working && !trustPrompt && !bypassQuestion && !securityNotes }
@@ -111,11 +114,14 @@ public enum ClaudeScreenSignals {
             r.promptFound = true
             let after = rs[i].trimmingCharacters(in: .whitespaces).dropFirst().trimmingCharacters(in: .whitespaces)
             // Empty, or Claude's own suggestion (`Try "…"`), shown dimmed in an empty box.
-            r.promptEmpty = after.isEmpty || (after.hasPrefix("Try \"") && after.hasSuffix("\""))
+            let tryLine = after.hasPrefix("Try \"") && after.hasSuffix("\"")
+            r.promptEmpty = after.isEmpty || tryLine
+            r.input = after.isEmpty ? PromptInput(text: "", suggested: false) : PromptInput(text: String(after), suggested: tryLine)
             // 791 (S-F1): a prompt suggestion (dim or grey in the grid) is an empty box too; only text in normal
             // intensity is unsent input. The grid's prompt row must be the text's (another moment's screen is not read).
             if !r.promptEmpty, let grid, let row = promptRow(grid), collapse(row.all) == collapse(after) {
                 r.promptEmpty = row.typed.isEmpty
+                r.input = row.typed.isEmpty ? PromptInput(text: row.all, suggested: true) : PromptInput(text: row.typed, suggested: false)
             }
             // A spinner: a row above the box starting with a spinner glyph whose line runs on ("…") or can be interrupted.
             for row in rs[..<(i - 1)] {

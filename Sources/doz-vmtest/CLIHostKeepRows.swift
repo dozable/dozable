@@ -10,6 +10,7 @@ import DozableHost
 //  KR2. run @mac --keep: kept (sessions @mac --json keep.state kept; the text says "kept")
 //  KR3. kill -9 of its program: back within 5 s, a new pid; total 1, last exit 137 (the text: restarted 1×)
 //  KR4. its program exits 0 by itself (what /exit does): restarted
+//  KR4b. 816: a terminal attached to it stays attached through that restart — told, then the new program; never "has ended"
 //  KR5. sessions end: not restarted ("it stays kept"), ended-by-you; restart clears it
 //  KR6. it dies at once every time: six deaths → stopped restarting (--json, the text), "after 5 restarts"; restart clears it
 //  KR7. a second store beside this one: its kept session is restarted by its own daemon only — this store's record untouched,
@@ -81,6 +82,29 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     FileManager.default.createFile(atPath: gate.path, contents: nil)
     let kxBack = restartPid("kx", from: kx0)
     check(kxBack != nil && row("kx")?.keep?.lastExit == 0, "KR4 …exit 0: restarted, a new pid (\(kx0 ?? -1) → \(kxBack?.pid ?? -1), last exit \(row("kx")?.keep?.lastExit.map(String.init) ?? "none"))")
+
+    // KR4b (816): a terminal attached to a kept session stays attached through the keeper's restart (what Ctrl-C twice
+    // or /exit does in Claude Code): it is told, and sees the new program; the doz attach does not end.
+    let kaGate = work.appendingPathComponent("kattach-exit")
+    r = run("kattach", ["/bin/sh", "-c", "echo ka-up-$$; while [ ! -e \(kaGate.path) ]; do sleep 0.2; done; rm -f \(kaGate.path); exit 0"])
+    check(r.code == 0 && t.waitFor(5) { row("kattach")?.pid != nil }, "KR4b a kept session to attach to")
+    let ka0 = row("kattach")?.pid
+    do {
+        let c = try PTYClient(t, ["attach", "@mac", "kattach"])
+        defer { c.close() }
+        check(c.wait(10) { $0.text.contains("ka-up-") }, "KR4b attached")
+        usleep(800_000)
+        FileManager.default.createFile(atPath: kaGate.path, contents: nil)
+        check(c.wait(10) { $0.text.contains("kept: restarting in") }, "KR4b …its exit 0: the terminal is told it is kept and restarting")
+        let kaBack = restartPid("kattach", from: ka0)
+        check(kaBack != nil, "KR4b …restarted, a new pid (\(ka0 ?? -1) → \(kaBack?.pid ?? -1))")
+        check(c.wait(15) { $0.text.components(separatedBy: "ka-up-").count >= 3 }, "KR4b …the same terminal shows the new program (ka-up- twice)")
+        check(c.exited(within: 1) == nil && !c.text.contains("has ended"), "KR4b …and the attach never ended")
+        c.type("\u{1D}\u{1D}")
+        check(c.exited(within: 8) == 0, "KR4b …Ctrl-] twice detaches")
+    } catch { check(false, "KR4b pty: \(error)") }
+    t.run(["sessions", "unkeep", "@mac", "kattach"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "kattach", "--yes"], timeout: 30)
 
     // KR5
     r = t.run(["sessions", "end", "@mac", "kx", "--yes"], timeout: 30)
