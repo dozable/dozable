@@ -1402,7 +1402,8 @@ extension HostCore {
         if claude, !fresh, how == .none {
             notes.append("no earlier conversation in \(DisplayPath.tilde(rec.workdir)) — claude starts a new one")
         }
-        if extraGiven == nil, carried == nil, let keys = rec.environmentKeys, !keys.isEmpty {
+        // Only the ones this reopen does not give again (a workspace agent's CHAT_URL and CHAT_TOKEN_FILE come back above).
+        if extraGiven == nil, carried == nil, let keys = rec.environmentKeys?.filter({ extra?[$0] == nil }), !keys.isEmpty {
             notes.append("the variables it was opened with (\(keys.joined(separator: ", "))) are not kept — it runs without them")
         }
         // The id the new program holds from its start (a resumed or re-opened id); else it learns its own.
