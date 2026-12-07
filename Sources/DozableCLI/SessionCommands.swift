@@ -398,7 +398,8 @@ extension SessionsList {
             if f.forgotten.isEmpty { Out.stdout("nothing to forget on this Mac\n") } else {
                 Out.stdout("\(verb) \(f.forgotten.count) session\(f.forgotten.count == 1 ? "" : "s"): \(f.forgotten.joined(separator: ", "))\n")
             }
-            for k in f.kept { Out.stdout("  kept \(k.name): \(k.why)\n") }
+            // A name that is not there was never "kept" — said as what it is.
+            for k in f.kept { Out.stdout(k.why.hasPrefix("no such session") ? "  \(k.name): \(k.why)\n" : "  kept \(k.name): \(k.why)\n") }
             for n in f.notices ?? [] { Out.stdout("  \(n)\n") }
         }
         if dryRun || plan.forgotten.isEmpty {
