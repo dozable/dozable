@@ -98,6 +98,7 @@ struct WorkerAdd: AsyncParsableCommand {
     @Option(name: .customLong("request-id"), help: "An id of yours for this request: sent again with the same id and arguments, it answers the first answer (\"replayed\": true) and adds nothing again (kept 24 h).")
     var requestID: String?
     @Flag(name: .long, help: "Keep it running: its program on this Mac is restarted when it exits or dies, never when it is quiet (not with --isolation sandbox).") var keep = false
+    @Flag(name: .long, help: "A fenced worker: Chrome and Chromium may run in its fence (browser tests, screenshots) — it still opens no app; run Chrome with --no-sandbox.") var chrome = false
 
     /// The request this command sends.
     func request() -> WorkerRequest {
@@ -114,6 +115,7 @@ struct WorkerAdd: AsyncParsableCommand {
         q.allowTools = allowTools.isEmpty ? nil : allowTools
         q.permissionMode = permissions
         q.keep = keep ? true : nil
+        q.chrome = chrome ? true : nil
         return q
     }
 

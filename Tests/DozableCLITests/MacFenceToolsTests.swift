@@ -155,6 +155,51 @@ final class MacFenceToolsProfileTests: XCTestCase {
         XCTAssertTrue(underTemp.allSatisfy { $0.hasPrefix("dc-") && $0.count >= 11 }, "\(underTemp)")
     }
 
+    /// 821 (791.B8): `--chrome` — LaunchServices' check-in and Chromium's own names, never an open; the browser caches
+    /// read-only; recorded, kept across a restart, and a widening.
+    func testChrome() throws {
+        var f = try w.fence()
+        let closed = MacFenceProfile.render(f)
+        XCTAssertFalse(closed.contains("launchservicesd") || closed.contains("org.chromium.") || closed.contains("mach-register"), "closed by default")
+        f.chrome = true
+        let p = MacFenceProfile.render(f)
+        XCTAssertTrue(p.contains("(allow mach-lookup (global-name \"com.apple.coreservices.launchservicesd\") (global-name-prefix \"org.chromium.\"))"), p)
+        XCTAssertTrue(p.contains("(allow mach-register (global-name-prefix \"org.chromium.\"))"))
+        XCTAssertFalse(p.contains("lsd.modifydb") || p.contains("CoreSimulator") || p.contains("windowserver") || p.contains("SecurityServer"),
+                       "only the check-in: never LaunchServices' database, the window server or the Keychain")
+        // An open stays refused, said last (after every allow) so nothing above widens it.
+        let lines = p.split(separator: "\n").map(String.init)
+        let lsopen = try XCTUnwrap(lines.lastIndex { $0.hasPrefix("(deny lsopen") })
+        XCTAssertNil(lines[(lsopen + 1)...].firstIndex { $0.hasPrefix("(allow") }, "nothing allowed after it")
+        XCTAssertFalse(lines.contains { $0.contains("(allow lsopen") })
+        f.profile = "simulator"
+        XCTAssertFalse(MacFenceProfile.render(f).contains("(deny lsopen"), "the Simulator's guard rail is the one profile that launches apps")
+
+        // The browser caches, read-only, only with --chrome.
+        try FileManager.default.createDirectory(atPath: w.home + "/.cache/puppeteer", withIntermediateDirectories: true)
+        XCTAssertFalse(MacFencePaths.homeReads(w.places, path: "/usr/bin").folders.contains(w.home + "/.cache/puppeteer"))
+        XCTAssertTrue(MacFencePaths.homeReads(w.places, path: "/usr/bin", chrome: true).folders.contains(w.home + "/.cache/puppeteer"))
+        XCTAssertFalse(MacFencePaths.homeReads(w.places, path: "/usr/bin", chrome: true).folders.contains(w.home + "/Library/Caches/ms-playwright"), "only what is there")
+
+        // Recorded, opened again the same, said, and a widening.
+        var q = MacFenceRequest(); q.chrome = true
+        let made = try MacFence.make(session: "s1", workdir: w.work, request: q, places: w.places, path: "/usr/bin", fenceRead: [], hooksPathGlobal: nil, scratch: w.store)
+        XCTAssertTrue(made.chrome)
+        let rec = made.record(profileSHA256: "x", gitBaseline: nil)
+        XCTAssertEqual(rec.chrome, true)
+        XCTAssertEqual(rec.request.chrome, true, "a restart keeps it")
+        XCTAssertEqual(MacFenceRow(rec).state, "fenced · Chrome")
+        XCTAssertTrue(made.line().contains("Chrome may run (with --no-sandbox"))
+        XCTAssertTrue(made.grants.widens(try w.fence().grants))
+        XCTAssertFalse(try w.fence().grants.widens(made.grants))
+        XCTAssertTrue(MacAgentPrompt.facts(fence: made, agent: nil, workdir: made.workdir).contains("start them with --no-sandbox"))
+        XCTAssertTrue(MacAgentPrompt.facts(fence: try w.fence(), agent: nil, workdir: made.workdir).contains("a session started with --chrome may run them"))
+        var shape = MacCapabilityShape(session: "s", workdir: "/w", fenced: true)
+        XCTAssertEqual(MacFence.capabilities(shape).first { $0.id == "chrome" }?.state, "closed")
+        shape.chrome = true
+        XCTAssertEqual(MacFence.capabilities(shape).first { $0.id == "chrome" }?.state, "may run")
+    }
+
     func testXcodeReads_butNotItsBuilds() throws {
         try FileManager.default.createDirectory(atPath: w.home + "/Library/Developer/Xcode/DerivedData", withIntermediateDirectories: true)
         try FileManager.default.createDirectory(atPath: w.home + "/Library/Developer/CoreSimulator", withIntermediateDirectories: true)

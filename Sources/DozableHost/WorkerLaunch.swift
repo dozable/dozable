@@ -78,10 +78,12 @@ public enum WorkerLaunch {
         public var fromBot: String?
         public var name: String?
         public var allowTools: [String]
+        /// 821: `--chrome`.
+        public var chrome = false
         public init(isolation: String? = nil, sandbox: String? = nil, session: String? = nil, cpus: Int? = nil, memory: String? = nil,
-                    agent: String? = nil, fromBot: String? = nil, name: String? = nil, allowTools: [String] = []) {
+                    agent: String? = nil, fromBot: String? = nil, name: String? = nil, allowTools: [String] = [], chrome: Bool = false) {
             self.isolation = isolation; self.sandbox = sandbox; self.session = session; self.cpus = cpus; self.memory = memory
-            self.agent = agent; self.fromBot = fromBot; self.name = name; self.allowTools = allowTools
+            self.agent = agent; self.fromBot = fromBot; self.name = name; self.allowTools = allowTools; self.chrome = chrome
         }
     }
 
@@ -103,6 +105,9 @@ public enum WorkerLaunch {
             return (sizeField, "--cpus and --memory go with --isolation sandbox (a Sandbox of its own)")
         } else if isolation == .vm, f.session != nil {
             return ("session", "--session names a session on this Mac; a worker in a Sandbox of its own has it named for it")
+        }
+        if f.chrome, f.sandbox != nil || isolation != .fenced {
+            return ("chrome", "--chrome goes with a fenced worker on this Mac (a Sandbox or an unfenced worker runs Chrome without it)")
         }
         if let b = f.fromBot {
             if f.agent != nil { return ("agent", "--agent goes with an anonymous worker; \(b) runs its own agent") }

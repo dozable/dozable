@@ -96,6 +96,7 @@ public enum WorkerAddCommand {
         for r in q.rooms ?? [] { a += ["--room", r] }
         if let x = q.permissionMode { a += ["--permissions", x] }
         for t in q.allowTools ?? [] { a += ["--allow-tool", t] }
+        if q.chrome == true { a.append("--chrome") }
         return a
     }
 

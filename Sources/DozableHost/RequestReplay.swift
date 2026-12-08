@@ -79,6 +79,7 @@ public enum RequestReplay {
         case (.workerAdd, "rooms"): return "--room"
         case (.workerAdd, "allowTools"): return "--allow-tool"
         case (.workerAdd, "permissionMode"): return "--permissions"
+        case (.workerAdd, "chrome"): return "--chrome"
         case (.permissionsGrant, "agent"): return "SUBJECT"
         case (.permissionsGrant, "words"): return "the role or permissions"
         case (.permissionsGrant, "workspace"): return "--in"
