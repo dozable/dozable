@@ -341,8 +341,8 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(NotRunningPanel.agentLine(state(record(keep: nil)), now: t0).contains("sessions restart @mac s"))
     }
 
-    /// The owner: "can the middle row of the ///// turn into a progress bar when the countdown is running?" — it fills as the
-    /// countdown runs; without the wordmark the bottom border carries it; no countdown, no bar.
+    /// The owner: "can the middle row of the ///// turn into a progress bar when the countdown is running?" and "should be a
+    /// countdown (ie start full width and reduce to 0)"; without the wordmark the bottom border carries it; no countdown, no bar.
     func testTheCountdownFillsTheHatchsMiddleRow() {
         let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
         let n = state(record(keep: after))
@@ -350,7 +350,9 @@ final class NotRunningTests: XCTestCase {
         func filled(_ s: String) -> Int { Style.strip(s).filter { $0 == "━" }.count }
         let early = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(0.2))
         let late = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(1.8))
-        XCTAssertLessThan(filled(early[2]), filled(late[2]), "the middle hatch row fills")
+        XCTAssertGreaterThan(filled(early[2]), filled(late[2]), "a countdown: full at the start, shorter as it runs")
+        let end = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(2))
+        XCTAssertEqual(filled(end[2]), 0, "empty at \"now\"")
         XCTAssertEqual(filled(early[1]) + filled(early[3]), 0, "the other two hatch rows stay as they are")
         XCTAssertEqual(Style.visibleWidth(early[2]), Style.visibleWidth(late[2]), "the same width, filled or not")
         let small = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 12, depth: .truecolor, version: "1", now: t0.addingTimeInterval(1))

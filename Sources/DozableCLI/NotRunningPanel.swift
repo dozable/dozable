@@ -106,7 +106,8 @@ enum NotRunningPanel {
         return min(1, max(0, now.timeIntervalSince(start) / total))
     }
 
-    /// A run of `count` cells, the first `progress` of them filled ("━" in the bright colour), the rest `rest` in `colour`.
+    /// A run of `count` cells, the first `progress` of them filled ("━" in the bright colour), the rest `rest` in `colour` —
+    /// given what is left of a countdown, it shrinks from its right end towards the wordmark.
     static func bar(_ count: Int, _ progress: Double, rest: Character, _ colour: RGB, _ d: Depth) -> String {
         let filled = min(count, Int((Double(count) * progress).rounded()))
         return paint(strong, String(repeating: "━", count: filled), d, bold: true) + paint(colour, String(repeating: rest, count: count - filled), d)
@@ -294,7 +295,8 @@ enum NotRunningPanel {
                     .joined(separator: paint(muted, " • ", depth)))
             }
         }
-        let countdown = progress(n, now: now)
+        // The owner: "the progress bar should be a countdown (ie start full width and reduce to 0)" — the bar is what is LEFT.
+        let countdown = progress(n, now: now).map { 1 - $0 }
         var bottomBar = countdown                 // the bottom border carries the bar when the wordmark does not
         let label = "Dozable™", ver = version.map { "v" + $0 }
 
