@@ -282,10 +282,10 @@ final class NotRunningTests: XCTestCase {
         let n = state(record(keep: nil))
         var last = Int.max
         var stages: [String] = []
-        for rows in stride(from: 30, through: 2, by: -1) {
+        for rows in stride(from: 30, through: 1, by: -1) {
             let out = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: rows, depth: .truecolor, version: "0.60.32", now: t0)
             let plain = out.map { Style.strip($0) }
-            XCTAssertLessThanOrEqual(out.count, rows - 1, "\(rows) rows, the top one kept blank: \(plain)")
+            XCTAssertLessThanOrEqual(out.count, max(1, rows - 1), "\(rows) rows, the top one kept blank (but in a one-row terminal): \(plain)")
             XCTAssertLessThanOrEqual(out.count, last, "never grows as rows go")
             last = out.count
             for r in out { XCTAssertLessThanOrEqual(Style.visibleWidth(r), 79, "\(rows): \(Style.strip(r))") }

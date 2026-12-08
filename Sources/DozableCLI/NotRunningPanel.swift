@@ -222,10 +222,10 @@ enum NotRunningPanel {
     /// with more lines, or keys that went) has those rows cleared too: the owner saw the meta row twice after `e`. Row 1 is
     /// cleared and never drawn on (the owner: "always keep the top row blank").
     static func frame(_ rows: [String], termRows: Int, previousTop: Int?, clear: Bool = false) -> (String, Int) {
-        let top = max(2, termRows - rows.count + 1)      // row 1 stays blank (the owner)
+        let top = termRows <= 1 ? 1 : max(2, termRows - rows.count + 1)      // row 1 stays blank (the owner), but in a one-row terminal
         var out = "\u{1B}7\u{1B}[0m"
         if clear { out += "\u{1B}[H\u{1B}[2J" }
-        out += "\u{1B}[1;1H\u{1B}[2K"
+        if top > 1 { out += "\u{1B}[1;1H\u{1B}[2K" }
         if let old = previousTop, old < top {
             for r in old..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
         }
@@ -259,7 +259,8 @@ enum NotRunningPanel {
         // (0: as many rows as it needs, no wordmark), in this order.
         // The owner: "always keep the top row blank" — the panel never uses row 1 (a margin that also hides what a
         // terminal's reflow leaves there).
-        let budget = termRows > 0 ? termRows - 1 : Int.max
+        // (A one-row terminal is the exception: that row shows the one-line form.)
+        let budget = termRows > 1 ? termRows - 1 : termRows > 0 ? 1 : Int.max
         let width = max(20, cols - 1)
         let inner = width - 4                  // "│ " … " │"
         let w = n.words(now: now)

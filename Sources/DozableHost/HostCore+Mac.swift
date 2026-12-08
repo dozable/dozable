@@ -912,7 +912,9 @@ extension HostCore {
     /// 818: the not-running state of session `s` as the attached panel computes it (`NotRunning.state`).
     func macNotRunningState(_ s: String, code: Int32?, endedAt: Date?) -> NotRunning {
         let rec = mac.records().sessions[s]
-        return NotRunning.state(session: s, record: rec, endedPid: rec?.pid, exitCode: code, endedAt: endedAt,
+        // A look, not a watch: the keeper's record as it stands (never "deciding" — which program's exit it handled is a
+        // question for a viewer that saw the exit; a fast restart loop kept a look at "deciding" — the peer).
+        return NotRunning.state(session: s, record: rec, endedPid: nil, exitCode: code, endedAt: endedAt,
                                 endedByYou: macEndedByYou(s, pid: rec?.pid), restartInProgress: macRestartInProgress(s))
     }
 

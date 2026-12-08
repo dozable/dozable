@@ -483,7 +483,8 @@ nothing typed with `doz sessions send` can press its keys (a session with no pro
 `reason` (`crashed` for a non-zero exit), `program`, `exitCode`, `at`, `kept`, `restartIn` (seconds, during a kept
 countdown), `pending` (`restarting` when a restart is under way), `why`, `says` (the panel's lines) and `actions` — exactly
 the keys the panel offers, each with its `key`, `id`, `label`, `does` (the panel's own words) and `command` (what to run
-instead of pressing it; none for detach). Without `--json`, one line on stderr says the same in words.
+instead of pressing it; none for detach). While no program runs, `panel` is the source of its state (`status`, which
+the program reports, has none). Without `--json`, one line on stderr says the same in words.
 
 This is for `doz attach` on a terminal. A foreground `doz run @mac … -- CMD` still ends when its program does, with the
 program's exit code, and so does `doz attach` when its output is not a terminal (a pipe or a file). A sandbox's sessions
