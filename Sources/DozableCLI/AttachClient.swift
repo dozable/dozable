@@ -74,14 +74,38 @@ private func writeSession(_ bytes: ArraySlice<UInt8>) {
 private func emitSessionLocked(_ bytes: [UInt8]) {
     var out = bytes
     if var f = frameFilter, panel == nil {
-        out = f.feed(bytes)
+        // At most one draw per 50 ms: a burst's later draws wait for `flushFrameLater` (the frame's state is the filter's).
+        let before = f.draws
+        out = f.feed(bytes, draw: Date().timeIntervalSince(lastFrameDraw) >= frameCoalesce)
+        if f.draws != before { lastFrameDraw = Date() }
         for _ in 0..<f.takeProgramCursorQueries() { cursorAsks.append(false) }
         if cursorAsks.count > 64 { cursorAsks.removeFirst(cursorAsks.count - 64) }   // a terminal that never answers
         frameFilter = f
-        if f.needsCursor { scheduleCursorAskLocked() }
+        if f.needsCursor { scheduleCursorAskLocked() } else if f.dirty { scheduleFrameFlushLocked() }
     }
     outerModes.feed(out)
     UnixSocket.writeAll(STDOUT_FILENO, Data(out))
+}
+
+/// The frame is drawn at most this often (a burst of clears draws it once).
+private let frameCoalesce: TimeInterval = 0.05
+nonisolated(unsafe) private var lastFrameDraw = Date.distantPast
+nonisolated(unsafe) private var frameFlushScheduled = false
+
+/// A dirty frame drawn once the burst is past (50 ms). Under `outputLock`.
+private func scheduleFrameFlushLocked() {
+    guard !frameFlushScheduled else { return }
+    frameFlushScheduled = true
+    DispatchQueue.global().asyncAfter(deadline: .now() + frameCoalesce) {
+        outputLock.withLock {
+            frameFlushScheduled = false
+            guard var f = frameFilter, f.dirty, panel == nil, !menuOpen, heldOutput == nil, !outerRestored else { return }
+            let out = f.flush()
+            frameFilter = f
+            if !out.isEmpty { lastFrameDraw = Date(); UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
+            if f.needsCursor { scheduleCursorAskLocked() }
+        }
+    }
 }
 
 // MARK: 823 — the terminal frame (`ui.terminal_frame`, `--frame`) and watching (`--watch`, the menu's w / c)
@@ -107,6 +131,11 @@ nonisolated(unsafe) private var heldOutput: [UInt8]?
 nonisolated(unsafe) private var cursorAskScheduled = false
 nonisolated(unsafe) private var cursorAskGeneration = 0
 nonisolated(unsafe) private var lastWatchNotice = Date.distantPast
+/// A short message the frame shows in place of the mode for 3 s (a watcher's key). Under `outputLock`.
+nonisolated(unsafe) private var frameFlash: String?
+nonisolated(unsafe) private var frameFlashGeneration = 0
+/// A watcher's key is answered at most this often.
+private let watchHintInterval: TimeInterval = 3
 
 private func isWatching() -> Bool { socketLock.withLock { watching } }
 private func frameShowing() -> Bool { outputLock.withLock { frameFilter != nil } }
@@ -122,7 +151,7 @@ private func frameLineLocked(cols: Int) -> [UInt8] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
                                   depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
-                                  oversize: mode == .watch ? frameOversize : nil)
+                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash)
     return Array(line.utf8)
 }
 
@@ -184,10 +213,17 @@ private func askCursor() {
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
         outputLock.withLock {
             guard cursorAskGeneration == gen, let held = heldOutput else { return }
-            // No answer: the bytes go on without the frame (drawn at the next event); the question is forgotten.
+            // No answer: the question is forgotten, and from now on the frame is drawn with DECSC/DECRC even while the
+            // program's saved cursor is in use (a frame drawn beats a perfect saved cursor); the bytes go on.
             heldOutput = nil
             if let i = cursorAsks.lastIndex(of: true) { cursorAsks.remove(at: i) }
+            frameFilter?.saveRestoreFallback = true
             if !outerRestored { emitSessionLocked(held) }
+            if var f = frameFilter, !outerRestored, panel == nil, !menuOpen {
+                let out = f.flush()
+                frameFilter = f
+                if !out.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
+            }
         }
     }
 }
@@ -214,15 +250,34 @@ private func frameCursorReply(row: Int, col: Int) {
     }
 }
 
-/// A key typed while watching: nothing reaches the program; with the frame off, a line says why (at most every 5 s).
+/// A key typed while watching: nothing reaches the program, and the read-only hint is shown again (at most every 3 s) —
+/// on the frame's row in place of the mode for 3 s, or with the frame off over the bottom row (the menu's style).
 private func watchKeyTyped(session: String) {
-    guard !frameShowing() else { return }
     let due: Bool = outputLock.withLock {
-        guard Date().timeIntervalSince(lastWatchNotice) > 5 else { return false }
+        guard Date().timeIntervalSince(lastWatchNotice) >= watchHintInterval else { return false }
         lastWatchNotice = Date()
         return true
     }
-    if due { showNotice(BridgeNotice("watching", TerminalFrame.watchingLine(session: session, key: frameKey))) }
+    guard due else { return }
+    if frameShowing() {
+        let gen: Int = outputLock.withLock {
+            frameFlash = "read-only — " + (frameKey.map { "\($0) c to take control" } ?? "watching")
+            frameFlashGeneration += 1
+            return frameFlashGeneration
+        }
+        refreshFrame()
+        DispatchQueue.global().asyncAfter(deadline: .now() + watchHintInterval) {
+            let current: Bool = outputLock.withLock {
+                guard frameFlashGeneration == gen else { return false }
+                frameFlash = nil
+                return true
+            }
+            if current { refreshFrame() }
+        }
+    } else {
+        showNotice(BridgeNotice("watching", TerminalFrame.watchingLine(session: session, key: frameKey,
+                                                                       oversize: outputLock.withLock { frameOversize })))
+    }
 }
 
 /// A watcher learns its session's own size (once per attach and at each resize) — for the oversize note.
@@ -1017,7 +1072,7 @@ enum AttachClient {
             }
             if let s = resolvedSession { setAttached(s, reply.result?["defaultSession"]?.stringValue) }
             // 823: the frame says the session, where and the mode; a watcher hears it is one (and its session's size).
-            outputLock.withLock { frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil }
+            outputLock.withLock { frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil; frameFlash = nil }
             refreshFrame()
             if watchingNow, let s = resolvedSession {
                 if !quiet { say(TerminalFrame.watchingLine(session: s, key: frameKey)) }

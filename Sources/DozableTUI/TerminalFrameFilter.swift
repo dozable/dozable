@@ -10,15 +10,20 @@
 //     RIS (`ESC c`), DECSTR (`CSI ! p`) and DECALN (`ESC # 8`) reset the terminal's region — it is set again right after.
 //   · A cursor address past the program's last row (CUP/HVP `CSI r;c H|f`, VPA `CSI r d`, outside origin mode) is
 //     clamped to `rows − 1`: a session larger than this terminal (a watcher's) never writes over the frame.
-//   · What clears or re-lays the screen — ED 0/2/3 (`CSI J`, `CSI 2J`, `CSI 3J`, and the `CSI ?…J` forms), RIS,
-//     DECALN, an alternate-screen switch (`CSI ?1049h|l`, `?1047`, `?47`) — marks the frame "dirty".
-//   · A dirty frame is drawn IN THE STREAM at the first point where the terminal's cursor position is KNOWN: right after
-//     a sequence that puts it somewhere absolute (CUP/HVP, DECSTBM — it homes the cursor —, RIS, DECALN, DECOM) with
-//     nothing since that moves it (any printed character or control, any relative move). It is drawn by moving to the
-//     frame row, clearing it, writing the line, and moving BACK to that known position with the program's SGR state
-//     replayed — never DECSC/DECRC, which would clobber the program's own saved cursor. When the cursor is not known
-//     (`needsCursor`), the client asks the terminal where it is (DSR 6, `CSI 6n`), holds the program's bytes until the
-//     reply and calls `draw(atReportedRow:col:)`.
+//   · What clears or re-lays the screen — every ED (`CSI J`, `CSI 0J`, `1J`, `2J`, `3J`, and the `CSI ?…J` forms: ED is
+//     not bounded by the scroll region, so a shell prompt's `CSI J` wipes the frame), RIS, DECALN, an alternate-screen
+//     switch (`CSI ?1049h|l`, `?1047`, `?47`) — marks the frame "dirty".
+//   · A dirty frame is drawn ONCE, at the END of the bytes fed (`feed(_:draw:)` — the client coalesces further, at most
+//     once per 50 ms, by feeding with `draw: false` and calling `flush()` later), and never inside a sequence or a UTF-8
+//     character cut by the read. How it gets back to where the program's cursor was:
+//       – the cursor position is KNOWN (after an absolute placement — CUP/HVP, DECSTBM, RIS, DECALN, DECOM — and nothing
+//         since that moves it): a plain CUP back, the program's SGR replayed;
+//       – not known, and the program has no saved cursor of its own in use (no DECSC/SCOSC/`?1049h` waiting for its
+//         restore): DECSC … DECRC around the draw — the slot is free, and DECRC restores position, SGR, origin mode
+//         and character sets exactly;
+//       – not known and the slot is the program's (`needsCursor`): the client asks the terminal (DSR 6, `CSI 6n`), holds
+//         the program's bytes until the reply and calls `draw(atReportedRow:col:)`; with no reply it sets
+//         `saveRestoreFallback` (a frame drawn beats a perfect saved cursor) and flushes.
 //   · The state a draw has to step around is tracked from the program's own bytes: its SGR (every SGR since the last
 //     reset, replayed after the frame; DECSC/DECRC and SCOSC/SCORC save and restore it), origin mode (DECOM — the frame
 //     row is outside the region, so it is switched off around the draw), insert mode (IRM), the G0 character set and
@@ -33,8 +38,13 @@ public struct TerminalFrameFilter: Sendable {
     public private(set) var rows: Int
     /// The frame's row as bytes, already fitted to the width and painted (no newline). Set it, then `markDirty()`.
     public var line: [UInt8]
-    /// The frame needs drawing and the filter does not know where the cursor is: the client asks the terminal (DSR 6).
-    public var needsCursor: Bool { dirty && cursor == nil }
+    /// The frame needs drawing, the cursor is not known and DECSC/DECRC is the program's: the client asks the terminal
+    /// (DSR 6).
+    public var needsCursor: Bool { dirty && cursor == nil && programSaved && !saveRestoreFallback }
+    /// The terminal did not answer a cursor question: DECSC/DECRC even while the program's saved cursor is in use.
+    public var saveRestoreFallback = false
+    /// How many times the frame was drawn (the client's coalescing reads it).
+    public private(set) var draws = 0
     /// The frame needs drawing.
     public private(set) var dirty = false
     /// How many cursor-position requests (`CSI 6n`) the PROGRAM sent since the client last took the count — their
@@ -58,6 +68,10 @@ public struct TerminalFrameFilter: Sendable {
     private var regionBottom: Int
     private var g0: UInt8 = UInt8(ascii: "B")
     private var shiftedOut = false
+    /// The program saved the cursor (DECSC, SCOSC, `?1049h`) and has not restored it since: the slot is in use.
+    private(set) var programSaved = false
+    /// Continuation bytes still due for the UTF-8 character being printed (no draw in the middle of one).
+    private var utf8Due = 0
 
     /// The most SGR sequences replayed after a draw (since the last reset). Past it the oldest after the first go.
     static let maximumSGR = 32
@@ -72,12 +86,23 @@ public struct TerminalFrameFilter: Sendable {
 
     // MARK: the client's calls
 
-    /// The program's next bytes → what goes to the terminal (a cut sequence is held for the next call).
-    public mutating func feed(_ input: [UInt8]) -> [UInt8] {
+    /// The program's next bytes → what goes to the terminal (a cut sequence is held for the next call); a dirty frame
+    /// drawn after them when `draw` (else it waits for `flush()`).
+    public mutating func feed(_ input: [UInt8], draw: Bool = true) -> [UInt8] {
         var out: [UInt8] = []
         out.reserveCapacity(input.count + 16)
         for b in input { step(b, &out) }
+        if draw { out += flush() }
         return out
+    }
+
+    /// A dirty frame drawn now, when it can be: not inside a sequence or a character, and either the cursor is known or
+    /// DECSC/DECRC is free (or the fallback). Otherwise nothing (`needsCursor` says whether the client should ask).
+    public mutating func flush() -> [UInt8] {
+        guard dirty, state == .ground, utf8Due == 0 else { return [] }
+        if cursor != nil { return draw() }
+        if !programSaved || saveRestoreFallback { return drawSaving() }
+        return []
     }
 
     /// Take the count of the program's cursor-position requests seen since the last call.
@@ -90,7 +115,7 @@ public struct TerminalFrameFilter: Sendable {
     /// is known, else nothing (and `needsCursor`).
     public mutating func markDirty() -> [UInt8] {
         dirty = true
-        return state == .ground && cursor != nil ? draw() : []
+        return flush()
     }
 
     /// The terminal is now `rows` high: the region set again (DECSTBM homes the cursor, so its position is known) and the
@@ -101,14 +126,14 @@ public struct TerminalFrameFilter: Sendable {
         resetRegion()
         cursor = Cursor(row: 1, col: 1)
         dirty = true
-        if state == .ground { out += draw() }
+        out += flush()
         return out
     }
 
     /// The terminal answered the cursor-position request (`CSI row;col R` — relative to the region's top in origin mode):
     /// the frame drawn, the cursor put back there. Nothing when the frame is not dirty or a sequence is half read.
     public mutating func draw(atReportedRow row: Int, col: Int) -> [UInt8] {
-        guard dirty, state == .ground else { return [] }
+        guard dirty, state == .ground, utf8Due == 0 else { return [] }
         cursor = Cursor(row: originMode ? row + regionTop - 1 : row, col: col)
         return draw()
     }
@@ -131,6 +156,7 @@ public struct TerminalFrameFilter: Sendable {
             case 0x1B:
                 held = [b]
                 state = .esc
+                utf8Due = 0
             case 0x0E:
                 shiftedOut = true
                 out.append(b)
@@ -142,6 +168,13 @@ public struct TerminalFrameFilter: Sendable {
             default:
                 out.append(b)
                 cursor = nil                                      // printed, or a control that moves it
+                switch b {
+                case 0x80...0xBF: utf8Due = max(0, utf8Due - 1)
+                case 0xC0...0xDF: utf8Due = 1
+                case 0xE0...0xEF: utf8Due = 2
+                case 0xF0...0xF7: utf8Due = 3
+                default: utf8Due = 0
+                }
             }
         case .esc:
             switch b {
@@ -185,7 +218,6 @@ public struct TerminalFrameFilter: Sendable {
                     resetRegion()
                     cursor = Cursor(row: 1, col: 1)
                     dirty = true
-                    out += draw()
                 }
             }
         case .csi:
@@ -235,13 +267,14 @@ public struct TerminalFrameFilter: Sendable {
             out += regionBytes()
             cursor = Cursor(row: 1, col: 1)
             dirty = true
-            out += draw()
         case UInt8(ascii: "7"):
             saved = cursor
             savedSGR = sgr
+            programSaved = true
         case UInt8(ascii: "8"):
             cursor = saved
             sgr = savedSGR
+            programSaved = false
         case UInt8(ascii: "="), UInt8(ascii: ">"):
             break                                                 // keypad modes
         default:
@@ -277,7 +310,6 @@ public struct TerminalFrameFilter: Sendable {
                 regionBottom = bottom
                 cursor = Cursor(row: originMode ? top : 1, col: 1)
             }
-            afterKnown(&out)
         case UInt8(ascii: "H"), UInt8(ascii: "f"):
             guard plain else { out += seq; cursor = nil; return }
             let r = p(0, 1), c = p(1, 1)
@@ -291,19 +323,15 @@ public struct TerminalFrameFilter: Sendable {
                 out += seq
                 cursor = Cursor(row: r, col: c)
             }
-            afterKnown(&out)
         case UInt8(ascii: "d") where plain:
             // VPA: the row only (the column is not known).
             if !originMode, p(0, 1) > rows - 1 { out += Array("\u{1B}[\(rows - 1)d".utf8) } else { out += seq }
             cursor = nil
         case UInt8(ascii: "J") where (prefix == nil || prefix == UInt8(ascii: "?")) && inter.isEmpty && !malformed:
             out += seq
-            // ED 0 (from the cursor down — the frame's row too), 2 (all), 3 (the scrollback; some terminals the screen
-            // too). ED 1 (from the top to the cursor) never reaches the frame's row.
-            if (params.first ?? nil) ?? 0 != 1 {
-                dirty = true
-                afterKnown(&out)
-            }
+            // Every ED: 0 (from the cursor down — the frame's row too: a shell's prompt), 2 (all), 3 (the scrollback; some
+            // terminals the screen too), and 1 as well (cheap, and a terminal whose region was lost would reach the row).
+            dirty = true
         case UInt8(ascii: "h"), UInt8(ascii: "l"):
             out += seq
             guard inter.isEmpty, !malformed else { return }
@@ -314,6 +342,7 @@ public struct TerminalFrameFilter: Sendable {
                     case 1049:
                         // The alternate screen with the cursor saved (as DECSC) and restored.
                         if on { saved = cursor; savedSGR = sgr } else { cursor = saved; sgr = savedSGR }
+                        programSaved = on
                         dirty = true
                     case 1047, 47:
                         dirty = true
@@ -324,8 +353,7 @@ public struct TerminalFrameFilter: Sendable {
                         break
                     }
                 }
-                afterKnown(&out)
-            } else if prefix == nil, params.contains(where: { $0 == 4 }) {
+                } else if prefix == nil, params.contains(where: { $0 == 4 }) {
                 insertMode = on
             }
         case UInt8(ascii: "p") where prefix == nil && inter == [UInt8(ascii: "!")] && !malformed:
@@ -338,6 +366,7 @@ public struct TerminalFrameFilter: Sendable {
             savedSGR = []
             g0 = UInt8(ascii: "B")
             shiftedOut = false
+            programSaved = false
             resetRegion()
             if let c = cursor {
                 out += regionBytes() + Array("\u{1B}[\(c.row);\(c.col)H".utf8)
@@ -355,10 +384,12 @@ public struct TerminalFrameFilter: Sendable {
             out += seq                                            // SCOSC: as DECSC
             saved = cursor
             savedSGR = sgr
+            programSaved = true
         case UInt8(ascii: "u") where plain && params.isEmpty:
             out += seq                                            // SCORC: as DECRC
             cursor = saved
             sgr = savedSGR
+            programSaved = false
         case UInt8(ascii: "m") where plain:
             out += seq
             let reset = params.isEmpty || params[0] == nil || params[0] == 0
@@ -376,11 +407,6 @@ public struct TerminalFrameFilter: Sendable {
         }
     }
 
-    /// After a sequence that leaves the cursor known: a dirty frame is drawn now.
-    private mutating func afterKnown(_ out: inout [UInt8]) {
-        if dirty, cursor != nil { out += draw() }
-    }
-
     private mutating func resetRegion() {
         regionTop = 1
         regionBottom = rows - 1
@@ -390,6 +416,7 @@ public struct TerminalFrameFilter: Sendable {
         sgr = []
         savedSGR = []
         saved = nil
+        programSaved = false
         originMode = false
         insertMode = false
         g0 = UInt8(ascii: "B")
@@ -415,6 +442,27 @@ public struct TerminalFrameFilter: Sendable {
         out += Array(s.utf8)
         for g in sgr { out += g }
         dirty = false
+        draws += 1
+        return out
+    }
+
+    /// The frame drawn with the cursor not known: DECSC … DECRC around it (the program's own slot is free, or the
+    /// terminal would not say where the cursor is). DECRC restores the position, SGR, origin mode and character sets;
+    /// insert mode is not saved, so it is put back by hand.
+    private mutating func drawSaving() -> [UInt8] {
+        var s = "\u{1B}7"
+        if originMode { s += "\u{1B}[?6l" }
+        if insertMode { s += "\u{1B}[4l" }
+        if shiftedOut { s += "\u{0F}" }
+        if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
+        s += "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m"
+        var out = Array(s.utf8) + line
+        s = "\u{1B}[0m"
+        if insertMode { s += "\u{1B}[4h" }
+        s += "\u{1B}8"
+        out += Array(s.utf8)
+        dirty = false
+        draws += 1
         return out
     }
 }

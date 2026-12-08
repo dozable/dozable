@@ -13,6 +13,8 @@ final class TerminalFrameTests: XCTestCase {
     private func filter(rows: Int = 24) -> TerminalFrameFilter { TerminalFrameFilter(rows: rows, line: line) }
     private func b(_ s: String) -> [UInt8] { Array(s.utf8) }
     private func str(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
+    /// The bytes a DECSC/DECRC draw writes (the cursor not known, the program's slot free).
+    private func saving(rows: Int = 24) -> String { "\u{1B}7\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}8" }
     /// The bytes a draw at (row, col) writes with no state to step around, then the SGR replayed.
     private func drawn(rows: Int = 24, at row: Int, _ col: Int, sgr: String = "") -> String {
         "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[\(row);\(col)H" + sgr
@@ -28,7 +30,7 @@ final class TerminalFrameTests: XCTestCase {
             "\u{1B}[5;10H\u{1B}[K\u{1B}[2A\u{1B}[3C\u{1B}[?25l\u{1B}[?25h\u{1B}[?2004h",
             "\u{1B}P+q544e\u{1B}\\\u{1B}_Gf=24;AAAA\u{1B}\\",
             "tabs\there\u{08}\u{07}é ✓ 漢字 🎉",
-            "\u{1B}[>4;2m\u{1B}[=1;1u\u{1B}[?1u\u{1B}[2 q\u{1B}[23;5H\u{1B}[1J",
+            "\u{1B}[>4;2m\u{1B}[=1;1u\u{1B}[?1u\u{1B}[2 q\u{1B}[23;5H\u{1B}[1K",
             "\u{1B}=\u{1B}>\u{1B}(B\u{1B})0\u{0E}q\u{0F}",
         ]
         for s in samples {
@@ -38,7 +40,8 @@ final class TerminalFrameTests: XCTestCase {
         }
     }
 
-    /// Feeding in pieces gives exactly what feeding whole gives — every cut, of every sample, including ones that draw.
+    /// Feeding in pieces gives exactly what feeding whole gives — every cut, of every sample (the draws held back, as the
+    /// client's coalescing does), and the frame drawn after it is the same.
     func testEverySplitGivesTheSameBytes() {
         let samples = [
             "abc\u{1B}[1;31mX\u{1B}[0m",
@@ -56,16 +59,18 @@ final class TerminalFrameTests: XCTestCase {
         for s in samples {
             let bytes = b(s)
             var whole = filter()
-            let expected = whole.feed(bytes)
+            let expected = whole.feed(bytes, draw: false)
+            let expectedFrame = whole.flush()
             for cut in 0...bytes.count {
                 var f = filter()
-                let got = f.feed(Array(bytes[..<cut])) + f.feed(Array(bytes[cut...]))
+                let got = f.feed(Array(bytes[..<cut]), draw: false) + f.feed(Array(bytes[cut...]), draw: false)
                 XCTAssertEqual(str(got), str(expected), "cut at \(cut) of \(s.debugDescription)")
+                XCTAssertEqual(str(f.flush()), str(expectedFrame), "the frame after a cut at \(cut) of \(s.debugDescription)")
             }
             // Byte by byte, too.
             var one = filter()
             var got: [UInt8] = []
-            for x in bytes { got += one.feed([x]) }
+            for x in bytes { got += one.feed([x], draw: false) }
             XCTAssertEqual(str(got), str(expected), "byte by byte: \(s.debugDescription)")
         }
     }
@@ -112,21 +117,66 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(str(f.feed(b("\u{1B}[5;9H\u{1B}[J"))), "\u{1B}[5;9H\u{1B}[J" + drawn(at: 5, 9), "ED 0 reaches the frame's row")
         XCTAssertEqual(str(f.feed(b("\u{1B}[3J"))), "\u{1B}[3J" + drawn(at: 5, 9))
         XCTAssertEqual(str(f.feed(b("\u{1B}[?2J"))), "\u{1B}[?2J" + drawn(at: 5, 9), "DECSED too")
-        XCTAssertEqual(str(f.feed(b("\u{1B}[1J"))), "\u{1B}[1J", "ED 1 never reaches it")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[1J"))), "\u{1B}[1J" + drawn(at: 5, 9), "ED 1 too (any ED)")
         XCTAssertFalse(f.dirty)
     }
 
-    func testAClearDrawsAtTheNextAddressWhenTheCursorIsNotKnown() {
+    /// The bug the peer found: a shell's prompt and `clear` erase below the cursor, after relative moves — the cursor is
+    /// not known, and the frame must still come back.
+    func testAnEraseBelowWithTheCursorNotKnownStillDrawsTheFrame() {
+        for erase in ["\u{1B}[J", "\u{1B}[0J", "\u{1B}[2J\u{1B}[J", "\u{1B}[?J"] {
+            var f = filter()
+            XCTAssertEqual(str(f.feed(b("output\r\n" + erase))), "output\r\n" + erase + saving(), erase.debugDescription)
+            XCTAssertFalse(f.dirty, erase.debugDescription)
+        }
+        // zsh's prompt: CR, erase below, the prompt, the right prompt over a cursor move, back.
+        let zsh = "\r\u{1B}[0m\u{1B}[27m\u{1B}[24m\u{1B}[J~/src \u{1B}[01;32m%\u{1B}[00m \u{1B}[K\u{1B}[60C\u{1B}[90m12:01\u{1B}[39m\u{1B}[66D"
+        var z = filter()
+        XCTAssertEqual(str(z.feed(b(zsh))), zsh + saving(), "drawn once, after the burst, DECSC/DECRC (nothing of the shell's saved)")
+        XCTAssertFalse(z.dirty)
+        // `clear` (home, clear, clear the scrollback) — the cursor is known: a CUP back.
+        var c = filter()
+        _ = c.feed(b("prompt$ "))
+        XCTAssertEqual(str(c.feed(b("\u{1B}[H\u{1B}[2J\u{1B}[3J"))), "\u{1B}[H\u{1B}[2J\u{1B}[3J" + drawn(at: 1, 1))
+    }
+
+    func testAClearDrawsAtTheNextAddressWhenTheProgramsSavedCursorIsInUse() {
         var f = filter()
-        XCTAssertEqual(str(f.feed(b("text\u{1B}[2J"))), "text\u{1B}[2J")
-        XCTAssertTrue(f.needsCursor, "printed since: not known")
-        XCTAssertEqual(str(f.feed(b("\u{1B}[7;3H"))), "\u{1B}[7;3H" + drawn(at: 7, 3), "drawn at the program's next address")
+        XCTAssertEqual(str(f.feed(b("\u{1B}7text\u{1B}[2J"))), "\u{1B}7text\u{1B}[2J")
+        XCTAssertTrue(f.needsCursor, "printed since, and the slot is the program's: ask the terminal")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[7;3H"))), "\u{1B}[7;3H" + drawn(at: 7, 3), "or drawn at the program's next address")
         XCTAssertFalse(f.dirty)
+        // The terminal never answered: DECSC/DECRC after all.
+        var g = filter()
+        _ = g.feed(b("\u{1B}7text\u{1B}[2J"))
+        XCTAssertEqual(g.flush(), [])
+        g.saveRestoreFallback = true
+        XCTAssertFalse(g.needsCursor)
+        XCTAssertEqual(str(g.flush()), saving())
+    }
+
+    func testABurstIsDrawnOnceAndNeverInsideACharacter() {
+        var f = filter()
+        let burst = "\u{1B}[H\u{1B}[2Ja\u{1B}[J\u{1B}[5;5H\u{1B}[2J\u{1B}[J"
+        let out = str(f.feed(b(burst)))
+        XCTAssertEqual(out.components(separatedBy: "[FRAME]").count, 2, "one draw for the whole burst")
+        XCTAssertEqual(f.draws, 1)
+        // Held back (the client's 50 ms), then flushed.
+        var g = filter()
+        XCTAssertEqual(str(g.feed(b("x\u{1B}[J"), draw: false)), "x\u{1B}[J")
+        XCTAssertTrue(g.dirty)
+        XCTAssertEqual(str(g.flush()), saving())
+        // A read that ends inside a UTF-8 character waits for the rest.
+        var h = filter()
+        let snow = Array("☃".utf8)
+        XCTAssertEqual(h.feed(b("\u{1B}[J") + snow.prefix(2)), b("\u{1B}[J") + snow.prefix(2))
+        XCTAssertTrue(h.dirty)
+        XCTAssertEqual(h.feed(Array(snow.suffix(1))), Array(snow.suffix(1)) + b(saving()))
     }
 
     func testTheTerminalsAnswerDrawsWhenNothingElseDoes() {
         var f = filter()
-        _ = f.feed(b("x\u{1B}[2J"))
+        _ = f.feed(b("\u{1B}7x\u{1B}[2J"))
         XCTAssertTrue(f.needsCursor)
         XCTAssertEqual(str(f.draw(atReportedRow: 4, col: 11)), drawn(at: 4, 11))
         XCTAssertFalse(f.dirty)
@@ -154,8 +204,8 @@ final class TerminalFrameTests: XCTestCase {
                 var f = filter()
                 let out = str(f.feed(b("\u{1B}[3;4H\u{1B}[?\(m)\(hl)")))
                 if m == "1049" && hl == "l" {
-                    // Leaving 1049 restores the cursor saved when it was entered — none here: not known.
-                    XCTAssertTrue(f.needsCursor, "?\(m)\(hl)")
+                    // Leaving 1049 restores the cursor saved when it was entered — none here: not known; the slot is free.
+                    XCTAssertEqual(out, "\u{1B}[3;4H\u{1B}[?\(m)\(hl)" + saving(), "?\(m)\(hl)")
                 } else {
                     XCTAssertEqual(out, "\u{1B}[3;4H\u{1B}[?\(m)\(hl)" + drawn(at: 3, 4), "?\(m)\(hl)")
                 }
@@ -202,10 +252,17 @@ final class TerminalFrameTests: XCTestCase {
 
     func testTheDrawNeverTouchesTheProgramsSavedCursor() {
         var f = filter()
-        let out = str(f.feed(b("\u{1B}7\u{1B}[3;3H\u{1B}[2J\u{1B}8")))
+        let out = str(f.feed(b("\u{1B}7\u{1B}[3;3H\u{1B}[2J")))
         XCTAssertEqual(out.components(separatedBy: "\u{1B}7").count, 2, "only the program's own DECSC")
-        XCTAssertEqual(out.components(separatedBy: "\u{1B}8").count, 2, "only the program's own DECRC")
-        XCTAssertNil(f.cursor, "restored to a position saved while not known")
+        XCTAssertFalse(out.contains("\u{1B}8"), "no DECRC while the program's save waits for its restore")
+        XCTAssertTrue(out.hasSuffix(drawn(at: 3, 3)))
+        _ = f.feed(b("x\u{1B}[J"))
+        XCTAssertTrue(f.needsCursor, "not known and the slot is the program's: the terminal is asked")
+        for saveForm in ["\u{1B}[s", "\u{1B}[?1049h"] {
+            var g = filter()
+            _ = g.feed(b(saveForm + "x\u{1B}[J"))
+            XCTAssertTrue(g.needsCursor, saveForm.debugDescription)
+        }
         var g = filter()
         _ = g.feed(b("\u{1B}[9;9H\u{1B}[s\u{1B}[1;1H\u{1B}[u"))
         XCTAssertEqual(g.cursor, TerminalFrameFilter.Cursor(row: 9, col: 9), "SCOSC/SCORC as DECSC/DECRC")
@@ -226,7 +283,7 @@ final class TerminalFrameTests: XCTestCase {
         let out = str(f.feed(b("\u{1B}[2;3H\u{1B}[2J")))
         XCTAssertEqual(out, "\u{1B}[2;3H\u{1B}[2J\u{1B}[?6l\u{1B}[4l\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[4h\u{1B}[?6h\u{1B}[2;3H")
         // A reported position in origin mode is the region's too.
-        _ = f.feed(b("x\u{1B}[2J"))
+        _ = f.feed(b("x\u{1B}[2J"), draw: false)
         XCTAssertTrue(str(f.draw(atReportedRow: 3, col: 1)).hasSuffix("\u{1B}[?6h\u{1B}[3;1H"))
         XCTAssertEqual(f.cursor, TerminalFrameFilter.Cursor(row: 7, col: 1))
     }
@@ -253,8 +310,7 @@ final class TerminalFrameTests: XCTestCase {
         f.line = Array("[NEW]".utf8)
         XCTAssertEqual(str(f.markDirty()), "\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[NEW]\u{1B}[0m\u{1B}[2;2H")
         _ = f.feed(b("abc"))
-        XCTAssertEqual(f.markDirty(), [])
-        XCTAssertTrue(f.needsCursor)
+        XCTAssertEqual(str(f.markDirty()), "\u{1B}7\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[NEW]\u{1B}[0m\u{1B}8", "not known: DECSC/DECRC")
         // Half a sequence held: nothing drawn into the middle of it.
         var g = filter()
         _ = g.feed(b("\u{1B}[2;2H\u{1B}["))
@@ -269,7 +325,7 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(str(f.feed(b("\u{1B}[1;2\u{18}after"))), "\u{1B}[1;2\u{18}after", "CAN cancels")
         XCTAssertEqual(str(f.feed(b("\u{1B}\u{1B}[H"))), "\u{1B}\u{1B}[H")
         XCTAssertEqual(str(f.feed(b("x\u{1B}]0;never ended"))), "x\u{1B}]0;never ended")
-        XCTAssertEqual(str(f.feed(b("\u{1B}[2J"))), "\u{1B}[2J", "ESC ends an unfinished string: the clear is read")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[2J"), draw: false)), "\u{1B}[2J", "ESC ends an unfinished string: the clear is read")
         XCTAssertTrue(f.dirty)
         XCTAssertEqual(str(TerminalFrameFilter.restore(rows: 24)), "\u{1B}7\u{1B}[r\u{1B}[24;1H\u{1B}[2K\u{1B}8")
     }
@@ -308,15 +364,18 @@ final class TerminalFrameTests: XCTestCase {
             for mode in [TerminalFrame.Mode.control, .watch] {
                 for depth in [NotRunningPanel.Depth.none, .basic, .c256, .truecolor] {
                     let row = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
-                                                 oversize: mode == .watch ? "the session is 200×60, larger than this terminal" : nil)
+                                                 oversize: mode == .watch ? "session 200×60 is bigger than this terminal (80×24)" : nil)
                     let plain = Style.strip(row)
                     XCTAssertLessThanOrEqual(plain.count, cols - 1, "\(cols) \(mode) \(depth): \(plain)")
                     if depth == .none { XCTAssertFalse(row.contains("\u{1B}"), "colour off: no escape") }
                     XCTAssertEqual(plain, TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
-                                                            oversize: mode == .watch ? "the session is 200×60, larger than this terminal" : nil),
+                                                            oversize: mode == .watch ? "session 200×60 is bigger than this terminal (80×24)" : nil),
                                    "the same words in every depth")
-                    if cols >= 80 {
-                        XCTAssertTrue(plain.contains("Dozable") && plain.contains("claude · @mac"), plain)
+                    if mode == .watch, cols >= 20 {
+                        XCTAssertTrue(plain.hasPrefix(" session 200×60"), "the size first: \(plain)")
+                    }
+                    if cols >= 120 {
+                        XCTAssertTrue(plain.contains("claude · @mac"), plain)
                         XCTAssertTrue(plain.contains(mode == .control ? "● control" : "◌ watching — read-only"), plain)
                         XCTAssertTrue(plain.contains(mode == .control ? "Ctrl-] menu" : "Ctrl-] c control"), plain)
                     }
@@ -348,10 +407,21 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(TerminalFrame.sessionSize(TermSize(cols: 80, rows: 24), frame: false), TermSize(cols: 80, rows: 24))
         XCTAssertNil(TerminalFrame.oversize(session: TermSize(cols: 80, rows: 23), terminal: TermSize(cols: 80, rows: 24), frame: true))
         XCTAssertNotNil(TerminalFrame.oversize(session: TermSize(cols: 80, rows: 24), terminal: TermSize(cols: 80, rows: 24), frame: true))
-        XCTAssertEqual(TerminalFrame.oversize(session: TermSize(cols: 200, rows: 60), terminal: TermSize(cols: 80, rows: 24), frame: false),
-                       "the session is 200×60, larger than this terminal")
+        XCTAssertEqual(TerminalFrame.oversize(session: TermSize(cols: 100, rows: 30), terminal: TermSize(cols: 60, rows: 20), frame: false),
+                       "session 100×30 is bigger than this terminal (60×20)")
         XCTAssertEqual(TerminalFrame.watchingLine(session: "deckosaurus", key: "Ctrl-]"),
-                       "watching deckosaurus — read-only; Ctrl-] c to take control")
+                       "watching deckosaurus — read-only · Ctrl-] c to take control")
+        // The size first, so a 60-column line still says it.
+        let note = TerminalFrame.oversize(session: TermSize(cols: 100, rows: 30), terminal: TermSize(cols: 60, rows: 20), frame: true)
+        XCTAssertTrue(TerminalFrame.watchingLine(session: "deckosaurus", key: "Ctrl-]", oversize: note)
+            .hasPrefix("session 100×30 is bigger than this terminal (60×20) · watching"))
+        let sixty = TerminalFrame.line(session: "deckosaurus", place: "@mac", mode: .watch, cols: 60, depth: .none, key: "Ctrl-]", oversize: note)
+        XCTAssertTrue(sixty.hasPrefix(" session 100×30 is bigger than this terminal (60×20)"), sixty)
+        XCTAssertLessThanOrEqual(sixty.count, 59)
+        // A watcher's key: the hint in place of the mode.
+        let flash = TerminalFrame.line(session: "s", place: "@mac", mode: .watch, cols: 100, depth: .none, key: "Ctrl-]",
+                                       flash: "read-only — Ctrl-] c to take control")
+        XCTAssertTrue(flash.contains("read-only — Ctrl-] c to take control") && !flash.contains("◌"), flash)
     }
 
     func testTheSettingIsInTheSchema() throws {

@@ -243,9 +243,10 @@ It is how a person looks over an agent's shoulder, or an agent over a person's, 
 
 In the Ctrl-] menu, **w** switches this terminal to watching and **c** takes control again — the same session,
 reattached in the other mode. The mode is always said: on the frame's row (below) when it is on, otherwise when you
-attach and in the menu's line (`◌ watching — read-only · d detach · …`). A key pressed while watching brings a short
-reminder over the bottom row. A watched session larger than your terminal is not scaled: the frame or the reminder
-says its size, and what is past your terminal's edge is not shown.
+attach and in the menu's line (`◌ watching — read-only · d detach · …`). A key pressed while watching brings the
+read-only reminder back (at most every 3 seconds): on the frame's row, or over the bottom row without it. A watched
+session bigger than your terminal is not scaled: the frame or the reminder starts with its size ("session 100×30 is
+bigger than this terminal (60×20)"), and what is past your terminal's edge is not shown.
 
 ### The frame: a row of your terminal for Dozable
 
@@ -263,8 +264,8 @@ session shows when its program is not running. It is drawn only on a terminal (i
 rows — fewer, and the program gets every row back until the terminal grows again. `--no-frame` leaves it off for one
 attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
 
-The program is kept out of the row: when it clears or resets the screen, or switches to and from the alternate screen
-(an editor opening or closing), the row is drawn again. The Ctrl-] menu and Dozable's notices use the same row while
+The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
+or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. The Ctrl-] menu and Dozable's notices use the same row while
 they show, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
 your terminal gets its whole screen back and the row is cleared. It is new and off by default — if a program draws
 oddly with it on, `--no-frame` (or `doz config set ui.terminal_frame off`) puts things back as they were.

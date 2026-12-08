@@ -33,7 +33,7 @@ enum TerminalFrame {
         guard let s = session, s.cols > 0, s.rows > 0 else { return nil }
         let room = sessionSize(terminal, frame: frame)
         guard s.cols > room.cols || s.rows > room.rows else { return nil }
-        return "the session is \(s.cols)×\(s.rows), larger than this terminal"
+        return "session \(s.cols)×\(s.rows) is bigger than this terminal (\(terminal.cols)×\(terminal.rows))"
     }
 
     /// The key hint at the right: the menu, and in watch mode how to take control. Nil with no detach key (no menu).
@@ -42,44 +42,59 @@ enum TerminalFrame {
         return m == .control ? "\(key) menu" : "\(key) c control"
     }
 
-    /// The row, at most `cols − 1` columns (the last column is never written: no wrap): "Dozable" and the session and
-    /// where it runs on the left, the mode, a hatch to the right edge, the key hint. As the width shrinks the hatch goes
-    /// first, then the oversize note, then the hint, then the left is cut. `depth` `.none`: the same words, no escape.
+    /// The row, at most `cols − 1` columns (the last column is never written: no wrap). In control: " Dozable  SESSION ·
+    /// PLACE  ● control ╱╱╱  Ctrl-] menu ". Watching a session bigger than this terminal, the size comes FIRST, so a
+    /// narrow terminal still says it: " session 100×30 is bigger than this terminal (60×20) · ◌ watching — read-only
+    /// · SESSION · PLACE ╱╱  Ctrl-] c control ". The fullest form that fits: the hatch goes first, then "Dozable" and the session, then
+    /// the key hint, then the end is cut with "…". `depth` `.none`: the same words, no escape. `flash`: a short message
+    /// in place of the mode (a watcher's key — "read-only"), in the warning colour.
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
-                     oversize: String? = nil) -> String {
+                     oversize: String? = nil, flash: String? = nil) -> String {
         typealias P = NotRunningPanel
         let width = max(1, cols - 1)
-        let mark = "Dozable", who = "\(session) · \(place)", modeText = modeWords(mode)
-        let note = oversize.map { "· " + $0 }
-        let hintText = hint(mode, key: key)
         let modeColour = mode == .control ? P.success : P.warning
-        func painted(note n: Bool, hint h: Bool, hatch: Bool) -> (plain: String, out: String)? {
-            var plainLeft = " " + mark + "  " + who + "  " + modeText
-            var left = " " + P.paint(P.strong, mark, depth, bold: true) + "  " + who + "  " + P.paint(modeColour, modeText, depth, bold: true)
-            if n, let note {
-                plainLeft += " " + note
-                left += " " + P.paint(P.muted, note, depth)
-            }
+        // The left's pieces in order, each plain + painted.
+        typealias Piece = (plain: String, painted: String)
+        let mark: Piece = ("Dozable", P.paint(P.strong, "Dozable", depth, bold: true))
+        let who: Piece = ("\(session) · \(place)", "\(session) · \(place)")
+        let modeText = flash ?? modeWords(mode)
+        let modePiece: Piece = (modeText, P.paint(flash != nil ? P.warning : modeColour, modeText, depth, bold: true))
+        let note: Piece? = mode == .watch ? oversize.map { ($0, P.paint(P.warning, $0, depth)) } : nil
+        let hintText = hint(mode, key: key)
+        func join(_ ps: [Piece], _ sep: String) -> Piece {
+            (ps.map(\.plain).joined(separator: sep), ps.map(\.painted).joined(separator: sep))
+        }
+        var lefts: [Piece] = []
+        if let note {
+            lefts = [join([note, modePiece, who], " · "), join([note, modePiece], " · ")]
+        } else {
+            lefts = [join([mark, who, modePiece], "  "), join([who, modePiece], "  ")]
+        }
+        func build(_ left: Piece, hint h: Bool, hatch: Bool) -> Piece? {
+            let plainLeft = " " + left.plain
             let right = h ? hintText.map { " " + $0 + " " } ?? "" : ""
             let gap = width - plainLeft.count - right.count
             guard gap >= 1 else { return nil }
-            let fill = hatch ? " " + String(repeating: "╱", count: max(0, gap - 2)) + (gap >= 2 ? " " : "") : String(repeating: " ", count: gap)
-            let paintedFill = hatch ? " " + P.paint(P.muted, String(repeating: "╱", count: max(0, gap - 2)), depth) + (gap >= 2 ? " " : "") : fill
-            let paintedRight = right.isEmpty ? "" : P.paint(P.muted, right, depth)
-            return (plainLeft + fill + right, left + paintedFill + paintedRight)
+            let n = max(0, gap - 2)
+            let fill = hatch && gap >= 3 ? " " + String(repeating: "╱", count: n) + " " : String(repeating: " ", count: gap)
+            let paintedFill = hatch && gap >= 3 ? " " + P.paint(P.muted, String(repeating: "╱", count: n), depth) + " " : fill
+            return (plainLeft + fill + right, " " + left.painted + paintedFill + (right.isEmpty ? "" : P.paint(P.muted, right, depth)))
         }
-        for (n, h, hatch) in [(true, true, true), (true, true, false), (false, true, true), (false, true, false), (false, false, false)] {
-            if n && note == nil { continue }
-            if let r = painted(note: n, hint: h, hatch: hatch), r.plain.count <= width { return r.out }
+        for left in lefts {
+            for (h, hatch) in [(true, true), (true, false)] {
+                if let r = build(left, hint: h, hatch: hatch) { return r.painted }
+            }
         }
-        // Narrow: the left alone, cut.
-        let plain = " " + mark + "  " + who + "  " + modeText
+        if let last = lefts.last, let r = build(last, hint: false, hatch: false) { return r.painted }
+        // Narrow: the shortest left, cut (its first words — the size, when watching a bigger session — kept).
+        let plain = " " + (lefts.last?.plain ?? "")
         let cut = plain.count > width ? String(plain.prefix(max(0, width - 1))) + "…" : plain
-        return depth == .none ? cut : P.paint(modeColour, cut, depth)
+        return depth == .none ? cut : P.paint(note != nil || flash != nil ? P.warning : modeColour, cut, depth)
     }
 
     /// What `doz attach` says on stderr when it starts watching, and the notice line with the frame off.
     static func watchingLine(session: String, key: String?, oversize: String? = nil) -> String {
-        "watching \(session) — read-only" + (key.map { "; \($0) c to take control" } ?? "") + (oversize.map { " (\($0))" } ?? "")
+        // The size first: a narrow terminal cuts the end of the line, never the size.
+        (oversize.map { $0 + " · " } ?? "") + "watching \(session) — read-only" + (key.map { " · \($0) c to take control" } ?? "")
     }
 }

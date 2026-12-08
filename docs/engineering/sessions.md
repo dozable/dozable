@@ -860,29 +860,36 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     and it ADDS the region after RIS, DECALN and DECSTR (which reset the terminal's margins). Everything else passes byte
     for byte. What wipes the row — ED 0/2/3 (and DECSED), RIS, DECALN, `?1049`/`?1047`/`?47` either way, a resize, a
     change of the row's words — marks it dirty.
-  - **Redrawing without breaking the program** (the choice, and why): never DECSC/DECRC (`ESC 7/8`) — they share the
-    one saved-cursor slot with the program's DECSC/SCOSC and 1049, so a redraw would move a program's later DECRC.
-    Instead the filter knows where the cursor is right after an absolute placement (CUP/HVP, DECSTBM — it homes —, RIS,
-    DECALN, DECOM, a DECRC of a known DECSC, leaving 1049 to a known save) until anything moves it (a printed
-    character, a C0 control, any relative move or sequence it does not know), and a dirty row is drawn IN THE STREAM at
-    the first such point: (DECOM off) (IRM off) (SI) (`ESC ( B`) `CSI rows;1 H CSI 2K CSI 0m` LINE `CSI 0m` (G0 back)
-    (SO) (IRM on) (DECOM on) `CSI row;col H` and the program's SGR replayed — every SGR since the last reset (capped at
-    32; DECSC/DECRC, SCOSC/SCORC and 1049 save and restore it), rather than XTPUSHSGR/XTPOPSGR, which Terminal.app
-    and others ignore. A `clear` (`CSI H CSI 2J`) and every snapshot draw it at once; a TUI clears then addresses, so
-    it is drawn at its next CUP. When the cursor is still not known 100 ms later, the client asks the terminal: DSR 6
-    (`CSI 6n`) — and HOLDS the program's bytes (`heldOutput`) until the answer, so the position answered is still
-    true — then `draw(atReportedRow:col:)` (origin-relative in DECOM). The answer is taken out of the keyboard
-    (`CursorReplyTaker`, only `CSI r;c R`, only while a question is out — the program's answers are read and passed on, to keep the order —, a lone ESC never held) in
-    order with the program's own `CSI 6n` (the filter counts them: a terminal answers in order, so `cursorAsks` says
-    whose each answer is). No answer in 500 ms: the bytes go on, the row waits for the next event. Never a timer
-    redraw.
-  - **Limits** (said in the investigation page): a program that clears below the cursor (ED 0) after relative moves
-    costs a DSR round trip per frame (held output ≤ one round trip; locally ~1 ms); ED 3 is treated as wiping the
-    row although most terminals clear only the scrollback; a DECSTR with the cursor unknown is wrapped in DECSC/DECRC
-    (DECSTR had just reset the saved cursor, so only "saved = home" becomes "saved = here"); DECSLRM/left-right
-    margins, DECOM with a region top below the program's, 8-bit C1 controls and a terminal that resets its region on
-    resize but sends no SIGWINCH are not handled; `CSI 1;2 R` (Shift-F3 in xterm's legacy keys) typed while a
-    question is out is read as the answer.
+  - **Redrawing without breaking the program** (the choice, and why). Every ED (0/1/2/3 and DECSED — ED is not bounded
+    by the scroll region: zsh's prompt sends `CSI J`, `clear` `CSI 2J`…, and the row was wiped and never drawn until the
+    peer's pty run found it) marks the row dirty, as do RIS, DECALN, an alternate-screen switch, a resize and a change of
+    the row's words. A dirty row is drawn ONCE at the END of the bytes fed (never inside a sequence or a UTF-8
+    character cut by the read), and the client coalesces to at most one draw per 50 ms (`feed(_:draw:)` with `draw:
+    false` inside the window, `scheduleFrameFlushLocked` → `flush()` after it). Getting back to the program's cursor:
+    1. **known** — right after an absolute placement (CUP/HVP, DECSTBM — it homes —, RIS, DECALN, DECOM, a DECRC of a
+       known DECSC, leaving 1049 to a known save) with nothing since that moves it: (DECOM off) (IRM off) (SI)
+       (`ESC ( B`) `CSI rows;1 H CSI 2K CSI 0m` LINE `CSI 0m` (G0, SO, IRM, DECOM back) `CSI row;col H`, then the
+       program's SGR replayed (every SGR since the last reset, capped at 32; DECSC/DECRC, SCOSC/SCORC and 1049 save and
+       restore it) — rather than XTPUSHSGR/XTPOPSGR, which Terminal.app and others ignore;
+    2. **not known, the saved-cursor slot free** — the program has no DECSC/SCOSC/`?1049h` waiting for its restore
+       (`programSaved`, cleared by its DECRC/SCORC/`?1049l`, RIS, DECSTR): `ESC 7` … `ESC 8` around the draw. DECRC
+       puts back the position, SGR, DECOM and the character sets exactly (IRM is not saved: put back by hand). This is
+       the shell's case (a prompt's `CSI J` after relative moves);
+    3. **not known, the slot the program's** (`needsCursor`) — the client asks the terminal: DSR 6 (`CSI 6n`) 100 ms
+       later, HOLDING the program's bytes (`heldOutput`) until the answer so it stays true, then
+       `draw(atReportedRow:col:)` (origin-relative in DECOM). The answer is taken out of the keyboard
+       (`CursorReplyTaker`, only `CSI r;c R`, only while a question is out — the program's answers are read and passed
+       on, to keep the order —, a lone ESC never held) in order with the program's own `CSI 6n` (the filter counts them:
+       a terminal answers in order). No answer in 500 ms: `saveRestoreFallback` — from then on case 2 even with the slot
+       in use (a drawn row beats a perfect saved cursor) — and the row is drawn at once.
+    Never a timer redraw. EL is not a trigger: the cursor cannot be on the frame's row — every absolute address is
+    clamped and every relative move stops at the region's margin.
+  - **Limits** (said in the investigation page): a program that restores ONE save twice, with a frame drawn (case 2) between its
+    restores, gets the position the frame was drawn at the second time, not its own;
+    `saveRestoreFallback` can do the same to a live save; ED 1 and 3 redraw though they rarely touch the row; a DECSTR
+    with the cursor unknown is wrapped in DECSC/DECRC; DECSLRM, 8-bit C1 controls and a terminal that resets its region
+    on resize without a SIGWINCH are not handled; `CSI 1;2 R` (Shift-F3 in xterm's legacy keys) typed while a question
+    is out is read as the answer.
   - **The menu, notices and the panel**: the Ctrl-] menu and a notice are drawn over the bottom row — the frame's —
     and removed by a REPAINT, whose snapshot draws the frame again. The not-running panel takes the whole screen (its
     rows are the terminal's); while it shows the filter is bypassed and nothing redraws the frame; `dropPanel` clears
@@ -895,12 +902,15 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     watcher's size 0×0 whatever it asked (its HELLO never sizes deckhold; it never claims `SessionSizeOwners`) and
     `AttachState.admit` drops its input, HELLO and RESIZE frames in the relay's `feed` — only a REPAINT passes
     (`TerminalFrameTests.testTheDaemonDropsAWatchersKeysAndSizes`); a watcher never opens a session (`openDefault`
-    ignored). The client sends neither (keys are dropped before `typeOrKeep`; a non-reply key with the frame off shows
-    `TerminalFrame.watchingLine` over the bottom row, at most every 5 s); its panel offers no r/e/k/f. With the frame
+    ignored). The client sends neither (keys are dropped before `typeOrKeep`); a key that is not the menu's and not a
+    terminal's reply shows the read-only hint again, at most every 3 s (`watchHintInterval`): with the frame, in the
+    frame's row in place of the mode for 3 s (`frameFlash`); without, `TerminalFrame.watchingLine` over the bottom row
+    (the menu's style). Its panel offers no r/e/k/f. With the frame
     off the mode is said at attach (stderr, then the same line as a notice once the snapshot is drawn) and first in the
     menu's line. A watcher's resize sends no RESIZE, so no snapshot comes by itself: it asks for a REPAINT (with the
-    frame). Its session's own size (`sessions` → `SessionRow.cols/rows`) larger than the room: "the session is C×R,
-    larger than this terminal" in the row or the line — never scaled.
+    frame). Its session's own size (`sessions` → `SessionRow.cols/rows`) larger than the room: "session C×R is
+    bigger than this terminal (c×r)" FIRST in the row or the line, so a narrow terminal cuts the rest, never the size —
+    never scaled.
 - **A daemon of another build is said**: `noteHostBuild` — once per command, on stderr before the
   answer, never with `-q`, never on stdout; `rawCall` (every host request but ping/host-stop) and
   `doz attach` call it. `hostBuildNote` uses the web UI's `WebVersion.compare` (a newer daemon: upgrade
