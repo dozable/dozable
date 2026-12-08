@@ -1,4 +1,5 @@
 import XCTest
+import DozableTUI
 @testable import DozableCLI
 @testable import DozableHost
 import DozableKit
@@ -170,6 +171,28 @@ final class NotRunningTests: XCTestCase {
         }
         XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, now: t0).count, 6, "no note: no row for it")
         XCTAssertTrue(NotRunningPanel.rows(n, note: nil, cols: 80, now: t0)[0].contains("s · not running"))
+    }
+
+    /// The owner (2026-12-08): the panel in full colour, under a Dozable ASCII-art header — the header only where it fits,
+    /// nothing wider than the terminal, and plain (no escape at all) when colour is off (NO_COLOR, a dumb terminal).
+    func testThePanelsColourAndArtHeader() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        let n = state(record(keep: after))
+        let wide = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 24, colour: true, now: t0)
+        XCTAssertEqual(wide.count, NotRunningPanel.art.count + 6, "the art, then the panel")
+        XCTAssertTrue(Style.strip(wide[3]).contains("| (_| |"), "the art's d and a")
+        XCTAssertTrue(wide.contains { $0.contains("\u{1B}[32m") }, "restarting is green")
+        for cols in [50, 80, 200] {
+            for r in NotRunningPanel.rows(n, note: "restarting…", cols: cols, termRows: 40, colour: true, now: t0) {
+                XCTAssertLessThanOrEqual(Style.visibleWidth(r), cols - 1, "cols \(cols): \(Style.strip(r))")
+            }
+        }
+        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 49, termRows: 40, colour: true, now: t0).count, 6, "too narrow: no art")
+        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 19, colour: true, now: t0).count, 6, "too short: no art")
+        let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, colour: false, now: t0)
+        XCTAssertFalse(plain.contains { $0.contains("\u{1B}") }, "colour off: no escape at all")
+        XCTAssertEqual(NotRunningPanel.tone(n), .ok)
     }
 
     func testThePanelsKeysAreTheCommandsHostOps() {

@@ -245,7 +245,7 @@ private func drawPanel(clear: Bool = false) {
     let size = terminalSize()
     outputLock.lock(); defer { outputLock.unlock() }
     guard !outerRestored, let p = panel, !menuOpen else { return }
-    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols))
+    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), colour: Terminal.current.colour)
     let top = max(1, Int(size.rows) - rows.count + 1)
     var out = "\u{1B}7\u{1B}[0m"
     if clear { out += "\u{1B}[H\u{1B}[2J" }
