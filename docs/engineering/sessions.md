@@ -12,6 +12,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableHost/MacKeep.swift`, `HostCore+Keep.swift`; `Sources/DozableCLI/SessionKeepCommands.swift`; `Sources/DozableWeb/WebSource/app/components/keep-running.js`; `Tests/DozableCLITests/KeepPolicyTests.swift`; `Sources/doz-vmtest/CLIHostKeepRows.swift` | 790a: kept agents — the record (`MacKeep`), the pure policy (`KeepPolicy`), the keeper (the exit hook, the backstop tick, the restart, "stopped restarting" and its Ask, the workspaces' policies, the login item), `doz sessions keep|unkeep`, the dashboard's chip, line and Keep running switch; `make test-cli-host` KR1–KR9 |
 | `Sources/DozableHost/Schedules.swift`, `HostCore+Schedules.swift`; `Sources/DozableCLI/ScheduleCommands.swift`; `Sources/DozableWeb/WebSource/app/components/ws-schedules.js`; `Tests/DozableCLITests/ScheduleTests.swift`; `Sources/doz-vmtest/CLIHostScheduleRows.swift` | 791f: schedules — the record and the pure policy (due times, quiet hours, a tick's outcome), the daemon's tick and typing, `doz schedule`, the Schedules table; `make test-cli-host` SC1–SC8 |
 | `Guest/deckhold/deckhold.c` (`send_grid`), `Sources/DozableKit/ScreenGrid.swift`; `Sources/DozableHost/HostCore+Grids.swift`; `Sources/DozableWeb/WebGrids.swift`; `Sources/doz-vmtest/GridsSuite.swift` | 648: painted thumbnails — deckhold's GRID (the screen as cells, from libghostty-vt's render state), its decoder and the contract (`ScreenGrid`, inert text), the daemon op `session-grids`, `POST /api/v1/grids`; `make deckhold-grid-check`, `make test-cli-grids` |
+| `Sources/DozableTUI/TerminalFrameFilter.swift` (`TerminalFrameFilter`, `CursorReplyTaker`); `Sources/DozableCLI/TerminalFrame.swift`, `AttachClient.swift`; `HostServer.AttachState` (`watch`, `admit`); `Tests/DozableCLITests/TerminalFrameTests.swift` | 823: the terminal frame (`ui.terminal_frame`, `doz attach --frame`) and watching (`--watch`, the menu's w / c) — see "The terminal frame and watching" |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
 
@@ -823,7 +824,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   **OSC 7501 does not pass**: tmux drops unknown OSC; Claude Code (2.1.310) and pi send 7501 plain (only images and
   clipboard are wrapped for tmux), so `allow-passthrough` would show nothing for them — left OFF (a wrapped report
   does reach deckhold with it on: measured). `make test-cli-tmux38` (Debian + Alpine, scratch store, seams).
-- **The title and the Ctrl-] menu (B4)**: no reserved rows. The attach client pushes the
+- **The title and the Ctrl-] menu (B4)**: no reserved rows (599's ruling; 823 revisits it behind an opt-in — "The
+  terminal frame and watching", below). The attach client pushes the
   terminal's title (CSI 22;0 t) the first time it sets one, re-renders `TerminalTitle` each minute and
   on every attach answer (a switch, a hold: the daemon's attach answer now carries `image`), and pops it
   (CSI 23;0 t) with W13's restore; `TitleFilter` keeps the session's OSC 0/1/2 out while it does. The
@@ -834,6 +836,71 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   reattaches THAT session in the same client. `MenuKey.decode` reads keys in plain, kitty CSI-u (a
   release is not a press) and modifyOtherKeys form. The web pane's tab renders the same template
   (`terminalTitle(t)` in `components/terminal.js`).
+- **The terminal frame and watching (823)** — owner: "reserve lines in the client terminal and report fewer available
+  lines to the running program"; "a read-only (ie watching) toggle … that a human and an ai can understand when they
+  connect, AND switch to write (ie control) mode"; "use the same style we did for the detached tui". Opt-in, because
+  599 B4 ruled "no reserved rows":
+  - **The setting**: `ui.terminal_frame` `off|on` (default off, `DOZ_TERMINAL_FRAME`), read once per attach; `doz
+    attach --frame` / `--no-frame` win. It applies to every attach through `AttachClient.relay` (attach, run, up, new;
+    `doz try`'s returning attach too); the flags only on `doz attach`. Shown only when stdin AND stdout are terminals
+    and the terminal has `TerminalFrame.minimumRows` (10); a SIGWINCH below that takes it away (`ESC 7 CSI r ESC 8`)
+    and above it brings it back (`frameResized`).
+  - **The size**: the HELLO, every RESIZE and a panel's restart carry `rows − 1` (`TerminalFrame.sessionSize`,
+    `sessionSizeNow`). deckhold's own resnap after a resize (`RESNAP_DELAY_MS`) is a snapshot, which starts with
+    `?1049l ESC c CSI H CSI 2J CSI 3J` — so every attach and every resize ends with the filter seeing a RIS.
+  - **The row** (`TerminalFrame.line`, pure): " Dozable  SESSION · PLACE  ● control ╱╱╱  Ctrl-] menu " — the panel's
+    `paint`/`Depth`/palette (`strong` mark, `success` control, `warning` watching, `muted` hatch and hint), at most
+    `cols − 1` columns (the last column is never written: no autowrap); as it narrows the oversize note goes, then the
+    hatch, then the hint, then the left is cut with "…"; `Depth.none` is the same words with no escape.
+  - **Keeping the program out — `TerminalFrameFilter`** (DozableTUI, pure, `TerminalFrameTests`): a parser over the
+    program's bytes (after `TitleFilter`, before `TerminalModes`), holding a cut CSI/ESC sequence to the next read
+    (OSC/DCS/APC strings stream through; an ESC inside one ends it), so its output never depends on the cuts. It
+    rewrites only: DECSTBM (`CSI t;b r` → bottom clamped to `rows − 1`, missing/0 = `rows − 1`; bare `CSI r` → `CSI
+    1;rows−1 r`), CUP/HVP/VPA rows past `rows − 1` outside DECOM (a watcher's larger session never writes the row);
+    and it ADDS the region after RIS, DECALN and DECSTR (which reset the terminal's margins). Everything else passes byte
+    for byte. What wipes the row — ED 0/2/3 (and DECSED), RIS, DECALN, `?1049`/`?1047`/`?47` either way, a resize, a
+    change of the row's words — marks it dirty.
+  - **Redrawing without breaking the program** (the choice, and why): never DECSC/DECRC (`ESC 7/8`) — they share the
+    one saved-cursor slot with the program's DECSC/SCOSC and 1049, so a redraw would move a program's later DECRC.
+    Instead the filter knows where the cursor is right after an absolute placement (CUP/HVP, DECSTBM — it homes —, RIS,
+    DECALN, DECOM, a DECRC of a known DECSC, leaving 1049 to a known save) until anything moves it (a printed
+    character, a C0 control, any relative move or sequence it does not know), and a dirty row is drawn IN THE STREAM at
+    the first such point: (DECOM off) (IRM off) (SI) (`ESC ( B`) `CSI rows;1 H CSI 2K CSI 0m` LINE `CSI 0m` (G0 back)
+    (SO) (IRM on) (DECOM on) `CSI row;col H` and the program's SGR replayed — every SGR since the last reset (capped at
+    32; DECSC/DECRC, SCOSC/SCORC and 1049 save and restore it), rather than XTPUSHSGR/XTPOPSGR, which Terminal.app
+    and others ignore. A `clear` (`CSI H CSI 2J`) and every snapshot draw it at once; a TUI clears then addresses, so
+    it is drawn at its next CUP. When the cursor is still not known 100 ms later, the client asks the terminal: DSR 6
+    (`CSI 6n`) — and HOLDS the program's bytes (`heldOutput`) until the answer, so the position answered is still
+    true — then `draw(atReportedRow:col:)` (origin-relative in DECOM). The answer is taken out of the keyboard
+    (`CursorReplyTaker`, only `CSI r;c R`, only while the client's own question is out, a lone ESC never held) in
+    order with the program's own `CSI 6n` (the filter counts them: a terminal answers in order, so `cursorAsks` says
+    whose each answer is). No answer in 500 ms: the bytes go on, the row waits for the next event. Never a timer
+    redraw.
+  - **Limits** (said in the investigation page): a program that clears below the cursor (ED 0) after relative moves
+    costs a DSR round trip per frame (held output ≤ one round trip; locally ~1 ms); ED 3 is treated as wiping the
+    row although most terminals clear only the scrollback; a DECSTR with the cursor unknown is wrapped in DECSC/DECRC
+    (DECSTR had just reset the saved cursor, so only "saved = home" becomes "saved = here"); DECSLRM/left-right
+    margins, DECOM with a region top below the program's, 8-bit C1 controls and a terminal that resets its region on
+    resize but sends no SIGWINCH are not handled; `CSI 1;2 R` (Shift-F3 in xterm's legacy keys) typed while a
+    question is out is read as the answer.
+  - **The menu, notices and the panel**: the Ctrl-] menu and a notice are drawn over the bottom row — the frame's —
+    and removed by a REPAINT, whose snapshot draws the frame again. The not-running panel takes the whole screen (its
+    rows are the terminal's); while it shows the filter is bypassed and nothing redraws the frame; `dropPanel` clears
+    both screens and the next snapshot's RIS brings the region and the frame back.
+  - **Every way out** (`restoreTerminal`): after `TerminalModes.restoreSequence` (so the alternate screen is left
+    first — the primary screen has its own copy of the row) `TerminalFrameFilter.restore`: `ESC 7 CSI r CSI rows;1 H
+    CSI 2K ESC 8` — the whole screen back, the row cleared, the cursor where the program left it.
+  - **Watching** (`HostRequest.watch`, additive): `doz attach --watch`, the menu's **w** / **c** (the same session
+    reattached through `switchTarget`, the mode flipped first). ENFORCED BY THE DAEMON: `AttachState(request:)` makes a
+    watcher's size 0×0 whatever it asked (its HELLO never sizes deckhold; it never claims `SessionSizeOwners`) and
+    `AttachState.admit` drops its input, HELLO and RESIZE frames in the relay's `feed` — only a REPAINT passes
+    (`TerminalFrameTests.testTheDaemonDropsAWatchersKeysAndSizes`); a watcher never opens a session (`openDefault`
+    ignored). The client sends neither (keys are dropped before `typeOrKeep`; a non-reply key with the frame off shows
+    `TerminalFrame.watchingLine` over the bottom row, at most every 5 s); its panel offers no r/e/k/f. With the frame
+    off the mode is said at attach (stderr, then the same line as a notice once the snapshot is drawn) and first in the
+    menu's line. A watcher's resize sends no RESIZE, so no snapshot comes by itself: it asks for a REPAINT (with the
+    frame). Its session's own size (`sessions` → `SessionRow.cols/rows`) larger than the room: "the session is C×R,
+    larger than this terminal" in the row or the line — never scaled.
 - **A daemon of another build is said**: `noteHostBuild` — once per command, on stderr before the
   answer, never with `-q`, never on stdout; `rawCall` (every host request but ping/host-stop) and
   `doz attach` call it. `hostBuildNote` uses the web UI's `WebVersion.compare` (a newer daemon: upgrade

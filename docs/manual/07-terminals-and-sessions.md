@@ -211,7 +211,7 @@ isolation at all with `--unfenced`: see [Sessions on this Mac](34-sessions-on-th
 Press **Ctrl-]** in an attached session. One line appears over the bottom row:
 
 ```
- doz: d detach · n next · p prev · s sessions · Esc back
+ doz: d detach · n next · p prev · s sessions · w watch · Esc back
 ```
 
 | key | what it does |
@@ -219,6 +219,7 @@ Press **Ctrl-]** in an attached session. One line appears over the bottom row:
 | **Ctrl-]** again (or **d**) | detach — the session keeps running |
 | **n** / **p** | move this terminal to the sandbox's next / previous session |
 | **s** | list the sessions on that line (`1 shell* · 2 claude · …`); a number switches |
+| **w** / **c** | watch this session (read-only) / take control of it again — see below |
 | **Esc** (or any other key) | back to the session |
 
 While the menu shows, the screen is held; when it goes, the screen is redrawn cleanly from the
@@ -232,6 +233,41 @@ rather than a terminal, Ctrl-] detaches at once.
 On the way out your terminal is put back exactly as it was — mouse, paste and keyboard modes — and
 the last line names the shortest command that comes back: `doz up` in the project folder,
 `doz attach NAME` for the sandbox's own session, or `doz attach NAME SESSION`.
+
+### Watching, and taking control
+
+`doz attach NAME SESSION --watch` attaches **read-only**: you see everything the program draws, but nothing you
+type reaches it, and your terminal never changes the session's size (whoever is in control keeps theirs). It is the
+daemon that holds you to it, not only `doz` — a watcher's keys and sizes are dropped before they reach the session.
+It is how a person looks over an agent's shoulder, or an agent over a person's, without either getting in the way.
+
+In the Ctrl-] menu, **w** switches this terminal to watching and **c** takes control again — the same session,
+reattached in the other mode. The mode is always said: on the frame's row (below) when it is on, otherwise when you
+attach and in the menu's line (`◌ watching — read-only · d detach · …`). A key pressed while watching brings a short
+reminder over the bottom row. A watched session larger than your terminal is not scaled: the frame or the reminder
+says its size, and what is past your terminal's edge is not shown.
+
+### The frame: a row of your terminal for Dozable
+
+With `ui.terminal_frame` on (`doz config set ui.terminal_frame on`, `DOZ_TERMINAL_FRAME=on`), or `doz attach --frame`
+for one attach, the bottom row of your terminal is Dozable's while you are attached, and the program is told the
+terminal is one row shorter:
+
+```
+ Dozable  claude · @mac  ● control  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] menu
+ Dozable  claude · @mac  ◌ watching — read-only  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] c control
+```
+
+It names the session and where it runs, the mode, and the key that opens the menu, in the colours of the panel a
+session shows when its program is not running. It is drawn only on a terminal (input and output) with at least ten
+rows — fewer, and the program gets every row back until the terminal grows again. `--no-frame` leaves it off for one
+attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
+
+The program is kept out of the row: when it clears or resets the screen, or switches to and from the alternate screen
+(an editor opening or closing), the row is drawn again. The Ctrl-] menu and Dozable's notices use the same row while
+they show, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
+your terminal gets its whole screen back and the row is cleared. It is new and off by default — if a program draws
+oddly with it on, `--no-frame` (or `doz config set ui.terminal_frame off`) puts things back as they were.
 
 ### Your terminal's title
 

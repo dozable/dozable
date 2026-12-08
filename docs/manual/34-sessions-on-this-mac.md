@@ -427,7 +427,8 @@ Said plainly, so you can decide:
 ```bash
 doz sessions @mac                            # the sessions: state (fenced, no isolation …), what the agent is doing, folder, command
 doz sessions @mac --json                     # each with its folder, argv, when it was opened, its fence and capabilities
-doz attach @mac build                        # Ctrl-] opens the menu (d detach · n next · p prev · s sessions)
+doz attach @mac build                        # Ctrl-] opens the menu (d detach · n next · p prev · s sessions · w watch)
+doz attach @mac build --watch                # read-only: nothing typed reaches it, its size is never yours (Ctrl-] c takes control)
 doz sessions screen @mac build               # its screen as text, now
 doz sessions send @mac agent --text 'run the tests' --enter
 doz sessions wait @mac agent --until idle,done,blocked,error --timeout 90   # has it stopped working?
@@ -472,6 +473,10 @@ The keys (only those that apply are offered):
   cancelled, the session stays kept and is not restarted until you start it.
 - **k** keeps it running and starts it — exactly `doz sessions keep @mac SESSION`, then the restart.
 - **d** (or Ctrl-] twice) detaches, with exit status 0. Ctrl-] still opens the menu, to move to another session.
+
+A terminal that is watching (`--watch`, or **w** in the Ctrl-] menu) only looks: **r**, **e** and **k** do nothing there
+(the panel says so) until you take control with Ctrl-] **c**. With the frame on (`ui.terminal_frame`), the panel takes
+the whole screen while it shows, and the frame's row comes back with the program.
 
 Each key goes to the daemon as its command does; if the daemon refuses (a permission, a session that changed), the
 panel says why. When another terminal or the keeper starts the session again, its program appears here too. Resizing
