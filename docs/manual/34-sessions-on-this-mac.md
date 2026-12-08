@@ -429,7 +429,7 @@ Said plainly, so you can decide:
 ```bash
 doz sessions @mac                            # the sessions: state (fenced, no isolation …), what the agent is doing, folder, command
 doz sessions @mac --json                     # each with its folder, argv, when it was opened, its fence and capabilities
-doz attach @mac build                        # Ctrl-] opens the menu (d detach · n next · p prev · s sessions · w watch)
+doz attach @mac build                        # Ctrl-] opens the menu: switch, watch, restart, end, keep running, detach
 doz attach @mac build --watch                # read-only: nothing typed reaches it, its size is never yours (Ctrl-] c takes control)
 doz sessions screen @mac build               # its screen as text, now
 doz sessions send @mac agent --text 'run the tests' --enter
