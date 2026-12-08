@@ -1754,10 +1754,14 @@ extension HostCore {
     /// connect to any local port (`--any-local-port`).
     static func dozableLocalPorts(_ settings: DozableSettings) -> [UInt16] {
         var p = LocalDashboards.protectedPorts
+        // The chat server's default ports too, whatever this store's settings say (another store on this Mac — yours beside
+        // a test one — most likely uses them).
+        p.formUnion(defaultChatPorts)
         for k in [SettingKey.chatPagePort, SettingKey.chatLinePort] {
             let v = settings.int(k)
             if (1...65_535).contains(v) { p.insert(UInt16(v)) }
         }
         return p.sorted()
     }
+    static let defaultChatPorts: Set<UInt16> = [8790, 8791]
 }

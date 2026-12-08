@@ -193,7 +193,7 @@ extension MacFence {
         // 822: any local port — listening and connecting, but Dozable's own.
         if s.anyLocalPort {
             out.append(c("listen", "Local ports", "any (not Dozable's own)",
-                         "May listen on any port and connect to any port of this Mac's loopback — its own test servers, and other programs' local services too (a database, a dev server); never Dozable's dashboards or chat server. macOS cannot keep a server to the loopback — one it opens on every address is reachable from your network too."))
+                         "May listen on any port and connect to any port of this Mac's loopback — its own test servers, and other programs' local services too (a database, a dev server); never this Dozable's dashboards or chat server (another Dozable store on this Mac, if you keep one, is not known to it). macOS cannot keep a server to the loopback — one it opens on every address is reachable from your network too."))
         } else if s.loopbackListen {
         // 687: listening on any port (`mac.fence_loopback_listen` on) — said only when it may; never outbound.
             out.append(c("listen", "Listening", "any port",
