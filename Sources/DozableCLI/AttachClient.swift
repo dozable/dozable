@@ -202,10 +202,111 @@ private func drawBottomLine(_ text: String) -> Bool {
     return true
 }
 
-/// Ask the host for a fresh snapshot of the session's screen (what removes a drawn line).
+/// Ask the host for a fresh snapshot of the session's screen (what removes a drawn line). 818: while the not-running
+/// panel shows there is no program to snapshot — the panel is drawn again instead.
 private func requestRepaint() {
+    if panelShowing() { drawPanel(); return }
     let fd = currentSocket()
     if fd >= 0 { UnixSocket.writeAll(fd, Data(ClientWire.repaint)) }
+}
+
+// MARK: 818 — the not-running panel (`doz attach` stays when the session's program is not running)
+
+/// What the host last said (nil: a program runs), and the panel's own line (an action's progress or refusal). Under
+/// `outputLock`.
+nonisolated(unsafe) private var panel: NotRunning?
+nonisolated(unsafe) private var panelNote: String?
+
+private func panelShowing() -> Bool { outputLock.withLock { panel != nil } }
+private func currentPanel() -> NotRunning? { outputLock.withLock { panel } }
+
+/// The host's `not-running` notice: the panel, drawn (or drawn again with the new state).
+private func showPanel(_ n: NotRunning) {
+    outputLock.withLock { panel = n; panelNote = nil }
+    drawPanel()
+}
+
+/// The panel's line under its keys (an action under way, or the refusal it got).
+private func setPanelNote(_ s: String?) {
+    let showing: Bool = outputLock.withLock { panelNote = s; return panel != nil }
+    if showing { drawPanel() }
+}
+
+/// The program runs again (its snapshot is next): the panel goes, both screens cleared under the snapshot.
+private func dropPanel() {
+    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil; panelTop = nil }; return panel != nil }
+    if had { clearBothScreens() }
+}
+
+/// Draw the panel over the bottom rows (cursor and attributes saved and restored around it). `clear`: the whole screen
+/// first (a resize: the rows it was drawn over moved). Nothing when stdout is not a terminal.
+private func drawPanel(clear: Bool = false) {
+    guard rawMode, isatty(STDOUT_FILENO) != 0 else { return }
+    let size = terminalSize()
+    outputLock.lock(); defer { outputLock.unlock() }
+    guard !outerRestored, let p = panel, !menuOpen else { return }
+    // The countdown's bar starts full when this terminal first draws it (each new due time is a new countdown).
+    if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
+    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from)
+    let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
+    panelTop = top
+    UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
+}
+
+/// The countdown this terminal is drawing (its due time) and when it first drew it.
+nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
+
+/// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
+nonisolated(unsafe) private var panelTop: Int?
+
+/// A key while the panel shows (`r` restart, `e` end, `k` keep, `d` detach — only those it offers). True: detach.
+private func panelKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> Bool {
+    guard let p = currentPanel() else { return false }
+    // A single key (or its CSI-u form) — never a piece of a mouse report or a paste.
+    guard bytes.count == 1 || bytes.first == 0x1B, case .char(let c) = MenuKey.decode(bytes) else { return false }
+    switch (c, p.actions) {
+    case ("d", let a) where a.contains("detach"), ("D", let a) where a.contains("detach"):
+        return true
+    case ("r", let a) where a.contains("restart"):
+        panelAction(store: store, sandbox: sandbox, session: p.session, doing: "restarting…", steps: [.restart])
+    case ("e", let a) where a.contains("end"):
+        panelAction(store: store, sandbox: sandbox, session: p.session, doing: "ending…", steps: [.end])
+    case ("k", let a) where a.contains("keep"):
+        panelAction(store: store, sandbox: sandbox, session: p.session, doing: "keeping it running, then restarting…", steps: [.keep, .restart])
+    default:
+        break
+    }
+    return false
+}
+
+/// One panel action at a time (a second key while one runs is ignored).
+nonisolated(unsafe) private var panelBusy = false
+
+/// Each step is exactly the HostOp its command sends, over its own connection to the daemon: `r` is
+/// `doz sessions restart @mac S -d`, `e` is `doz sessions end @mac S --yes`, `k` is `doz sessions keep @mac S` then the
+/// restart. A refusal is shown in the panel.
+private func panelAction(store: DozableStore, sandbox: String, session: String, doing: String, steps: [PanelStep]) {
+    let mine: Bool = outputLock.withLock { if panelBusy { return false }; panelBusy = true; return true }
+    guard mine else { return }
+    setPanelNote(doing)
+    DispatchQueue.global().async {
+        defer { outputLock.withLock { panelBusy = false } }
+        for step in steps {
+            let r = PanelStep.request(step, sandbox: sandbox, session: session, size: terminalSize())
+            let m: HostMessage
+            do { m = try HostClient.request(r, store: store, autostart: false) } catch {
+                setPanelNote("\(step.word) failed: \(error.localizedDescription)")
+                return
+            }
+            guard m.ok == true else {
+                setPanelNote("\(step.word) refused: \(m.error?.message ?? "no answer")")
+                return
+            }
+        }
+        // The host's next state replaces the note (a restart: the program's screen).
+        if steps == [.end] { setPanelNote(nil) }
+    }
 }
 
 /// 599 (594.B1/B2): what the host did for this session — shown every time: over the bottom row for 3 s
@@ -352,8 +453,11 @@ func describeKey(_ k: UInt8) -> String {
 
 enum AttachClient {
     /// Attach to `session` in `sandbox` and relay until it ends or the user detaches. Never returns.
-    static func run(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool = false) -> Never {
-        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet)
+    /// `stay` (818, `doz attach`): a session on this Mac whose program is not running keeps this terminal — the
+    /// not-running panel, then its next program — instead of ending it (sent only with a terminal on stdin and stdout).
+    static func run(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool = false,
+                    stay: Bool = false) -> Never {
+        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: stay)
         finish(e.exitCode)
     }
 
@@ -364,13 +468,15 @@ enum AttachClient {
         endLock.withLock { recordedEnd = nil }
         var p: [Int32] = [-1, -1]
         if pipe(&p) == 0 { stopPipe = p; for fd in p { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) } }
-        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet)
+        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: false)
         // Every way back: the terminal, the signals, the timers, the keyboard thread (the self-pipe stays written).
         restoreTerminal()
         for s in retained { s.cancel() }
         retained.removeAll()
         retainedTimer?.cancel()
         retainedTimer = nil
+        retainedPanelTick?.cancel()
+        retainedPanelTick = nil
         retainedWinch?.cancel()
         retainedWinch = nil
         for sig in [SIGTERM, SIGHUP, SIGINT, SIGWINCH] { signal(sig, SIG_DFL) }
@@ -385,7 +491,8 @@ enum AttachClient {
     private static let keyboardDone = DispatchSemaphore(value: 0)
     nonisolated(unsafe) private static var retainedWinch: DispatchSourceSignal?
 
-    private static func relay(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool) -> AttachEnd {
+    private static func relay(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool,
+                              stay: Bool) -> AttachEnd {
         signal(SIGPIPE, SIG_IGN)
         if isatty(STDIN_FILENO) != 0 {
             tcgetattr(STDIN_FILENO, &savedTermios)
@@ -401,6 +508,10 @@ enum AttachClient {
         winch.setEventHandler {
             let fd = currentSocket()
             if fd >= 0 { UnixSocket.writeAll(fd, Data(ClientWire.resize(terminalSize()))) }
+            if panelShowing() {                                  // 818: the panel, drawn again at the new size —
+                drawPanel(clear: true)                           // and once more when the terminal has settled (an IDE's
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { drawPanel(clear: true) }   // reflow left a part-row)
+            }
         }
         winch.resume()
         retainedWinch = winch
@@ -426,6 +537,13 @@ enum AttachClient {
             retainedTimer = tick
         }
 
+        // 818: the panel's countdown (`dueAt`), drawn each second while a kept restart is due.
+        let panelTick = DispatchSource.makeTimerSource(queue: .global())
+        panelTick.schedule(deadline: .now() + 0.25, repeating: 0.25)   // a countdown's seconds and its bar (818)
+        panelTick.setEventHandler { if currentPanel()?.dueAt != nil { drawPanel() } }
+        panelTick.resume()
+        retainedPanelTick = panelTick
+
         @Sendable func detachNow(_ before: [UInt8]) {
             let fd = currentSocket()
             if fd >= 0, !before.isEmpty { UnixSocket.writeAll(fd, Data(before)) }
@@ -434,7 +552,7 @@ enum AttachClient {
                 // 594 (W17): the shortest command that reattaches from here.
                 let again = attachedSession.map { reattachCommand(sandbox: sandbox, session: $0.session, defaultSession: $0.defaultSession) }
                     ?? "doz attach \(sandbox)\(session.map { " \($0)" } ?? "")"
-                say("detached — the session keeps running (\(again))")
+                say(panelShowing() ? "detached (\(again))" : "detached — the session keeps running (\(again))")
             }
             endAttach(.detached)
         }
@@ -487,6 +605,11 @@ enum AttachClient {
                     }
                 }
                 if bytes.isEmpty { continue }
+                // 818: no program runs — the panel's keys; nothing is typed (there is nothing to type to).
+                if panelShowing() {
+                    if panelKey(bytes, store: store, sandbox: sandbox) { detachNow([]); return }
+                    continue
+                }
                 typeOrKeep(Data(bytes))
             }
         }
@@ -509,6 +632,8 @@ enum AttachClient {
             req.cols = size.cols
             req.rows = size.rows
             req.wake = first ? wake : false
+            // 818: only a terminal stays (never a pipe or a file on stdout); only a session on this Mac.
+            if stay, rawMode, isatty(STDOUT_FILENO) != 0, MacPlace.isPlace(sandbox) { req.stay = true }
             let reply: HostMessage?
             do {
                 try client.send(req)
@@ -551,6 +676,7 @@ enum AttachClient {
             } else {
                 announcedHeld = false
             }
+            outputLock.withLock { panel = nil; panelNote = nil }
             setSocket(client.fd)
             UnixSocket.writeAll(client.fd, Data(ClientWire.resize(terminalSize())))
             // 609: the host → client stream as every viewer reads it (`ClientWire.ViewerStream`, shared with
@@ -564,17 +690,21 @@ enum AttachClient {
                 // 599: a bridge's notice (removed from the bytes; drawn once they are written).
                 let step = stream.feed(chunk)
                 if !cleared, !step.screen.isEmpty { clearBothScreens(); cleared = true }
+                // 818: the next program's snapshot — the panel goes (both screens cleared under it).
+                if !step.screen.isEmpty, panelShowing() { dropPanel() }
                 if let e = step.ending {
                     writeOut(step.screen[...])
                     // The session is over: the terminal is put back before the host's last word.
                     restoreTerminal()
-                    for n in step.notices { say(n.text) }
+                    for n in step.notices where n.kind != NotRunning.kind { say(n.text) }
                     if !quiet && !step.endingText.isEmpty { say(step.endingText) }
                     ending = e
                     break
                 }
                 writeOut(step.screen[...])
-                for n in step.notices { showNotice(n) }
+                for n in step.notices {
+                    if n.kind == NotRunning.kind { if let p = ClientWire.notRunning(n) { showPanel(p) } } else { showNotice(n) }
+                }
                 let n = read(client.fd, &buf, buf.count)
                 if n < 0 && errno == EINTR { chunk = []; continue }
                 if n <= 0 { break }
@@ -607,6 +737,7 @@ enum AttachClient {
 
     nonisolated(unsafe) private static var retained: [DispatchSourceSignal] = []
     nonisolated(unsafe) private static var retainedTimer: DispatchSourceTimer?
+    nonisolated(unsafe) private static var retainedPanelTick: DispatchSourceTimer?
 
     private static func writeOut(_ bytes: ArraySlice<UInt8>) { writeSession(bytes) }
 

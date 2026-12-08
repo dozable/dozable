@@ -333,7 +333,14 @@ struct SessionsScreen: AsyncParsableCommand {
         r.wake = wake ? true : nil
         // Looking never starts the host — unless --wake asks for it.
         let s = try decode(wake ? try call(r, g) : try await query(r, g), SessionLive.self, g)
-        if g.json { Out.json(s); return }
+        // 818: a session on this Mac with no program: what its panel offers, as data (`panel`) — never the panel's drawing.
+        if g.json {
+            if let n = s.notRunning, case .object(var o) = try JSONValue(encoding: s) {
+                o["panel"] = NotRunningPanel.agentPanel(n)
+                Out.json(JSONValue.object(o))
+            } else { Out.json(s) }
+            return
+        }
         if !s.live {
             let when = s.savedAt.map { " saved \(Out.ago($0))" } ?? ""
             Out.stderr(s.reason == "ended"
@@ -345,6 +352,7 @@ struct SessionsScreen: AsyncParsableCommand {
                 : "\(name) is not running — this is the screen\(when), not live (--wake wakes it)\n")
         }
         Out.stdout(s.text.isEmpty ? "" : s.text + "\n")
+        if let n = s.notRunning { Out.stderr(NotRunningPanel.agentLine(n) + "\n") }
         // 816 (791.B14): the screen's text cannot show Claude's dimming — say which it is.
         if let i = s.input, !i.text.isEmpty {
             Out.stderr(i.suggested ? "its prompt box shows Claude's suggestion (dimmed), not text anyone typed\n"
@@ -398,7 +406,8 @@ extension SessionsList {
             if f.forgotten.isEmpty { Out.stdout("nothing to forget on this Mac\n") } else {
                 Out.stdout("\(verb) \(f.forgotten.count) session\(f.forgotten.count == 1 ? "" : "s"): \(f.forgotten.joined(separator: ", "))\n")
             }
-            for k in f.kept { Out.stdout("  kept \(k.name): \(k.why)\n") }
+            // A name that is not there was never "kept" — said as what it is.
+            for k in f.kept { Out.stdout(k.why.hasPrefix("no such session") ? "  \(k.name): \(k.why)\n" : "  kept \(k.name): \(k.why)\n") }
             for n in f.notices ?? [] { Out.stdout("  \(n)\n") }
         }
         if dryRun || plan.forgotten.isEmpty {
@@ -472,7 +481,7 @@ struct SessionsRestart: AsyncParsableCommand {
         Out.stdout("restarted session \(session) \(MacCLI.inPlace(name))" + (s.resumed ? " — its conversation continues" : "") + "\n")
         guard Self.attaches(detach: detach, attach: attach, json: g.json,
                             stdinTTY: isatty(STDIN_FILENO) != 0, stdoutTTY: isatty(STDOUT_FILENO) != 0) else { return }
-        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: false, detachKey: key, quiet: g.quiet)
+        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: false, detachKey: key, quiet: g.quiet, stay: true)
     }
 }
 
@@ -674,7 +683,7 @@ struct SessionsList: AsyncParsableCommand {
 struct Attach: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Attach this terminal to a session (a paused or sleeping sandbox is woken).",
-        discussion: "Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · Esc back); Ctrl-] twice detaches (the session keeps running). The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again.")
+        discussion: "Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · Esc back); Ctrl-] twice detaches (the session keeps running). The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.")
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     @Argument(help: "The session (default: the image's own — claude, pi or shell).") var session: String?
@@ -684,7 +693,8 @@ struct Attach: AsyncParsableCommand {
     func run() async throws {
         let key = try parseDetachKey(detachKey)
         noteHostBuild(g)                // W33: before the terminal is taken over
-        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet)
+        // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
+        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true)
     }
 }
 

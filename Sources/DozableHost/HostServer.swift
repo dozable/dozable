@@ -1100,9 +1100,22 @@ public final class HostServer: @unchecked Sendable {
         }
         guard let session = named else { return }
         do { try MacPlace.validateSessionName(session) } catch { return refuse(HostError.from(error)) }
+        let stay = req.stay == true
         switch await core.mac.state(session) {
         case .info:
             break
+        case let ended where stay && core.mac.records().sessions[session] != nil:
+            // 818: a terminal that stays — its program is not running (ended, or its holder gone): attached all the same,
+            // its last screen, then the not-running panel until a program runs (or the viewer leaves).
+            var code: Int32?
+            if case .ended(let c) = ended { code = c }
+            conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
+                                        "defaultSession": .null, "image": .null, "opened": .bool(false)])))
+            if let last = core.mac.endedScreen(session), !last.vt.isEmpty { conn.write(last.vt) }
+            let endedPid = core.mac.records().sessions[session]?.pid
+            guard let n = await stayNotRunning(session, state: state, core: core, conn: conn, endedPid: endedPid, code: code, followAny: true) else { return }
+            await pump(n, to: conn, state: state, core: core, sandbox: place, session: session, stay: true)
+            return
         case .ended(let code?):
             // 687: its program ended before this viewer came (`doz run` of a program that exits at once — the code was
             // lost: the attach was refused, exit 2). Answered as a sandbox's pipe answers an ended session: its last
@@ -1123,7 +1136,36 @@ public final class HostServer: @unchecked Sendable {
         conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
                                     "defaultSession": .null, "image": .null, "opened": .bool(false)])))
         await core.watchStatus(place, session: session)
-        await pump(c, to: conn, state: state, core: core, sandbox: place, session: session)
+        await pump(c, to: conn, state: state, core: core, sandbox: place, session: session, stay: stay)
+    }
+
+    /// 818: the program of session `session` on this Mac (pid `endedPid`) is not running and this viewer STAYS: the
+    /// `not-running` notice (`NotRunning`, from the record every 250 ms, sent again when it changes — a kept restart's
+    /// decision is waited for up to 5 s first), until a program runs again (another pid — any, with `followAny`): attached,
+    /// its snapshot next. nil:
+    /// the viewer left.
+    private static func stayNotRunning(_ session: String, state: AttachState, core: HostCore, conn: HostConnection,
+                                       endedPid: Int?, code: Int32?, followAny: Bool = false) async -> SessionConnection? {
+        let endedAt = Date()
+        let started = ContinuousClock.now
+        var last: NotRunning?
+        while !state.gone {
+            let rec = core.mac.records().sessions[session]
+            // `followAny`: an attach that found no program running — any program that answers now is one to show.
+            if rec != nil, followAny || endedPid == nil || rec?.pid != endedPid, case .info = await core.mac.state(session),
+               let n = await reattachNew(session, state: state, core: core) {
+                return n
+            }
+            let nr = NotRunning.state(session: session, record: rec, endedPid: endedPid, exitCode: code, endedAt: endedAt,
+                                      endedByYou: await core.macEndedByYou(session, pid: endedPid),
+                                      restartInProgress: await core.macRestartInProgress(session))
+            if nr != last, nr.state != "deciding" || ContinuousClock.now - started > .seconds(5) {
+                guard conn.write(ClientWire.notRunningNotice(nr)) else { return nil }
+                last = nr
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return nil
     }
 
     /// #673: session `session` on this Mac ended because `doz sessions restart` is opening it again: once the restart is
@@ -1195,7 +1237,7 @@ public final class HostServer: @unchecked Sendable {
 
     /// Session → client, until the session connection ends (a session on this Mac: across its restarts — #673).
     private static func pump(_ first: SessionConnection, to conn: HostConnection, state: AttachState, core: HostCore,
-                             sandbox: String, session: String) async {
+                             sandbox: String, session: String, stay: Bool = false) async {
         // 599 (594.B1/B2): the bridges' sequences are read here, once for every kind of viewer, and removed.
         var scanner = SessionBridgeScanner()
         // 599d: this terminal hears the notices that come from elsewhere (the GitHub login, the SSH agent).
@@ -1216,6 +1258,18 @@ public final class HostServer: @unchecked Sendable {
                     if let n = await core.bridge(e, sandbox: sandbox, session: session) { conn.write(ClientWire.notice(n)) }
                 }
             case .ended(let code):
+                // 818: a viewer that stays (`doz attach` on a terminal): the not-running panel, then the next program.
+                if stay, sandbox == MacPlace.name {
+                    let endedPid = core.mac.records().sessions[session]?.pid
+                    state.release(c)
+                    c.close()
+                    guard let n = await stayNotRunning(session, state: state, core: core, conn: conn, endedPid: endedPid, code: code) else {
+                        conn.shutdownIO()
+                        break
+                    }
+                    next = n
+                    break
+                }
                 var leaving: String?
                 if sandbox == MacPlace.name, let n = await macReattach(session, old: c, state: state, core: core, conn: conn, code: code, leaving: &leaving) {
                     next = n                        // #673, 816: restarted — the new program's screen comes next

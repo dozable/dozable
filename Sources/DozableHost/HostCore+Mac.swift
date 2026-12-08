@@ -35,7 +35,7 @@ extension HostCore {
         case .sessionSend:
             return try JSONValue(encoding: try await macSend(r))
         case .sessionEnd:
-            return try JSONValue(encoding: try await macEnd(r))
+            return try JSONValue(encoding: try await macEnd(r, cancelPending: true))
         case .sessionRestart:
             return try JSONValue(encoding: try await macRestart(r))
         case .sessionWait:
@@ -909,6 +909,15 @@ extension HostCore {
         return MacAgentPrompt.argv(a, facts: MacAgentPrompt.facts(fence: nil, agent: nil, workdir: workdir ?? NSHomeDirectory()))
     }
 
+    /// 818: the not-running state of session `s` as the attached panel computes it (`NotRunning.state`).
+    func macNotRunningState(_ s: String, code: Int32?, endedAt: Date?) -> NotRunning {
+        let rec = mac.records().sessions[s]
+        // A look, not a watch: the keeper's record as it stands (never "deciding" — which program's exit it handled is a
+        // question for a viewer that saw the exit; a fast restart loop kept a look at "deciding" — the peer).
+        return NotRunning.state(session: s, record: rec, endedPid: nil, exitCode: code, endedAt: endedAt,
+                                endedByYou: macEndedByYou(s, pid: rec?.pid), restartInProgress: macRestartInProgress(s))
+    }
+
     func macLive(_ r: HostRequest) async throws -> SessionLive {
         let s = try macSession(r, "doz sessions screen @mac SESSION")
         if let l = await mac.liveScreen(s) {
@@ -934,6 +943,7 @@ extension HostCore {
             out.reason = "ended"
             out.exitCode = code
             out.status = statuses[MacPlace.name]?[s]
+            out.notRunning = macNotRunningState(s, code: code, endedAt: last.info.savedAt)
             return out
         }
         // Its holder is gone (not ended): the screen saved last, said so.
@@ -943,6 +953,7 @@ extension HostCore {
             out.savedAt = saved.info.savedAt
             out.reason = "gone"
             out.status = statuses[MacPlace.name]?[s]
+            out.notRunning = macNotRunningState(s, code: nil, endedAt: saved.info.savedAt)
             return out
         }
         throw await macNotRunning(s)
@@ -1012,9 +1023,14 @@ extension HostCore {
         }
     }
 
-    func macEnd(_ r: HostRequest) async throws -> SessionEnded {
+    /// `cancelPending` (818): the `session-end` HostOp itself (`doz sessions end`, the attached panel's `e`) — a kept session
+    /// whose program is not running but whose restart is pending is marked ended by you and kept, not forgotten. The
+    /// daemon's own callers (a worker's end and `--rm`, a manager's stop, a workspace's lifecycle) keep the behaviour before.
+    func macEnd(_ r: HostRequest, cancelPending: Bool = false) async throws -> SessionEnded {
         guard !readOnly else { throw HostError(.unavailable, "session-end needs the daemon") }
         let s = try macSession(r, "doz sessions end @mac SESSION")
+        if cancelPending { macEndRequested.insert(s) }
+        defer { if cancelPending { macEndRequested.remove(s) } }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         // The dashboard ends a running session only: one that is not running is never forgotten from here (forgetting is
@@ -1034,12 +1050,27 @@ extension HostCore {
         // 790a: your end is never a death — a kept session is not restarted until you start it (marked BEFORE it ends, so
         // neither the watcher nor the backstop can take its exit for one).
         let kept = mac.records().sessions[s]?.keep
-        if kept != nil, case .info = await mac.state(s) {
+        let running: Bool
+        if case .info = await mac.state(s) { running = true } else { running = false }
+        if kept != nil, running {
             let at = Date()
             await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.endedByYou($0, now: at) } }
             keeperPending.remove(s)
             syncLoginItemForKeepers()
         }
+        // 818: a kept session whose program is not running but whose restart is pending (due, under way, or waiting): your
+        // end cancels it — "ended by you", its record kept (never forgotten from here while something was pending).
+        if cancelPending, let k = kept, !running, k.endedByYou == nil, k.stoppedAt == nil, k.exitedCleanly == nil, k.suspendedAt == nil {
+            let at = Date()
+            await mac.updateRecord(s) { $0.keep = $0.keep.map { KeepPolicy.endedByYou($0, now: at) } }
+            keeperPending.remove(s)
+            syncLoginItemForKeepers()
+            note(MacPlace.name, "session \(s) on this Mac: its kept restart was cancelled (ended by you)")
+            var out = SessionEnded(name: MacPlace.name, session: s, how: "not-running")
+            out.notice = "its restart is cancelled: it stays kept, and is not restarted until you start it — \(CommandName.current) sessions restart @mac \(s) starts it again"
+            return out
+        }
+        if kept == nil, running, let pid = mac.records().sessions[s]?.pid { macEndedByYouPids[s] = pid }
         let how = try await mac.end(s)
         // Whatever of the fence outlived its program (a detached child) ends with it: nothing would watch it any more.
         // Its proxy ends too (its holder, gone, closed its copy of the socket; this host closes its own).
@@ -1419,6 +1450,8 @@ extension HostCore {
         case .continued, .none: carriedID = nil
         }
         let openSize = TermSize(cols: size.cols > 0 ? size.cols : 80, rows: size.rows > 0 ? size.rows : 24)
+        // 818: the keeper's restart, and you asked to end it while it got here: nothing starts.
+        if Self.keeperRestarting, macEndRequested.contains(s) { throw KeeperCancelled() }
         let o: MacSessions.Opened
         if let f = rec.fence {
             // The same grants, this build's template, a new tag; the session's folder re-seeded.
@@ -1489,6 +1522,8 @@ extension HostCore {
     func macExitedAtOnce(_ s: String, within seconds: Double = 2) async -> Int32?? {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
+            // 818: the keeper's restart, and you asked to end it meanwhile: no more looking — the end comes next.
+            if Self.keeperRestarting, macEndRequested.contains(s) { return nil }
             switch await mac.state(s) {
             case .ended(let code): return .some(code)
             case .noSession: return .some(nil)

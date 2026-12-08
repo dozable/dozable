@@ -230,6 +230,30 @@ public enum ClientWire {
         return Data("\(noticePrefix)\(kind);\(clean(n.text, 400))\u{07}".utf8)
     }
 
+    /// 818: the `not-running` notice — a terminal that stays attached to a session on this Mac whose program is not
+    /// running (sent only to a client that asked with `HostRequest.stay`; an older one would show it as a line). Its text
+    /// is one JSON object (`NotRunning`, `HostWire`'s encoding: ISO-8601 dates), well under the 1 KiB a viewer holds back.
+    public static func notRunningNotice(_ n: NotRunning) -> Data {
+        var n = n
+        while true {
+            let json = (try? HostWire.encoder.encode(n)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            let text = String(json.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F && !(0x80...0x9F).contains($0.value) })
+            let frame = Data("\(noticePrefix)\(NotRunning.kind);\(text)\u{07}".utf8)
+            // A notice longer than a viewer holds back could be drawn in pieces: its words are cut until it fits.
+            guard frame.count > notRunningLimit, let why = n.why, !why.isEmpty else { return frame }
+            n.why = why.count > 8 ? String(why.prefix(why.count * 2 / 3)) + "…" : nil
+        }
+    }
+
+    /// 818: the most a `not-running` notice may be (`unfinishedNotice` looks back 1 KiB).
+    public static let notRunningLimit = 900
+
+    /// 818: the `NotRunning` a notice carries (nil: another kind, or text that does not decode).
+    public static func notRunning(_ n: BridgeNotice) -> NotRunning? {
+        guard n.kind == NotRunning.kind else { return nil }
+        return try? HostWire.decoder.decode(NotRunning.self, from: Data(n.text.utf8))
+    }
+
     /// How many trailing bytes are a notice whose end has not arrived yet (a whole `ESC]777;doz;` with no
     /// BEL after it, within the last KiB) — held for the next read, so no piece of a notice is shown.
     public static func unfinishedNotice(_ bytes: [UInt8]) -> Int {

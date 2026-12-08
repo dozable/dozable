@@ -108,6 +108,9 @@ extension HostCore {
         return d
     }
 
+    /// 818: the restart found the session ended by you once it held the gate — nothing started.
+    struct KeeperCancelled: Error {}
+
     /// The restart, `after` seconds from now (one per session).
     func keeperSchedule(_ s: String, after: TimeInterval) {
         guard keeperPending.insert(s).inserted else { return }
@@ -148,8 +151,18 @@ extension HostCore {
             try await HostCore.$keeperRestarting.withValue(true) {
                 if let w = k.workspace { try await keeperRestartWorkspaceAgent(w, session: s) } else { try await keeperRestartLoose(s) }
             }
+        } catch is KeeperCancelled {
+            note(MacPlace.name, "\(keptWho(s)): its restart was cancelled — ended by you while it waited to start")
+            return
         } catch {
             failure = HostError.from(error).message
+        }
+        // 818: ended by you while it was starting (a restart past the gate's look): the program it started is ended too,
+        // so the session is what the panel says — ended by you, not running.
+        if let k = mac.records().sessions[s]?.keep, let by = k.endedByYou, by >= runStart, await mac.isRunning(s) {
+            _ = try? await mac.end(s)
+            note(MacPlace.name, "\(keptWho(s)): ended by you while it restarted — the program it had just started is ended")
+            return
         }
         let now = Date()
         // 791m: after any keeper action, a look at the network (a death may be the network's; nothing restarts for it).
@@ -197,6 +210,10 @@ extension HostCore {
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "its record is gone") }
+        // 818: under the gate, again — you may have ended it (`e` in the panel, `doz sessions end`) while this restart
+        // waited for the gate: then nothing starts (the peer saw "Ended by you", then the program start anyway).
+        if let k = rec.keep, !k.active { throw KeeperCancelled() }
+        if macEndRequested.contains(s) { throw KeeperCancelled() }
         if let why = rec.fence?.stoppedForGit { throw HostError(.invalid, "it is stopped for a git config change (\(why))") }
         if await mac.isRunning(s) { return }
         // 791m (M5): its folder and its conversation first — a restart that cannot work is not tried.

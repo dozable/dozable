@@ -714,6 +714,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var fileCopy: CopyRequest?
     /// 617: `attach` with no session named — open the image's own session when it is not running (`doz attach`).
     public var openDefault: Bool?
+    /// 818: `attach` to a session on this Mac — stay connected when its program is not running (the `not-running` notice,
+    /// then the next program). `doz attach` on a terminal sends it; `doz run` and an older client do not, and get the end.
+    public var stay: Bool?
     public var plan: String?
     /// 617 (RP-1) `ports`: a forward to add (kept in the sandbox's record) or a guest port to stop forwarding.
     public var portAdd: PortForwardEntry?
@@ -1684,6 +1687,9 @@ public struct SessionLive: Codable, Equatable, Sendable {
     /// 816 (791.B14): a live Claude Code screen's prompt box — what it holds, and whether that is Claude's own dimmed
     /// suggestion rather than text a person typed and has not sent (nil: no prompt box on screen).
     public var input: PromptInput?
+    /// 818: a session on this Mac whose program is not running — what an attached terminal's panel shows, as data (the
+    /// state, what comes next, the keys it offers): an agent reads this, never the panel's drawing.
+    public var notRunning: NotRunning?
 }
 
 /// 816 (791.B14): what a Claude Code prompt box holds. `text` is what a person typed and has not sent ("" none) — or,

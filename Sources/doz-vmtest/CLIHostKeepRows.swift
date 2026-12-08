@@ -45,6 +45,8 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
         }
         return got
     }
+    // NR1–NR6 (818): the not-running panel, with the daemon's own schedule (the first restart after 2 s).
+    cliHostNotRunningRows(t, work: work, started: started)
     // The daemon again with the test schedule.
     t.run(["daemon", "stop"], timeout: 60)
     _ = t.waitFor(20) { !t.hostRunning }
@@ -84,27 +86,29 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     check(kxBack != nil && row("kx")?.keep?.lastExit == 0, "KR4 …exit 0: restarted, a new pid (\(kx0 ?? -1) → \(kxBack?.pid ?? -1), last exit \(row("kx")?.keep?.lastExit.map(String.init) ?? "none"))")
 
     // KR4b (816): a terminal attached to a kept session stays attached through the keeper's restart (what Ctrl-C twice
-    // or /exit does in Claude Code): it is told, and sees the new program; the doz attach does not end.
-    let kaGate = work.appendingPathComponent("kattach-exit")
-    r = run("kattach", ["/bin/sh", "-c", "echo ka-up-$$; while [ ! -e \(kaGate.path) ]; do sleep 0.2; done; rm -f \(kaGate.path); exit 0"])
-    check(r.code == 0 && t.waitFor(5) { row("kattach")?.pid != nil }, "KR4b a kept session to attach to")
-    let ka0 = row("kattach")?.pid
+    // or /exit does in Claude Code): it is told, and sees the new program; the doz attach does not end. Its own session
+    // name: the suite's Claude rows leave a fake claude running as `ka` (a full run attached to that one).
+    r = run("kr4b", ["/bin/sh", "-c", "echo kr4b-up-$$; read x; exit 0"])
+    check(r.code == 0 && t.waitFor(5) { row("kr4b")?.pid != nil }, "KR4b a kept session to attach to")
+    let ka0 = row("kr4b")?.pid
     do {
-        let c = try PTYClient(t, ["attach", "@mac", "kattach"])
+        let c = try PTYClient(t, ["attach", "@mac", "kr4b"])
         defer { c.close() }
-        check(c.wait(10) { $0.text.contains("ka-up-") }, "KR4b attached")
+        check(c.wait(10) { $0.text.contains("kr4b-up-") }, "KR4b attached (\(c.text.suffix(300).debugDescription))")
         usleep(800_000)
-        FileManager.default.createFile(atPath: kaGate.path, contents: nil)
-        check(c.wait(10) { $0.text.contains("kept: restarting in") }, "KR4b …its exit 0: the terminal is told it is kept and restarting")
-        let kaBack = restartPid("kattach", from: ka0)
+        c.type("q\r")
+        // 818: `doz attach` on a terminal stays — the not-running panel (NR2 counts it down), or straight to the new program.
+        check(c.wait(10) { $0.text.contains("Kept: restarting") || $0.text.components(separatedBy: "kr4b-up-").count >= 3 },
+              "KR4b …its exit 0: the panel says it is kept and restarting (or the new program is already there)")
+        let kaBack = restartPid("kr4b", from: ka0)
         check(kaBack != nil, "KR4b …restarted, a new pid (\(ka0 ?? -1) → \(kaBack?.pid ?? -1))")
-        check(c.wait(15) { $0.text.components(separatedBy: "ka-up-").count >= 3 }, "KR4b …the same terminal shows the new program (ka-up- twice)")
+        check(c.wait(15) { $0.text.components(separatedBy: "kr4b-up-").count >= 3 }, "KR4b …the same terminal shows the new program (kr4b-up- twice)")
         check(c.exited(within: 1) == nil && !c.text.contains("has ended"), "KR4b …and the attach never ended")
         c.type("\u{1D}\u{1D}")
         check(c.exited(within: 8) == 0, "KR4b …Ctrl-] twice detaches")
     } catch { check(false, "KR4b pty: \(error)") }
-    t.run(["sessions", "unkeep", "@mac", "kattach"], timeout: 30)
-    t.run(["sessions", "end", "@mac", "kattach", "--yes"], timeout: 30)
+    t.run(["sessions", "unkeep", "@mac", "kr4b"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "kr4b", "--yes"], timeout: 30)
 
     // KR5
     r = t.run(["sessions", "end", "@mac", "kx", "--yes"], timeout: 30)
@@ -281,4 +285,145 @@ func cliHostKeepRows(_ t: CLIHarness, root: URL, work: URL, binary: String, star
     check(row("kp")?.ended == true, "KR9 …killed: not restarted")
     check(t.waitFor(20) { !t.hostRunning }, "KR8 …with nothing kept, the daemon exits by its idle timeout")
     t.env["DOZ_TEST_KEEP_BACKOFF"] = nil
+}
+
+// NR1–NR6 (818): `doz attach` stays when the session's program is not running — the not-running panel, its keys, the next
+// program in the same terminal; `doz run` and a client without a terminal (as an older client) end as before. Run with the
+// daemon's own restart schedule (2 s first), before the KR rows put the test schedule in place.
+//  NR1. not kept, it exits 0: the terminal stays, the panel says "exit 0" and offers r / k / d; r restarts it here
+//  NR2. kept, it exits: the panel counts down from 2 s, then the new program in the same terminal
+//  NR3. kept, e while its restart is pending: ended by you, not restarted; the panel says so; d detaches (0)
+//  NR4. not kept, doz sessions end from another terminal: the panel says ended by you; d detaches with exit 0
+//  NR5. a foreground doz run @mac on a terminal whose program exits 3 still exits 3
+//  NR6. doz attach without a terminal on stdout (no stay — as an older client): the end with its code, as before
+func cliHostNotRunningRows(_ t: CLIHarness, work: URL, started: (String) -> Void) {
+    print("cli: a terminal stays attached while the program is not running (the not-running panel)")
+    func row(_ s: String) -> SessionRow? { (t.json(["sessions", "@mac"], [SessionRow].self) ?? []).first { $0.name == s } }
+    func open(_ s: String, keep: Bool, _ argv: [String]) -> Bool {
+        let r = t.run(["run", "@mac", "-d", "--unfenced"] + (keep ? ["--keep"] : []) + ["--session", s, "--folder", work.path, "--"] + argv, timeout: 60)
+        if r.code == 0 { started(s) }
+        return r.code == 0 && t.waitFor(5) { row(s)?.pid != nil }
+    }
+    /// The distinct `TAG-<pid>` marks a terminal showed (one per program).
+    func programs(_ c: PTYClient, _ tag: String) -> Set<String> {
+        var out = Set<String>()
+        let text = c.text
+        var from = text.startIndex
+        while let r = text.range(of: tag + "-", range: from..<text.endIndex) {
+            let digits = text[r.upperBound...].prefix { $0.isNumber }
+            if !digits.isEmpty { out.insert(String(digits)) }
+            from = r.upperBound
+        }
+        return out
+    }
+    func cleanup(_ s: String) {
+        t.run(["sessions", "unkeep", "@mac", s], timeout: 30)
+        t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
+    }
+
+    // NR1
+    if open("nr1", keep: false, ["/bin/sh", "-c", "echo nr1-up-$$; read x; exit 0"]) {
+        do {
+            let c = try PTYClient(t, ["attach", "@mac", "nr1"])
+            defer { c.close() }
+            check(c.wait(10) { programs($0, "nr1-up").count == 1 }, "NR1 attached to nr1 (not kept)")
+            usleep(500_000)
+            c.type("q\r")
+            check(c.wait(10) { $0.text.contains("nr1 · not running") && $0.text.contains("exited (exit 0)") },
+                  "NR1 …it exits 0: the terminal stays and shows the panel with exit 0")
+            // The keys on one line ("r restart • …") or, where there is room, one each, explained ("r  restart   …").
+            func offers(_ t: String, _ k: String) -> Bool {
+                let plain = t.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+                return plain.contains(k) || plain.contains(String(k.prefix(1)) + "  " + k.dropFirst(2))
+            }
+            check(c.text.contains("Not kept") && offers(c.text, "r restart") && offers(c.text, "k keep running") && offers(c.text, "d detach")
+                  && !offers(c.text, "e end"), "NR1 …not kept: it offers r / k / d (no e)")
+            check(c.exited(within: 1) == nil && !c.text.contains("has ended"), "NR1 …and the attach did not end")
+            c.type("r")
+            check(c.wait(15) { programs($0, "nr1-up").count == 2 }, "NR1 r: the restarted program in the same terminal (\(programs(c, "nr1-up").sorted()))")
+            check(t.waitFor(5) { row("nr1")?.ended == false }, "NR1 …and the session runs again")
+            check(c.exited(within: 0.5) == nil, "NR1 …still attached")
+            c.type("\u{1D}\u{1D}")
+            check(c.exited(within: 8) == 0, "NR1 Ctrl-] twice detaches (0)")
+        } catch { check(false, "NR1 pty: \(error)") }
+    } else { check(false, "NR1 a session nr1") }
+    cleanup("nr1")
+
+    // NR2
+    if open("nr2", keep: true, ["/bin/sh", "-c", "echo nr2-up-$$; read x; exit 130"]) {
+        do {
+            let c = try PTYClient(t, ["attach", "@mac", "nr2"])
+            defer { c.close() }
+            check(c.wait(10) { programs($0, "nr2-up").count == 1 }, "NR2 attached to nr2 (kept)")
+            usleep(500_000)
+            c.type("q\r")
+            check(c.wait(6) { $0.text.contains("Kept: restarting in 2 s") }, "NR2 …it exits 130: the panel says restarting in 2 s")
+            check(c.wait(4) { $0.text.contains("Kept: restarting in 1 s") }, "NR2 …and counts down (1 s)")
+            check(c.text.contains("exited (exit 130)") && (c.text.contains("e end (no restart)") || c.text.contains("cancel the restart")),
+                  "NR2 …with its exit, and e to end it")
+            check(c.wait(15) { programs($0, "nr2-up").count == 2 }, "NR2 …then the new program in the same terminal (\(programs(c, "nr2-up").sorted()))")
+            check(c.exited(within: 0.5) == nil && !c.text.contains("has ended"), "NR2 …the attach never ended")
+            c.type("\u{1D}\u{1D}")
+            check(c.exited(within: 8) == 0, "NR2 Ctrl-] twice detaches (0)")
+        } catch { check(false, "NR2 pty: \(error)") }
+    } else { check(false, "NR2 a session nr2") }
+    cleanup("nr2")
+
+    // NR3
+    if open("nr3", keep: true, ["/bin/sh", "-c", "echo nr3-up-$$; read x; exit 1"]) {
+        do {
+            let c = try PTYClient(t, ["attach", "@mac", "nr3"])
+            defer { c.close() }
+            check(c.wait(10) { programs($0, "nr3-up").count == 1 }, "NR3 attached to nr3 (kept)")
+            let pid0 = row("nr3")?.pid
+            usleep(500_000)
+            c.type("q\r")
+            check(c.wait(6) { $0.text.contains("Kept: restarting in") }, "NR3 …it exits: its restart is pending")
+            c.type("e")
+            check(c.wait(6) { $0.text.contains("Ended by you") }, "NR3 e: the panel says ended by you")
+            Thread.sleep(forTimeInterval: 4)
+            let r = row("nr3")
+            check(r?.ended == true && r?.keep?.state == "ended-by-you" && (r?.keep?.total ?? 0) == 0 && programs(c, "nr3-up").count == 1,
+                  "NR3 …not restarted: ended, ended-by-you, kept on record (\(r?.keep?.state ?? "none"), ended \(r?.ended.description ?? "gone"), restarts \(r?.keep?.total ?? -1), pid \(pid0 ?? -1) → \(r?.pid ?? -1), programs \(programs(c, "nr3-up").sorted()))")
+            check(c.exited(within: 0.5) == nil, "NR3 …still attached")
+            c.type("d")
+            check(c.exited(within: 8) == 0 && c.text.contains("detached"), "NR3 d detaches (0)")
+        } catch { check(false, "NR3 pty: \(error)") }
+    } else { check(false, "NR3 a session nr3") }
+    cleanup("nr3")
+
+    // NR4
+    if open("nr4", keep: false, ["/bin/sh", "-c", "echo nr4-up-$$; sleep 600"]) {
+        do {
+            let c = try PTYClient(t, ["attach", "@mac", "nr4"])
+            defer { c.close() }
+            check(c.wait(10) { programs($0, "nr4-up").count == 1 }, "NR4 attached to nr4 (not kept)")
+            let r = t.run(["sessions", "end", "@mac", "nr4", "--yes"], timeout: 30)
+            check(r.code == 0, "NR4 doz sessions end from another terminal (\(r.code) \(r.err.prefix(160)))")
+            check(c.wait(8) { $0.text.contains("nr4 · not running") && $0.text.contains("Ended by you") },
+                  "NR4 …the attached terminal shows the panel: ended by you")
+            check(c.exited(within: 1) == nil && !c.text.contains("has ended"), "NR4 …and does not drop to the shell")
+            c.type("d")
+            check(c.exited(within: 8) == 0, "NR4 d detaches with exit 0")
+        } catch { check(false, "NR4 pty: \(error)") }
+    } else { check(false, "NR4 a session nr4") }
+    cleanup("nr4")
+
+    // NR5
+    do {
+        let c = try PTYClient(t, ["run", "@mac", "--unfenced", "--session", "nr5", "--folder", work.path, "--", "/bin/sh", "-c", "sleep 1; exit 3"])
+        defer { c.close() }
+        started("nr5")
+        let code = c.exited(within: 30)
+        check(code == 3 && !c.text.contains("not running"), "NR5 a foreground doz run @mac on a terminal still exits with its program's code (\(code.map(String.init) ?? "running"))")
+    } catch { check(false, "NR5 pty: \(error)") }
+    cleanup("nr5")
+
+    // NR6
+    if open("nr6", keep: false, ["/bin/sh", "-c", "sleep 2; exit 4"]) {
+        let r = t.run(["attach", "@mac", "nr6"], timeout: 30)
+        check(r.code == 4 && r.err.contains("has ended (exit 4)") && !r.out.contains("not-running"),
+              "NR6 attach without a terminal (no stay): the end and its code, as before (\(r.code) \(r.err.suffix(160)))")
+    } else { check(false, "NR6 a session nr6") }
+    cleanup("nr6")
 }
