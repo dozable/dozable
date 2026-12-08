@@ -14,6 +14,9 @@ final class WatchingTests: XCTestCase {
         XCTAssertTrue(Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 10, mac: here))
         XCTAssertTrue(Watching.animate(motion: "auto", animatable: true, focused: nil, sinceKey: 10, mac: here), "a terminal that never reports focus")
         XCTAssertFalse(Watching.animate(motion: "reduced", animatable: true, focused: true, sinceKey: 10, mac: here), "ui.motion reduced")
+        XCTAssertTrue(Watching.animate(motion: "always", animatable: true, focused: false, sinceKey: 9999,
+                                       mac: Watching.Mac(idle: 9999, onConsole: false, locked: true)), "ui.motion always: whoever watches")
+        XCTAssertFalse(Watching.animate(motion: "always", animatable: false, focused: true, sinceKey: 0, mac: here), "…but never where it cannot")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: false, focused: true, sinceKey: 10, mac: here), "16 colours, colour off, or no wordmark")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: true, focused: false, sinceKey: 10, mac: here), "the terminal lost focus")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 10,

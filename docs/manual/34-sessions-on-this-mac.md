@@ -481,7 +481,8 @@ the terminal draws the panel again at the new size.
 the ground, stands, and sinks back, again and again — but only while someone is plausibly watching: the terminal has
 focus (when it reports focus), the Mac is unlocked and its screen is yours, you used it in the last minute and a half,
 and you pressed a key in this terminal in the last five minutes. Otherwise it stands still, and so it does with
-`ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours. Each
+`ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours;
+`ui.motion always` animates it whenever it shows (a recording, a demo). Each
 cycle it is drawn and erased in another style — the pixels growing from the ground, a scan line, letters sliding in and out,
 rows from alternate sides, a game of pong, a sine wave, rain, a typewriter, and inverse ones that cut the word out of a solid
 banner; `ui.wordmark_animation` keeps one style (or `random`).

@@ -458,7 +458,7 @@ public enum SettingKey {
     /// 650: how many lifecycle operations (start, wake, sleep …) the dashboard runs at once; the rest wait their turn.
     public static let batchConcurrency = "ui.batch_concurrency"
     public static let progress = "ui.progress"
-    /// 819: the not-running panel's wordmark animation — auto (while someone watches) or reduced (never).
+    /// 819: the not-running panel's wordmark animation — auto (while someone watches), always, or reduced (never).
     public static let motion = "ui.motion"
     /// 820: which style the panel's wordmark is drawn and erased in — rotate, random, or one style.
     public static let wordmarkAnimation = "ui.wordmark_animation"
@@ -882,8 +882,8 @@ public struct DozableSettings: Sendable {
                   "How a start, wake or bake shows its progress — in the web UI's boot view and in the CLI on a terminal: animated (a spinner on the step under way, download bars, the output's last lines) or plain (one line per step, and a summary line per download). Not a terminal, --json or NO_COLOR: always plain.",
                   env: "DOZ_PROGRESS", flag: "--progress auto|plain", applies: .now),
             // 819 (owner: "the animation should not run if noone is watching"): the panel's wordmark builds and dissolves.
-            .init("ui", "motion", .choice(["auto", "reduced"]), .string("auto"),
-                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately) or reduced (it stands still). Never with colour off or in 16 colours.",
+            .init("ui", "motion", .choice(["auto", "always", "reduced"]), .string("auto"),
+                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
             // 820 (owner: "create 7 more animation styles … get creative. try some inverse variations").
             .init("ui", "wordmark_animation", .choice(["rotate", "random", "grow", "scan", "letters", "rows", "pong", "sine", "rain", "typewriter",

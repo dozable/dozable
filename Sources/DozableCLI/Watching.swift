@@ -23,12 +23,13 @@ enum Watching {
     static let keyLimit: TimeInterval = 300
 
     /// Animate now? (pure — `WatchingTests`)
-    /// - `motion`: the `ui.motion` setting (`reduced`: never).
+    /// - `motion`: the `ui.motion` setting (`reduced`: never; `always`: whenever it shows).
     /// - `animatable`: colour of 256 or more, and the wordmark is on screen.
     /// - `focused`: the terminal's last focus report (nil: it never sent one).
     /// - `sinceKey`: seconds since the last key typed in this terminal (or since the panel showed).
     static func animate(motion: String, animatable: Bool, focused: Bool?, sinceKey: TimeInterval, mac: Mac) -> Bool {
         guard motion != "reduced", animatable else { return false }
+        if motion == "always" { return true }                // a recording or a demo: whoever watches
         if focused == false { return false }
         if mac.locked == true || mac.onConsole == false { return false }
         if let idle = mac.idle, idle > idleLimit { return false }
