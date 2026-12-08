@@ -333,7 +333,14 @@ struct SessionsScreen: AsyncParsableCommand {
         r.wake = wake ? true : nil
         // Looking never starts the host — unless --wake asks for it.
         let s = try decode(wake ? try call(r, g) : try await query(r, g), SessionLive.self, g)
-        if g.json { Out.json(s); return }
+        // 818: a session on this Mac with no program: what its panel offers, as data (`panel`) — never the panel's drawing.
+        if g.json {
+            if let n = s.notRunning, case .object(var o) = try JSONValue(encoding: s) {
+                o["panel"] = NotRunningPanel.agentPanel(n)
+                Out.json(JSONValue.object(o))
+            } else { Out.json(s) }
+            return
+        }
         if !s.live {
             let when = s.savedAt.map { " saved \(Out.ago($0))" } ?? ""
             Out.stderr(s.reason == "ended"
@@ -345,6 +352,7 @@ struct SessionsScreen: AsyncParsableCommand {
                 : "\(name) is not running — this is the screen\(when), not live (--wake wakes it)\n")
         }
         Out.stdout(s.text.isEmpty ? "" : s.text + "\n")
+        if let n = s.notRunning { Out.stderr(NotRunningPanel.agentLine(n) + "\n") }
         // 816 (791.B14): the screen's text cannot show Claude's dimming — say which it is.
         if let i = s.input, !i.text.isEmpty {
             Out.stderr(i.suggested ? "its prompt box shows Claude's suggestion (dimmed), not text anyone typed\n"

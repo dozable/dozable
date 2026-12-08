@@ -1687,6 +1687,9 @@ public struct SessionLive: Codable, Equatable, Sendable {
     /// 816 (791.B14): a live Claude Code screen's prompt box — what it holds, and whether that is Claude's own dimmed
     /// suggestion rather than text a person typed and has not sent (nil: no prompt box on screen).
     public var input: PromptInput?
+    /// 818: a session on this Mac whose program is not running — what an attached terminal's panel shows, as data (the
+    /// state, what comes next, the keys it offers): an agent reads this, never the panel's drawing.
+    public var notRunning: NotRunning?
 }
 
 /// 816 (791.B14): what a Claude Code prompt box holds. `text` is what a person typed and has not sent ("" none) — or,

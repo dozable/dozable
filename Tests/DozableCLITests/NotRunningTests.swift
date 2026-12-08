@@ -316,6 +316,31 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(narrow.hasPrefix("╭─ s · not running") && !narrow.contains("Dozable™"), narrow)
     }
 
+    /// The owner: "the status in the JSON is probably the important metadata for the agent … include the possible actions".
+    /// `sessions screen --json`'s `panel` is exactly what the panel offers, each key with the panel's words and its command.
+    func testAnAgentReadsThePanelAsData() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        for n in [state(record(keep: after)), state(record(keep: nil)), state(record(keep: nil), code: 3)] {
+            guard case .object(let o) = NotRunningPanel.agentPanel(n, now: t0), case .array(let acts)? = o["actions"] else { return XCTFail("an object") }
+            let keys = acts.compactMap { a -> String? in if case .object(let x) = a, case .string(let k)? = x["key"] { return k }; return nil }
+            XCTAssertEqual(keys, NotRunningPanel.explained(n).map(\.key), "the panel's keys, in its order")
+            for a in acts {
+                guard case .object(let x) = a, case .string(let k)? = x["key"], case .string(let does)? = x["does"] else { return XCTFail() }
+                XCTAssertEqual(does, NotRunningPanel.explained(n).first { $0.key == k }?.what, "the panel's own words")
+                if k == "d" { XCTAssertEqual(x["command"], .null) }
+                else if case .string(let c)? = x["command"] { XCTAssertTrue(c.contains("sessions") && c.contains("@mac s"), c) } else { XCTFail("\(k): a command") }
+            }
+        }
+        guard case .object(let kept) = NotRunningPanel.agentPanel(state(record(keep: after)), now: t0) else { return XCTFail() }
+        XCTAssertEqual(kept["state"], .string("restarting"))
+        XCTAssertEqual(kept["restartIn"], .number(2))
+        XCTAssertEqual(kept["kept"], .bool(true))
+        guard case .object(let crash) = NotRunningPanel.agentPanel(state(record(keep: nil), code: 3), now: t0) else { return XCTFail() }
+        XCTAssertEqual(crash["reason"], .string("crashed"))
+        XCTAssertTrue(NotRunningPanel.agentLine(state(record(keep: nil)), now: t0).contains("sessions restart @mac s"))
+    }
+
     func testThePanelsKeysAreTheCommandsHostOps() {
         let size = TermSize(cols: 100, rows: 30)
         let r = PanelStep.request(.restart, sandbox: "@mac", session: "s", size: size)

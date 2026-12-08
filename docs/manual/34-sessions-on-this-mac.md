@@ -477,6 +477,14 @@ Each key goes to the daemon as its command does; if the daemon refuses (a permis
 panel says why. When another terminal or the keeper starts the session again, its program appears here too. Resizing
 the terminal draws the panel again at the new size.
 
+**For an agent (or a script).** The panel is drawn only in an attached terminal; it is never part of the session, so
+nothing typed with `doz sessions send` can press its keys (a session with no program refuses `send`: "not running").
+`doz sessions screen @mac SESSION --json` carries the same facts as data in `panel`: `state` (as in the table above),
+`reason` (`crashed` for a non-zero exit), `program`, `exitCode`, `at`, `kept`, `restartIn` (seconds, during a kept
+countdown), `pending` (`restarting` when a restart is under way), `why`, `says` (the panel's lines) and `actions` — exactly
+the keys the panel offers, each with its `key`, `id`, `label`, `does` (the panel's own words) and `command` (what to run
+instead of pressing it; none for detach). Without `--json`, one line on stderr says the same in words.
+
 This is for `doz attach` on a terminal. A foreground `doz run @mac … -- CMD` still ends when its program does, with the
 program's exit code, and so does `doz attach` when its output is not a terminal (a pipe or a file). A sandbox's sessions
 end the attach as before.

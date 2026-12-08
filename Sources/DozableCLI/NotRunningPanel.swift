@@ -152,6 +152,49 @@ enum NotRunningPanel {
             }
         }
     }
+    /// 818 (the owner: "the status in the JSON is probably the important metadata for the agent … include the possible
+    /// actions"): the panel as data for `doz sessions screen --json` — the state, what comes next and exactly the keys the
+    /// panel offers, each with the panel's own words and the command an agent runs instead of pressing it.
+    static func agentPanel(_ n: NotRunning, now: Date = Date()) -> JSONValue {
+        let cmd = CommandName.current
+        func command(_ key: String) -> JSONValue {
+            switch key {
+            case "r": .string("\(cmd) sessions restart @mac \(n.session)")
+            case "k": .string("\(cmd) sessions keep @mac \(n.session) && \(cmd) sessions restart @mac \(n.session)")
+            case "e": .string("\(cmd) sessions end @mac \(n.session) --yes")
+            default: .null
+            }
+        }
+        let ids = ["r": "restart", "k": "keep", "e": "end", "d": "detach"]
+        let actions: [JSONValue] = explained(n).map { e in
+            .object(["key": .string(e.key), "id": .string(ids[e.key] ?? e.key), "label": .string(e.name), "does": .string(e.what),
+                     "command": command(e.key)])
+        }
+        let iso = ISO8601DateFormatter()
+        let restartIn: JSONValue = n.dueAt.map { .number(Double(max(0, Int($0.timeIntervalSince(now).rounded(.up))))) } ?? .null
+        let words = n.words(now: now)
+        return .object([
+            "state": .string(n.state),
+            "reason": .string(n.state == "ended" && (n.exitCode ?? 0) != 0 ? "crashed" : n.state),
+            "program": n.program.map { .string($0) } ?? .null,
+            "exitCode": n.exitCode.map { .number(Double($0)) } ?? .null,
+            "at": n.endedAt.map { .string(iso.string(from: $0)) } ?? .null,
+            "kept": .bool(n.kept),
+            "restartIn": restartIn,
+            "pending": n.state == "restarting" && n.dueAt == nil ? .string("restarting") : .null,
+            "why": n.why.map { .string($0) } ?? .null,
+            "says": .array(words.lines.map { .string($0) }),
+            "actions": .array(actions),
+        ])
+    }
+
+    /// One line for a person or an agent reading `doz sessions screen` as text (stderr): the state and the actions.
+    static func agentLine(_ n: NotRunning, now: Date = Date()) -> String {
+        let w = n.words(now: now)
+        let acts = explained(n).filter { $0.key != "d" }.map { "\($0.name): \(CommandName.current) sessions \($0.key == "k" ? "keep" : $0.key == "e" ? "end" : "restart") @mac \(n.session)" }
+        return "\(n.session) is not running — " + w.lines.joined(separator: " ") + (acts.isEmpty ? "" : " (" + acts.joined(separator: "; ") + ")")
+    }
+
     static let explainMinCols = 60
     static let explainMinRows = 20
 

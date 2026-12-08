@@ -909,6 +909,13 @@ extension HostCore {
         return MacAgentPrompt.argv(a, facts: MacAgentPrompt.facts(fence: nil, agent: nil, workdir: workdir ?? NSHomeDirectory()))
     }
 
+    /// 818: the not-running state of session `s` as the attached panel computes it (`NotRunning.state`).
+    func macNotRunningState(_ s: String, code: Int32?, endedAt: Date?) -> NotRunning {
+        let rec = mac.records().sessions[s]
+        return NotRunning.state(session: s, record: rec, endedPid: rec?.pid, exitCode: code, endedAt: endedAt,
+                                endedByYou: macEndedByYou(s, pid: rec?.pid), restartInProgress: macRestartInProgress(s))
+    }
+
     func macLive(_ r: HostRequest) async throws -> SessionLive {
         let s = try macSession(r, "doz sessions screen @mac SESSION")
         if let l = await mac.liveScreen(s) {
@@ -934,6 +941,7 @@ extension HostCore {
             out.reason = "ended"
             out.exitCode = code
             out.status = statuses[MacPlace.name]?[s]
+            out.notRunning = macNotRunningState(s, code: code, endedAt: last.info.savedAt)
             return out
         }
         // Its holder is gone (not ended): the screen saved last, said so.
@@ -943,6 +951,7 @@ extension HostCore {
             out.savedAt = saved.info.savedAt
             out.reason = "gone"
             out.status = statuses[MacPlace.name]?[s]
+            out.notRunning = macNotRunningState(s, code: nil, endedAt: saved.info.savedAt)
             return out
         }
         throw await macNotRunning(s)
