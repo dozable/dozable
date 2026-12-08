@@ -299,6 +299,14 @@ final class NotRunningTests: XCTestCase {
         XCTAssertEqual(stages, ["wordmark", "meta", "border", "lines5", "lines4", "lines3", "lines2", "lines1"])
         let one = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 1, depth: .truecolor, now: t0)[0])
         XCTAssertTrue(one.hasPrefix("s · Claude Code exited (exit 0)") && one.contains("r restart"), one)
+        // The peer's narrow sweep: at 40 columns the border keeps the version alone ("Dozable™" would meet the title).
+        let v = NotRunningPanel.rows(n, note: nil, cols: 40, termRows: 12, depth: .none, version: "0.60.32", now: t0)
+        XCTAssertTrue(v[0].hasPrefix("╭─") && v[0].contains("v0.60.32") && !v[0].contains("Dozable™"), v[0])
+        // In a frame with rows to spare, the keys wrap between keys rather than being cut.
+        let framed = NotRunningPanel.rows(n, note: nil, cols: 30, termRows: 12, depth: .none, version: "0.60.32", now: t0)
+        XCTAssertTrue(framed[0].hasPrefix("╭─"), "\(framed)")
+        XCTAssertFalse(framed.contains { $0.contains("…") }, "nothing cut: \(framed)")
+        XCTAssertTrue(framed.contains { $0.contains("d detach") }, "\(framed)")
         // A narrow top border: the version alone, then nothing, before it meets the title.
         let narrow = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 30, termRows: 12, depth: .none, version: "0.60.32", now: t0)[0])
         XCTAssertTrue(narrow.hasPrefix("╭─ s · not running") && !narrow.contains("Dozable™"), narrow)

@@ -215,6 +215,20 @@ enum NotRunningPanel {
             return parts.map { p in paint(strong, String(p.prefix(1)), depth, bold: true) + paint(muted, String(p.dropFirst()), depth) }
                 .joined(separator: paint(muted, " • ", depth))
         }
+        /// The keys over as many lines as `m` needs, broken between keys (never inside one): plain and painted.
+        func keyLines(_ m: Int) -> [(plain: String, painted: String)] {
+            var lines: [[String]] = [[]]
+            for p in parts {
+                let cur = lines[lines.count - 1]
+                if cur.isEmpty || (cur + [p]).joined(separator: " • ").count <= m { lines[lines.count - 1].append(p) } else { lines.append([p]) }
+            }
+            return lines.map { ps in
+                let plain = fit(ps.joined(separator: " • "), m)
+                guard depth != .none, plain == ps.joined(separator: " • ") else { return (plain, plain) }
+                return (plain, ps.map { p in paint(strong, String(p.prefix(1)), depth, bold: true) + paint(muted, String(p.dropFirst()), depth) }
+                    .joined(separator: paint(muted, " • ", depth)))
+            }
+        }
         let label = "Dozable™", ver = version.map { "v" + $0 }
 
         // The framed body: the state's lines (wrapped, never cut), a blank, the keys (explained, or one line), the note.
@@ -239,8 +253,7 @@ enum NotRunningPanel {
                     }
                 }
             } else {
-                let k = keysLine(inner)
-                out.append(boxed(fit(plainKeys, inner), k))
+                for k in keyLines(inner) { out.append(boxed(k.plain, k.painted)) }
             }
             if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
             out.append(paint(frame, "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯", depth))
@@ -286,6 +299,11 @@ enum NotRunningPanel {
         let firstShort = first.replacingOccurrences(of: #" at \d\d:\d\d\.$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let merged = n.session + " · " + firstShort
+        // Wrapped rather than cut, when the wrapped lines still fit the rows.
+        let wrappedLines: [String] = [titleLine] + wrapped(first, width).map { statePainted($0) } + wrapped(second, width)
+            + (note.flatMap { $0.isEmpty ? nil : [paint(muted, fit($0, width), depth)] } ?? [""])
+            + keyLines(width).map(\.painted)
+        if budget >= 5, wrappedLines.count <= budget, wrappedLines.count > 5 { return wrappedLines }
         switch budget {
         case 5...:
             var out = [titleLine, statePainted(fit(first, width)), fit(second, width), "", keysLine(width)]
