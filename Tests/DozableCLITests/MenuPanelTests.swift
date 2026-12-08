@@ -1,0 +1,228 @@
+import Foundation
+import XCTest
+@testable import DozableCLI
+@testable import DozableHost
+import DozableTUI
+import DozableKit
+
+/// 824: the Ctrl-] menu as a panel — its rows at each size, the confirmations, the list's scrolling, the opening's steps
+/// and the keys.
+final class MenuPanelTests: XCTestCase {
+    private let esc = "\u{1B}"
+
+    private let sessions: [MenuPanel.Entry] = [
+        .init(name: "studio", program: "Claude Code", agent: "idle", folder: "~/doz-workspaces/studio", kept: true, fenced: true),
+        .init(name: "engine", program: "Claude Code", agent: "working", folder: "~/doz-team/grp/engine", fenced: true),
+        .init(name: "sch1", program: "Claude Code", agent: "done", folder: "~/doz-team/sched", kept: true, fenced: false),
+        .init(name: "svc-gweb", program: "python3", folder: "~/doz-workspaces/studio", kept: true, fenced: true),
+        .init(name: "gm3", program: "Claude Code", agent: "idle", folder: "~/doz-team/admin", kept: true, fenced: false),
+        .init(name: "engine-cy", program: "Claude Code", agent: "working", folder: "~/doz-team/grp/engine", fenced: true),
+    ]
+
+    private func model(_ attached: Int = 0, chosen: Int? = nil, watching: Bool = false, confirm: MenuPanel.Confirm? = nil,
+                       note: String? = nil, list: [MenuPanel.Entry]? = nil) -> MenuPanel.Model {
+        let all = list ?? sessions
+        return MenuPanel.Model(session: all[attached].name, place: MenuPanel.place(sandbox: "@mac", current: all[attached]),
+                               listTitle: MenuPanel.listTitle(sandbox: "@mac"), sessions: all, chosen: chosen ?? attached,
+                               watching: watching, canKeep: true, confirm: confirm, note: note)
+    }
+
+    private func plain(_ rows: [String]?) -> [String] { (rows ?? []).map { Style.strip($0) } }
+
+    func testALargeTerminalHasTheWordmarkTheListAndEveryKeyExplained() throws {
+        let rows = try XCTUnwrap(MenuPanel.rows(model(), cols: 120, termRows: 40, depth: .truecolor, version: "0.60.39"))
+        let p = plain(rows)
+        XCTAssertTrue(p[0].contains("Dozable™") && p[0].contains("v0.60.39"), p[0])
+        XCTAssertTrue(p[1].contains("█▀▀▄ ▄▀▀▄ ▀▀▀█"), "the static wordmark: \(p[1])")
+        XCTAssertTrue(p[4].hasPrefix("╭─ studio ") && p[4].contains("this Mac · fenced") && p[4].hasSuffix("─╮"), p[4])
+        XCTAssertFalse(p[4].contains("Dozable™"), "with the wordmark the brand is not in the border")
+        XCTAssertTrue(p[5].contains("● Claude Code · idle · kept running · you are in control"), p[5])
+        XCTAssertTrue(p.contains { $0.contains("Sessions on this Mac") })
+        let here = try XCTUnwrap(p.first { $0.contains("← here") })
+        XCTAssertTrue(here.contains("▸ 1  studio") && here.contains("idle") && here.contains("~/doz-workspaces/studio"), here)
+        XCTAssertTrue(p.contains { $0.contains("6  engine-cy") }, "every session listed")
+        for k in ["w   watch", "r   restart", "e   end", "k   stop keeping", "d   detach", "esc back"] {
+            XCTAssertTrue(p.contains { $0.contains(k) }, "explained: \(k)")
+        }
+        XCTAssertTrue(p.contains { $0.contains("stop Claude Code and start it again (the same conversation)") })
+        XCTAssertTrue(p.last!.hasPrefix("╰") && p.last!.contains("Ctrl-] again detaches") && p.last!.hasSuffix("─╯"), p.last!)
+        XCTAssertLessThanOrEqual(rows.count, 40 - MenuPanel.programRows)
+    }
+
+    func testAStandardTerminalHasItsKeysOnWrappedLines() throws {
+        let p = plain(try XCTUnwrap(MenuPanel.rows(model(), cols: 80, termRows: 24, depth: .truecolor, version: "0.60.39")))
+        XCTAssertLessThanOrEqual(p.count, 20, "the program keeps 4 rows")
+        XCTAssertTrue(p[1].contains("█▀▀▄"), "24 rows still have the wordmark")
+        XCTAssertTrue(p.contains { $0.contains("↑↓ choose • enter switch • w watch") }, p.joined(separator: "\n"))
+        XCTAssertFalse(p.contains { $0.contains("read only: your keys") }, "not explained under 30 rows")
+        XCTAssertTrue(p.contains { $0.contains("k stop keeping") && $0.contains("d detach") || $0.contains("esc back") })
+    }
+
+    func testWithoutTheWordmarkTheBrandMovesIntoTheBorder() throws {
+        let p = plain(try XCTUnwrap(MenuPanel.rows(model(), cols: 60, termRows: 16, depth: .none, version: "0.60.39")))
+        XCTAssertLessThanOrEqual(p.count, 12)
+        XCTAssertTrue(p[0].hasPrefix("╭─ studio ") && p[0].contains("v0.60.39"), p[0])
+        XCTAssertTrue(p.contains { $0.contains("more: ↑↓") }, "the list is cut, and says how many are hidden")
+    }
+
+    func testATinyTerminalKeepsTheOneLineMenu() {
+        XCTAssertNil(MenuPanel.rows(model(), cols: 44, termRows: 8, depth: .truecolor))
+        XCTAssertNil(MenuPanel.rows(model(), cols: 20, termRows: 40, depth: .truecolor), "too narrow")
+    }
+
+    func testEveryRowFitsAndNoColourHasNoEscape() {
+        for (cols, termRows) in [(120, 40), (100, 30), (80, 24), (60, 16), (48, 18), (40, 12), (31, 30), (200, 60)] {
+            for d in [MenuPanel.Depth.none, .basic, .c256, .truecolor] {
+                for m in [model(), model(4, chosen: 1, watching: true), model(1, confirm: .restart), model(0, confirm: .end, note: "end refused: it is not running")] {
+                    guard let rows = MenuPanel.rows(m, cols: cols, termRows: termRows, depth: d, version: "0.60.39") else { continue }
+                    XCTAssertLessThanOrEqual(rows.count, termRows - MenuPanel.programRows, "\(cols)×\(termRows)")
+                    for r in rows {
+                        XCTAssertLessThanOrEqual(Style.visibleWidth(r), cols - 1, "\(cols)×\(termRows) \(d): \(Style.strip(r))")
+                        if d == .none { XCTAssertFalse(r.contains(esc), "no escape with colour off: \(r)") }
+                    }
+                    if d == .truecolor {
+                        let off = MenuPanel.rows(m, cols: cols, termRows: termRows, depth: .none, version: "0.60.39")
+                        XCTAssertEqual(rows.map { Style.strip($0) }, off, "the same words with colour off (\(cols)×\(termRows))")
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheConfirmations() throws {
+        let end = plain(try XCTUnwrap(MenuPanel.rows(model(0, confirm: .end), cols: 80, termRows: 24)))
+        XCTAssertTrue(end.contains { $0.contains("End studio?") })
+        XCTAssertTrue(end.contains { $0.contains("Claude Code stops now and stays ended until you start it.") })
+        XCTAssertTrue(end.contains { $0.contains("It is kept running, but an end you choose is never restarted.") }, "a kept session")
+        XCTAssertFalse(end.contains { $0.contains("It is working right now") }, "idle")
+        XCTAssertTrue(end.contains { $0.contains("y end it • n cancel • esc cancel") })
+        XCTAssertFalse(end.contains { $0.contains("Sessions on this Mac") }, "the question replaces the list and the keys")
+
+        let restart = plain(try XCTUnwrap(MenuPanel.rows(model(1, confirm: .restart), cols: 80, termRows: 24)))
+        XCTAssertTrue(restart.contains { $0.contains("Restart engine?") })
+        XCTAssertTrue(restart.contains { $0.contains("with the same conversation.") })
+        XCTAssertTrue(restart.contains { $0.contains("It is working right now: what it is doing is interrupted.") })
+        XCTAssertFalse(restart.contains { $0.contains("It is kept running") })
+        XCTAssertTrue(restart.contains { $0.contains("y restart it • n cancel • esc cancel") })
+
+        // In colour: the end's question in the error colour, the restart's in the warning colour.
+        let red = try XCTUnwrap(MenuPanel.rows(model(0, confirm: .end), cols: 80, termRows: 24, depth: .truecolor))
+        XCTAssertTrue(red.contains { $0.contains("38;2;224;62;94mEnd studio?") })
+        let amber = try XCTUnwrap(MenuPanel.rows(model(1, confirm: .restart), cols: 80, termRows: 24, depth: .truecolor))
+        XCTAssertTrue(amber.contains { $0.contains("38;2;217;142;26mRestart engine?") })
+    }
+
+    func testAPanelNeverShrinksWhileOpen() throws {
+        let full = try XCTUnwrap(MenuPanel.rows(model(), cols: 80, termRows: 24))
+        let ask = try XCTUnwrap(MenuPanel.rows(model(0, confirm: .end), cols: 80, termRows: 24, atLeast: full.count))
+        XCTAssertEqual(ask.count, full.count, "blank rows inside the frame")
+        XCTAssertTrue(Style.strip(ask.last!).hasPrefix("╰"))
+        XCTAssertEqual(MenuPanel.rows(model(0, confirm: .end), cols: 80, termRows: 24, atLeast: 99)?.count, 20, "never past the budget")
+    }
+
+    func testTheListScrollsToTheChosenRow() throws {
+        let many = (1...12).map { MenuPanel.Entry(name: "s\($0)", program: "zsh", folder: "~/p") }
+        let top = plain(try XCTUnwrap(MenuPanel.rows(model(0, list: many), cols: 80, termRows: 24)))
+        XCTAssertTrue(top.contains { $0.contains("▸ 1   s1") }, "numbers padded to the widest")
+        let hidden = try XCTUnwrap(top.first { $0.contains("more: ↑↓") })
+        let shown = top.filter { $0.contains("  s") && $0.contains("~/p") }.count
+        XCTAssertTrue(hidden.contains("(\(12 - shown) more: ↑↓)"), hidden)
+        let low = plain(try XCTUnwrap(MenuPanel.rows(model(0, chosen: 10, list: many), cols: 80, termRows: 24)))
+        XCTAssertTrue(low.contains { $0.contains("▸ 11  s11") }, low.joined(separator: "\n"))
+        XCTAssertFalse(low.contains { $0.contains(" 1   s1 ") }, "scrolled past the first")
+        XCTAssertFalse(low.contains { $0.contains("← here") }, "the attached one scrolled out of view")
+    }
+
+    func testWatchingSaysSoAndOffersControl() throws {
+        let p = plain(try XCTUnwrap(MenuPanel.rows(model(4, chosen: 1, watching: true), cols: 100, termRows: 30)))
+        XCTAssertTrue(p.contains { $0.contains("you are watching (read only)") })
+        XCTAssertTrue(p.contains { $0.contains("c   control") && $0.contains("type into gm3 again") })
+        XCTAssertTrue(p.contains { $0.contains("▸ 2  engine") })
+        XCTAssertTrue(p.contains { $0.contains("5  gm3") && $0.contains("← here") })
+        XCTAssertTrue(p.contains { $0.hasPrefix("╭─ gm3 ") && $0.contains("this Mac · no fence") })
+    }
+
+    func testASandboxSaysItsSandboxAndHasNoKeep() throws {
+        let e = MenuPanel.Entry(name: "claude", program: "Claude Code", agent: "idle", folder: nil)
+        let m = MenuPanel.Model(session: "claude", place: MenuPanel.place(sandbox: "lab", current: e), listTitle: MenuPanel.listTitle(sandbox: "lab"),
+                                sessions: [e], chosen: 0)
+        let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 120, termRows: 40)))
+        XCTAssertTrue(p.contains { $0.contains("╭─ claude ") && $0.contains(" lab ") })
+        XCTAssertTrue(p.contains { $0.contains("Sessions in lab") })
+        XCTAssertFalse(p.contains { $0.contains("keep running") || $0.contains("stop keeping") })
+        XCTAssertEqual(MenuPanel.action(.char("k"), m), .none)
+    }
+
+    func testTheEntryOfASessionRow() {
+        var r = SessionRow(SessionInfo(name: "studio", pid: 1, clients: 1, command: "/usr/local/bin/claude --x"))
+        r.status = SessionStatus(session: "studio", state: .working)
+        r.folder = NSHomeDirectory() + "/p"
+        r.fenced = true
+        let e = MenuPanel.Entry(r)
+        XCTAssertEqual(e.program, "Claude Code")
+        XCTAssertEqual(e.agent, "working")
+        XCTAssertEqual(e.folder, "~/p")
+        XCTAssertFalse(e.kept)
+        XCTAssertEqual(MenuPanel.place(sandbox: "@mac", current: e), "this Mac · fenced")
+    }
+
+    func testTheOpeningGrowsInFourSteps() {
+        XCTAssertEqual(MenuPanel.revealSteps(20), [5, 10, 15, 20])
+        XCTAssertEqual(MenuPanel.revealSteps(2), [1, 2])
+        XCTAssertEqual(MenuPanel.revealSteps(0), [])
+        XCTAssertTrue(MenuPanel.reveals(depth: .truecolor, motion: "auto", countingDown: false))
+        XCTAssertFalse(MenuPanel.reveals(depth: .none, motion: "auto", countingDown: false), "no colour: drawn at once")
+        XCTAssertFalse(MenuPanel.reveals(depth: .truecolor, motion: "reduced", countingDown: false))
+        XCTAssertFalse(MenuPanel.reveals(depth: .truecolor, motion: "always", countingDown: true), "never during a countdown")
+        // A step's rows are the panel's TOP rows, drawn at the bottom of the screen.
+        let (out, top) = MenuPanel.frame(["a", "b"], termRows: 24)
+        XCTAssertEqual(top, 23)
+        XCTAssertEqual(out, "\(esc)7\(esc)[0m\(esc)[23;1H\(esc)[2Ka\(esc)[0m\(esc)[24;1H\(esc)[2Kb\(esc)[0m\(esc)8")
+    }
+
+    func testTheKeys() {
+        XCTAssertEqual(MenuPanel.decode(Array("\(esc)[A".utf8)), .up)
+        XCTAssertEqual(MenuPanel.decode(Array("\(esc)OB".utf8)), .down)
+        XCTAssertEqual(MenuPanel.decode([0x0D]), .enter)
+        XCTAssertEqual(MenuPanel.decode(Array("\(esc)[13u".utf8)), .enter, "kitty Enter")
+        XCTAssertEqual(MenuPanel.decode([0x1B]), .escape)
+        XCTAssertEqual(MenuPanel.decode(Array("\(esc)[107u".utf8)), .char("k"))
+        XCTAssertEqual(MenuPanel.decode(Array("\(esc)[107;1:3u".utf8)), .release)
+
+        let m = model(0)
+        XCTAssertEqual(MenuPanel.action(.char("x"), m), .none, "an unknown key is ignored (the panel stays)")
+        XCTAssertEqual(MenuPanel.action(.char("j"), m), .none, "j/k do not move: k is keep running")
+        XCTAssertEqual(MenuPanel.action(.down, m), .move(1))
+        XCTAssertEqual(MenuPanel.action(.up, m), .none, "the top already")
+        XCTAssertEqual(MenuPanel.action(.down, model(0, chosen: 5)), .none, "the bottom already")
+        XCTAssertEqual(MenuPanel.action(.enter, model(0, chosen: 2)), .switchTo(2))
+        XCTAssertEqual(MenuPanel.action(.char("3"), m), .switchTo(2))
+        XCTAssertEqual(MenuPanel.action(.char("9"), m), .none, "no ninth session")
+        XCTAssertEqual(MenuPanel.action(.char("n"), m), .next)
+        XCTAssertEqual(MenuPanel.action(.char("p"), m), .previous)
+        XCTAssertEqual(MenuPanel.action(.char("w"), m), .watch)
+        XCTAssertEqual(MenuPanel.action(.char("c"), m), .none)
+        XCTAssertEqual(MenuPanel.action(.char("c"), model(0, watching: true)), .control)
+        XCTAssertEqual(MenuPanel.action(.char("r"), m), .ask(.restart))
+        XCTAssertEqual(MenuPanel.action(.char("e"), model(0, watching: true)), .ask(.end), "a watcher may end it too, after the question")
+        XCTAssertEqual(MenuPanel.action(.char("k"), m), .keep(false), "kept: k stops keeping it")
+        XCTAssertEqual(MenuPanel.action(.char("k"), model(1)), .keep(true))
+        XCTAssertEqual(MenuPanel.action(.char("d"), m), .detach)
+        XCTAssertEqual(MenuPanel.action(.escape, m), .close)
+
+        let asking = model(0, confirm: .end)
+        XCTAssertEqual(MenuPanel.action(.char("y"), asking), .confirm(.end))
+        XCTAssertEqual(MenuPanel.action(.char("n"), asking), .cancel)
+        XCTAssertEqual(MenuPanel.action(.escape, asking), .cancel)
+        XCTAssertEqual(MenuPanel.action(.char("d"), asking), .none, "only y, n and Esc answer")
+        XCTAssertEqual(MenuPanel.action(.enter, asking), .none)
+    }
+
+    func testTheUnkeepStepIsExactlyTheUnkeepCommandsRequest() {
+        let r = PanelStep.request(.unkeep, sandbox: "@mac", session: "s", size: TermSize(cols: 80, rows: 24))
+        XCTAssertEqual(r.op, .sessionKeep)
+        XCTAssertEqual(r.session, "s")
+        XCTAssertEqual(r.keep, false)
+        XCTAssertEqual(r.v, HostProtocol.keepVersion)
+    }
+}
