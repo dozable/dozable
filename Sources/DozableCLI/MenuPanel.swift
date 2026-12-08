@@ -1,0 +1,399 @@
+import Foundation
+import DozableHost
+import DozableKit
+
+/// 824: the Ctrl-] menu of `doz attach` as a panel that grows up from the bottom of the terminal, in the not-running
+/// panel's style (its colours, `paint`, the static wordmark `header`, a rounded frame). Its rows are pure
+/// (`MenuPanelTests`); `AttachClient` keeps its state (the chosen row, a confirmation, the list) and draws it.
+/// nil from `rows`: nothing fits — the client keeps the one-line menu.
+enum MenuPanel {
+    typealias RGB = NotRunningPanel.RGB
+    typealias Depth = NotRunningPanel.Depth
+
+    /// One session in the list: what `sessions` says of it.
+    struct Entry: Equatable {
+        var name: String
+        var program: String? = nil
+        /// What its program says it is doing (`idle`, `working`, `done`, `blocked`, `error`); nil: it says nothing.
+        var agent: String? = nil
+        var folder: String? = nil
+        var kept = false
+        var fenced: Bool? = nil
+
+        init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil) {
+            self.name = name; self.program = program; self.agent = agent; self.folder = folder; self.kept = kept; self.fenced = fenced
+        }
+
+        /// A live session's row, as the list shows it (the folder with `~`).
+        init(_ r: SessionRow) {
+            name = r.name
+            let argv = r.argv ?? r.command.split(separator: " ").map(String.init)
+            program = NotRunning.programName(argv)
+            agent = r.status?.state.rawValue
+            folder = r.folder.map { DisplayPath.tilde($0) }
+            kept = r.keep != nil
+            fenced = r.fenced
+        }
+    }
+
+    enum Confirm: Equatable { case restart, end }
+
+    /// Everything the panel says about one moment.
+    struct Model: Equatable {
+        /// The attached session.
+        var session: String
+        /// Where it runs, for the top border: "this Mac · fenced" / "this Mac · no fence", or its sandbox.
+        var place: String
+        /// "Sessions on this Mac" / "Sessions in NAME".
+        var listTitle: String
+        var sessions: [Entry]
+        /// The chosen row (an index into `sessions`).
+        var chosen: Int = 0
+        var watching = false
+        /// Keep running is offered (a session on this Mac).
+        var canKeep = false
+        var confirm: Confirm? = nil
+        /// An action under way, or the refusal it got.
+        var note: String? = nil
+        /// The detach key's name.
+        var key = "Ctrl-]"
+
+        var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
+        var here: Int? { sessions.firstIndex { $0.name == session } }
+    }
+
+    /// The top border's place words: a session on this Mac says this Mac and its fence; a sandbox's, its sandbox.
+    static func place(sandbox: String, current: Entry?) -> String {
+        guard MacPlace.isPlace(sandbox) else { return sandbox }
+        guard let c = current else { return "this Mac" }
+        return "this Mac · " + (c.fenced == true ? "fenced" : "no fence")
+    }
+
+    static func listTitle(sandbox: String) -> String {
+        MacPlace.isPlace(sandbox) ? "Sessions on this Mac" : "Sessions in \(sandbox)"
+    }
+
+    // MARK: sizes (the mockup's thresholds)
+
+    /// The wordmark header: at least 48 columns and 18 rows (as the not-running panel's), and only when the program keeps
+    /// `programRows` rows above the panel.
+    static let headerMinCols = NotRunningPanel.headerMinCols
+    static let headerMinRows = NotRunningPanel.headerMinRows
+    /// Each key explained on its own line: at least 60 columns and 30 rows; otherwise the keys on wrapped lines.
+    static let explainMinCols = 60
+    static let explainMinRows = 30
+    /// The program keeps at least this many rows of its screen visible above the panel.
+    static let programRows = 4
+    /// Never narrower than this (the one-line menu below it).
+    static let minimumCols = 30
+
+    // MARK: painted segments
+
+    /// A run of text in one colour.
+    struct Seg {
+        var text: String
+        var colour: RGB?
+        var bold = false
+        init(_ text: String, _ colour: RGB? = nil, bold: Bool = false) { self.text = text; self.colour = colour; self.bold = bold }
+    }
+
+    /// The segments at most `m` columns wide (cut with "…"): their plain width and the painted text.
+    static func render(_ segs: [Seg], _ m: Int, _ d: Depth) -> (width: Int, painted: String) {
+        let total = segs.reduce(0) { $0 + $1.text.count }
+        var room = total > m ? max(0, m - 1) : m
+        var out = ""
+        var width = 0
+        for s in segs where room > 0 {
+            let t = s.text.count > room ? String(s.text.prefix(room)) : s.text
+            room -= t.count
+            width += t.count
+            out += s.colour.map { NotRunningPanel.paint($0, t, d, bold: s.bold) } ?? t
+        }
+        if total > m, m > 0 { out += "…"; width += 1 }
+        return (width, out)
+    }
+
+    /// The colour of what a program says it is doing: working (warning), idle (success), done (strong), blocked or an
+    /// error (error), nothing said (muted).
+    static func agentColour(_ a: String?) -> RGB {
+        switch a {
+        case "working": NotRunningPanel.warning
+        case "idle": NotRunningPanel.success
+        case "done": NotRunningPanel.strong
+        case "blocked", "error": NotRunningPanel.error
+        default: NotRunningPanel.muted
+        }
+    }
+
+    // MARK: the keys
+
+    /// Each key with its name and what it does now (the explained form); the short form shows the key and its name.
+    static func keys(_ m: Model) -> [(key: String, name: String, what: String)] {
+        let c = m.current, name = c.name, program = c.program ?? "its program"
+        var out: [(String, String, String)] = []
+        out.append(m.watching ? ("c", "control", "type into \(name) again (your keys and size reach it)")
+                              : ("w", "watch", "read only: your keys and size stop reaching \(name)"))
+        out.append(("r", "restart", "stop \(program) and start it again" + (c.program == "Claude Code" ? " (the same conversation)" : "")))
+        out.append(("e", "end", "stop it; it stays ended until you start it"))
+        if m.canKeep {
+            out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
+                              : ("k", "keep running", "restart it whenever it exits, until you end it"))
+        }
+        out.append(("d", "detach", "back to your shell; \(name) keeps running"))
+        out.append(("esc", "back", "back to \(name)"))
+        return out
+    }
+
+    // MARK: the rows
+
+    /// The panel's rows, top to bottom, each at most `cols - 1` columns wide without its SGR (`depth` `.none`: no escape
+    /// at all). The fullest layout that leaves the program `programRows` rows: the wordmark, then without it ("Dozable™ v…"
+    /// moves into the border); the keys explained, then on wrapped lines; the list in full, then 5, 4, 3, 2, 1 rows.
+    /// `atLeast`: blank rows are added inside the frame up to this height (a panel never shrinks while it is open: the
+    /// program's rows under it are not drawn again until it closes). nil: nothing fits — the one-line menu.
+    static func rows(_ m: Model, cols: Int, termRows: Int, depth: Depth = .none, version: String? = nil, atLeast: Int = 0) -> [String]? {
+        guard cols - 1 >= minimumCols else { return nil }
+        let budget = termRows - programRows
+        let width = cols - 1
+        let inner = width - 4                                  // "│ " … " │"
+        let d = depth
+        let frame: RGB = NotRunningPanel.frame, strong: RGB = NotRunningPanel.strong, muted: RGB = NotRunningPanel.muted
+        let c = m.current
+
+        func boxed(_ segs: [Seg]) -> String {
+            let r = render(segs, inner, d)
+            return NotRunningPanel.paint(frame, "│", d) + " " + r.painted + String(repeating: " ", count: max(0, inner - r.width)) + " "
+                + NotRunningPanel.paint(frame, "│", d)
+        }
+        func top(brand: Bool) -> String {
+            let title = String(c.name.prefix(max(1, width - 6)))
+            let room = width - title.count - 5                // the rule between "╭─ title " and "╮"
+            let ver = version.map { "v" + $0 }
+            // "this Mac · fenced · Dozable™ v…", then the version alone, then the place alone (never meeting the title).
+            let tags = brand ? ["\(m.place) · Dozable™" + (ver.map { " " + $0 } ?? ""), ver.map { "\(m.place) · \($0)" } ?? m.place, m.place]
+                             : [m.place]
+            guard let tag = tags.first(where: { !$0.isEmpty && $0.count + 6 <= room }) else {
+                return NotRunningPanel.paint(frame, "╭─ ", d) + NotRunningPanel.paint(strong, title, d, bold: true) + " "
+                    + NotRunningPanel.paint(frame, String(repeating: "─", count: max(0, room)) + "╮", d)
+            }
+            return NotRunningPanel.paint(frame, "╭─ ", d) + NotRunningPanel.paint(strong, title, d, bold: true) + " "
+                + NotRunningPanel.paint(frame, String(repeating: "─", count: room - tag.count - 3), d) + " "
+                + NotRunningPanel.paint(strong, tag, d) + " " + NotRunningPanel.paint(frame, "─╮", d)
+        }
+        func bottom() -> String {
+            let hint = "\(m.key) again detaches"
+            let n = width - 2
+            guard hint.count + 6 <= n else { return NotRunningPanel.paint(frame, "╰" + String(repeating: "─", count: n) + "╯", d) }
+            return NotRunningPanel.paint(frame, "╰" + String(repeating: "─", count: n - hint.count - 3) + " ", d)
+                + NotRunningPanel.paint(muted, hint, d) + NotRunningPanel.paint(frame, " ─╯", d)
+        }
+        func stateLine() -> String {
+            let bits = [c.program, c.agent, c.kept ? "kept running" : nil].compactMap { $0 }.joined(separator: " · ")
+            let mode = m.watching ? Seg("you are watching (read only)", NotRunningPanel.warning, bold: true)
+                                  : Seg("you are in control", NotRunningPanel.success, bold: true)
+            return boxed([Seg("● ", m.watching ? muted : NotRunningPanel.success)] + (bits.isEmpty ? [] : [Seg(bits, strong, bold: true), Seg(" · ")]) + [mode])
+        }
+        func list(_ max: Int) -> [String] {
+            let n = m.sessions.count
+            let chosen = Swift.min(Swift.max(0, m.chosen), Swift.max(0, n - 1))
+            let shown = Swift.min(n, max)
+            let start = n > shown ? Swift.min(Swift.max(0, chosen - shown + 1), n - shown) : 0
+            let hidden = n - shown
+            var out = [boxed([Seg(m.listTitle, muted)] + (hidden > 0 ? [Seg("  (\(hidden) more: ↑↓)", muted)] : []))]
+            let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2, stW = 9
+            let numW = String(n).count
+            for i in start..<(start + shown) {
+                let s = m.sessions[i], picked = i == chosen
+                let num = String(i + 1)
+                var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true), Seg(num + String(repeating: " ", count: numW - num.count), strong, bold: true),
+                            Seg("  "), Seg(s.name.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
+                            Seg((s.agent ?? "running").padding(toLength: stW, withPad: " ", startingAt: 0), agentColour(s.agent))]
+                if let f = s.folder { segs.append(Seg(f, muted)) }
+                if s.name == m.session { segs.append(Seg("  ← here", muted)) }
+                out.append(boxed(segs))
+            }
+            if n == 0 { out.append(boxed([Seg("  none could be read", muted)])) }
+            return out
+        }
+        func actions(_ explain: Bool) -> [String] {
+            let ks = keys(m)
+            if explain {
+                let nameW = (ks.map(\.name.count).max() ?? 0) + 2
+                return ks.map { k in
+                    boxed([Seg(k.key.padding(toLength: 4, withPad: " ", startingAt: 0), strong, bold: true),
+                           Seg(k.name.padding(toLength: nameW, withPad: " ", startingAt: 0)), Seg(k.what, muted)])
+                }
+            }
+            let parts = [("↑↓", "choose"), ("enter", "switch")] + ks.map { ($0.key, $0.name) }
+            var lines: [[(String, String)]] = [[]]
+            for p in parts {
+                let cur = lines[lines.count - 1]
+                let t = (cur + [p]).map { "\($0.0) \($0.1)" }.joined(separator: " • ")
+                if !cur.isEmpty, t.count > inner { lines.append([p]) } else { lines[lines.count - 1].append(p) }
+            }
+            return lines.map { l in
+                boxed(l.enumerated().flatMap { i, p in
+                    (i > 0 ? [Seg(" • ", muted)] : []) + [Seg(p.0, strong, bold: true), Seg(" " + p.1, muted)]
+                })
+            }
+        }
+        func confirm(_ kind: Confirm) -> [String] {
+            let program = c.program ?? "Its program"
+            let claude = c.program == "Claude Code"
+            var lines: [String]
+            let head: Seg
+            switch kind {
+            case .end:
+                head = Seg("End \(c.name)?", NotRunningPanel.error, bold: true)
+                lines = ["\(program) stops now and stays ended until you start it."]
+                if c.kept { lines.append("It is kept running, but an end you choose is never restarted.") }
+            case .restart:
+                head = Seg("Restart \(c.name)?", NotRunningPanel.warning, bold: true)
+                lines = claude ? ["\(program) is stopped and started again in this terminal,", "with the same conversation."]
+                               : ["\(program) is stopped and started again in this terminal."]
+            }
+            if c.agent == "working" { lines.append("It is working right now: what it is doing is interrupted.") }
+            var out = [boxed([head])]
+            for l in lines { for piece in NotRunningPanel.wrapped(l, inner) { out.append(boxed([Seg(piece)])) } }
+            out.append(boxed([]))
+            out.append(boxed([Seg("y", strong, bold: true), Seg(kind == .end ? " end it" : " restart it", muted), Seg(" • ", muted),
+                              Seg("n", strong, bold: true), Seg(" cancel", muted), Seg(" • ", muted),
+                              Seg("esc", strong, bold: true), Seg(" cancel", muted)]))
+            return out
+        }
+        func build(header: Bool, explain: Bool, listMax: Int) -> [String] {
+            var out: [String] = []
+            if header { out += NotRunningPanel.header(width: width, version: version, d) }
+            out.append(top(brand: !header))
+            out.append(stateLine())
+            out.append(boxed([]))
+            if let k = m.confirm {
+                out += confirm(k)
+            } else {
+                out += list(listMax)
+                out.append(boxed([]))
+                out += actions(explain)
+            }
+            if let note = m.note, !note.isEmpty {
+                for piece in NotRunningPanel.wrapped(note, inner) { out.append(boxed([Seg(piece, muted)])) }
+            }
+            out.append(bottom())
+            return out
+        }
+
+        let canHeader = cols >= headerMinCols && termRows >= headerMinRows
+        let canExplain = cols >= explainMinCols && termRows >= explainMinRows
+        let listSizes = [max(1, m.sessions.count), 5, 4, 3, 2, 1].filter { $0 <= max(1, m.sessions.count) }
+        for h in canHeader ? [true, false] : [false] {
+            for e in canExplain ? [true, false] : [false] {
+                for l in listSizes {
+                    var p = build(header: h, explain: e, listMax: l)
+                    guard p.count <= budget else { continue }
+                    // Never shorter than it was drawn (blank rows inside the frame, above its bottom border).
+                    while p.count < min(atLeast, budget) { p.insert(boxed([]), at: p.count - 1) }
+                    return p
+                }
+            }
+        }
+        return nil
+    }
+
+    /// What draws `rows` over the bottom of a `termRows`-high screen — cursor and attributes saved and restored around
+    /// it — and the top row it starts at. Only the panel's own rows are written: the program's screen above it stays.
+    static func frame(_ rows: [String], termRows: Int) -> (String, Int) {
+        let top = max(1, termRows - rows.count + 1)
+        var out = "\u{1B}7\u{1B}[0m"
+        for (i, r) in rows.enumerated() where top + i <= termRows {
+            out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r + "\u{1B}[0m"
+        }
+        return (out + "\u{1B}8", top)
+    }
+
+    // MARK: opening (it grows up from the bottom)
+
+    /// The opening's steps: how many of the panel's TOP rows each step shows at the bottom of the screen — a quarter,
+    /// half, three quarters, all (a drawer sliding up). Four steps over about 120 ms.
+    static func revealSteps(_ count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        var out: [Int] = []
+        for f in [0.25, 0.5, 0.75, 1.0] {
+            let k = max(1, Int((Double(count) * f).rounded()))
+            if out.last != k { out.append(k) }
+        }
+        return out
+    }
+    static let revealInterval: TimeInterval = 0.04
+
+    /// Whether the panel slides up as it opens: with colour (not NO_COLOR, `--color never` or a dumb terminal), motion
+    /// not `reduced`, and no countdown running.
+    static func reveals(depth: Depth, motion: String, countingDown: Bool) -> Bool {
+        depth != .none && motion != "reduced" && !countingDown
+    }
+
+    // MARK: keys
+
+    /// A key at the panel, decoded: the menu's letters (any encoding `MenuKey` reads), the arrows and Enter.
+    enum Key: Equatable { case char(Character), up, down, enter, escape, release, other }
+
+    static func decode(_ bytes: [UInt8]) -> Key {
+        switch bytes {
+        case [0x1B, 0x5B, 0x41], [0x1B, 0x4F, 0x41]: return .up
+        case [0x1B, 0x5B, 0x42], [0x1B, 0x4F, 0x42]: return .down
+        case [0x0D], [0x0A], [0x0D, 0x0A]: return .enter
+        default: break
+        }
+        switch MenuKey.decode(bytes) {
+        case .char(let c): return .char(c)
+        case .escape: return .escape
+        case .release: return .release
+        case .other:
+            // kitty CSI-u Enter (13u, with or without modifiers)
+            if bytes.first == 0x1B, bytes.last == UInt8(ascii: "u"), bytes.count >= 4,
+               String(decoding: bytes[2..<(bytes.count - 1)], as: UTF8.self).split(separator: ";").first?.split(separator: ":").first == "13" {
+                return .enter
+            }
+            return .other
+        }
+    }
+
+    /// What a key does.
+    enum Action: Equatable {
+        case none, move(Int), switchTo(Int), next, previous, watch, control, ask(Confirm), confirm(Confirm), cancel,
+             keep(Bool), detach, close
+    }
+
+    /// The key's action for the panel's state. Unknown keys do nothing (the panel stays). ↑/↓ choose a row (j/k are not
+    /// read: k is Keep running); Enter switches to it, 1–9 to that row; at a confirmation only y, n and Esc answer.
+    static func action(_ key: Key, _ m: Model) -> Action {
+        if let k = m.confirm {
+            switch key {
+            case .char("y"), .char("Y"): return .confirm(k)
+            case .char("n"), .char("N"), .escape: return .cancel
+            default: return .none
+            }
+        }
+        switch key {
+        case .up: return m.chosen > 0 ? .move(m.chosen - 1) : .none
+        case .down: return m.chosen + 1 < m.sessions.count ? .move(m.chosen + 1) : .none
+        case .enter: return m.sessions.indices.contains(m.chosen) ? .switchTo(m.chosen) : .none
+        case .escape: return .close
+        case .char(let c):
+            switch c {
+            case "1"..."9":
+                let i = (c.wholeNumberValue ?? 0) - 1
+                return m.sessions.indices.contains(i) ? .switchTo(i) : .none
+            case "n": return .next
+            case "p": return .previous
+            case "w": return m.watching ? .none : .watch
+            case "c": return m.watching ? .control : .none
+            case "r": return .ask(.restart)
+            case "e": return .ask(.end)
+            case "k": return m.canKeep ? .keep(!m.current.kept) : .none
+            case "d", "D": return .detach
+            default: return .none
+            }
+        default:
+            return .none
+        }
+    }
+}

@@ -853,6 +853,36 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   reattaches THAT session in the same client. `MenuKey.decode` reads keys in plain, kitty CSI-u (a
   release is not a press) and modifyOtherKeys form. The web pane's tab renders the same template
   (`terminalTitle(t)` in `components/terminal.js`).
+- **The menu's panel (824)** — owner-approved mockup: the menu is a PANEL that grows up from the bottom, in the
+  not-running panel's style. `MenuPanel` (pure, `MenuPanelTests`): `rows(model, cols:, termRows:, depth:, version:,
+  atLeast:)` — the static wordmark `header` (cols ≥ 48, rows ≥ 18), a rounded frame titled with the session and its
+  place ("this Mac · fenced" / "· no fence", a sandbox's name; without the wordmark "Dozable™ v…" joins the tag, then
+  the version alone, then nothing), the state line (program · agent state · kept · in control / watching), "Sessions on
+  this Mac" (the live sessions `n`/`p` cycle, from `sessions`: ▸ the chosen row, its number, name, agent state in its
+  colour, folder, "← here"; cut to 5…1 rows with "(N more: ↑↓)", scrolled to the chosen one), the keys explained (cols
+  ≥ 60, rows ≥ 30) or on wrapped lines, the note, and the bottom border "Ctrl-] again detaches". The fullest layout that
+  leaves the program `programRows` (4) rows; every row ≤ cols − 1 wide; `Depth.none` has no escape. nil = nothing fits:
+  the one-line menu above, unchanged (`menuAsLine`, `menuLineKey`). `atLeast`: the panel never shrinks while open (blank
+  rows inside the frame) — the program's rows under it are not drawn until it closes.
+  - **Keys** (`MenuPanel.decode` + `action`, pure): ↑/↓ choose a row (j/k are not read: `k` is keep running), Enter
+    switches to it, 1–9 to that row, n/p, w/c (as before), `r`/`e` ask first, `k` keeps running / stops keeping (no
+    question; this Mac only), `d` or the detach key detaches, Esc closes; any other key is ignored. At a question only
+    y, n and Esc answer. Every key restarts the 30 s close (`menuKeyed`).
+  - **Actions** (`menuAction`): exactly `PanelStep.request` — `.restart` (`doz sessions restart`; a watcher sends no
+    size, so the session keeps its own), `.end`, `.keep`, `.unkeep` (`doz sessions unkeep`) — one at a time, the note
+    saying what runs or the refusal. A watcher may restart, end and keep too (after the same question). A restart or
+    end that is done closes the menu. The daemon's restart works on a RUNNING session in both places (`macRestart`:
+    end then reopen, `macRestarting` makes an attached relay follow the new program, #673; a sandbox's
+    `sessionRestart`: end then `openSessionLocked`). A sandbox's attach ends with its program, so the client follows
+    it: `restartFollow` is pending while the request runs, and an `.exited` ending that comes meanwhile waits for the
+    answer (`endedByMenuRestart`, at most 30 s) and reattaches the same session instead of ending.
+  - **Drawing** (`drawMenu`): `MenuPanel.frame` writes only the panel's rows (DECSC … DECRC), so the program's frozen
+    screen stays above it; with the terminal frame on, its bottom border is on the frame's row. Opening grows up from
+    the bottom: `revealSteps` (a quarter, half, three quarters, all of the panel's TOP rows at the bottom of the screen)
+    40 ms apart — not with colour off, `ui.motion` reduced, or while a countdown runs; only at the open (a later draw
+    bumps `menuDrawGeneration` and the open's steps are skipped). A resize draws it again at the new size. Closing over
+    the not-running panel clears the menu's rows and draws that panel again; a session that ends while it shows has
+    its rows cleared (`eraseMenuForEnd`) before the terminal is put back.
 - **The terminal frame and watching (823)** — owner: "reserve lines in the client terminal and report fewer available
   lines to the running program"; "a read-only (ie watching) toggle … that a human and an ai can understand when they
   connect, AND switch to write (ie control) mode"; "use the same style we did for the detached tui". Opt-in, because
@@ -907,8 +937,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     with the cursor unknown is wrapped in DECSC/DECRC; DECSLRM, 8-bit C1 controls and a terminal that resets its region
     on resize without a SIGWINCH are not handled; `CSI 1;2 R` (Shift-F3 in xterm's legacy keys) typed while a question
     is out is read as the answer.
-  - **The menu, notices and the panel**: the Ctrl-] menu and a notice are drawn over the bottom row — the frame's —
-    and removed by a REPAINT, whose snapshot draws the frame again. The not-running panel takes the whole screen (its
+  - **The menu, notices and the panel**: a notice and the one-line Ctrl-] menu are drawn over the bottom row — the
+    frame's — and the menu's panel ends on it; each is removed by a REPAINT, whose snapshot draws the frame again. The not-running panel takes the whole screen (its
     rows are the terminal's); while it shows the filter is bypassed and nothing redraws the frame; `dropPanel` clears
     both screens and the next snapshot's RIS brings the region and the frame back.
   - **Every way out** (`restoreTerminal`): after `TerminalModes.restoreSequence` (so the alternate screen is left

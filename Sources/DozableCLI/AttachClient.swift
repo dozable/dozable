@@ -321,15 +321,39 @@ private func setTitle(session: String? = nil, image: String? = nil, phase: Strin
     UnixSocket.writeAll(STDOUT_FILENO, Data(s.utf8))
 }
 
-// MARK: 599 (594.B4) — the Ctrl-] menu
+// MARK: 599 (594.B4), 824 — the Ctrl-] menu: a panel that grows up from the bottom (`MenuPanel`), or the one-line menu
+// where no panel fits
 
 /// Guarded by `outputLock` (it gates the session's bytes).
 nonisolated(unsafe) private var menuOpen = false
-/// The live sessions the menu's `s` listed (nil: the main line).
+/// The live sessions the one-line menu's `s` listed (nil: the main line).
 nonisolated(unsafe) private var menuSessions: [String]?
 /// A session the menu switched to — the main loop reattaches there (under `socketLock`).
 nonisolated(unsafe) private var switchTarget: String?
 nonisolated(unsafe) private var pendingNotices: [BridgeNotice] = []
+/// 824: the panel's state, under `outputLock` — drawn as the one-line menu (nothing fits), the sessions listed when it
+/// opened, the chosen row, a confirmation, an action's note, the height it was drawn at (it never shrinks while open), its
+/// top row, each draw's number (an opening step for an older draw is skipped), an action under way, each key's number
+/// (the 30 s close), and the place this client attaches in.
+nonisolated(unsafe) private var menuAsLine = false
+nonisolated(unsafe) private var menuEntries: [MenuPanel.Entry] = []
+nonisolated(unsafe) private var menuChosen = 0
+nonisolated(unsafe) private var menuConfirm: MenuPanel.Confirm?
+nonisolated(unsafe) private var menuNote: String?
+nonisolated(unsafe) private var menuHeight = 0
+nonisolated(unsafe) private var menuTop: Int?
+nonisolated(unsafe) private var menuDrawGeneration = 0
+nonisolated(unsafe) private var menuBusy = false
+nonisolated(unsafe) private var menuKeyGeneration = 0
+nonisolated(unsafe) private var attachPlace = ""
+/// Nobody at the keyboard this long: the menu closes by itself (each key starts it again).
+private let menuIdleClose: TimeInterval = 30
+
+/// 824: the menu's restart of a SANDBOX's session — its attach ends with the program, then follows the new one (a session
+/// on this Mac is followed by the daemon). Under `socketLock`.
+private enum RestartFollow { case none, pending, done, failed }
+nonisolated(unsafe) private var restartFollow = RestartFollow.none
+
 /// 823: the menu's line — `w watch` or `c control`, and with the frame off the mode first (it is said somewhere).
 private var menuLine: String {
     let w = isWatching()
@@ -339,38 +363,124 @@ private var menuLine: String {
 
 private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
-private func openMenu() {
-    outputLock.withLock { menuOpen = true; menuSessions = nil }
-    socketLock.lock(); overlayGeneration += 1; let mine = overlayGeneration; socketLock.unlock()
-    drawBottomLine("doz: " + menuLine)
-    // Nobody at the keyboard: the menu goes by itself (the screen was held while it showed).
-    DispatchQueue.global().asyncAfter(deadline: .now() + 15) {
-        socketLock.lock(); let current = overlayGeneration == mine; socketLock.unlock()
-        if current, menuIsOpen() { closeMenu() }
+private func openMenu(store: DozableStore, sandbox: String) {
+    let current = attachedSession?.session
+    let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+    outputLock.withLock {
+        menuOpen = true; menuSessions = nil; menuAsLine = false
+        menuEntries = entries
+        menuChosen = entries.firstIndex { $0.name == current } ?? 0
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false
+    }
+    socketLock.lock(); overlayGeneration += 1; socketLock.unlock()
+    drawMenu(reveal: true)
+    menuKeyed()
+}
+
+/// A key at the menu (or its opening): it closes 30 s after the last one (the screen is held while it shows).
+private func menuKeyed() {
+    let mine: Int = outputLock.withLock { menuKeyGeneration += 1; return menuKeyGeneration }
+    DispatchQueue.global().asyncAfter(deadline: .now() + menuIdleClose) {
+        if outputLock.withLock({ menuOpen && menuKeyGeneration == mine }) { closeMenu() }
     }
 }
 
-/// Close the menu: a clean redraw from deckhold's snapshot (and any notice that came meanwhile).
+/// The panel's model now. Under `outputLock`.
+private func menuModelLocked() -> MenuPanel.Model {
+    let session = attachedSession?.session ?? frameSession
+    return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
+                           listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
+                           watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
+                           note: menuNote, key: frameKey ?? "Ctrl-]")
+}
+
+/// Draw the menu: the panel over the bottom rows (its bottom border on the frame's row when the frame shows), or — when
+/// no panel fits — the one-line menu. `reveal`: it is opening — it grows up from the bottom in four steps (not without
+/// colour, with `ui.motion` reduced, or while a countdown runs). Nothing when stdout is not a terminal.
+private func drawMenu(reveal: Bool = false) {
+    guard rawMode, isatty(STDOUT_FILENO) != 0 else { return }
+    let size = terminalSize()
+    let depth = NotRunningPanel.depth(colour: Terminal.current.colour)
+    let countingDown = currentPanel()?.dueAt != nil
+    outputLock.lock()
+    guard menuOpen, !outerRestored else { outputLock.unlock(); return }
+    let model = menuModelLocked()
+    guard let rows = MenuPanel.rows(model, cols: Int(size.cols), termRows: Int(size.rows), depth: depth, version: DozableCommand.version,
+                                    atLeast: menuHeight) else {
+        menuAsLine = true; menuHeight = 0; menuTop = nil
+        outputLock.unlock()
+        drawBottomLine("doz: " + menuLine)
+        return
+    }
+    menuAsLine = false
+    menuHeight = rows.count
+    menuDrawGeneration += 1
+    let gen = menuDrawGeneration
+    let steps = reveal && MenuPanel.reveals(depth: depth, motion: motionSetting, countingDown: countingDown)
+        ? MenuPanel.revealSteps(rows.count) : [rows.count]
+    let termRows = Int(size.rows)
+    @Sendable func step(_ k: Int) -> String {
+        let (out, top) = MenuPanel.frame(Array(rows.prefix(k)), termRows: termRows)
+        if k == rows.count { menuTop = top }
+        return out
+    }
+    UnixSocket.writeAll(STDOUT_FILENO, Data(step(steps[0]).utf8))
+    outputLock.unlock()
+    for (i, k) in steps.enumerated().dropFirst() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + MenuPanel.revealInterval * Double(i)) {
+            outputLock.withLock {
+                guard menuOpen, !outerRestored, menuDrawGeneration == gen else { return }
+                UnixSocket.writeAll(STDOUT_FILENO, Data(step(k).utf8))
+            }
+        }
+    }
+}
+
+/// Close the menu: a clean redraw from deckhold's snapshot (and any notice that came meanwhile). Under the not-running
+/// panel there is no program to snapshot: the menu's rows are cleared and that panel drawn again.
 private func closeMenu(repaint: Bool = true) {
-    let notices: [BridgeNotice] = outputLock.withLock {
+    let (notices, top): ([BridgeNotice], Int?) = outputLock.withLock {
+        let top = menuTop
         menuOpen = false
         menuSessions = nil
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false
+        menuDrawGeneration += 1
         defer { pendingNotices = [] }
-        return pendingNotices
+        return (pendingNotices, top)
     }
     socketLock.lock(); overlayGeneration += 1; socketLock.unlock()
-    if repaint { requestRepaint() }
+    if repaint {
+        if panelShowing() {
+            if let top, rawMode, isatty(STDOUT_FILENO) != 0 {
+                outputLock.withLock { if !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[\(top);1H\u{1B}[J\u{1B}8".utf8)) } }
+            }
+            drawPanel()
+        } else {
+            requestRepaint()
+        }
+    }
     if !notices.isEmpty {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { for n in notices { showNotice(n) } }
     }
 }
 
+/// The session is over, or this terminal detaches, while the menu's panel shows: its rows cleared (the terminal is put
+/// back next), never left drawn under the shell's prompt.
+private func eraseMenuForEnd() {
+    outputLock.withLock {
+        guard menuOpen, !outerRestored, let top = menuTop else { return }
+        menuOpen = false
+        UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[\(top);1H\u{1B}[J\u{1B}8".utf8))
+    }
+}
+
 /// The live sessions of `sandbox`, in the guest's order (empty when they cannot be read).
-private func liveSessions(store: DozableStore, sandbox: String) -> [String] {
+private func liveSessionRows(store: DozableStore, sandbox: String) -> [SessionRow] {
     guard let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false),
           m.ok == true, let rows = try? m.result?.decode([SessionRow].self) else { return [] }
-    return rows.filter { !$0.ended && $0.saved != true }.map(\.name)
+    return rows.filter { !$0.ended && $0.saved != true }
 }
+private func liveSessions(store: DozableStore, sandbox: String) -> [String] { liveSessionRows(store: store, sandbox: sandbox).map(\.name) }
 
 /// Reattach this client to `target` (the main loop does, once the current connection is closed).
 private func switchSession(to target: String) {
@@ -388,6 +498,128 @@ private func takeSwitch() -> String? {
 
 /// A key at the menu. True: detach.
 private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> Bool {
+    if outputLock.withLock({ menuAsLine }) { return menuLineKey(bytes, store: store, sandbox: sandbox) }
+    let key = MenuPanel.decode(bytes)
+    if key == .release { return false }
+    menuKeyed()
+    let m = outputLock.withLock { menuModelLocked() }
+    switch MenuPanel.action(key, m) {
+    case .none:
+        break                                          // 824: an unknown key leaves the panel as it is
+    case .move(let i):
+        outputLock.withLock { menuChosen = i }
+        drawMenu()
+    case .switchTo(let i):
+        let target = m.sessions[i].name
+        if target == m.session { closeMenu() } else { switchSession(to: target) }
+    case .next, .previous:
+        let all = liveSessions(store: store, sandbox: sandbox)
+        guard all.count > 1, let at = all.firstIndex(where: { $0 == m.session }) ?? (all.isEmpty ? nil : 0) else {
+            outputLock.withLock { menuNote = MacPlace.isPlace(sandbox) ? "no other session on this Mac" : "no other session in \(sandbox)" }
+            drawMenu()
+            return false
+        }
+        switchSession(to: all[(at + (MenuPanel.action(key, m) == .next ? 1 : all.count - 1)) % all.count])
+    case .watch, .control:
+        // 823: the same session again, in the other mode (the reattach path n/p/s use).
+        socketLock.withLock { watching = !watching }
+        switchSession(to: m.session)
+    case .ask(let k):
+        outputLock.withLock { menuConfirm = k; menuNote = nil }
+        drawMenu()
+    case .cancel:
+        outputLock.withLock { menuConfirm = nil }
+        drawMenu()
+    case .confirm(let k):
+        menuAction(k == .end ? .end : .restart, store: store, sandbox: sandbox, session: m.session)
+    case .keep(let on):
+        menuAction(on ? .keep : .unkeep, store: store, sandbox: sandbox, session: m.session)
+    case .detach:
+        return true
+    case .close:
+        closeMenu()
+    }
+    return false
+}
+
+/// 824: the menu's restart, end or keep — exactly the HostOp of `doz sessions restart` / `end` / `keep` / `unkeep`, over
+/// its own connection, one at a time. A restart or an end that is done closes the menu (the next program's screen, or the
+/// not-running panel, takes over); a keep shows the list again with its new state; a refusal is the panel's note.
+private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String, session: String) {
+    let doing: String
+    switch step {
+    case .restart, .fresh: doing = "restarting…"
+    case .end: doing = "ending…"
+    case .keep: doing = "keeping it running…"
+    case .unkeep: doing = "no longer keeping it…"
+    }
+    let mine: Bool = outputLock.withLock {
+        if menuBusy { return false }
+        menuBusy = true; menuConfirm = nil; menuNote = doing
+        return true
+    }
+    guard mine else { return }
+    drawMenu()
+    let follow = step == .restart && !MacPlace.isPlace(sandbox)
+    if follow { socketLock.withLock { restartFollow = .pending } }
+    DispatchQueue.global().async {
+        defer { outputLock.withLock { menuBusy = false } }
+        var r = PanelStep.request(step, sandbox: sandbox, session: session, size: sessionSizeNow())
+        // A watcher never sizes the session: a restart keeps the size it had.
+        if isWatching() { r.cols = nil; r.rows = nil }
+        var why: String?
+        do {
+            let m = try HostClient.request(r, store: store, autostart: false)
+            if m.ok != true { why = "\(step.word) refused: \(m.error?.message ?? "no answer")" }
+        } catch {
+            why = "\(step.word) failed: \(error.localizedDescription)"
+        }
+        if let why {
+            if follow { socketLock.withLock { restartFollow = .failed } }
+            outputLock.withLock { menuNote = why }
+            drawMenu()
+            return
+        }
+        switch step {
+        case .keep, .unkeep:
+            let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+            outputLock.withLock {
+                let chosenName = menuEntries.indices.contains(menuChosen) ? menuEntries[menuChosen].name : nil
+                if !entries.isEmpty { menuEntries = entries }
+                menuChosen = menuEntries.firstIndex { $0.name == chosenName } ?? menuChosen
+                menuNote = step == .keep ? "kept running: it is restarted whenever it exits" : "no longer kept running: it goes on until it ends"
+            }
+            drawMenu()
+        default:
+            closeMenu()
+            if follow {
+                socketLock.withLock { restartFollow = .done }
+                // Its attach normally ended before the answer; a late or missing end is not followed later.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+                    socketLock.withLock { if restartFollow == .done { restartFollow = .none } }
+                }
+            }
+        }
+    }
+}
+
+/// The session's program ended: was it the menu's restart of a sandbox's session (wait for its answer, at most 30 s)?
+/// True: attach to its new program.
+private func endedByMenuRestart() -> Bool {
+    let deadline = Date().addingTimeInterval(30)
+    while true {
+        let state = socketLock.withLock { restartFollow }
+        switch state {
+        case .none: return false
+        case .pending where Date() < deadline: usleep(50_000)
+        case .done: socketLock.withLock { restartFollow = .none }; return true
+        default: socketLock.withLock { restartFollow = .none }; return false
+        }
+    }
+}
+
+/// A key at the one-line menu (no panel fits: today's menu, unchanged). True: detach.
+private func menuLineKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> Bool {
     let listed: [String]? = outputLock.withLock { menuSessions }
     switch MenuKey.decode(bytes) {
     case .release:
@@ -864,6 +1096,7 @@ enum AttachClient {
             frameFilter = frameOn ? TerminalFrameFilter(rows: Int(startSize.rows)) : nil
             frameSession = session ?? ""
             framePlace = MacPlace.isPlace(sandbox) ? MacPlace.name : sandbox
+            attachPlace = sandbox
             frameOversize = nil
             watchedSize = nil
             cursorAsks = []
@@ -884,6 +1117,8 @@ enum AttachClient {
                     DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { if !menuIsOpen() { requestRepaint() } }
                 }
             }
+            // 824: the menu's panel, drawn again at the new size (or the one-line menu, when it no longer fits).
+            if menuIsOpen() { drawMenu() }
             if panelShowing() {
                 // 818/819: the panel, drawn again at the new size — and again as the terminal settles: a terminal
                 // re-wraps its old lines on a narrower window on its own time (an IDE's, after a drag, later than 0.2 s:
@@ -938,6 +1173,7 @@ enum AttachClient {
         @Sendable func detachNow(_ before: [UInt8]) {
             let fd = currentSocket()
             if fd >= 0, !before.isEmpty { UnixSocket.writeAll(fd, Data(before)) }
+            eraseMenuForEnd()                                // 824: the menu's panel is not left on the screen
             restoreTerminal()
             if !quiet {
                 // 594 (W17): the shortest command that reattaches from here.
@@ -995,7 +1231,7 @@ enum AttachClient {
                         lastPress = Date()
                         let fd = currentSocket()
                         if fd >= 0, !before.isEmpty { UnixSocket.writeAll(fd, Data(before)) }
-                        openMenu()
+                        openMenu(store: store, sandbox: sandbox)
                         if !after.isEmpty {
                             if case .detach(let b2, _) = scanner!.scan(after) { detachNow(b2); return }
                             if menuKey(after, store: store, sandbox: sandbox) { detachNow([]); return }
@@ -1120,6 +1356,12 @@ enum AttachClient {
                 // 818: the next program's snapshot — the panel goes (both screens cleared under it).
                 if !step.screen.isEmpty, panelShowing() { dropPanel() }
                 if let e = step.ending {
+                    // 824: the menu restarted this sandbox's session — its new program is attached next.
+                    if case .exited = e, endedByMenuRestart() {
+                        socketLock.withLock { switchTarget = resolvedSession }
+                        break
+                    }
+                    eraseMenuForEnd()
                     writeOut(step.screen[...])
                     // The session is over: the terminal is put back before the host's last word.
                     restoreTerminal()

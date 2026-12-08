@@ -208,24 +208,58 @@ isolation at all with `--unfenced`: see [Sessions on this Mac](34-sessions-on-th
 
 ### Leaving: the Ctrl-] menu
 
-Press **Ctrl-]** in an attached session. One line appears over the bottom row:
+Press **Ctrl-]** in an attached session. A panel grows up from the bottom of your terminal: the session, where it
+runs, what its program is doing and whether you are in control or watching, then the sessions of the same place —
+the one you are on is marked "← here" — and the keys:
+
+```
+╭─ studio ──────────────────────────────── this Mac · fenced · Dozable™ v0.60.39 ─╮
+│ ● Claude Code · idle · kept running · you are in control                        │
+│                                                                                 │
+│ Sessions on this Mac                                                            │
+│ ▸ 1  studio    idle     ~/doz-workspaces/studio  ← here                         │
+│   2  engine    working  ~/projects/engine                                       │
+│   3  svc-gweb  running  ~/doz-workspaces/studio                                 │
+│                                                                                 │
+│ ↑↓ choose • enter switch • w watch • r restart • e end • k stop keeping         │
+│ d detach • esc back                                                             │
+╰───────────────────────────────────────────────────────── Ctrl-] again detaches ─╯
+```
+
+| key | what it does |
+|---|---|
+| **↑** / **↓**, **Enter** | choose a session in the list, and switch this terminal to it (in control, or watching, as now) |
+| **1**–**9** | switch to that session at once |
+| **n** / **p** | move this terminal to the next / previous session |
+| **w** / **c** | watch this session (read-only) / take control of it again — see below |
+| **r** | restart its program — after a question; Claude Code keeps the same conversation |
+| **e** | end its program — after a question; it stays ended until you start it |
+| **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
+| **Ctrl-]** again (or **d**) | detach — the session keeps running |
+| **Esc** | back to the session |
+
+**r** and **e** are never one keystroke: the panel asks first ("End studio?"), says what happens — and, when the
+agent is working, that what it is doing is interrupted — and **y** does it, **n** or **Esc** goes back. They do
+exactly what `doz sessions restart` and `doz sessions end` do; a refusal is shown in the panel. Watching does not take
+them away: a watcher may restart, end or keep a session too, after the same question. Any other key is ignored, so a
+stray key never closes the panel.
+
+On a large terminal the panel has Dozable's wordmark at its top and explains each key on its own line; as the
+terminal gets smaller the wordmark goes, the keys go on one or two lines and the list shows fewer sessions (it scrolls,
+and says how many more there are). The program always keeps at least four rows of its screen above the panel; when
+even the smallest panel does not fit, the menu is the one line it has always been, over the bottom row:
 
 ```
  doz: d detach · n next · p prev · s sessions · w watch · Esc back
 ```
 
-| key | what it does |
-|---|---|
-| **Ctrl-]** again (or **d**) | detach — the session keeps running |
-| **n** / **p** | move this terminal to the sandbox's next / previous session |
-| **s** | list the sessions on that line (`1 shell* · 2 claude · …`); a number switches |
-| **w** / **c** | watch this session (read-only) / take control of it again — see below |
-| **Esc** (or any other key) | back to the session |
+(there **s** lists the sessions on that line, and a number switches). The panel slides up as it opens unless colour is
+off or `ui.motion` is `reduced`.
 
 While the menu shows, the screen is held; when it goes, the screen is redrawn cleanly from the
 session's own, so nothing of the menu is left behind. **Ctrl-] twice, quickly, is always a plain
 detach**, and the key works however the program has set up your keyboard (Claude Code uses the kitty
-keyboard protocol, for example). The menu closes by itself after 15 seconds. If your input is a pipe
+keyboard protocol, for example). The menu closes by itself after 30 seconds without a key. If your input is a pipe
 rather than a terminal, Ctrl-] detaches at once.
 
 `--detach-key ctrl-x` picks another key; `--detach-key none` has none (close the terminal to leave).
@@ -243,7 +277,8 @@ It is how a person looks over an agent's shoulder, or an agent over a person's, 
 
 In the Ctrl-] menu, **w** switches this terminal to watching and **c** takes control again — the same session,
 reattached in the other mode. The mode is always said: on the frame's row (below) when it is on, otherwise when you
-attach and in the menu's line (`◌ watching — read-only · d detach · …`). A key pressed while watching brings the
+attach and in the menu (`you are watching (read only)` in its panel, `◌ watching — read-only · d detach · …` in its
+one-line form). A key pressed while watching brings the
 read-only reminder back (at most every 3 seconds): on the frame's row, or over the bottom row without it. A watched
 session bigger than your terminal is not scaled: the frame or the reminder starts with its size ("session 100×30 is
 bigger than this terminal (60×20)"), and what is past your terminal's edge is not shown.
@@ -265,8 +300,8 @@ rows — fewer, and the program gets every row back until the terminal grows aga
 attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
-or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. The Ctrl-] menu and Dozable's notices use the same row while
-they show, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
+or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while
+they show, the Ctrl-] menu's panel ends on it, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
 your terminal gets its whole screen back and the row is cleared. It is new and off by default — if a program draws
 oddly with it on, `--no-frame` (or `doz config set ui.terminal_frame off`) puts things back as they were.
 
@@ -525,7 +560,7 @@ Limits:
 
 | symptom | what to do |
 |---|---|
-| Ctrl-] seems to do nothing | Look at the bottom row: the menu is there. Press Ctrl-] again (or `d`) to detach. |
+| Ctrl-] seems to do nothing | Look at the bottom of the terminal: the menu is there. Press Ctrl-] again (or `d`) to detach. |
 | After detaching, moving the mouse types odd characters | Shouldn't happen — Dozable turns the program's mouse mode off on the way out. If a crash left it on, run `reset` in your terminal. |
 | The title didn't come back (Terminal.app) | Terminal.app has no title stack; the next program that sets a title replaces it. |
 | A copy didn't reach the clipboard | Check the notice: off, too large or too many. `doz config show --sandbox NAME`. |

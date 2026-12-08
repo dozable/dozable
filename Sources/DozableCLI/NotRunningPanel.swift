@@ -463,6 +463,8 @@ enum NotRunningPanel {
 /// 818: a panel key's step — exactly the HostOp of its command.
 enum PanelStep: Equatable {
     case restart, end, keep, fresh
+    /// 824: the Ctrl-] menu's `k` on a kept session — `doz sessions unkeep @mac S`.
+    case unkeep
 
     var word: String {
         switch self {
@@ -470,10 +472,11 @@ enum PanelStep: Equatable {
         case .end: "end"
         case .keep: "keep"
         case .fresh: "fresh restart"
+        case .unkeep: "stop keeping"
         }
     }
 
-    /// `doz sessions restart @mac S -d` · `doz sessions end @mac S --yes` · `doz sessions keep @mac S`.
+    /// `doz sessions restart @mac S -d` · `doz sessions end @mac S --yes` · `doz sessions keep @mac S` · `doz sessions unkeep @mac S`.
     static func request(_ step: PanelStep, sandbox: String, session: String, size: TermSize) -> HostRequest {
         switch step {
         case .restart:
@@ -496,6 +499,10 @@ enum PanelStep: Equatable {
             r.session = session
             r.keep = true
             r.v = HostProtocol.keepVersion
+            return r
+        case .unkeep:
+            var r = request(.keep, sandbox: sandbox, session: session, size: size)
+            r.keep = false
             return r
         }
     }
