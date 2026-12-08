@@ -25,7 +25,8 @@ enum NotRunningPanel {
     /// terminal's #c5cbff), each a mid tone that reads on a light and a dark terminal alike (never dim, never yellow).
     struct RGB: Equatable { var r, g, b: Int }
     static let deep = RGB(r: 0x24, g: 0x53, b: 0xC9)      // the gradient's start (the dashboard's accent, light)
-    static let bright = RGB(r: 0x86, g: 0xA1, b: 0xFF)    // the gradient's end (the accent, dark): the keys
+    static let bright = RGB(r: 0x7A, g: 0x96, b: 0xFA)    // the gradient's end (near the accent, dark; a little deeper for a light terminal)
+    static let strong = RGB(r: 0x4A, g: 0x6C, b: 0xE6)    // the title, the label, the version, the keys: reads on light and dark
     static let frame = RGB(r: 0x55, g: 0x77, b: 0xE4)     // the frame, the title's rules
     static let success = RGB(r: 0x12, g: 0xA8, b: 0x7E)   // it is coming back
     static let warning = RGB(r: 0xD9, g: 0x8E, b: 0x1A)   // it waits for you, or ended cleanly
@@ -49,7 +50,7 @@ enum NotRunningPanel {
             case warning: code = 33
             case error: code = 31
             case muted: code = 90
-            case bright: code = 94
+            case bright, strong: code = 94
             default: code = 34   // deep, frame, deciding
             }
             return "\u{1B}[\(b)\(code)m"
@@ -101,8 +102,8 @@ enum NotRunningPanel {
         let right = max(0, width - left - mark - 2)
         let label = "Dozable™", ver = version.map { "v" + $0 } ?? ""
         let gap = max(1, mark - label.count - ver.count)
-        let meta = String(repeating: " ", count: left + 1) + paint(deep, label, d, bold: true) + String(repeating: " ", count: gap)
-            + paint(bright, ver, d)
+        let meta = String(repeating: " ", count: left + 1) + paint(strong, label, d, bold: true) + String(repeating: " ", count: gap)
+            + paint(strong, ver, d)
         return [meta] + wordmark.enumerated().map { i, row in
             paint(muted, String(repeating: "╱", count: left), d) + " " + gradient(row, deep, bright, d) + " "
                 + paint(muted, String(repeating: "╱", count: max(0, right - i)), d)
@@ -122,6 +123,18 @@ enum NotRunningPanel {
 
     // MARK: the rows
 
+    /// `s` in lines of at most `width` characters, broken at spaces (a word longer than the line is cut).
+    static func wrapped(_ s: String, _ width: Int) -> [String] {
+        guard width > 0, s.count > width else { return [s] }
+        var lines: [String] = [], line = ""
+        for word in s.split(separator: " ", omittingEmptySubsequences: false).map(String.init) {
+            if line.isEmpty { line = word } else if line.count + 1 + word.count <= width { line += " " + word } else { lines.append(line); line = word }
+            while line.count > width { lines.append(String(line.prefix(width))); line = String(line.dropFirst(width)) }
+        }
+        if !line.isEmpty { lines.append(line) }
+        return lines
+    }
+
     /// The rows, each at most `cols - 1` columns wide (without their SGR): the header when `termRows` × `cols` leave room,
     /// a rounded frame titled with the session, the state's line in its colour, the next line, a blank, the keys as Crush
     /// writes its help ("r restart now • e end • d detach"), the note when there is one. `depth` `.none` (NO_COLOR, a dumb
@@ -140,11 +153,13 @@ enum NotRunningPanel {
         var out: [String] = []
         if cols >= headerMinCols, termRows >= headerMinRows { out += header(width: width, version: version, depth) }
         let title = fit(w.title, max(1, width - 6))
-        out.append(paint(frame, "╭─ ", depth) + paint(bright, title, depth, bold: true) + " "
+        out.append(paint(frame, "╭─ ", depth) + paint(strong, title, depth, bold: true) + " "
                    + paint(frame, String(repeating: "─", count: max(0, width - title.count - 5)) + "╮", depth))
+        // The state's lines are wrapped at the frame, never cut (a narrow terminal kept "until you rest…").
         for (i, l) in w.lines.enumerated() {
-            if i == 0 { out.append(boxed(l, paint(stateColour(n), l, depth, bold: true))) }
-            else { out.append(boxed(l)) }
+            for piece in wrapped(l, inner) {
+                out.append(i == 0 ? boxed(piece, paint(stateColour(n), piece, depth, bold: true)) : boxed(piece))
+            }
         }
         out.append(boxed(""))
         // The keys: "r restart now    e end" → "r restart now • e end", the key bright, its words muted.
@@ -152,7 +167,7 @@ enum NotRunningPanel {
         let plainKeys = parts.joined(separator: " • ")
         let paintedKeys = parts.map { p -> String in
             let k = String(p.prefix(1)), rest = String(p.dropFirst())
-            return paint(bright, k, depth, bold: true) + paint(muted, rest, depth)
+            return paint(strong, k, depth, bold: true) + paint(muted, rest, depth)
         }.joined(separator: paint(muted, " • ", depth))
         out.append(boxed(plainKeys, paintedKeys))
         if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }

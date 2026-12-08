@@ -163,7 +163,8 @@ final class NotRunningTests: XCTestCase {
         let n = state(record(keep: after))
         for cols in [20, 40, 80, 200] {
             let rows = NotRunningPanel.rows(n, note: "restarting…", cols: cols, now: t0)
-            XCTAssertEqual(rows.count, 7, "a rule, two lines, a blank, the keys, the note, a rule")
+            XCTAssertEqual(rows.count >= 7, true, "a rule, two lines (wrapped when narrow), a blank, the keys, the note, a rule")
+            if cols >= 80 { XCTAssertEqual(rows.count, 7) }
             for r in rows {
                 let plain = r.replacingOccurrences(of: "\u{1B}[1m", with: "").replacingOccurrences(of: "\u{1B}[2m", with: "").replacingOccurrences(of: "\u{1B}[0m", with: "")
                 XCTAssertLessThanOrEqual(plain.count, max(20, cols - 1), "cols \(cols): \(plain)")
@@ -194,7 +195,7 @@ final class NotRunningTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 47, termRows: 40, depth: .truecolor, now: t0).count, 6, "too narrow: no wordmark")
+        XCTAssertTrue(Style.strip(NotRunningPanel.rows(n, note: nil, cols: 47, termRows: 40, depth: .truecolor, now: t0)[0]).hasPrefix("╭"), "too narrow: no wordmark")
         XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 17, depth: .truecolor, now: t0).count, 6, "too short: no wordmark")
         let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, depth: .none, now: t0)
         XCTAssertFalse(plain.contains { $0.contains("\u{1B}") }, "colour off: no escape at all")
@@ -203,6 +204,11 @@ final class NotRunningTests: XCTestCase {
         XCTAssertEqual(NotRunningPanel.depth(colour: true, environment: ["TERM": "xterm-256color"]), .c256)
         XCTAssertEqual(NotRunningPanel.depth(colour: true, environment: ["TERM": "xterm"]), .basic)
         XCTAssertEqual(NotRunningPanel.stateColour(n), NotRunningPanel.success)
+        // A narrow terminal wraps the state's lines; nothing is cut.
+        let narrow = NotRunningPanel.rows(n, note: nil, cols: 30, depth: .none, now: t0).map { Style.strip($0) }
+        XCTAssertFalse(narrow.dropLast(2).contains { $0.contains("…") }, "the state's lines are whole: \(narrow)")
+        XCTAssertTrue(narrow.joined().contains("the same conversation"), "\(narrow)")
+        XCTAssertEqual(NotRunningPanel.wrapped("one two three", 7), ["one two", "three"])
     }
 
     func testThePanelsKeysAreTheCommandsHostOps() {
