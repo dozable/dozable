@@ -76,6 +76,7 @@ private func emitSessionLocked(_ bytes: [UInt8]) {
     if var f = frameFilter, panel == nil {
         out = f.feed(bytes)
         for _ in 0..<f.takeProgramCursorQueries() { cursorAsks.append(false) }
+        if cursorAsks.count > 64 { cursorAsks.removeFirst(cursorAsks.count - 64) }   // a terminal that never answers
         frameFilter = f
         if f.needsCursor { scheduleCursorAskLocked() }
     }
@@ -195,7 +196,8 @@ private func askCursor() {
 private func nextCursorAnswerIsOurs() -> Bool {
     outputLock.withLock { cursorAsks.isEmpty ? false : cursorAsks.removeFirst() }
 }
-private func expectingCursorAnswer() -> Bool { outputLock.withLock { cursorAsks.contains(true) } }
+/// Any question out — the program's too: their answers are read (and passed on) so the order stays true.
+private func expectingCursorAnswer() -> Bool { outputLock.withLock { !cursorAsks.isEmpty } }
 
 /// The terminal said where the cursor is: the frame drawn there, then the program's held bytes.
 private func frameCursorReply(row: Int, col: Int) {

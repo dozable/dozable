@@ -872,7 +872,7 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     it is drawn at its next CUP. When the cursor is still not known 100 ms later, the client asks the terminal: DSR 6
     (`CSI 6n`) — and HOLDS the program's bytes (`heldOutput`) until the answer, so the position answered is still
     true — then `draw(atReportedRow:col:)` (origin-relative in DECOM). The answer is taken out of the keyboard
-    (`CursorReplyTaker`, only `CSI r;c R`, only while the client's own question is out, a lone ESC never held) in
+    (`CursorReplyTaker`, only `CSI r;c R`, only while a question is out — the program's answers are read and passed on, to keep the order —, a lone ESC never held) in
     order with the program's own `CSI 6n` (the filter counts them: a terminal answers in order, so `cursorAsks` says
     whose each answer is). No answer in 500 ms: the bytes go on, the row waits for the next event. Never a timer
     redraw.
