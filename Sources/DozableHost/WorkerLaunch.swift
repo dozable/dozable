@@ -78,12 +78,15 @@ public enum WorkerLaunch {
         public var fromBot: String?
         public var name: String?
         public var allowTools: [String]
-        /// 821: `--chrome`.
+        /// 821: `--chrome`; 822: `--any-local-port`.
         public var chrome = false
+        public var anyLocalPort = false
         public init(isolation: String? = nil, sandbox: String? = nil, session: String? = nil, cpus: Int? = nil, memory: String? = nil,
-                    agent: String? = nil, fromBot: String? = nil, name: String? = nil, allowTools: [String] = [], chrome: Bool = false) {
+                    agent: String? = nil, fromBot: String? = nil, name: String? = nil, allowTools: [String] = [], chrome: Bool = false,
+                    anyLocalPort: Bool = false) {
             self.isolation = isolation; self.sandbox = sandbox; self.session = session; self.cpus = cpus; self.memory = memory
             self.agent = agent; self.fromBot = fromBot; self.name = name; self.allowTools = allowTools; self.chrome = chrome
+            self.anyLocalPort = anyLocalPort
         }
     }
 
@@ -108,6 +111,9 @@ public enum WorkerLaunch {
         }
         if f.chrome, f.sandbox != nil || isolation != .fenced {
             return ("chrome", "--chrome goes with a fenced worker on this Mac (a Sandbox or an unfenced worker runs Chrome without it)")
+        }
+        if f.anyLocalPort, f.sandbox != nil || isolation != .fenced {
+            return ("anyLocalPort", "--any-local-port goes with a fenced worker on this Mac (a Sandbox has its own ports; an unfenced worker reaches every port)")
         }
         if let b = f.fromBot {
             if f.agent != nil { return ("agent", "--agent goes with an anonymous worker; \(b) runs its own agent") }

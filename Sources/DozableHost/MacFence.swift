@@ -40,6 +40,8 @@ public struct MacFenceRequest: Codable, Equatable, Sendable {
     /// 821: Chrome and Chromium may run in it (`--chrome`): LaunchServices' check-in (never an open — `lsopen` stays
     /// refused), Chromium's own Mach names, the browser caches read-only. nil/false: closed.
     public var chrome: Bool? = nil
+    /// 822: it may listen on and connect to ANY port of this Mac's loopback but Dozable's own (`--any-local-port`).
+    public var anyLocalPort: Bool? = nil
     /// The profile asked: `agent`, `xcode` or `simulator`.
     public var profile: String { simulator == true ? "simulator" : xcode == true ? "xcode" : "agent" }
     public init(keychain: Bool? = nil, read: [String]? = nil, write: [String]? = nil, permissions: [String]? = nil, localPorts: [Int]? = nil) {
@@ -98,6 +100,8 @@ public struct MacFenceGrants: Codable, Equatable, Sendable {
     public var sshAgent: Bool? = nil
     /// 821: Chrome may run (`--chrome`; nil: no — every record before it).
     public var chrome: Bool? = nil
+    /// 822: any port of this Mac's loopback (`--any-local-port`; nil: no).
+    public var anyLocalPort: Bool? = nil
 
     static func githubRank(_ m: String?) -> Int { ["read": 1, "push": 2][m ?? ""] ?? 0 }
 
@@ -117,6 +121,7 @@ public struct MacFenceGrants: Codable, Equatable, Sendable {
         if Self.githubRank(github) > Self.githubRank(old.github) { return true }
         if sshAgent == true && old.sshAgent != true { return true }
         if chrome == true && old.chrome != true { return true }                                 // 821
+        if anyLocalPort == true && old.anyLocalPort != true { return true }                     // 822
         return false
     }
 }
@@ -176,6 +181,10 @@ public struct MacFenceRecord: Codable, Equatable, Sendable {
     public var gitCommon: [String]? = nil
     /// 821: Chrome may run in it (`--chrome`; nil: no).
     public var chrome: Bool? = nil
+    /// 822: any port of this Mac's loopback but Dozable's own (`--any-local-port`; nil: no), and Dozable's ports it was
+    /// refused at its open.
+    public var anyLocalPort: Bool? = nil
+    public var dozablePorts: [Int]? = nil
 
     /// This session's sentinel and the anti-sentinel (`MacFence.sentinel`, `.antiSentinel`).
     public var sentinel: String { sessionFolder + "/etc/sentinel-" + tag }
@@ -197,6 +206,7 @@ public struct MacFenceRecord: Codable, Equatable, Sendable {
         r.sshAgent = sshAgent
         r.hostPorts = (hostPorts ?? []).isEmpty ? nil : hostPorts          // 691: a restart keeps them (live ones too)
         r.chrome = chrome                                                   // 821
+        r.anyLocalPort = anyLocalPort                                       // 822
         return r
     }
 }
@@ -242,6 +252,8 @@ public struct MacFenceRow: Codable, Equatable, Sendable {
     public var lastCopyAt: Date? = nil
     /// 821: Chrome may run in it (nil: no).
     public var chrome: Bool? = nil
+    /// 822: any port of this Mac's loopback but Dozable's own (nil: no).
+    public var anyLocalPort: Bool? = nil
 
     public init(_ r: MacFenceRecord) {
         profile = r.profile
@@ -268,6 +280,7 @@ public struct MacFenceRow: Codable, Equatable, Sendable {
         github = r.github
         sshAgent = r.sshAgent
         chrome = r.chrome
+        anyLocalPort = r.anyLocalPort
     }
 
     /// The STATE word(s) of `doz sessions @mac`.
@@ -276,6 +289,7 @@ public struct MacFenceRow: Codable, Equatable, Sendable {
         var t = ["xcode": "fenced (Xcode)", "simulator": "guard rail (Simulator)"][profile] ?? "fenced"
         if keychain { t += " · Keychain open" }
         if chrome == true { t += " · Chrome" }
+        if anyLocalPort == true { t += " · any local port" }
         if agentConfig == MacAgentConfig.sharedMode { t += " · shared config (less isolated)" }
         return t
     }
@@ -363,6 +377,12 @@ public struct MacFence: Sendable, Equatable {
     /// (`lsopen`), so nothing it starts through LaunchServices runs outside the fence; Chrome's own sandbox cannot nest in
     /// the fence's, so it runs with `--no-sandbox` (the fence is its sandbox).
     public var chrome = false
+    /// 822 (`--any-local-port`): it may listen on ANY port and connect to any port of this Mac's loopback — its own servers
+    /// on a free port (a test suite's) — except Dozable's own (`dozablePorts`: the dashboards and the chat server, as they
+    /// are at its open). Seatbelt cannot keep a listener to the loopback (687) nor tell its own servers from another
+    /// program's: other programs' loopback services become reachable to it — the opt-in's trade, said wherever it shows.
+    public var anyLocalPort = false
+    public var dozablePorts: [UInt16] = []
     public var agentSocket: String? = nil
     public var ghSocket: String? = nil
     /// 683 M4: doz itself, readable so `doz fence-connect` (git's and ssh's way through the proxy) runs inside.
@@ -419,6 +439,7 @@ public struct MacFence: Sendable, Equatable {
         g.github = github?.rawValue
         g.sshAgent = sshAgent ? true : nil
         g.chrome = chrome ? true : nil
+        g.anyLocalPort = anyLocalPort ? true : nil
         return g
     }
 
@@ -484,6 +505,7 @@ public struct MacFence: Sendable, Equatable {
         }
         fence.sshAgent = request.sshAgent == true
         fence.chrome = request.chrome == true
+        fence.anyLocalPort = request.anyLocalPort == true
         // A worktree: its repository's common git folder (where its commits, refs and config live) is written too.
         if fence.workdirGit == S_IFREG {
             let common = try MacFenceGit.worktreeCommon(workdir: wd)
@@ -519,7 +541,8 @@ public struct MacFence: Sendable, Equatable {
         let net = proxyPort == nil ? "no network" : "network through Dozable's proxy (\(words) permissions)"
             + (localPorts.isEmpty ? "" : "; its own ports \(localPorts.map(String.init).joined(separator: ", ")) on this Mac")
             + (hostPorts.isEmpty ? "" : "; this Mac's ports \(HostRoute.listText(hostPorts)) as \(HostRoute.hostName):PORT")
-            + (loopbackListen ? "; it may listen on any port" : "")
+            + (loopbackListen && !anyLocalPort ? "; it may listen on any port" : "")
+            + (anyLocalPort ? "; it may listen on and connect to any port of this Mac's loopback but Dozable's own (other programs' local services included)" : "")
         var own = "its own temp and caches"
         if xcode { own += " and DerivedData" }
         if let a = agent {
@@ -557,6 +580,8 @@ public struct MacFence: Sendable, Equatable {
         r.sshAgent = sshAgent ? true : nil
         r.gitCommon = gitCommon.isEmpty ? nil : gitCommon
         r.chrome = chrome ? true : nil
+        r.anyLocalPort = anyLocalPort ? true : nil
+        r.dozablePorts = dozablePorts.isEmpty ? nil : dozablePorts.map(Int.init)
         return r
     }
 

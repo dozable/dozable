@@ -97,6 +97,7 @@ public enum WorkerAddCommand {
         if let x = q.permissionMode { a += ["--permissions", x] }
         for t in q.allowTools ?? [] { a += ["--allow-tool", t] }
         if q.chrome == true { a.append("--chrome") }
+        if q.anyLocalPort == true { a.append("--any-local-port") }
         return a
     }
 
