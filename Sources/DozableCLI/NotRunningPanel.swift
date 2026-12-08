@@ -144,20 +144,51 @@ enum NotRunningPanel {
         return paint(strong, String(repeating: "━", count: filled), d, bold: true) + paint(colour, String(repeating: rest, count: count - filled), d)
     }
 
-    static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil, animation: Double? = nil) -> [String] {
-        let rows = animation.map { wordmark(at: $0) } ?? wordmark
+    static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil, animation: Double? = nil,
+                       style: String = "rotate") -> [String] {
         let left = 4, mark = wordmark[0].count
         let right = max(0, width - left - mark - 2)
         let label = "Dozable™", ver = version.map { "v" + $0 } ?? ""
         let gap = max(1, mark - label.count - ver.count)
         let meta = String(repeating: " ", count: left + 1) + paint(strong, label, d, bold: true) + String(repeating: " ", count: gap)
             + paint(strong, ver, d)
-        return [meta] + rows.enumerated().map { i, row in
+        // 820: animating — the cycle's style's grid, painted cell by cell (the countdown's bar keeps its row's right hatch).
+        if let t = animation {
+            let grid = WordmarkAnimation.frame(at: t, width: width, setting: style)
+            return [meta] + grid.enumerated().map { i, cells in
+                let fieldX = WordmarkAnimation.fieldX
+                if i == 1, let p = progress {
+                    return paintCells(Array(cells.prefix(fieldX)), d) + bar(max(0, cells.count - fieldX), p, rest: "╱", muted, d)
+                }
+                return paintCells(cells, d)
+            }
+        }
+        return [meta] + wordmark.enumerated().map { i, row in
             paint(muted, String(repeating: "╱", count: left), d) + " " + gradient(row, deep, bright, d) + " "
                 // The middle row of the right field is the countdown's bar while one runs.
                 + (i == 1 && progress != nil ? bar(max(0, right - i), progress!, rest: "╱", muted, d)
                                              : paint(muted, String(repeating: "╱", count: max(0, right - i)), d))
         }
+    }
+
+    /// 820: a banner row's cells painted — hatch muted, the word's pixels in the gradient by their column, a style's own
+    /// cells bright.
+    static func paintCells(_ cells: [BannerCell], _ d: Depth) -> String {
+        let n = max(1, WordmarkAnimation.markWidth - 1)
+        func at(_ t: Double) -> RGB {
+            RGB(r: deep.r + Int(Double(bright.r - deep.r) * t), g: deep.g + Int(Double(bright.g - deep.g) * t), b: deep.b + Int(Double(bright.b - deep.b) * t))
+        }
+        var out = ""
+        for cell in cells {
+            switch cell {
+            case .blank: out += " "
+            case .hatch: out += paint(muted, "╱", d)
+            case .mark(let ch, let c): out += d == .none ? String(ch) : fg(at(Double(c) / Double(n)), d == .basic ? .basic : d) + String(ch) + "\u{1B}[0m"
+            case .accent(let ch): out += paint(strong, String(ch), d, bold: true)
+            case .star(let ch, let depth): out += depth >= 2 ? paint(bright, String(ch), d, bold: true) : paint(depth == 1 ? deep : muted, String(ch), d)
+            }
+        }
+        return out
     }
 
     /// The state's colour: coming back (success), deciding, waiting for you or ended cleanly (warning), a crash or a stop (error).
@@ -285,7 +316,8 @@ enum NotRunningPanel {
     /// writes its help ("r restart now • e end • d detach"), the note when there is one. `depth` `.none` (NO_COLOR, a dumb
     /// terminal, `--color never`): the same layout, no escape at all.
     static func rows(_ n: NotRunning, note: String?, cols: Int, termRows: Int = 0, depth: Depth = .none, version: String? = nil,
-                     countdownFrom: Date? = nil, animation: Double? = nil, offerFresh: Bool = false, now: Date = Date()) -> [String] {
+                     countdownFrom: Date? = nil, animation: Double? = nil, style: String = "rotate", offerFresh: Bool = false,
+                     now: Date = Date()) -> [String] {
         // The owner (2026-12-08), as the terminal loses rows: "the ascii art disappears but the very first line for dozable
         // with the version number should stay, then move to the right aligned border title, then the border itself should
         // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
@@ -386,7 +418,9 @@ enum NotRunningPanel {
         // The wordmark (under its meta row) only with rows to spare; without it, "Dozable™ v…" goes straight into the border
         // (the owner: "skip the breakpoint where the dozable label and version is above the border").
         if cols >= headerMinCols, termRows >= headerMinRows {
-            let head = header(width: width, version: version, depth, progress: countdown, animation: animation)
+            // While a restart counts down the word stands whole: the bar is the only thing that moves (the owner).
+            let head = header(width: width, version: version, depth, progress: countdown, animation: n.dueAt == nil ? animation : nil,
+                              style: style)
             bottomBar = nil
             for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) }
             bottomBar = countdown

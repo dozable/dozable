@@ -238,6 +238,8 @@ nonisolated(unsafe) private var animationStart: Date?
 nonisolated(unsafe) private var watchedMac: (mac: Watching.Mac, at: Date)?
 /// `ui.motion`, read once.
 private let motionSetting: String = DozableSettings.load().string(SettingKey.motion) ?? "auto"
+/// `ui.wordmark_animation`, read once (820).
+private let wordmarkStyleSetting: String = DozableSettings.load().string(SettingKey.wordmarkAnimation) ?? "rotate"
 
 /// The animation's time now (nil: the wordmark stands still).
 private func animationTime() -> Double? { outputLock.withLock { animationStart.map { Date().timeIntervalSince($0) } } }
@@ -259,16 +261,20 @@ private func animationTick() {
         outputLock.withLock { watchedMac = (fresh, now) }
     }
     let (focused, sinceKey) = outputLock.withLock { (panelFocused, now.timeIntervalSince(panelLastKey)) }
-    let on = Watching.animate(motion: motionSetting, animatable: animatable, focused: focused, sinceKey: sinceKey, mac: fresh)
-    let was = outputLock.withLock { animationStart != nil }
-    if on {
-        if !was { outputLock.withLock { animationStart = now } }
+    let counting = currentPanel()?.dueAt != nil
+    let on = Watching.animate(motion: motionSetting, animatable: animatable, focused: focused, sinceKey: sinceKey, mac: fresh,
+                              countingDown: counting)
+    switch Watching.tick(animating: outputLock.withLock { animationStart != nil }, animate: on) {
+    case .start, .frame:
+        outputLock.withLock { if animationStart == nil { animationStart = now } }
         // Not while a resize settles (its full redraws place the rows).
         if outputLock.withLock({ now.timeIntervalSince(lastResize) < 1.5 }) { return }
         drawWordmarkRows()
-    } else if was {
+    case .still:
         outputLock.withLock { animationStart = nil }
-        drawPanel()                                          // one clean, still frame
+        drawPanel()                                          // one clean, still frame: the word whole
+    case .none:
+        break
     }
 }
 
@@ -277,9 +283,10 @@ private func drawWordmarkRows() {
     let size = terminalSize()
     let t = animationTime()
     outputLock.lock(); defer { outputLock.unlock() }
-    guard !outerRestored, let p = panel, !menuOpen, let top = panelTop else { return }
+    guard !outerRestored, let p = panel, p.dueAt == nil, !menuOpen, let top = panelTop else { return }   // never during a countdown
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
-                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, offerFresh: panelFreshOffered)
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, style: wordmarkStyleSetting,
+                                    offerFresh: panelFreshOffered)
     guard rows.count > 3 else { return }
     var out = "\u{1B}7\u{1B}[0m"
     for i in 1...3 where top + i <= Int(size.rows) { out += "\u{1B}[\(top + i);1H\u{1B}[2K" + rows[i] }
@@ -327,7 +334,8 @@ private func drawPanel(clear: Bool = false) {
     if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from,
-                                    animation: animationStart.map { Date().timeIntervalSince($0) }, offerFresh: panelFreshOffered)
+                                    animation: animationStart.map { Date().timeIntervalSince($0) }, style: wordmarkStyleSetting,
+                                    offerFresh: panelFreshOffered)
     let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
     panelTop = top
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))

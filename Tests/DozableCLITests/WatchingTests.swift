@@ -14,6 +14,9 @@ final class WatchingTests: XCTestCase {
         XCTAssertTrue(Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 10, mac: here))
         XCTAssertTrue(Watching.animate(motion: "auto", animatable: true, focused: nil, sinceKey: 10, mac: here), "a terminal that never reports focus")
         XCTAssertFalse(Watching.animate(motion: "reduced", animatable: true, focused: true, sinceKey: 10, mac: here), "ui.motion reduced")
+        XCTAssertTrue(Watching.animate(motion: "always", animatable: true, focused: false, sinceKey: 9999,
+                                       mac: Watching.Mac(idle: 9999, onConsole: false, locked: true)), "ui.motion always: whoever watches")
+        XCTAssertFalse(Watching.animate(motion: "always", animatable: false, focused: true, sinceKey: 0, mac: here), "…but never where it cannot")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: false, focused: true, sinceKey: 10, mac: here), "16 colours, colour off, or no wordmark")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: true, focused: false, sinceKey: 10, mac: here), "the terminal lost focus")
         XCTAssertFalse(Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 10,
@@ -26,6 +29,39 @@ final class WatchingTests: XCTestCase {
                        "no key in this terminal for a while")
         XCTAssertTrue(Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 10, mac: Watching.Mac()),
                       "nothing known of the Mac: the terminal decides")
+    }
+
+    /// 820 (the owner): while a restart counts down, no wordmark animation — the bar is the only thing that moves. An
+    /// animation mid-cycle stops at once with the word whole, and starts again only once the countdown ended or was cancelled.
+    func testNoWordmarkFramesWhileACountdownRuns() {
+        XCTAssertFalse(Watching.animate(motion: "always", animatable: true, focused: true, sinceKey: 0, mac: here, countingDown: true),
+                       "not even with ui.motion always")
+        // Ten ticks a second: animating, then a countdown of 3 s from tick 20, cancelled at tick 50.
+        var animating = false, frames: [Int] = [], stills: [Int] = []
+        for i in 0..<80 {
+            let counting = (20..<50).contains(i)
+            let on = Watching.animate(motion: "auto", animatable: true, focused: true, sinceKey: 1, mac: here, countingDown: counting)
+            switch Watching.tick(animating: animating, animate: on) {
+            case .start, .frame: animating = true; frames.append(i)
+            case .still: animating = false; stills.append(i)
+            case .none: break
+            }
+        }
+        XCTAssertEqual(stills, [20], "stopped at once when the countdown starts — one still frame, the word whole")
+        XCTAssertTrue(frames.allSatisfy { !(20..<50).contains($0) }, "no wordmark frame while it counts down")
+        XCTAssertEqual(frames.first(where: { $0 >= 20 }), 50, "and it starts again when the countdown ends")
+
+        // The panel itself draws the word whole while a restart is due, whatever the animation's time.
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let due = NotRunning(state: "restarting", session: "s", program: "sh", exitCode: 1, kept: true, dueAt: now.addingTimeInterval(5),
+                             actions: ["restart", "keep", "detach"])
+        for t in stride(from: 0.0, to: 30, by: 0.7) {
+            XCTAssertEqual(NotRunningPanel.rows(due, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1",
+                                                countdownFrom: now.addingTimeInterval(-2), animation: t, now: now),
+                           NotRunningPanel.rows(due, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1",
+                                                countdownFrom: now.addingTimeInterval(-2), animation: nil, now: now),
+                           "the still word at \(t)")
+        }
     }
 
     func testTheWordmarkGrowsFromTheGroundAndDissolves() {
