@@ -10,20 +10,14 @@ import Foundation
 /// style can use the hatch (pong's court, the sine wave, letters arriving from the edge) yet never changes the banner's
 /// size: the frame and the text below are never touched, and the panel's height is fixed. Each cycle: draw, hold, erase,
 /// rest — one style per cycle, in rotation, at random, or one chosen (`ui.wordmark_animation`).
+///
+/// The owner's review (2026-12-08): the inverse variations went ("they don't look good"); pong lasts longer and is played
+/// in the word's own place, each paddle following the ball on its own. Then two more, as homages in our own pixels (no
+/// arcade sprite copied): a small visitor drops in, looks around and leaves (`invade`), and a round chomper eats a row of
+/// dots, chasing three little ghosts, the word behind it (`chase`). And a starfield: stars stream past at three depths, and
+/// the word assembles out of them and dissolves back into the field (`starfield`).
 enum WordmarkStyle: String, CaseIterable, Sendable {
-    case grow, scan, letters, rows, pong, sine, rain, typewriter
-    case growInverse = "grow-inverse", scanInverse = "scan-inverse", rowsInverse = "rows-inverse"
-
-    var inverse: Bool { self == .growInverse || self == .scanInverse || self == .rowsInverse }
-    /// The style an inverse one cuts out.
-    var base: WordmarkStyle {
-        switch self {
-        case .growInverse: .grow
-        case .scanInverse: .scan
-        case .rowsInverse: .rows
-        default: self
-        }
-    }
+    case grow, scan, letters, rows, pong, sine, rain, typewriter, invade, chase, starfield
 }
 
 enum BannerCell: Equatable, Sendable {
@@ -33,18 +27,28 @@ enum BannerCell: Equatable, Sendable {
     case mark(Character, Int)
     /// A bright cell of a style's own (the scan line, a cursor, a raindrop, the ball and paddles, the wave).
     case accent(Character)
-    /// A solid cell: the inverse styles' background, the word cut out of it.
-    case solid
+    /// A star of the starfield at its depth (0 far: dim and slow … 2 near: bright and fast).
+    case star(Character, Int)
 }
 
 enum WordmarkAnimation {
     /// One cycle (seconds): draw, hold, erase, rest — 819's grow-and-dissolve rhythm.
     static let draw = NotRunningPanel.grow, hold = NotRunningPanel.hold, erase = NotRunningPanel.dissolve, rest = NotRunningPanel.rest
     static var period: Double { draw + hold + erase + rest }
+    /// Pong's hold is longer: the word stands, steps aside for the game, and comes back.
+    static let pongHold = 12.0
+    static func holdTime(_ style: WordmarkStyle) -> Double { style == .pong ? pongHold : hold }
+    /// The visitor and the chase take longer to draw and erase: they have a story to tell first.
+    static func drawTime(_ style: WordmarkStyle) -> Double {
+        switch style { case .invade: invadeDraw; case .chase: chaseDraw; case .starfield: starDraw; default: draw }
+    }
+    static func eraseTime(_ style: WordmarkStyle) -> Double {
+        switch style { case .invade: invadeErase; case .chase: chaseErase; case .starfield: starErase; default: erase }
+    }
+    static func period(of style: WordmarkStyle) -> Double { drawTime(style) + holdTime(style) + eraseTime(style) + rest }
 
-    /// The rotation: the original first, the owner's five, two more, then the inverse variations.
-    static let rotation: [WordmarkStyle] = [.grow, .scan, .letters, .rows, .pong, .sine, .rain, .typewriter,
-                                            .growInverse, .scanInverse, .rowsInverse]
+    /// The rotation: the original first, the owner's five, two more, then the visitor, the chase and the starfield.
+    static let rotation: [WordmarkStyle] = [.grow, .scan, .letters, .rows, .pong, .sine, .rain, .typewriter, .invade, .chase, .starfield]
     static let settingChoices = ["rotate", "random"] + WordmarkStyle.allCases.map(\.rawValue)
 
     /// The style of cycle `n` for the setting (`rotate`, `random`, or a style's name).
@@ -82,38 +86,50 @@ enum WordmarkAnimation {
 
     /// The three rows at `t` seconds into the animation (the cycle's style for `setting`).
     static func frame(at t: Double, width: Int, setting: String = "rotate") -> [[BannerCell]] {
-        let n = Int((t / period).rounded(.down))
-        let s = t - Double(n) * period
-        let style = style(cycle: n, setting: setting)
-        var rows = (0..<3).map { cells(style.base, row: $0, s: s, width: width) }
-        if style.inverse { rows = rows.map(invert) }
-        return rows
+        let (style, s) = locate(t, setting: setting)
+        return (0..<3).map { cells(style, row: $0, s: s, width: width) }
     }
 
-    /// Inverse: the background solid, the word's pixels cut out of it (a style's own accents stay).
-    static func invert(_ row: [BannerCell]) -> [BannerCell] {
-        row.map { cell in
-            switch cell {
-            case .mark: .blank
-            case .blank, .hatch, .solid: .solid
-            case .accent: cell
+    /// The style at `t` seconds into the animation and the seconds into its cycle (cycles differ in length: pong's is longer).
+    static func locate(_ t: Double, setting: String) -> (WordmarkStyle, Double) {
+        let t = max(0, t)
+        if let one = WordmarkStyle(rawValue: setting) { return (one, t.truncatingRemainder(dividingBy: period(of: one))) }
+        if setting == "random" {
+            var n = 0, start = 0.0
+            while true {
+                let style = style(cycle: n, setting: setting), p = period(of: style)
+                if t < start + p { return (style, t - start) }
+                start += p; n += 1
             }
         }
+        var s = t.truncatingRemainder(dividingBy: rotation.map { period(of: $0) }.reduce(0, +))
+        for style in rotation {
+            if s < period(of: style) { return (style, s) }
+            s -= period(of: style)
+        }
+        return (rotation[0], 0)
+    }
+
+    /// Where `style`'s cycle starts in the rotation (tests, a demo).
+    static func start(of style: WordmarkStyle) -> Double {
+        rotation.prefix { $0 != style }.map { period(of: $0) }.reduce(0, +)
     }
 
     // MARK: the styles
 
     static func cells(_ style: WordmarkStyle, row r: Int, s: Double, width: Int) -> [BannerCell] {
-        let drawing = s < draw, holding = s >= draw && s < draw + hold, erasing = s >= draw + hold && s < draw + hold + erase
-        let p = drawing ? s / draw : erasing ? (s - draw - hold) / erase : 0
-        let h = s - draw                                         // seconds into the hold
+        let held = holdTime(style), drawT = drawTime(style), eraseT = eraseTime(style)
+        let drawing = s < drawT, holding = s >= drawT && s < drawT + held, erasing = s >= drawT + held && s < drawT + held + eraseT
+        let p = drawing ? s / drawT : erasing ? (s - drawT - held) / eraseT : 0
+        let h = s - drawT                                        // seconds into the hold
+        let e = s - drawT - held                                 // seconds into the erase
         switch style {
-        case .grow, .growInverse:
+        case .grow:
             var row = base(r, width: width, mark: false)
             for c in 0..<markWidth where markChar(r, c) != " " && NotRunningPanel.stands(r, c, at: s) { row[markX + c] = .mark(markChar(r, c), c) }
             return row
 
-        case .scan, .scanInverse:
+        case .scan:
             // A line sweeps across: drawing what it has passed, then erasing it.
             guard drawing || erasing else { return holding ? base(r, width: width) : base(r, width: width, mark: false) }
             var row = base(r, width: width, mark: false)
@@ -145,7 +161,7 @@ enum WordmarkAnimation {
             }
             return row
 
-        case .rows, .rowsInverse:
+        case .rows:
             // The rows slide in from alternate sides and meet; they slide apart to erase.
             guard drawing || erasing else { return holding ? base(r, width: width) : base(r, width: width, mark: false) }
             var row = base(r, width: width, mark: false)
@@ -159,16 +175,16 @@ enum WordmarkAnimation {
             return row
 
         case .pong:
-            // Drawn and erased as it grows; mid-hold, a game of pong in the right hatch.
-            var row = cells(.grow, row: r, s: s, width: width)
-            let fieldW = rowWidth(2, width: width) - fieldX
-            guard holding, h > 0.8, h < hold - 0.8, fieldW >= 8 else { return row }
-            for x in fieldX..<row.count { row[x] = .blank }
-            let g = h - 0.8
-            let ballX = fieldX + 1 + triangle(g * 22, Double(fieldW - 3))
-            let ballY = triangle(g * 5, 2)
-            if ballY == r { row[ballX] = .accent("●") }
-            if r == ballY || r == min(2, ballY + 1) { row[fieldX] = .accent("▐"); row[fieldX + fieldW - 1] = .accent("▌") }
+            // Grown and dissolved like grow; in its longer hold the word steps aside and a game of pong is played in its
+            // own place (its three rows and its width), each paddle following the ball on its own.
+            if !holding { return cells(.grow, row: r, s: drawing ? s : s - (held - hold), width: width) }
+            guard h > pongIn, h < held - pongOut else { return base(r, width: width) }
+            var row = base(r, width: width, mark: false)
+            let g = h - pongIn
+            let ballX = markX + 1 + triangle(g * 15, Double(markWidth - 3))
+            if Int(ballY(g).rounded()) == r { row[ballX] = .accent("●") }
+            if (0...1).map({ paddle(g, lag: 0.15, aim: 0.5) + $0 }).contains(r) { row[markX] = .accent("▐") }
+            if (0...1).map({ paddle(g, lag: 0.4, aim: 0.2) + $0 }).contains(r) { row[markX + markWidth - 1] = .accent("▌") }
             return row
 
         case .sine:
@@ -222,7 +238,142 @@ enum WordmarkAnimation {
             }
             return row
 
+
+        case .invade:
+            // A small visitor drops in from above, looks left and right with a shuffle, and leaves the way it came; then
+            // the word grows. To erase: the word sinks away, and it drops in again to look at where it stood, and leaves.
+            guard drawing || erasing else { return holding ? base(r, width: width) : base(r, width: width, mark: false) }
+            let x0 = markX + markWidth / 2 - 2
+            let sunk = erase                                                              // erasing: the word goes first
+            let t = drawing ? s : e - sunk
+            var row: [BannerCell]
+            if drawing {
+                row = t < invadeWord ? base(r, width: width, mark: false)
+                                     : cells(.grow, row: r, s: (t - invadeWord) / (invadeDraw - invadeWord) * draw, width: width)
+            } else {
+                row = cells(.grow, row: r, s: draw + hold + min(e, sunk), width: width)
+            }
+            let leaveAt = drawing ? 2.2 : 1.6, gone = leaveAt + 0.6
+            guard t >= 0, t < gone else { return row }
+            let dy: Int
+            if t < 0.5 { dy = Int((-3 + 3 * ease(t / 0.5)).rounded()) }                    // dropping in
+            else if t < leaveAt { dy = 0 }
+            else { dy = Int((-3 * ease((t - leaveAt) / 0.6)).rounded()) }                    // leaving upwards
+            let look = t >= 0.5 && t < leaveAt ? Int(((t - 0.5) / 0.4).rounded(.down)) : -1
+            let shuffle = look >= 0 ? [0, -1, 0, 1, 0, -1][look % 6] : 0
+            let sprite = look < 0 ? visitor[0] : visitor[look % 2 == 0 ? 1 : 2].enumerated().map { i, line in
+                i == 2 && look % 3 == 2 ? visitorStep : line
+            }
+            put(sprite, x: x0 + shuffle, dy: dy, row: r, into: &row)
+            return row
+
+        case .chase:
+            // A row of dots appears; a round chomper runs along it eating them, three little ghosts fleeing ahead, the
+            // word revealed behind it. To erase it runs back the other way, the ghosts after it now, the word eaten away.
+            guard drawing || erasing else { return holding ? base(r, width: width) : base(r, width: width, mark: false) }
+            var row = base(r, width: width, mark: false)
+            if drawing {
+                let dotsIn = 0.5
+                if s < dotsIn {                                                               // the dots appear
+                    let upTo = markX + Int(Double(markWidth) * s / dotsIn)
+                    if r == 1 { for x in stride(from: markX, to: min(upTo, markX + markWidth), by: 2) { row[x] = .accent("·") } }
+                    return row
+                }
+                let q = (s - dotsIn) / (chaseDraw - dotsIn)
+                let x = markX - 1 + Int((q * Double(markWidth + 14)).rounded())          // the chomper's column
+                for c in 0..<markWidth where markX + c < x && markChar(r, c) != " " { row[markX + c] = .mark(markChar(r, c), c) }
+                guard r == 1 else { return row }
+                for d in stride(from: markX, to: markX + markWidth, by: 2) where d > x { row[d] = .accent("·") }
+                let open = Int((s * 9).rounded(.down)) % 2 == 0
+                place(open ? "◐" : "●", at: x, in: &row)
+                for k in 0..<3 { place("∩", at: x + 4 + 3 * k + (Int((s * 6).rounded(.down)) + k) % 2, in: &row) }
+                return row
+            }
+            row = base(r, width: width)
+            let x = markX + markWidth - Int((e / chaseErase * Double(markWidth + 14)).rounded())
+            for c in 0..<markWidth where markX + c > x { row[markX + c] = .blank }
+            guard r == 1 else { return row }
+            let open = Int((e * 9).rounded(.down)) % 2 == 0
+            place(open ? "◑" : "●", at: x, in: &row)
+            for k in 0..<3 { place("∩", at: x + 4 + 3 * k + (Int((e * 6).rounded(.down)) + k) % 2, in: &row) }
+            return row
+
+        case .starfield:
+            // Stars stream past the whole banner at three depths; each pixel of the word streaks in as a near star and
+            // settles, stands while the field streams behind it, then streaks away into the field.
+            var row = [BannerCell](repeating: .blank, count: rowWidth(r, width: width))
+            let span = Double(row.count + 2)
+            for k in 0..<starCount {
+                let seed = UInt32(truncatingIfNeeded: (k + 1) &* 2_654_435_761)
+                guard Int(seed % 3) == r else { continue }
+                let depth = Int((seed >> 8) % 3)
+                let speed = [3.5, 8.0, 16.0][depth]
+                let x0 = Double((seed >> 12) % 1000) / 1000 * span
+                var x = (x0 - speed * s).truncatingRemainder(dividingBy: span)
+                if x < 0 { x += span }
+                if Int(x) - 1 >= 0, Int(x) - 1 < row.count { row[Int(x) - 1] = .star(["·", "•", "✦"][depth], depth) }
+            }
+            for c in 0..<markWidth where markChar(r, c) != " " {
+                let home = markX + c
+                let arrive = 0.5 + Double(c) / Double(markWidth) * 1.3 + Double(r) * 0.08
+                let leave = Double(c) / Double(markWidth) * 0.9 + Double(2 - r) * 0.1
+                guard drawing || holding || erasing else { continue }                            // the rest: stars alone
+                if drawing && s < arrive {                                                       // streaking in
+                    let x = home + Int(((arrive - s) * 60).rounded())
+                    if s > arrive - 0.6, x < row.count { row[x] = .star("•", 2) }
+                } else if erasing && e >= leave {                                                // streaking away
+                    let x = home - Int(((e - leave) * 60).rounded())
+                    if x >= 0 { row[x] = .star("•", 2) }
+                } else {
+                    row[home] = .mark(markChar(r, c), c)
+                }
+            }
+            return row
         }
+    }
+
+    // MARK: the visitor and the chase (our own pixels)
+
+    static let invadeDraw = 4.0, invadeErase = 3.6, invadeWord = 2.8
+    static let chaseDraw = 3.2, chaseErase = 2.4
+    static let starDraw = 2.4, starErase = 1.6, starCount = 18
+    /// The visitor: dropping in or leaving (looking ahead), looking left, looking right — five cells by three rows.
+    static let visitor: [[String]] = [
+        [" ▄█▄ ", "█▀█▀█", "▘▝ ▘▝"],
+        [" ▄█▄ ", "▀ ▀██", "▘▝ ▘▝"],
+        [" ▄█▄ ", "██▀ ▀", "▘▝ ▘▝"],
+    ]
+    /// Its feet mid-shuffle.
+    static let visitorStep = " ▘▝▘ "
+
+    /// A sprite's cells on row `r`, its top `dy` rows down (negative: partly above the banner).
+    static func put(_ sprite: [String], x: Int, dy: Int, row r: Int, into row: inout [BannerCell]) {
+        let i = r - dy
+        guard (0..<sprite.count).contains(i) else { return }
+        for (j, ch) in Array(sprite[i]).enumerated() where ch != " " {
+            let at = x + j
+            if at >= 0, at < row.count { row[at] = .accent(ch) }
+        }
+    }
+    static func place(_ ch: Character, at x: Int, in row: inout [BannerCell]) {
+        if x >= 0, x < row.count { row[x] = .accent(ch) }
+    }
+
+    /// Pong: the word stands this long before the game and after it.
+    static let pongIn = 0.8, pongOut = 0.8
+    /// The ball's height (0 top … 2 bottom) `g` seconds into the game.
+    static func ballY(_ g: Double) -> Double { wave(g * 2.6, 2) }
+    /// A paddle's top row (0 or 1; it is two rows tall): where the ball was `lag` seconds ago, less `aim` — the left one
+    /// quick and centred, the right one slower and reaching low, so they move on their own, never as a mirrored pair.
+    static func paddle(_ g: Double, lag: Double, aim: Double) -> Int {
+        min(1, max(0, Int((ballY(max(0, g - lag)) - aim).rounded())))
+    }
+
+    /// A triangle wave over 0…`span` at position `x`.
+    static func wave(_ x: Double, _ span: Double) -> Double {
+        guard span > 0 else { return 0 }
+        let m = x.truncatingRemainder(dividingBy: 2 * span)
+        return m <= span ? m : 2 * span - m
     }
 
     /// A triangle wave over 0…`span` (integer steps) at position `x`.

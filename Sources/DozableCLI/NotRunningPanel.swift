@@ -172,20 +172,20 @@ enum NotRunningPanel {
     }
 
     /// 820: a banner row's cells painted — hatch muted, the word's pixels in the gradient by their column, a style's own
-    /// cells bright, the inverse styles' solid in the gradient across the row.
+    /// cells bright.
     static func paintCells(_ cells: [BannerCell], _ d: Depth) -> String {
-        let n = max(1, WordmarkAnimation.markWidth - 1), w = max(1, cells.count - 1)
+        let n = max(1, WordmarkAnimation.markWidth - 1)
         func at(_ t: Double) -> RGB {
             RGB(r: deep.r + Int(Double(bright.r - deep.r) * t), g: deep.g + Int(Double(bright.g - deep.g) * t), b: deep.b + Int(Double(bright.b - deep.b) * t))
         }
         var out = ""
-        for (x, cell) in cells.enumerated() {
+        for cell in cells {
             switch cell {
             case .blank: out += " "
             case .hatch: out += paint(muted, "╱", d)
             case .mark(let ch, let c): out += d == .none ? String(ch) : fg(at(Double(c) / Double(n)), d == .basic ? .basic : d) + String(ch) + "\u{1B}[0m"
             case .accent(let ch): out += paint(strong, String(ch), d, bold: true)
-            case .solid: out += d == .none ? "█" : fg(at(Double(x) / Double(w)), d) + "█" + "\u{1B}[0m"
+            case .star(let ch, let depth): out += depth >= 2 ? paint(bright, String(ch), d, bold: true) : paint(depth == 1 ? deep : muted, String(ch), d)
             }
         }
         return out
@@ -418,7 +418,9 @@ enum NotRunningPanel {
         // The wordmark (under its meta row) only with rows to spare; without it, "Dozable™ v…" goes straight into the border
         // (the owner: "skip the breakpoint where the dozable label and version is above the border").
         if cols >= headerMinCols, termRows >= headerMinRows {
-            let head = header(width: width, version: version, depth, progress: countdown, animation: animation, style: style)
+            // While a restart counts down the word stands whole: the bar is the only thing that moves (the owner).
+            let head = header(width: width, version: version, depth, progress: countdown, animation: n.dueAt == nil ? animation : nil,
+                              style: style)
             bottomBar = nil
             for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) }
             bottomBar = countdown

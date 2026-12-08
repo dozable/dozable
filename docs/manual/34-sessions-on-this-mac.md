@@ -484,8 +484,10 @@ and you pressed a key in this terminal in the last five minutes. Otherwise it st
 `ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours;
 `ui.motion always` animates it whenever it shows (a recording, a demo). Each
 cycle it is drawn and erased in another style — the pixels growing from the ground, a scan line, letters sliding in and out,
-rows from alternate sides, a game of pong, a sine wave, rain, a typewriter, and inverse ones that cut the word out of a solid
-banner; `ui.wordmark_animation` keeps one style (or `random`).
+rows from alternate sides, a game of pong played where the word stood, a sine wave, rain, a typewriter,
+a small visitor who drops in and looks around, a chomper eating a row of dots after three little ghosts, and a starfield
+the word assembles out of;
+`ui.wordmark_animation` keeps one style (or `random`).
 
 **For an agent (or a script).** The panel is drawn only in an attached terminal; it is never part of the session, so
 nothing typed with `doz sessions send` can press its keys (a session with no program refuses `send`: "not running").

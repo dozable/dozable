@@ -885,9 +885,11 @@ public struct DozableSettings: Sendable {
             .init("ui", "motion", .choice(["auto", "always", "reduced"]), .string("auto"),
                   "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
-            // 820 (owner: "create 7 more animation styles … get creative. try some inverse variations").
+            // 820 (owner: "create 7 more animation styles … get creative"; the inverse variations dropped at review;
+            // invade, chase and starfield added then).
             .init("ui", "wordmark_animation", .choice(["rotate", "random", "grow", "scan", "letters", "rows", "pong", "sine", "rain", "typewriter",
-                                                       "grow-inverse", "scan-inverse", "rows-inverse"]), .string("rotate"),
+                                                       "invade", "chase", "starfield"]),
+                  .string("rotate"),
                   "How the not-running panel's wordmark is drawn and erased while it animates (ui.motion): each cycle the next style, at random, or always one.",
                   env: "DOZ_WORDMARK_ANIMATION", flag: nil, applies: .now),
             // 637 (owner: "colour should be able to be turned off with a flag and setting"): every colour the CLI draws.

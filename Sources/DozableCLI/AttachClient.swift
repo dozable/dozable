@@ -261,16 +261,20 @@ private func animationTick() {
         outputLock.withLock { watchedMac = (fresh, now) }
     }
     let (focused, sinceKey) = outputLock.withLock { (panelFocused, now.timeIntervalSince(panelLastKey)) }
-    let on = Watching.animate(motion: motionSetting, animatable: animatable, focused: focused, sinceKey: sinceKey, mac: fresh)
-    let was = outputLock.withLock { animationStart != nil }
-    if on {
-        if !was { outputLock.withLock { animationStart = now } }
+    let counting = currentPanel()?.dueAt != nil
+    let on = Watching.animate(motion: motionSetting, animatable: animatable, focused: focused, sinceKey: sinceKey, mac: fresh,
+                              countingDown: counting)
+    switch Watching.tick(animating: outputLock.withLock { animationStart != nil }, animate: on) {
+    case .start, .frame:
+        outputLock.withLock { if animationStart == nil { animationStart = now } }
         // Not while a resize settles (its full redraws place the rows).
         if outputLock.withLock({ now.timeIntervalSince(lastResize) < 1.5 }) { return }
         drawWordmarkRows()
-    } else if was {
+    case .still:
         outputLock.withLock { animationStart = nil }
-        drawPanel()                                          // one clean, still frame
+        drawPanel()                                          // one clean, still frame: the word whole
+    case .none:
+        break
     }
 }
 
@@ -279,7 +283,7 @@ private func drawWordmarkRows() {
     let size = terminalSize()
     let t = animationTime()
     outputLock.lock(); defer { outputLock.unlock() }
-    guard !outerRestored, let p = panel, !menuOpen, let top = panelTop else { return }
+    guard !outerRestored, let p = panel, p.dueAt == nil, !menuOpen, let top = panelTop else { return }   // never during a countdown
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, style: wordmarkStyleSetting,
                                     offerFresh: panelFreshOffered)
