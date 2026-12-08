@@ -1,0 +1,475 @@
+// 823 (owner: "reserve lines in the client terminal and report fewer available lines to the running program"): the
+// terminal frame — ONE row at the bottom of the person's terminal that `doz attach` keeps for itself while the session's
+// program is told it has one row fewer. This is the pure half: a filter over the program's bytes (as they come from the
+// daemon, before they reach the terminal) that keeps the program out of that row and draws the row again whenever the
+// program's own bytes wiped it. `AttachClient` owns the terminal, the timing and the cursor-position fallback.
+//
+// The rules (each pinned by `TerminalFrameTests`):
+//   · The scroll region (DECSTBM) is the top `rows − 1` rows. A program's own `CSI t;b r` keeps its top and has its
+//     bottom clamped to `rows − 1` (a missing or zero bottom means `rows − 1`); a bare `CSI r` becomes `CSI 1;rows−1 r`.
+//     RIS (`ESC c`), DECSTR (`CSI ! p`) and DECALN (`ESC # 8`) reset the terminal's region — it is set again right after.
+//   · A cursor address past the program's last row (CUP/HVP `CSI r;c H|f`, VPA `CSI r d`, outside origin mode) is
+//     clamped to `rows − 1`: a session larger than this terminal (a watcher's) never writes over the frame.
+//   · What clears or re-lays the screen — ED 0/2/3 (`CSI J`, `CSI 2J`, `CSI 3J`, and the `CSI ?…J` forms), RIS,
+//     DECALN, an alternate-screen switch (`CSI ?1049h|l`, `?1047`, `?47`) — marks the frame "dirty".
+//   · A dirty frame is drawn IN THE STREAM at the first point where the terminal's cursor position is KNOWN: right after
+//     a sequence that puts it somewhere absolute (CUP/HVP, DECSTBM — it homes the cursor —, RIS, DECALN, DECOM) with
+//     nothing since that moves it (any printed character or control, any relative move). It is drawn by moving to the
+//     frame row, clearing it, writing the line, and moving BACK to that known position with the program's SGR state
+//     replayed — never DECSC/DECRC, which would clobber the program's own saved cursor. When the cursor is not known
+//     (`needsCursor`), the client asks the terminal where it is (DSR 6, `CSI 6n`), holds the program's bytes until the
+//     reply and calls `draw(atReportedRow:col:)`.
+//   · The state a draw has to step around is tracked from the program's own bytes: its SGR (every SGR since the last
+//     reset, replayed after the frame; DECSC/DECRC and SCOSC/SCORC save and restore it), origin mode (DECOM — the frame
+//     row is outside the region, so it is switched off around the draw), insert mode (IRM), the G0 character set and
+//     shift-out (a program in the DEC line-drawing set must not turn the frame's letters into lines).
+//   · Everything else passes byte for byte: ordinary output, OSC/DCS/APC strings, every sequence the filter does not
+//     rewrite. A sequence cut by a read is held until it is whole (`feed` carries it), so the result never depends on
+//     where the reads were cut.
+import Foundation
+
+public struct TerminalFrameFilter: Sendable {
+    /// The person's terminal's rows (the frame is the last one; the program has `rows − 1`).
+    public private(set) var rows: Int
+    /// The frame's row as bytes, already fitted to the width and painted (no newline). Set it, then `markDirty()`.
+    public var line: [UInt8]
+    /// The frame needs drawing and the filter does not know where the cursor is: the client asks the terminal (DSR 6).
+    public var needsCursor: Bool { dirty && cursor == nil }
+    /// The frame needs drawing.
+    public private(set) var dirty = false
+    /// How many cursor-position requests (`CSI 6n`) the PROGRAM sent since the client last took the count — their
+    /// replies are the program's and must reach it (the client's own request is answered after them, in order).
+    public private(set) var programCursorQueries = 0
+
+    struct Cursor: Equatable, Sendable { var row: Int; var col: Int }
+
+    private enum State: Sendable { case ground, esc, escIntermediate, csi, string, stringEsc }
+    private var state: State = .ground
+    /// The sequence held so far (a CSI or ESC sequence is only passed on whole).
+    private var held: [UInt8] = []
+    /// Where the terminal's cursor is, absolute and 1-based (nil: not known).
+    private(set) var cursor: Cursor?
+    private var saved: Cursor?
+    private var sgr: [[UInt8]] = []
+    private var savedSGR: [[UInt8]] = []
+    private var originMode = false
+    private var insertMode = false
+    private var regionTop = 1
+    private var regionBottom: Int
+    private var g0: UInt8 = UInt8(ascii: "B")
+    private var shiftedOut = false
+
+    /// The most SGR sequences replayed after a draw (since the last reset). Past it the oldest after the first go.
+    static let maximumSGR = 32
+    /// A CSI longer than this is not one the filter reads: passed on as it is.
+    static let maximumSequence = 256
+
+    public init(rows: Int, line: [UInt8] = []) {
+        self.rows = max(2, rows)
+        self.line = line
+        regionBottom = max(1, self.rows - 1)
+    }
+
+    // MARK: the client's calls
+
+    /// The program's next bytes → what goes to the terminal (a cut sequence is held for the next call).
+    public mutating func feed(_ input: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity(input.count + 16)
+        for b in input { step(b, &out) }
+        return out
+    }
+
+    /// Take the count of the program's cursor-position requests seen since the last call.
+    public mutating func takeProgramCursorQueries() -> Int {
+        defer { programCursorQueries = 0 }
+        return programCursorQueries
+    }
+
+    /// The frame must be drawn again (its line changed, the mode switched): the bytes that draw it now when the cursor
+    /// is known, else nothing (and `needsCursor`).
+    public mutating func markDirty() -> [UInt8] {
+        dirty = true
+        return state == .ground && cursor != nil ? draw() : []
+    }
+
+    /// The terminal is now `rows` high: the region set again (DECSTBM homes the cursor, so its position is known) and the
+    /// frame drawn at the new last row.
+    public mutating func resized(rows newRows: Int) -> [UInt8] {
+        rows = max(2, newRows)
+        var out = regionBytes()
+        resetRegion()
+        cursor = Cursor(row: 1, col: 1)
+        dirty = true
+        if state == .ground { out += draw() }
+        return out
+    }
+
+    /// The terminal answered the cursor-position request (`CSI row;col R` — relative to the region's top in origin mode):
+    /// the frame drawn, the cursor put back there. Nothing when the frame is not dirty or a sequence is half read.
+    public mutating func draw(atReportedRow row: Int, col: Int) -> [UInt8] {
+        guard dirty, state == .ground else { return [] }
+        cursor = Cursor(row: originMode ? row + regionTop - 1 : row, col: col)
+        return draw()
+    }
+
+    /// The bytes that give the terminal its whole screen back and clear the frame's row, for every way out — the
+    /// cursor stays where the program left it (DECSC/DECRC: the program is gone from this terminal by then).
+    public static func restore(rows: Int) -> [UInt8] {
+        Array("\u{1B}7\u{1B}[r\u{1B}[\(max(1, rows));1H\u{1B}[2K\u{1B}8".utf8)
+    }
+
+    /// The scroll region this filter keeps: the top `rows − 1` rows.
+    public func regionBytes() -> [UInt8] { Array("\u{1B}[1;\(rows - 1)r".utf8) }
+
+    // MARK: the parser
+
+    private mutating func step(_ b: UInt8, _ out: inout [UInt8]) {
+        switch state {
+        case .ground:
+            switch b {
+            case 0x1B:
+                held = [b]
+                state = .esc
+            case 0x0E:
+                shiftedOut = true
+                out.append(b)
+            case 0x0F:
+                shiftedOut = false
+                out.append(b)
+            case 0x00, 0x07, 0x7F:
+                out.append(b)                                     // NUL, BEL, DEL: the cursor stays
+            default:
+                out.append(b)
+                cursor = nil                                      // printed, or a control that moves it
+            }
+        case .esc:
+            switch b {
+            case UInt8(ascii: "["):
+                held.append(b)
+                state = .csi
+            case UInt8(ascii: "]"), UInt8(ascii: "P"), UInt8(ascii: "_"), UInt8(ascii: "^"), UInt8(ascii: "X"):
+                out += held + [b]                                 // a string: passed on as it comes
+                held = []
+                state = .string
+            case 0x20...0x2F:
+                held.append(b)
+                state = .escIntermediate
+            case 0x1B:
+                out += held                                       // ESC ESC: the first one alone
+                held = [b]
+            case 0x18, 0x1A:
+                out += held + [b]                                 // CAN / SUB: cancelled
+                held = []
+                state = .ground
+            default:
+                out += held + [b]
+                held = []
+                state = .ground
+                escFinal(b, &out)
+            }
+        case .escIntermediate:
+            if b == 0x18 || b == 0x1A {
+                out += held + [b]; held = []; state = .ground
+            } else if (0x20...0x2F).contains(b), held.count < 8 {
+                held.append(b)
+            } else {
+                let seq = held + [b]
+                out += seq
+                held = []
+                state = .ground
+                if seq.count == 3, seq[1] == UInt8(ascii: "(") { g0 = b }
+                if seq.count == 3, seq[1] == UInt8(ascii: "#"), b == UInt8(ascii: "8") {
+                    // DECALN: the screen filled with E's, the margins reset, the cursor home.
+                    out += regionBytes()
+                    resetRegion()
+                    cursor = Cursor(row: 1, col: 1)
+                    dirty = true
+                    out += draw()
+                }
+            }
+        case .csi:
+            if b == 0x1B {
+                out += held                                       // an ESC inside a CSI starts a new sequence
+                held = [b]
+                state = .esc
+            } else if b == 0x18 || b == 0x1A {
+                out += held + [b]; held = []; state = .ground
+            } else {
+                held.append(b)
+                if (0x40...0x7E).contains(b) {
+                    let seq = held
+                    held = []
+                    state = .ground
+                    csi(seq, &out)
+                } else if held.count > Self.maximumSequence {
+                    out += held; held = []; state = .ground; cursor = nil
+                }
+            }
+        case .string:
+            if b == 0x1B {
+                state = .stringEsc
+            } else {
+                out.append(b)
+                if b == 0x07 || b == 0x18 || b == 0x1A { state = .ground }
+            }
+        case .stringEsc:
+            if b == UInt8(ascii: "\\") {
+                out += [0x1B, b]
+                state = .ground
+            } else {
+                // ESC ends the string and begins the next sequence.
+                held = [0x1B]
+                state = .esc
+                step(b, &out)
+            }
+        }
+    }
+
+    /// `ESC` + a final byte.
+    private mutating func escFinal(_ b: UInt8, _ out: inout [UInt8]) {
+        switch b {
+        case UInt8(ascii: "c"):
+            // RIS: everything reset, the screen cleared, the cursor home.
+            resetAll()
+            out += regionBytes()
+            cursor = Cursor(row: 1, col: 1)
+            dirty = true
+            out += draw()
+        case UInt8(ascii: "7"):
+            saved = cursor
+            savedSGR = sgr
+        case UInt8(ascii: "8"):
+            cursor = saved
+            sgr = savedSGR
+        case UInt8(ascii: "="), UInt8(ascii: ">"):
+            break                                                 // keypad modes
+        default:
+            cursor = nil                                          // IND, NEL, RI and the rest: assume it moved
+        }
+    }
+
+    /// One whole CSI sequence (`held`, from ESC to its final byte): what goes out, and what it does to the state.
+    private mutating func csi(_ seq: [UInt8], _ out: inout [UInt8]) {
+        let final = seq[seq.count - 1]
+        var i = 2
+        var prefix: UInt8?
+        if i < seq.count - 1, (0x3C...0x3F).contains(seq[i]) { prefix = seq[i]; i += 1 }
+        var paramBytes: [UInt8] = []
+        while i < seq.count - 1, (0x30...0x3F).contains(seq[i]) { paramBytes.append(seq[i]); i += 1 }
+        var inter: [UInt8] = []
+        while i < seq.count - 1, (0x20...0x2F).contains(seq[i]) { inter.append(seq[i]); i += 1 }
+        let malformed = i != seq.count - 1
+        let params: [Int?] = paramBytes.isEmpty ? [] : String(decoding: paramBytes, as: UTF8.self)
+            .split(separator: ";", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? nil : Int($0.split(separator: ":").first.map(String.init) ?? "") }
+        func p(_ k: Int, _ d: Int) -> Int { k < params.count ? (params[k].map { $0 == 0 ? d : $0 } ?? d) : d }
+        let plain = prefix == nil && inter.isEmpty && !malformed
+
+        switch final {
+        case UInt8(ascii: "r") where plain:
+            // DECSTBM: the program's top kept, its bottom never past the program's last row.
+            let top = p(0, 1)
+            let bottom = min(p(1, rows - 1), rows - 1)
+            out += Array("\u{1B}[\(top);\(bottom)r".utf8)
+            if top < bottom {
+                regionTop = top
+                regionBottom = bottom
+                cursor = Cursor(row: originMode ? top : 1, col: 1)
+            }
+            afterKnown(&out)
+        case UInt8(ascii: "H"), UInt8(ascii: "f"):
+            guard plain else { out += seq; cursor = nil; return }
+            let r = p(0, 1), c = p(1, 1)
+            if originMode {
+                out += seq
+                cursor = Cursor(row: min(regionTop + r - 1, regionBottom), col: c)
+            } else if r > rows - 1 {
+                out += Array("\u{1B}[\(rows - 1);\(c)\(String(UnicodeScalar(final)))".utf8)
+                cursor = Cursor(row: rows - 1, col: c)
+            } else {
+                out += seq
+                cursor = Cursor(row: r, col: c)
+            }
+            afterKnown(&out)
+        case UInt8(ascii: "d") where plain:
+            // VPA: the row only (the column is not known).
+            if !originMode, p(0, 1) > rows - 1 { out += Array("\u{1B}[\(rows - 1)d".utf8) } else { out += seq }
+            cursor = nil
+        case UInt8(ascii: "J") where (prefix == nil || prefix == UInt8(ascii: "?")) && inter.isEmpty && !malformed:
+            out += seq
+            // ED 0 (from the cursor down — the frame's row too), 2 (all), 3 (the scrollback; some terminals the screen
+            // too). ED 1 (from the top to the cursor) never reaches the frame's row.
+            if (params.first ?? nil) ?? 0 != 1 {
+                dirty = true
+                afterKnown(&out)
+            }
+        case UInt8(ascii: "h"), UInt8(ascii: "l"):
+            out += seq
+            guard inter.isEmpty, !malformed else { return }
+            let on = final == UInt8(ascii: "h")
+            if prefix == UInt8(ascii: "?") {
+                for m in params.compactMap({ $0 }) {
+                    switch m {
+                    case 1049:
+                        // The alternate screen with the cursor saved (as DECSC) and restored.
+                        if on { saved = cursor; savedSGR = sgr } else { cursor = saved; sgr = savedSGR }
+                        dirty = true
+                    case 1047, 47:
+                        dirty = true
+                    case 6:
+                        originMode = on
+                        cursor = Cursor(row: on ? regionTop : 1, col: 1)  // DECOM homes the cursor
+                    default:
+                        break
+                    }
+                }
+                afterKnown(&out)
+            } else if prefix == nil, params.contains(where: { $0 == 4 }) {
+                insertMode = on
+            }
+        case UInt8(ascii: "p") where prefix == nil && inter == [UInt8(ascii: "!")] && !malformed:
+            // DECSTR: a soft reset — the margins full, origin and insert off, SGR and character sets reset, the saved
+            // cursor home. The cursor itself stays: the region is set again around it.
+            out += seq
+            originMode = false
+            insertMode = false
+            sgr = []
+            savedSGR = []
+            g0 = UInt8(ascii: "B")
+            shiftedOut = false
+            resetRegion()
+            if let c = cursor {
+                out += regionBytes() + Array("\u{1B}[\(c.row);\(c.col)H".utf8)
+                saved = Cursor(row: 1, col: 1)
+            } else {
+                // Not known: DECSC/DECRC around it. DECSTR has just reset the saved cursor, so nothing of the program's
+                // own is lost — the saved position becomes this one instead of home (said in sessions.md).
+                out += [0x1B, UInt8(ascii: "7")] + regionBytes() + [0x1B, UInt8(ascii: "8")]
+                saved = nil
+            }
+        case UInt8(ascii: "n") where plain:
+            out += seq
+            if params.count == 1, params[0] == 6 { programCursorQueries += 1 }
+        case UInt8(ascii: "s") where plain && params.isEmpty:
+            out += seq                                            // SCOSC: as DECSC
+            saved = cursor
+            savedSGR = sgr
+        case UInt8(ascii: "u") where plain && params.isEmpty:
+            out += seq                                            // SCORC: as DECRC
+            cursor = saved
+            sgr = savedSGR
+        case UInt8(ascii: "m") where plain:
+            out += seq
+            let reset = params.isEmpty || params[0] == nil || params[0] == 0
+            if reset { sgr = [seq] } else {
+                sgr.append(seq)
+                if sgr.count > Self.maximumSGR { sgr.remove(at: 1) }
+            }
+        case UInt8(ascii: "J"), UInt8(ascii: "K"), UInt8(ascii: "m"), UInt8(ascii: "n"), UInt8(ascii: "c"), UInt8(ascii: "t"),
+             UInt8(ascii: "q"), UInt8(ascii: "p"), UInt8(ascii: "u"), UInt8(ascii: "@"), UInt8(ascii: "P"), UInt8(ascii: "X"),
+             UInt8(ascii: "S"), UInt8(ascii: "T"), UInt8(ascii: "y"), UInt8(ascii: "x"), UInt8(ascii: "s"), UInt8(ascii: "g"):
+            out += seq                                            // the cursor stays (the forms not read above too)
+        default:
+            out += seq
+            cursor = nil                                          // a move, or a sequence not known: assume it moved
+        }
+    }
+
+    /// After a sequence that leaves the cursor known: a dirty frame is drawn now.
+    private mutating func afterKnown(_ out: inout [UInt8]) {
+        if dirty, cursor != nil { out += draw() }
+    }
+
+    private mutating func resetRegion() {
+        regionTop = 1
+        regionBottom = rows - 1
+    }
+
+    private mutating func resetAll() {
+        sgr = []
+        savedSGR = []
+        saved = nil
+        originMode = false
+        insertMode = false
+        g0 = UInt8(ascii: "B")
+        shiftedOut = false
+        resetRegion()
+    }
+
+    /// The frame drawn at the last row, the cursor and every piece of state put back. Needs a known cursor.
+    private mutating func draw() -> [UInt8] {
+        guard let c = cursor else { return [] }
+        var s = ""
+        if originMode { s += "\u{1B}[?6l" }
+        if insertMode { s += "\u{1B}[4l" }
+        if shiftedOut { s += "\u{0F}" }
+        if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
+        s += "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m"
+        var out = Array(s.utf8) + line
+        s = "\u{1B}[0m"
+        if g0 != UInt8(ascii: "B") { s += "\u{1B}(" + String(UnicodeScalar(g0)) }
+        if shiftedOut { s += "\u{0E}" }
+        if insertMode { s += "\u{1B}[4h" }
+        if originMode { s += "\u{1B}[?6h\u{1B}[\(c.row - regionTop + 1);\(c.col)H" } else { s += "\u{1B}[\(c.row);\(c.col)H" }
+        out += Array(s.utf8)
+        for g in sgr { out += g }
+        dirty = false
+        return out
+    }
+}
+
+/// 823: the terminal's answers to the client's own cursor-position request, taken out of what the person types.
+/// The program's requests are answered first (a terminal answers in order), so the client says how many replies in a
+/// row are the program's (`programFirst`) before its own; only `CSI row;col R` is read, and only while one of the
+/// client's own is outstanding (`expecting`) — otherwise every byte passes.
+public struct CursorReplyTaker: Sendable {
+    private var carry: [UInt8] = []
+    public init() {}
+
+    /// What was typed → (what goes on to the program, the replies taken). `ours`: called for each reply in order —
+    /// true when it is the client's (taken), false when it is the program's (passed on).
+    public mutating func feed(_ bytes: [UInt8], expecting: Bool, ours: (Int, Int) -> Bool) -> (pass: [UInt8], taken: [(row: Int, col: Int)]) {
+        guard expecting || !carry.isEmpty else { return (bytes, []) }
+        let b = carry + bytes
+        carry = []
+        var pass: [UInt8] = []
+        var taken: [(row: Int, col: Int)] = []
+        var i = 0
+        while i < b.count {
+            guard b[i] == 0x1B else { pass.append(b[i]); i += 1; continue }
+            // ESC [ digits ; digits R
+            var j = i + 1
+            // A lone ESC at the end is a key (Esc), never held: a terminal writes its reply in one piece.
+            if j >= b.count { pass += b[i...]; break }
+            guard b[j] == UInt8(ascii: "[") else { pass.append(b[i]); i += 1; continue }
+            j += 1
+            var nums: [Int] = [0]
+            var digits = 0
+            var complete = false
+            var bad = false
+            while j < b.count {
+                let c = b[j]
+                if (0x30...0x39).contains(c) { nums[nums.count - 1] = nums[nums.count - 1] * 10 + Int(c - 0x30); digits += 1; if digits > 6 { bad = true; break } }
+                else if c == UInt8(ascii: ";"), nums.count == 1 { nums.append(0); digits = 0 }
+                else if c == UInt8(ascii: "R"), nums.count == 2 { complete = true; break }
+                else { bad = true; break }
+                j += 1
+            }
+            if bad { pass.append(b[i]); i += 1; continue }
+            if !complete {
+                if expecting, b.count - i <= 16 { carry = Array(b[i...]) } else { pass += b[i...] }
+                break
+            }
+            if ours(nums[0], nums[1]) { taken.append((nums[0], nums[1])) } else { pass += b[i...j] }
+            i = j + 1
+        }
+        return (pass, taken)
+    }
+
+    /// Whatever is held (the client stopped expecting): passed on.
+    public mutating func flush() -> [UInt8] {
+        defer { carry = [] }
+        return carry
+    }
+}

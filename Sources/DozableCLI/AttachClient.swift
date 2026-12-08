@@ -64,8 +64,183 @@ private func writeSession(_ bytes: ArraySlice<UInt8>) {
     guard !outerRestored, !menuOpen else { return }
     // 599 (594.B4): while doz owns the title, the session's own title sequences are taken out.
     let out = titleFilter != nil ? titleFilter!.feed(bytes) : Array(bytes)
+    // 823: while the client waits for the terminal to say where its cursor is, the program's bytes wait too.
+    if heldOutput != nil { heldOutput! += out; return }
+    emitSessionLocked(out)
+}
+
+/// The session's bytes (title already filtered) to the terminal: through the frame's filter when the frame shows.
+/// Under `outputLock`.
+private func emitSessionLocked(_ bytes: [UInt8]) {
+    var out = bytes
+    if var f = frameFilter, panel == nil {
+        out = f.feed(bytes)
+        for _ in 0..<f.takeProgramCursorQueries() { cursorAsks.append(false) }
+        frameFilter = f
+        if f.needsCursor { scheduleCursorAskLocked() }
+    }
     outerModes.feed(out)
     UnixSocket.writeAll(STDOUT_FILENO, Data(out))
+}
+
+// MARK: 823 — the terminal frame (`ui.terminal_frame`, `--frame`) and watching (`--watch`, the menu's w / c)
+
+/// The frame's filter while the frame shows (nil: no frame — not asked for, not a terminal, too few rows). Under `outputLock`.
+nonisolated(unsafe) private var frameFilter: TerminalFrameFilter?
+/// Asked for (the flag over the setting) — whether it shows also depends on the terminal's rows.
+nonisolated(unsafe) private var frameWanted = false
+/// What the frame says (under `outputLock`): the session, where it runs, a watcher's oversize note.
+nonisolated(unsafe) private var frameSession = ""
+nonisolated(unsafe) private var framePlace = ""
+nonisolated(unsafe) private var frameOversize: String?
+/// The detach key's name ("Ctrl-]"; nil: none — no menu).
+nonisolated(unsafe) private var frameKey: String?
+/// Watching (read-only) — under `socketLock`. The daemon enforces it; the client sends no key and no size either.
+nonisolated(unsafe) private var watching = false
+/// A watched session's own size (its holder's), for the oversize note. Under `outputLock`.
+nonisolated(unsafe) private var watchedSize: TermSize?
+/// The cursor-position questions out, in the order asked (true: the client's own, false: the program's). Under `outputLock`.
+nonisolated(unsafe) private var cursorAsks: [Bool] = []
+/// The program's bytes held while the client's own question is out (nil: none is). Under `outputLock`.
+nonisolated(unsafe) private var heldOutput: [UInt8]?
+nonisolated(unsafe) private var cursorAskScheduled = false
+nonisolated(unsafe) private var cursorAskGeneration = 0
+nonisolated(unsafe) private var lastWatchNotice = Date.distantPast
+
+private func isWatching() -> Bool { socketLock.withLock { watching } }
+private func frameShowing() -> Bool { outputLock.withLock { frameFilter != nil } }
+
+/// The size this client gives the session: none while watching (0×0 — it never resizes it), one row fewer with the frame.
+private func sessionSizeNow() -> TermSize {
+    if isWatching() { return TermSize(cols: 0, rows: 0) }
+    return TerminalFrame.sessionSize(terminalSize(), frame: frameShowing())
+}
+
+/// The frame's row for the terminal's width now. Under `outputLock`.
+private func frameLineLocked(cols: Int) -> [UInt8] {
+    let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
+    let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
+                                  depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
+                                  oversize: mode == .watch ? frameOversize : nil)
+    return Array(line.utf8)
+}
+
+/// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
+/// known, else after the terminal says where it is.
+private func refreshFrame() {
+    let cols = Int(terminalSize().cols)
+    outputLock.withLock {
+        guard var f = frameFilter, !outerRestored, panel == nil, !menuOpen else { return }
+        f.line = frameLineLocked(cols: cols)
+        let out = f.markDirty()
+        frameFilter = f
+        if !out.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
+        if f.needsCursor { scheduleCursorAskLocked() }
+    }
+}
+
+/// The terminal changed size: the frame follows (or goes, under `TerminalFrame.minimumRows`, and comes back).
+private func frameResized() {
+    guard frameWanted else { return }
+    let size = terminalSize()
+    let on = TerminalFrame.active(wanted: true, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(size.rows))
+    outputLock.withLock {
+        guard !outerRestored else { return }
+        if !on {
+            if frameFilter != nil { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[r\u{1B}8".utf8)) }
+            frameFilter = nil
+            return
+        }
+        var f = frameFilter ?? TerminalFrameFilter(rows: Int(size.rows))
+        f.line = frameLineLocked(cols: Int(size.cols))
+        if panel != nil || menuOpen || heldOutput != nil {
+            // Drawn when the program's screen comes back (its snapshot starts with a reset: the region and the frame).
+            f = TerminalFrameFilter(rows: Int(size.rows), line: f.line)
+        } else {
+            UnixSocket.writeAll(STDOUT_FILENO, Data(f.resized(rows: Int(size.rows))))
+        }
+        frameFilter = f
+    }
+}
+
+/// Ask the terminal where its cursor is, soon (once): the frame waits for a known position. Under `outputLock`.
+private func scheduleCursorAskLocked() {
+    guard !cursorAskScheduled else { return }
+    cursorAskScheduled = true
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { askCursor() }
+}
+
+/// DSR 6 (`CSI 6n`): the program's bytes are held until the answer (`frameCursorReply`) or half a second.
+private func askCursor() {
+    outputLock.lock(); defer { outputLock.unlock() }
+    cursorAskScheduled = false
+    guard let f = frameFilter, f.needsCursor, heldOutput == nil, panel == nil, !menuOpen, !outerRestored, rawMode else { return }
+    UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[6n".utf8))
+    cursorAsks.append(true)
+    heldOutput = []
+    cursorAskGeneration += 1
+    let gen = cursorAskGeneration
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+        outputLock.withLock {
+            guard cursorAskGeneration == gen, let held = heldOutput else { return }
+            // No answer: the bytes go on without the frame (drawn at the next event); the question is forgotten.
+            heldOutput = nil
+            if let i = cursorAsks.lastIndex(of: true) { cursorAsks.remove(at: i) }
+            if !outerRestored { emitSessionLocked(held) }
+        }
+    }
+}
+
+/// The next cursor-position answer in order: the client's own (taken) or the program's (passed on to it).
+private func nextCursorAnswerIsOurs() -> Bool {
+    outputLock.withLock { cursorAsks.isEmpty ? false : cursorAsks.removeFirst() }
+}
+private func expectingCursorAnswer() -> Bool { outputLock.withLock { cursorAsks.contains(true) } }
+
+/// The terminal said where the cursor is: the frame drawn there, then the program's held bytes.
+private func frameCursorReply(row: Int, col: Int) {
+    outputLock.withLock {
+        guard let held = heldOutput else { return }               // too late: given up already
+        heldOutput = nil
+        guard !outerRestored else { return }
+        if var f = frameFilter, panel == nil, !menuOpen {
+            let out = f.draw(atReportedRow: row, col: col)
+            frameFilter = f
+            if !out.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
+        }
+        emitSessionLocked(held)
+    }
+}
+
+/// A key typed while watching: nothing reaches the program; with the frame off, a line says why (at most every 5 s).
+private func watchKeyTyped(session: String) {
+    guard !frameShowing() else { return }
+    let due: Bool = outputLock.withLock {
+        guard Date().timeIntervalSince(lastWatchNotice) > 5 else { return false }
+        lastWatchNotice = Date()
+        return true
+    }
+    if due { showNotice(BridgeNotice("watching", TerminalFrame.watchingLine(session: session, key: frameKey))) }
+}
+
+/// A watcher learns its session's own size (once per attach and at each resize) — for the oversize note.
+private func checkWatchedSize(store: DozableStore, sandbox: String, session: String) {
+    DispatchQueue.global().async {
+        var size: TermSize?
+        if let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false), m.ok == true,
+           let rows = try? m.result?.decode([SessionRow].self), let row = rows.first(where: { $0.name == session && $0.saved != true }),
+           let c = row.cols, let r = row.rows { size = TermSize(cols: c, rows: r) }
+        outputLock.withLock { watchedSize = size }
+        updateOversize()
+    }
+}
+
+private func updateOversize() {
+    let note: String? = outputLock.withLock {
+        TerminalFrame.oversize(session: watchedSize, terminal: terminalSize(), frame: frameFilter != nil)
+    }
+    let changed: Bool = outputLock.withLock { defer { frameOversize = note }; return frameOversize != note }
+    if changed { refreshFrame() }
 }
 
 // MARK: 599 (594.B4) — the terminal's title (`ui.terminal_title`), under `outputLock`
@@ -98,7 +273,12 @@ nonisolated(unsafe) private var menuSessions: [String]?
 /// A session the menu switched to — the main loop reattaches there (under `socketLock`).
 nonisolated(unsafe) private var switchTarget: String?
 nonisolated(unsafe) private var pendingNotices: [BridgeNotice] = []
-private let menuLine = "d detach · n next · p prev · s sessions · Esc back"
+/// 823: the menu's line — `w watch` or `c control`, and with the frame off the mode first (it is said somewhere).
+private var menuLine: String {
+    let w = isWatching()
+    let mode = frameShowing() ? "" : TerminalFrame.modeWords(w ? .watch : .control) + " · "
+    return mode + "d detach · n next · p prev · s sessions · " + (w ? "c control" : "w watch") + " · Esc back"
+}
 
 private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
@@ -157,6 +337,11 @@ private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> 
         return false
     case .char("d"), .char("D"):
         return true
+    case .char(let c) where listed == nil && ((c == "w" && !isWatching()) || (c == "c" && isWatching())):
+        // 823: the same session again, in the other mode (the reattach path n/p/s use).
+        guard let current = attachedSession?.session else { return false }
+        socketLock.withLock { watching = c == "w" }
+        switchSession(to: current)
     case .char(let c) where listed == nil && (c == "n" || c == "p"):
         let all = liveSessions(store: store, sandbox: sandbox)
         let current = attachedSession?.session
@@ -354,6 +539,11 @@ private func panelKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) ->
     guard let p = currentPanel() else { return false }
     // A single key (or its CSI-u form) — never a piece of a mouse report or a paste.
     guard bytes.count == 1 || bytes.first == 0x1B, case .char(let c) = MenuKey.decode(bytes) else { return false }
+    // 823: a watcher only looks — no restart, end or keep from here (detach still works).
+    if isWatching(), c != "d", c != "D" {
+        if "rekf".contains(c) { setPanelNote("watching — read-only" + (frameKey.map { ": \($0) c to take control" } ?? "")) }
+        return false
+    }
     switch (c, p.actions) {
     case ("d", let a) where a.contains("detach"), ("D", let a) where a.contains("detach"):
         return true
@@ -385,7 +575,7 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
     DispatchQueue.global().async {
         defer { outputLock.withLock { panelBusy = false } }
         for step in steps {
-            let r = PanelStep.request(step, sandbox: sandbox, session: session, size: terminalSize())
+            let r = PanelStep.request(step, sandbox: sandbox, session: session, size: TerminalFrame.sessionSize(terminalSize(), frame: frameShowing()))
             let m: HostMessage
             do { m = try HostClient.request(r, store: store, autostart: false) } catch {
                 setPanelNote("\(step.word) failed: \(error.localizedDescription)")
@@ -448,7 +638,9 @@ private func restoreTerminal() {
         // 599 (594.B4): and the terminal's own title back (pushed when doz first set one).
         // 819: the panel's focus reports off (a detach while it shows).
         let focusOff = panel != nil ? "\u{1B}[?1004l" : ""
-        if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((focusOff + outerModes.restoreSequence + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
+        // 823: the whole screen back and the frame's row cleared — after the modes (the alternate screen left first).
+        let frameOff = frameFilter != nil ? String(decoding: TerminalFrameFilter.restore(rows: Int(terminalSize().rows)), as: UTF8.self) : ""
+        if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((focusOff + outerModes.restoreSequence + frameOff + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
     }
     outputLock.unlock()
     restoreTTY()
@@ -553,9 +745,11 @@ enum AttachClient {
     /// Attach to `session` in `sandbox` and relay until it ends or the user detaches. Never returns.
     /// `stay` (818, `doz attach`): a session on this Mac whose program is not running keeps this terminal — the
     /// not-running panel, then its next program — instead of ending it (sent only with a terminal on stdin and stdout).
+    /// 823: `frame` — `--frame` (true) / `--no-frame` (false) over `ui.terminal_frame`; `watch` — attach read-only.
     static func run(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool = false,
-                    stay: Bool = false) -> Never {
-        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: stay)
+                    stay: Bool = false, frame: Bool? = nil, watch: Bool = false) -> Never {
+        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: stay,
+                      frame: frame, watch: watch)
         finish(e.exitCode)
     }
 
@@ -566,7 +760,8 @@ enum AttachClient {
         endLock.withLock { recordedEnd = nil }
         var p: [Int32] = [-1, -1]
         if pipe(&p) == 0 { stopPipe = p; for fd in p { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) } }
-        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: false)
+        let e = relay(store: store, sandbox: sandbox, session: session, wake: wake, detachKey: detachKey, quiet: quiet, stay: false,
+                      frame: nil, watch: false)
         // Every way back: the terminal, the signals, the timers, the keyboard thread (the self-pipe stays written).
         restoreTerminal()
         for s in retained { s.cancel() }
@@ -592,7 +787,7 @@ enum AttachClient {
     nonisolated(unsafe) private static var retainedWinch: DispatchSourceSignal?
 
     private static func relay(store: DozableStore, sandbox: String, session: String?, wake: Bool, detachKey: UInt8?, quiet: Bool,
-                              stay: Bool) -> AttachEnd {
+                              stay: Bool, frame: Bool?, watch: Bool) -> AttachEnd {
         signal(SIGPIPE, SIG_IGN)
         if isatty(STDIN_FILENO) != 0 {
             tcgetattr(STDIN_FILENO, &savedTermios)
@@ -602,12 +797,36 @@ enum AttachClient {
             rawMode = true
             atexit { restoreTerminal() }
         }
+        // 823: watching, and the frame — decided once (the flag over the setting), shown while the terminal has the rows.
+        socketLock.withLock { watching = watch }
+        frameKey = detachKey.map(describeKey)
+        frameWanted = TerminalFrame.wanted(flag: frame, setting: DozableSettings.load().string(SettingKey.terminalFrame))
+        let startSize = terminalSize()
+        let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
+        outputLock.withLock {
+            frameFilter = frameOn ? TerminalFrameFilter(rows: Int(startSize.rows)) : nil
+            frameSession = session ?? ""
+            framePlace = MacPlace.isPlace(sandbox) ? MacPlace.name : sandbox
+            frameOversize = nil
+            watchedSize = nil
+            cursorAsks = []
+            heldOutput = nil
+        }
         // Window resizes → RESIZE frames.
         signal(SIGWINCH, SIG_IGN)
         let winch = DispatchSource.makeSignalSource(signal: SIGWINCH, queue: .global())
         winch.setEventHandler {
+            frameResized()                                   // 823: the frame follows the terminal (before the size is sent)
             let fd = currentSocket()
-            if fd >= 0 { UnixSocket.writeAll(fd, Data(ClientWire.resize(terminalSize()))) }
+            // 823: a watcher never sizes the session; with the frame, the session gets one row fewer.
+            if fd >= 0, !isWatching() { UnixSocket.writeAll(fd, Data(ClientWire.resize(sessionSizeNow()))) }
+            if isWatching() {
+                updateOversize()
+                // No new size, so no snapshot comes by itself: ask for one (it lays the region and the frame again).
+                if frameShowing(), !panelShowing() {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { if !menuIsOpen() { requestRepaint() } }
+                }
+            }
             if panelShowing() {
                 // 818/819: the panel, drawn again at the new size — and again as the terminal settles: a terminal
                 // re-wraps its old lines on a narrower window on its own time (an IDE's, after a drag, later than 0.2 s:
@@ -683,6 +902,7 @@ enum AttachClient {
             // 599 (594.B4): Ctrl-] opens a one-line menu (a terminal on both ends); a second press detaches.
             let menuAllowed = rawMode && isatty(STDOUT_FILENO) != 0
             var lastPress = Date.distantPast
+            var cursorReplies = CursorReplyTaker()
             while true {
                 guard let n = stoppableRead(&buf, stop: stop) else { return }
                 if n <= 0 {
@@ -692,6 +912,13 @@ enum AttachClient {
                     return
                 }
                 var bytes = Array(buf[0..<n])
+                // 823: the terminal's answer to the frame's own cursor question is taken out (the program's pass on).
+                if frameWanted {
+                    let (pass, taken) = cursorReplies.feed(bytes, expecting: expectingCursorAnswer()) { _, _ in nextCursorAnswerIsOurs() }
+                    for t in taken { frameCursorReply(row: t.row, col: t.col) }
+                    bytes = pass
+                    if bytes.isEmpty { continue }
+                }
                 if menuIsOpen() {
                     // At the menu: the detach key (any encoding) detaches; the rest are menu keys.
                     if scanner != nil, case .detach(let before, _) = scanner!.scan(bytes) { detachNow(before); return }
@@ -730,6 +957,11 @@ enum AttachClient {
                     continue
                 }
                 outputLock.withLock { panelLastKey = Date() }   // 819: someone is at this terminal (the program's keys too)
+                // 823: a watcher's keys never reach the program (the daemon drops them too); a terminal's own reply is no key.
+                if isWatching() {
+                    if !TerminalReplies.only(Data(bytes)) { watchKeyTyped(session: attachedSession?.session ?? session ?? "") }
+                    continue
+                }
                 typeOrKeep(Data(bytes))
             }
         }
@@ -747,8 +979,11 @@ enum AttachClient {
             }
             var req = HostRequest(.attach, name: sandbox)
             req.session = resolvedSession
-            if resolvedSession == nil { req.openDefault = true }     // 617: no session named — its own, opened if needed
-            let size = terminalSize()
+            let watchingNow = isWatching()
+            // 617: no session named — its own, opened if needed (823: never for a watcher).
+            if resolvedSession == nil, !watchingNow { req.openDefault = true }
+            if watchingNow { req.watch = true }
+            let size = sessionSizeNow()                      // 823: 0×0 watching; one row fewer with the frame
             req.cols = size.cols
             req.rows = size.rows
             req.wake = first ? wake : false
@@ -779,6 +1014,21 @@ enum AttachClient {
                 say("\(sandbox)'s session \(s) was not running — opened it")
             }
             if let s = resolvedSession { setAttached(s, reply.result?["defaultSession"]?.stringValue) }
+            // 823: the frame says the session, where and the mode; a watcher hears it is one (and its session's size).
+            outputLock.withLock { frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil }
+            refreshFrame()
+            if watchingNow, let s = resolvedSession {
+                if !quiet { say(TerminalFrame.watchingLine(session: s, key: frameKey)) }
+                if !frameShowing() {
+                    // Said again over the bottom row once the screen is drawn (the snapshot clears what was said before it).
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.8) {
+                        outputLock.withLock { lastWatchNotice = Date() }
+                        showNotice(BridgeNotice("watching", TerminalFrame.watchingLine(session: s, key: frameKey,
+                                                                                               oversize: outputLock.withLock { frameOversize })))
+                    }
+                }
+                checkWatchedSize(store: store, sandbox: sandbox, session: s)
+            }
             // 599 (594.B4): the title follows the session (a switch, a hold, a wake).
             let held = reply.result?["state"]?.stringValue == "held"
             setTitle(session: resolvedSession, image: reply.result?["image"]?.stringValue,
@@ -798,7 +1048,7 @@ enum AttachClient {
             }
             outputLock.withLock { panel = nil; panelNote = nil }
             setSocket(client.fd)
-            UnixSocket.writeAll(client.fd, Data(ClientWire.resize(terminalSize())))
+            if !watchingNow { UnixSocket.writeAll(client.fd, Data(ClientWire.resize(sessionSizeNow()))) }
             // 609: the host → client stream as every viewer reads it (`ClientWire.ViewerStream`, shared with
             // each web pane): notices out, the end found, a notice's start held for the next read.
             var stream = ClientWire.ViewerStream()

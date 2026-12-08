@@ -64,6 +64,13 @@
 # (a title with {sandbox} {session} {image} {time} {phase} ("" = leave the title alone); applies at once (the UI re-reads it))
 # terminal_title = "{sandbox} · {session} · {time}"
 
+# on: a terminal attached to a session (doz attach, run, up, new) keeps its bottom row for a frame
+# — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key —
+# and the program gets one row fewer. Needs at least 10 rows. doz attach --frame or --no-frame
+# overrides it.
+# (off | on; env DOZ_TERMINAL_FRAME; flag --frame, --no-frame; applies to the next doz command (a running doz ui keeps its store))
+# terminal_frame = "off"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13

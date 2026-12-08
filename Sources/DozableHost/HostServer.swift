@@ -915,7 +915,20 @@ public final class HostServer: @unchecked Sendable {
         private var _session: SessionConnection?
         private var _key: String?
         private var _gone = false
-        init(size: TermSize) { _size = size }
+        /// 823: a watcher (`HostRequest.watch`) — read-only: its keys and sizes never reach the session.
+        let watch: Bool
+        init(size: TermSize, watch: Bool = false) { _size = watch ? TermSize(cols: 0, rows: 0) : size; self.watch = watch }
+        /// 823: the request's attach state — a watcher's size is 0×0 whatever the request said.
+        convenience init(request req: HostRequest) {
+            self.init(size: TermSize(cols: req.cols ?? 80, rows: req.rows ?? 24), watch: req.watch == true)
+        }
+        /// 823: what of a client's frame reaches the session — for a watcher only a REPAINT (a fresh snapshot for itself):
+        /// its keys, its HELLO and every RESIZE are dropped HERE, by the daemon, whatever the client does.
+        func admit(_ f: ClientWire.Frame) -> ClientWire.Frame? {
+            guard watch else { return f }
+            if case .repaint = f { return f }
+            return nil
+        }
         var size: TermSize { lock.withLock { _size } }
         var gone: Bool { lock.withLock { _gone } }
         var session: SessionConnection? { lock.withLock { _session } }
@@ -935,7 +948,7 @@ public final class HostServer: @unchecked Sendable {
     /// attached with the size it last sent. Hibernate closes the connection (the guest session
     /// survives; the client reconnects and is held); the end of the session sends the notice.
     private func attach(_ conn: HostConnection, reader: LineReader, request req: HostRequest) {
-        let state = AttachState(size: TermSize(cols: req.cols ?? 80, rows: req.rows ?? 24))
+        let state = AttachState(request: req)
         let core = self.core
         let t0 = ContinuousClock.now
         Task.detached {
@@ -975,7 +988,7 @@ public final class HostServer: @unchecked Sendable {
                         // image's own session is opened when it is not running (as `doz up` and `doz new` do), then
                         // attached — never a "no session" for the session the person did not name. Only for a client
                         // that asks (`openDefault`: `doz attach`) — the dashboard's panes never open one by arriving.
-                        if req.session == nil, req.openDefault == true, !opened, !list.contains(where: { $0.name == session && !$0.isEnded }) {
+                        if req.session == nil, req.openDefault == true, req.watch != true, !opened, !list.contains(where: { $0.name == session && !$0.isEnded }) {
                             var o = HostRequest(.openSession, name: name)
                             o.wake = false
                             o.cols = req.cols
@@ -1045,7 +1058,7 @@ public final class HostServer: @unchecked Sendable {
         // Client → session, on this thread, for the life of the connection.
         var parser = ClientWire.Parser()
         func feed(_ bytes: [UInt8]) {
-            for f in parser.feed(bytes) {
+            for f in parser.feed(bytes).compactMap(state.admit) {
                 switch f {
                 case .hello(let s), .resize(let s):
                     let c = state.setSize(s)
