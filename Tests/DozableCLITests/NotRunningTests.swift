@@ -182,12 +182,13 @@ final class NotRunningTests: XCTestCase {
         let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
         let n = state(record(keep: after))
         let wide = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 24, depth: .truecolor, version: "0.60.32", now: t0)
-        XCTAssertEqual(wide.count, NotRunningPanel.wordmark.count + 7, "the meta row, the wordmark, then the panel")
+        XCTAssertTrue(Style.strip(wide[NotRunningPanel.wordmark.count + 1]).hasPrefix("╭"), "the meta row, the wordmark, then the panel")
         XCTAssertTrue(Style.strip(wide[0]).contains("Dozable™") && Style.strip(wide[0]).contains("v0.60.32"), Style.strip(wide[0]))
         XCTAssertTrue(Style.strip(wide[1]).contains("█▀▀▄ ▄▀▀▄ ▀▀▀█"), Style.strip(wide[1]))
         XCTAssertTrue(wide[1].contains("38;2;36;83;201"), "the gradient starts at the dashboard's accent")
         XCTAssertTrue(wide.contains { $0.contains("38;2;18;168;126") }, "restarting is the success green")
-        XCTAssertTrue(Style.strip(wide[wide.count - 2]).contains("r restart now • e end"), Style.strip(wide[wide.count - 2]))
+        let small = NotRunningPanel.rows(n, note: nil, cols: 50, termRows: 18, depth: .truecolor, version: "0.60.32", now: t0)
+        XCTAssertTrue(Style.strip(small[small.count - 2]).contains("r restart now • e end"), "no room to explain: one line of keys, as Crush writes its help")
         for d in [NotRunningPanel.Depth.none, .basic, .c256, .truecolor] {
             for cols in [20, 48, 80, 200] {
                 for r in NotRunningPanel.rows(n, note: "restarting…", cols: cols, termRows: 40, depth: d, version: "0.60.32", now: t0) {
@@ -209,6 +210,66 @@ final class NotRunningTests: XCTestCase {
         XCTAssertFalse(narrow.dropLast(2).contains { $0.contains("…") }, "the state's lines are whole: \(narrow)")
         XCTAssertTrue(narrow.joined().contains("the same conversation"), "\(narrow)")
         XCTAssertEqual(NotRunningPanel.wrapped("one two three", 7), ["one two", "three"])
+    }
+
+    /// The owner (2026-12-08): "the 1st line repeats when the content adjusts" — the panel got shorter (an action's note
+    /// went, or keys did) and the row its taller self started on kept the old meta row. Drawn on an emulated screen, each
+    /// row of the header appears once, whatever the heights in between.
+    func testAShorterPanelLeavesNoRowOfTheTallerOneBehind() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        let n = state(record(keep: after))
+        var screen = Array(repeating: "", count: 24)
+        var row = 0
+        func apply(_ out: String) {
+            var i = out.startIndex
+            while i < out.endIndex {
+                // ESC 7 / ESC 8 (save, restore) end at once; a CSI ("ESC [ … letter") at its letter.
+                let next = out.index(after: i)
+                if out[i] == "\u{1B}", next < out.endIndex, out[next] == "7" || out[next] == "8" { i = out.index(after: next); continue }
+                if out[i] == "\u{1B}", let end = out[next...].firstIndex(where: { $0.isLetter }) {
+                    let seq = String(out[out.index(after: i)...end])
+                    if seq.hasSuffix("H"), let r = Int(seq.dropFirst().split(separator: ";").first ?? "") { row = r - 1 }
+                    else if seq == "[2K" { screen[row] = "" }
+                    else if seq == "[2J" { screen = Array(repeating: "", count: 24) }
+                    i = out.index(after: end)
+                } else { screen[row].append(out[i]); i = out.index(after: i) }
+            }
+        }
+        var top: Int?
+        for note in ["ending…", nil, "restarting…", nil] as [String?] {
+            let rows = NotRunningPanel.rows(n, note: note, cols: 80, termRows: 24, depth: .none, version: "0.60.32", now: t0)
+            let (out, t) = NotRunningPanel.frame(rows, termRows: 24, previousTop: top)
+            apply(out)
+            top = t
+            XCTAssertEqual(screen.filter { $0.contains("Dozable™") }.count, 1, "note \(note ?? "none"): \(screen)")
+            XCTAssertEqual(screen.filter { $0.contains("╭─") }.count, 1, "\(screen)")
+        }
+    }
+
+    /// The owner (2026-12-08): "detach by itself needs explanation" — where there is room, each key on its own line with
+    /// exactly what it does in this state. Detach never ends a session: during a kept countdown it still restarts.
+    func testEachKeyIsExplainedWhereThereIsRoom() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        let kept = state(record(keep: after))
+        let ex = NotRunningPanel.explained(kept)
+        XCTAssertEqual(ex.map(\.key), ["r", "e", "d"])
+        XCTAssertTrue(ex.last!.what.contains("still restarts, in the background"), ex.last!.what)
+        XCTAssertTrue(ex[1].what.contains("cancel the restart"), ex[1].what)
+        let ended = state(record(keep: nil))
+        let e2 = NotRunningPanel.explained(ended)
+        XCTAssertTrue(e2.contains { $0.key == "k" && $0.what.contains("whenever it exits") }, "\(e2)")
+        XCTAssertTrue(e2.contains { $0.key == "d" && $0.what.contains("the session stays ended") }, "\(e2)")
+        for cols in [60, 80, 120] {
+            let rows = NotRunningPanel.rows(kept, note: "x", cols: cols, termRows: 24, depth: .truecolor, version: "0.60.32", now: t0)
+            let plain = rows.map { Style.strip($0) }
+            XCTAssertTrue(plain.contains { $0.contains("d  detach") }, "\(cols): \(plain)")
+            XCTAssertFalse(plain.contains { $0.contains(" • ") }, "explained, not the one line")
+            for r in rows { XCTAssertLessThanOrEqual(Style.visibleWidth(r), cols - 1, "\(cols): \(Style.strip(r))") }
+        }
+        let tight = NotRunningPanel.rows(kept, note: nil, cols: 59, termRows: 40, depth: .none, now: t0)
+        XCTAssertTrue(tight.contains { $0.contains(" • ") }, "under 60 columns: the one line")
     }
 
     func testThePanelsKeysAreTheCommandsHostOps() {

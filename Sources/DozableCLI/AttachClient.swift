@@ -234,7 +234,7 @@ private func setPanelNote(_ s: String?) {
 
 /// The program runs again (its snapshot is next): the panel goes, both screens cleared under the snapshot.
 private func dropPanel() {
-    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil }; return panel != nil }
+    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil; panelTop = nil }; return panel != nil }
     if had { clearBothScreens() }
 }
 
@@ -247,15 +247,13 @@ private func drawPanel(clear: Bool = false) {
     guard !outerRestored, let p = panel, !menuOpen else { return }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version)
-    let top = max(1, Int(size.rows) - rows.count + 1)
-    var out = "\u{1B}7\u{1B}[0m"
-    if clear { out += "\u{1B}[H\u{1B}[2J" }
-    for (i, r) in rows.enumerated() where top + i <= Int(size.rows) {
-        out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r
-    }
-    out += "\u{1B}[0m\u{1B}8"
+    let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
+    panelTop = top
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
 }
+
+/// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
+nonisolated(unsafe) private var panelTop: Int?
 
 /// A key while the panel shows (`r` restart, `e` end, `k` keep, `d` detach — only those it offers). True: detach.
 private func panelKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> Bool {

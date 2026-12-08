@@ -121,7 +121,57 @@ enum NotRunningPanel {
         }
     }
 
+    // MARK: what each key does (owner, 2026-12-08: "where there is room, add an explainer for each option")
+
+    /// Each offered key: its letter, its name and exactly what it does in this state. Detach never ends or restarts
+    /// anything — it only leaves this view — so its words say what the session does next (during a kept countdown it
+    /// still restarts, in the background).
+    static func explained(_ n: NotRunning) -> [(key: String, name: String, what: String)] {
+        let same = n.program == "Claude Code" ? " (the same conversation)" : ""
+        let pending = ["restarting", "deciding", "waiting"].contains(n.state)
+        return n.actions.compactMap { a in
+            switch a {
+            case "restart":
+                return n.state == "restarting" ? ("r", "restart now", "start it now, without waiting\(same)")
+                                               : ("r", "restart", "start it again now, in this terminal\(same)")
+            case "keep":
+                return ("k", "keep running", "restart it now, and again whenever it exits")
+            case "end":
+                return ("e", "end", pending ? "cancel the restart: it stays ended until you start it" : "it stays ended until you start it")
+            case "detach":
+                let then: String
+                switch n.state {
+                case "restarting", "deciding": then = "it still restarts, in the background"
+                case "waiting": then = "it keeps waiting, then restarts"
+                case "removed": then = "nothing is left to come back to"
+                default: then = "the session stays ended"
+                }
+                return ("d", "detach", "back to your shell; \(then) (\(CommandName.current) attach @mac \(n.session) to come back)")
+            default:
+                return nil
+            }
+        }
+    }
+    static let explainMinCols = 60
+    static let explainMinRows = 20
+
     // MARK: the rows
+
+    /// What draws `rows` over the bottom of a `termRows`-high screen (the cursor and attributes saved and restored around
+    /// it), and the top row it starts at. A panel drawn before from a higher row (`previousTop`: it was taller — a state
+    /// with more lines, or keys that went) has those rows cleared too: the owner saw the meta row twice after `e`.
+    static func frame(_ rows: [String], termRows: Int, previousTop: Int?, clear: Bool = false) -> (String, Int) {
+        let top = max(1, termRows - rows.count + 1)
+        var out = "\u{1B}7\u{1B}[0m"
+        if clear { out += "\u{1B}[H\u{1B}[2J" }
+        if let old = previousTop, old < top {
+            for r in old..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
+        }
+        for (i, r) in rows.enumerated() where top + i <= termRows {
+            out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r
+        }
+        return (out + "\u{1B}[0m\u{1B}8", top)
+    }
 
     /// `s` in lines of at most `width` characters, broken at spaces (a word longer than the line is cut).
     static func wrapped(_ s: String, _ width: Int) -> [String] {
@@ -162,6 +212,24 @@ enum NotRunningPanel {
             }
         }
         out.append(boxed(""))
+        // Room enough: each key on its own line with what it does; else the keys on one line as Crush writes its help.
+        if cols >= explainMinCols, termRows >= explainMinRows {
+            let ex = explained(n)
+            let nameWidth = (ex.map(\.name.count).max() ?? 0) + 2
+            for e in ex {
+                let lead = e.key + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
+                let pieces = wrapped(e.what, max(10, inner - lead.count))
+                for (j, piece) in pieces.enumerated() {
+                    let left = j == 0 ? lead : String(repeating: " ", count: lead.count)
+                    let painted = (j == 0 ? paint(strong, e.key, depth, bold: true) + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
+                                          : left) + paint(muted, piece, depth)
+                    out.append(boxed(left + piece, painted))
+                }
+            }
+            if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
+            out.append(paint(frame, "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯", depth))
+            return out
+        }
         // The keys: "r restart now    e end" → "r restart now • e end", the key bright, its words muted.
         let parts = w.keys.components(separatedBy: "    ").filter { !$0.isEmpty }
         let plainKeys = parts.joined(separator: " • ")
