@@ -225,4 +225,16 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(r.keep, false)
         XCTAssertEqual(r.v, HostProtocol.keepVersion)
     }
+
+    /// A redraw after the terminal lost rows clears what the old panel left above the new one; none without `clearFrom`.
+    func testARedrawClearsTheRowsAnOlderPanelLeftAbove() {
+        let rows = ["a", "b", "c"]
+        let (plain, top) = MenuPanel.frame(rows, termRows: 10)
+        XCTAssertEqual(top, 8)
+        XCTAssertFalse(plain.contains("\u{1B}[5;1H"))
+        let (cleared, _) = MenuPanel.frame(rows, termRows: 10, clearFrom: 5)
+        for r in 5...7 { XCTAssertTrue(cleared.contains("\u{1B}[\(r);1H\u{1B}[2K"), "row \(r) cleared") }
+        XCTAssertFalse(cleared.contains("\u{1B}[4;1H"))
+        XCTAssertEqual(MenuPanel.frame(rows, termRows: 10, clearFrom: 9).0, plain, "nothing above to clear")
+    }
 }

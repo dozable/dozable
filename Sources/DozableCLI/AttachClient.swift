@@ -151,9 +151,11 @@ private func frameLineLocked(cols: Int) -> [UInt8] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
                                   depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
-                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash)
+                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, inverse: frameInverse)
     return Array(line.utf8)
 }
+/// `ui.terminal_frame_style inverse`: the row as a solid bar.
+nonisolated(unsafe) private var frameInverse = false
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
@@ -365,17 +367,33 @@ private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
 private func openMenu(store: DozableStore, sandbox: String) {
     let current = attachedSession?.session
-    let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
-    outputLock.withLock {
+    // Open at once (the program's bytes held from here); the sessions are asked for off the keyboard's path, and the
+    // panel is drawn when they come — unless it was closed or detached meanwhile.
+    let mine: Int = outputLock.withLock {
         menuOpen = true; menuSessions = nil; menuAsLine = false
-        menuEntries = entries
-        menuChosen = entries.firstIndex { $0.name == current } ?? 0
+        menuEntries = []
+        menuChosen = 0
         menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false
+        menuOpenGeneration += 1
+        return menuOpenGeneration
     }
     socketLock.lock(); overlayGeneration += 1; socketLock.unlock()
-    drawMenu(reveal: true)
     menuKeyed()
+    DispatchQueue.global().async {
+        let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+        let still: Bool = outputLock.withLock {
+            guard menuOpen, menuOpenGeneration == mine else { return false }
+            menuEntries = entries
+            menuChosen = entries.firstIndex { $0.name == current } ?? 0
+            return true
+        }
+        if still { drawMenu(reveal: true) }
+    }
 }
+/// Each opening's number: a list that comes back for an older opening is not drawn. Under `outputLock`.
+nonisolated(unsafe) private var menuOpenGeneration = 0
+/// The terminal's rows when the panel was last drawn. Under `outputLock`.
+nonisolated(unsafe) private var menuTermRows = 0
 
 /// A key at the menu (or its opening): it closes 30 s after the last one (the screen is held while it shows).
 private func menuKeyed() {
@@ -419,10 +437,15 @@ private func drawMenu(reveal: Bool = false) {
     let steps = reveal && MenuPanel.reveals(depth: depth, motion: motionSetting, countingDown: countingDown)
         ? MenuPanel.revealSteps(rows.count) : [rows.count]
     let termRows = Int(size.rows)
+    // Drawn before at another height: a terminal that lost rows moved its lines up, the old panel's top with them — those
+    // rows down to the new top are cleared (the program's screen comes back when the menu closes).
+    let clearFrom: Int? = menuTop.map { old in old - max(0, menuTermRows - termRows) }
+    menuTermRows = termRows
+    // The whole panel's top, known before its first step: a detach mid-opening erases from there (the steps' rows are
+    // all below it).
+    menuTop = min(clearFrom ?? Int.max, MenuPanel.frame(rows, termRows: termRows).1)
     @Sendable func step(_ k: Int) -> String {
-        let (out, top) = MenuPanel.frame(Array(rows.prefix(k)), termRows: termRows)
-        if k == rows.count { menuTop = top }
-        return out
+        MenuPanel.frame(Array(rows.prefix(k)), termRows: termRows, clearFrom: k == steps[0] ? clearFrom : nil).0
     }
     UnixSocket.writeAll(STDOUT_FILENO, Data(step(steps[0]).utf8))
     outputLock.unlock()
@@ -468,8 +491,13 @@ private func closeMenu(repaint: Bool = true) {
 /// back next), never left drawn under the shell's prompt.
 private func eraseMenuForEnd() {
     outputLock.withLock {
-        guard menuOpen, !outerRestored, let top = menuTop else { return }
+        guard menuOpen else { return }
+        // Closed first, whatever was drawn: an opening step or a list still on its way draws nothing after this.
         menuOpen = false
+        menuDrawGeneration += 1
+        menuOpenGeneration += 1
+        guard !outerRestored, let top = menuTop else { return }
+        menuTop = nil
         UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[\(top);1H\u{1B}[J\u{1B}8".utf8))
     }
 }
@@ -1089,7 +1117,9 @@ enum AttachClient {
         // 823: watching, and the frame — decided once (the flag over the setting), shown while the terminal has the rows.
         socketLock.withLock { watching = watch }
         frameKey = detachKey.map(describeKey)
-        frameWanted = TerminalFrame.wanted(flag: frame, setting: DozableSettings.load().string(SettingKey.terminalFrame))
+        let settings = DozableSettings.load()
+        frameWanted = TerminalFrame.wanted(flag: frame, setting: settings.string(SettingKey.terminalFrame))
+        frameInverse = TerminalFrame.inverse(setting: settings.string(SettingKey.terminalFrameStyle))
         let startSize = terminalSize()
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
         outputLock.withLock {

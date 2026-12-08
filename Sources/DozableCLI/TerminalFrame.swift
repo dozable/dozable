@@ -6,6 +6,11 @@ import DozableTUI
 /// 823: the terminal frame's row (`ui.terminal_frame`, `doz attach --frame`) — what it says, pure (`TerminalFrameTests`).
 /// The look is the not-running panel's (owner: "use the same style we did for the detached tui"): its palette, its
 /// depth, its hatch. `TerminalFrameFilter` (DozableTUI) keeps the program out of the row; `AttachClient` draws it.
+private extension NotRunningPanel.RGB {
+    static let white = NotRunningPanel.RGB(r: 0xFF, g: 0xFF, b: 0xFF)
+    static let amberHatch = NotRunningPanel.RGB(r: 0xA8, g: 0x6A, b: 0x0E)
+}
+
 enum TerminalFrame {
     /// Watching (read-only: no key reaches the program, the session's size is never this terminal's) or in control.
     enum Mode: Equatable { case control, watch }
@@ -49,8 +54,31 @@ enum TerminalFrame {
     /// the key hint, then the end is cut with "…". `depth` `.none`: the same words, no escape. `flash`: a short message
     /// in place of the mode (a watcher's key — "read-only"), in the warning colour.
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
-                     oversize: String? = nil, flash: String? = nil) -> String {
+                     oversize: String? = nil, flash: String? = nil, inverse: Bool = false) -> String {
         typealias P = NotRunningPanel
+        // `ui.terminal_frame_style inverse`: the same words on a solid bar the width of the row — Dozable's blue in
+        // control, the warning's amber while watching (or a watcher's flash) — white text, the hatch darker. Colour off:
+        // the plain row (no escape at all).
+        if inverse, depth != .none {
+            let plain = line(session: session, place: place, mode: mode, cols: cols, depth: .none, key: key,
+                             oversize: oversize, flash: flash)
+            let width = max(1, cols - 1)
+            let padded = plain + String(repeating: " ", count: max(0, width - plain.count))
+            let amber = mode == .watch || flash != nil
+            let base = P.bg(amber ? P.warning : P.strong, depth)
+            let white = depth == .basic ? "\u{1B}[97m" : P.fg(NotRunningPanel.RGB.white, depth)
+            let hatch = depth == .basic ? "\u{1B}[37m" : P.fg(amber ? NotRunningPanel.RGB.amberHatch : P.deep, depth)
+            var out = "\u{1B}[0m" + base + white
+            var inHatch = false
+            for ch in padded {
+                let h = ch == "╱"
+                if h != inHatch { out += h ? hatch : white; inHatch = h }
+                out.append(ch)
+            }
+            // "Dozable" bold, as in the plain row.
+            if let r = out.range(of: " Dozable ") { out.replaceSubrange(r, with: " \u{1B}[1mDozable\u{1B}[22m ") }
+            return out + "\u{1B}[0m"
+        }
         let width = max(1, cols - 1)
         let modeColour = mode == .control ? P.success : P.warning
         // The left's pieces in order, each plain + painted.
@@ -91,6 +119,9 @@ enum TerminalFrame {
         let cut = plain.count > width ? String(plain.prefix(max(0, width - 1))) + "…" : plain
         return depth == .none ? cut : P.paint(note != nil || flash != nil ? P.warning : modeColour, cut, depth)
     }
+
+    /// `ui.terminal_frame_style`: whether the row is drawn as a solid bar.
+    static func inverse(setting: String?) -> Bool { setting == "inverse" }
 
     /// What `doz attach` says on stderr when it starts watching, and the notice line with the frame off.
     static func watchingLine(session: String, key: String?, oversize: String? = nil) -> String {

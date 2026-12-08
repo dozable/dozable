@@ -298,6 +298,8 @@ It names the session and where it runs, the mode, and the key that opens the men
 session shows when its program is not running. It is drawn only on a terminal (input and output) with at least ten
 rows — fewer, and the program gets every row back until the terminal grows again. `--no-frame` leaves it off for one
 attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
+`doz config set ui.terminal_frame_style inverse` draws the row as a solid bar instead, the width of the terminal: blue
+while you are in control, amber while you are watching (with colour off it stays plain).
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while

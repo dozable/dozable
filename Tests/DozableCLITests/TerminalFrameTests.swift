@@ -359,6 +359,31 @@ final class TerminalFrameTests: XCTestCase {
 
     // MARK: the row's words
 
+    /// `ui.terminal_frame_style inverse`: the same words, padded to the row's width on a solid background (blue in
+    /// control, amber watching); colour off is the plain row.
+    func testTheInverseRowIsTheSameWordsOnASolidBar() {
+        XCTAssertTrue(TerminalFrame.inverse(setting: "inverse"))
+        XCTAssertFalse(TerminalFrame.inverse(setting: "plain"))
+        XCTAssertFalse(TerminalFrame.inverse(setting: nil))
+        for cols in [10, 40, 80, 120] {
+            for mode in [TerminalFrame.Mode.control, .watch] {
+                let plain = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]")
+                XCTAssertEqual(TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
+                                                  inverse: true), plain, "colour off: the plain row")
+                for depth in [NotRunningPanel.Depth.basic, .c256, .truecolor] {
+                    let row = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
+                                                 inverse: true)
+                    let words = Style.strip(row)
+                    XCTAssertEqual(words.count, cols - 1, "the bar fills the row: \(cols) \(mode) \(depth)")
+                    XCTAssertEqual(words.trimmingCharacters(in: .whitespaces), plain.trimmingCharacters(in: .whitespaces))
+                    let bg = NotRunningPanel.bg(mode == .control ? NotRunningPanel.strong : NotRunningPanel.warning, depth)
+                    XCTAssertTrue(row.contains(bg), "\(mode) \(depth): its background")
+                    XCTAssertTrue(row.hasSuffix("\u{1B}[0m"), "the colours are reset after the row")
+                }
+            }
+        }
+    }
+
     func testTheRowSaysTheSessionWhereTheModeAndTheKey() {
         for cols in [10, 20, 30, 40, 60, 80, 120, 200] {
             for mode in [TerminalFrame.Mode.control, .watch] {

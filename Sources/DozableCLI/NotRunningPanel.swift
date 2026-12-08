@@ -56,6 +56,23 @@ enum NotRunningPanel {
             return "\u{1B}[\(b)\(code)m"
         }
     }
+    /// An SGR background for `c` at `depth` (`basic`: the nearest of the 16 backgrounds).
+    static func bg(_ c: RGB, _ d: Depth) -> String {
+        switch d {
+        case .none: return ""
+        case .truecolor: return "\u{1B}[48;2;\(c.r);\(c.g);\(c.b)m"
+        case .c256:
+            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
+            return "\u{1B}[48;5;\(16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b))m"
+        case .basic:
+            switch c {
+            case success: return "\u{1B}[42m"
+            case warning: return "\u{1B}[43m"
+            case error: return "\u{1B}[41m"
+            default: return "\u{1B}[44m"
+            }
+        }
+    }
     static func paint(_ c: RGB, _ s: String, _ d: Depth, bold: Bool = false) -> String {
         d == .none || s.isEmpty ? s : fg(c, d, bold: bold) + s + "\u{1B}[0m"
     }

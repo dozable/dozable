@@ -71,6 +71,12 @@
 # (off | on; env DOZ_TERMINAL_FRAME; flag --frame, --no-frame; applies to the next doz command (a running doz ui keeps its store))
 # terminal_frame = "off"
 
+# How the terminal frame's row is drawn: plain (coloured words on the terminal's own background)
+# or inverse (a solid bar the width of the row: blue in control, amber while watching). With
+# colour off the row is always plain.
+# (plain | inverse; env DOZ_TERMINAL_FRAME_STYLE; applies to the next doz command (a running doz ui keeps its store))
+# terminal_frame_style = "plain"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13

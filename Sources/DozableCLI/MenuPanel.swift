@@ -300,9 +300,14 @@ enum MenuPanel {
 
     /// What draws `rows` over the bottom of a `termRows`-high screen — cursor and attributes saved and restored around
     /// it — and the top row it starts at. Only the panel's own rows are written: the program's screen above it stays.
-    static func frame(_ rows: [String], termRows: Int) -> (String, Int) {
+    /// `clearFrom`: rows from there down to the panel's top are cleared too — what a taller panel, or the same panel before
+    /// a resize moved the screen's lines up, left above it.
+    static func frame(_ rows: [String], termRows: Int, clearFrom: Int? = nil) -> (String, Int) {
         let top = max(1, termRows - rows.count + 1)
         var out = "\u{1B}7\u{1B}[0m"
+        if let from = clearFrom, from < top {
+            for r in max(1, from)..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
+        }
         for (i, r) in rows.enumerated() where top + i <= termRows {
             out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r + "\u{1B}[0m"
         }

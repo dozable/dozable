@@ -443,6 +443,7 @@ public enum SettingKey {
     public static let terminalTitle = "ui.terminal_title"
     /// 823: `doz attach` keeps the bottom row of the terminal for Dozable's frame (the session gets one row fewer).
     public static let terminalFrame = "ui.terminal_frame"
+    public static let terminalFrameStyle = "ui.terminal_frame_style"
     public static let terminalFontSize = "ui.terminal_font_size"
     public static let theme = "ui.theme"
     /// 647: the dashboard's spacing — comfortable or compact.
@@ -835,6 +836,9 @@ public struct DozableSettings: Sendable {
             .init("ui", "terminal_frame", .choice(["off", "on"]), .string("off"),
                   "on: a terminal attached to a session (doz attach, run, up, new) keeps its bottom row for a frame — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key — and the program gets one row fewer. Needs at least 10 rows. doz attach --frame or --no-frame overrides it.",
                   env: "DOZ_TERMINAL_FRAME", flag: "--frame, --no-frame", applies: .nextCommand),
+            .init("ui", "terminal_frame_style", .choice(["plain", "inverse"]), .string("plain"),
+                  "How the terminal frame's row is drawn: plain (coloured words on the terminal's own background) or inverse (a solid bar the width of the row: blue in control, amber while watching). With colour off the row is always plain.",
+                  env: "DOZ_TERMINAL_FRAME_STYLE", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),
