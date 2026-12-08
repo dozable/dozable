@@ -78,7 +78,7 @@ final class WebMacCapabilitiesTests: XCTestCase {
             // Byte-identical in content: the page's JSON of each row is the host's JSON of it.
             let a = try WebJSON.encoder.encode(web), b = try WebJSON.encoder.encode(host)
             XCTAssertEqual(String(decoding: a, as: UTF8.self), String(decoding: b, as: UTF8.self), label)
-            XCTAssertEqual(web.map(\.id), ["fence", "keychain", "network", "agent-config", "history", "claude-login", "github", "ssh-agent",
+            XCTAssertEqual(web.map(\.id), ["fence", "keychain", "network", "agent-config", "history", "claude-login", "github", "ssh-agent", "chrome",
                                            "open-url", "open-files", "clipboard", "writable", "readable"], "every session has every row — \(label)")
         }
     }

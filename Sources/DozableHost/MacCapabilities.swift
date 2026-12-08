@@ -138,6 +138,7 @@ extension MacFence {
                 c("claude-login", "Claude login", s.claude ? "its own Keychain login" : "none", s.claude ? "Signs in with this Mac's Claude Code login, read by the program itself." : "Not a Claude session."),
                 c("github", "GitHub as you", "as you", "Uses whatever GitHub login this Mac has."),
                 c("ssh-agent", "SSH agent", "yours", "Can use your SSH agent and keys."),
+                c("chrome", "Chrome", "may run", "Runs Chrome as you would."),
                 c("open-url", "Open a URL", "off", "Opens pages itself (it runs as you) — Dozable does not announce them.", live: true),
                 c("open-files", "Open files", "off", "Opens files itself (it runs as you).", live: true),
                 c("clipboard", "Clipboard", "write on", "Can put text on your clipboard (never read it through Dozable); each copy is announced.", live: true),
