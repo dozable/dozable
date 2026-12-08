@@ -477,6 +477,12 @@ Each key goes to the daemon as its command does; if the daemon refuses (a permis
 panel says why. When another terminal or the keeper starts the session again, its program appears here too. Resizing
 the terminal draws the panel again at the new size.
 
+**It moves only while you watch.** With room for the Dozable wordmark and 256 colours or more, the wordmark grows from
+the ground, stands, and sinks back, again and again — but only while someone is plausibly watching: the terminal has
+focus (when it reports focus), the Mac is unlocked and its screen is yours, you used it in the last minute and a half,
+and you pressed a key in this terminal in the last five minutes. Otherwise it stands still, and so it does with
+`ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours.
+
 **For an agent (or a script).** The panel is drawn only in an attached terminal; it is never part of the session, so
 nothing typed with `doz sessions send` can press its keys (a session with no program refuses `send`: "not running").
 `doz sessions screen @mac SESSION --json` carries the same facts as data in `panel`: `state` (as in the table above),

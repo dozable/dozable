@@ -218,11 +218,74 @@ nonisolated(unsafe) private var panel: NotRunning?
 nonisolated(unsafe) private var panelNote: String?
 
 private func panelShowing() -> Bool { outputLock.withLock { panel != nil } }
+
+// MARK: 819 — the wordmark animates only while someone watches (`Watching`)
+
+/// The terminal's last focus report (nil: none yet — focus reporting is asked for while the panel shows).
+nonisolated(unsafe) private var panelFocused: Bool?
+/// The last key typed while the panel shows (or when it first showed).
+nonisolated(unsafe) private var panelLastKey = Date()
+/// When the animation (re)started (nil: still).
+nonisolated(unsafe) private var animationStart: Date?
+/// The Mac's state, read at most every 2 s.
+nonisolated(unsafe) private var watchedMac: (mac: Watching.Mac, at: Date)?
+/// `ui.motion`, read once.
+private let motionSetting: String = DozableSettings.load().string(SettingKey.motion) ?? "auto"
+
+/// The animation's time now (nil: the wordmark stands still).
+private func animationTime() -> Double? { outputLock.withLock { animationStart.map { Date().timeIntervalSince($0) } } }
+
+/// Called 10 times a second: start, keep or stop the animation; while it runs, only the wordmark's rows are drawn.
+private func animationTick() {
+    guard rawMode, isatty(STDOUT_FILENO) != 0, panelShowing() else { return }
+    let size = terminalSize()
+    let depth = NotRunningPanel.depth(colour: Terminal.current.colour)
+    let animatable = (depth == .c256 || depth == .truecolor) && NotRunningPanel.showsWordmark(cols: Int(size.cols), termRows: Int(size.rows))
+    let now = Date()
+    let mac: Watching.Mac = outputLock.withLock {
+        if let w = watchedMac, now.timeIntervalSince(w.at) < 2 { return w.mac }
+        return Watching.Mac()
+    }
+    var fresh = mac
+    if outputLock.withLock({ watchedMac.map { now.timeIntervalSince($0.at) >= 2 } ?? true }) {
+        fresh = Watching.read()
+        outputLock.withLock { watchedMac = (fresh, now) }
+    }
+    let (focused, sinceKey) = outputLock.withLock { (panelFocused, now.timeIntervalSince(panelLastKey)) }
+    let on = Watching.animate(motion: motionSetting, animatable: animatable, focused: focused, sinceKey: sinceKey, mac: fresh)
+    let was = outputLock.withLock { animationStart != nil }
+    if on {
+        if !was { outputLock.withLock { animationStart = now } }
+        drawWordmarkRows()
+    } else if was {
+        outputLock.withLock { animationStart = nil }
+        drawPanel()                                          // one clean, still frame
+    }
+}
+
+/// Only the wordmark's three rows, at the animation's time (never the whole screen: an IDE terminal flickers).
+private func drawWordmarkRows() {
+    let size = terminalSize()
+    let t = animationTime()
+    outputLock.lock(); defer { outputLock.unlock() }
+    guard !outerRestored, let p = panel, !menuOpen, let top = panelTop else { return }
+    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t)
+    guard rows.count > 3 else { return }
+    var out = "\u{1B}7\u{1B}[0m"
+    for i in 1...3 where top + i <= Int(size.rows) { out += "\u{1B}[\(top + i);1H\u{1B}[2K" + rows[i] }
+    UnixSocket.writeAll(STDOUT_FILENO, Data((out + "\u{1B}[0m\u{1B}8").utf8))
+}
 private func currentPanel() -> NotRunning? { outputLock.withLock { panel } }
 
 /// The host's `not-running` notice: the panel, drawn (or drawn again with the new state).
 private func showPanel(_ n: NotRunning) {
-    outputLock.withLock { panel = n; panelNote = nil }
+    let first: Bool = outputLock.withLock { defer { panel = n; panelNote = nil }; return panel == nil }
+    if first {
+        outputLock.withLock { panelLastKey = Date(); panelFocused = nil; animationStart = nil }
+        // 819: focus reports while the panel shows (the animation freezes when the terminal loses focus).
+        if rawMode, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004h".utf8)) }
+    }
     drawPanel()
 }
 
@@ -234,7 +297,8 @@ private func setPanelNote(_ s: String?) {
 
 /// The program runs again (its snapshot is next): the panel goes, both screens cleared under the snapshot.
 private func dropPanel() {
-    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil; panelTop = nil }; return panel != nil }
+    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil; panelTop = nil; animationStart = nil }; return panel != nil }
+    if had, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004l".utf8)) }   // 819: ours off
     if had { clearBothScreens() }
 }
 
@@ -248,7 +312,8 @@ private func drawPanel(clear: Bool = false) {
     // The countdown's bar starts full when this terminal first draws it (each new due time is a new countdown).
     if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
-                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from)
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from,
+                                    animation: animationStart.map { Date().timeIntervalSince($0) })
     let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
     panelTop = top
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
@@ -256,6 +321,8 @@ private func drawPanel(clear: Bool = false) {
 
 /// The countdown this terminal is drawing (its due time) and when it first drew it.
 nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
+
+nonisolated(unsafe) private var retainedAnimTick: DispatchSourceTimer?
 
 /// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
 nonisolated(unsafe) private var panelTop: Int?
@@ -350,7 +417,9 @@ private func restoreTerminal() {
     if !outerRestored {
         outerRestored = true
         // 599 (594.B4): and the terminal's own title back (pushed when doz first set one).
-        if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((outerModes.restoreSequence + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
+        // 819: the panel's focus reports off (a detach while it shows).
+        let focusOff = panel != nil ? "\u{1B}[?1004l" : ""
+        if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((focusOff + outerModes.restoreSequence + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
     }
     outputLock.unlock()
     restoreTTY()
@@ -477,6 +546,8 @@ enum AttachClient {
         retainedTimer = nil
         retainedPanelTick?.cancel()
         retainedPanelTick = nil
+        retainedAnimTick?.cancel()
+        retainedAnimTick = nil
         retainedWinch?.cancel()
         retainedWinch = nil
         for sig in [SIGTERM, SIGHUP, SIGINT, SIGWINCH] { signal(sig, SIG_DFL) }
@@ -543,6 +614,12 @@ enum AttachClient {
         panelTick.setEventHandler { if currentPanel()?.dueAt != nil { drawPanel() } }
         panelTick.resume()
         retainedPanelTick = panelTick
+        // 819: the wordmark's animation (only while someone watches; still otherwise).
+        let animTick = DispatchSource.makeTimerSource(queue: .global())
+        animTick.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        animTick.setEventHandler { animationTick() }
+        animTick.resume()
+        retainedAnimTick = animTick
 
         @Sendable func detachNow(_ before: [UInt8]) {
             let fd = currentSocket()
@@ -607,6 +684,10 @@ enum AttachClient {
                 if bytes.isEmpty { continue }
                 // 818: no program runs — the panel's keys; nothing is typed (there is nothing to type to).
                 if panelShowing() {
+                    // 819: the terminal's focus reports drive the animation; any other input is someone at it.
+                    if bytes == [0x1B, 0x5B, 0x49] { outputLock.withLock { panelFocused = true; panelLastKey = Date() }; continue }
+                    if bytes == [0x1B, 0x5B, 0x4F] { outputLock.withLock { panelFocused = false }; continue }
+                    outputLock.withLock { panelLastKey = Date() }
                     if panelKey(bytes, store: store, sandbox: sandbox) { detachNow([]); return }
                     continue
                 }

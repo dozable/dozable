@@ -91,6 +91,36 @@ enum NotRunningPanel {
         ]
         return (0..<3).map { row in letters.map { $0[row] }.joined(separator: " ") }
     }()
+    // MARK: 819 — the wordmark grows from the ground and dissolves (the owner), only while someone watches (`Watching`)
+
+    /// One cycle: its pixels rise (bottom row first, each column at its own moment), it stands, they sink (top row first),
+    /// a rest with nothing; then again.
+    static let grow = 1.6, hold = 5.0, dissolve = 1.2, rest = 0.8
+    static var period: Double { grow + hold + dissolve + rest }
+
+    /// Each column's own moment, 0…0.8 s — fixed, so a frame is a pure function of the time.
+    static func columnDelay(_ c: Int) -> Double { Double((UInt32(truncatingIfNeeded: c &* 2_654_435_761) >> 7) % 1000) / 1000 * 0.8 }
+
+    /// Whether the wordmark's pixel at row `r` (0 top … 2 bottom), column `c` stands at `t` seconds into the animation.
+    static func stands(_ r: Int, _ c: Int, at t: Double) -> Bool {
+        let p = t.truncatingRemainder(dividingBy: period)
+        let d = columnDelay(c)
+        if p < grow { return p > d + Double(2 - r) * 0.15 }               // rising: the bottom row first
+        if p < grow + hold { return true }
+        if p < grow + hold + dissolve { return p - grow - hold < d + Double(r) * 0.15 }   // sinking: the top row first
+        return false
+    }
+
+    /// The wordmark at `t` seconds into the animation: the pixels that stand, spaces for the rest (the same width).
+    static func wordmark(at t: Double) -> [String] {
+        wordmark.enumerated().map { r, row in
+            String(row.enumerated().map { c, ch in ch == " " || stands(r, c, at: t) ? ch : " " })
+        }
+    }
+
+    /// The wordmark is drawn at this size (the full layout's first stage).
+    static func showsWordmark(cols: Int, termRows: Int) -> Bool { cols >= headerMinCols && termRows >= headerMinRows }
+
     static let headerMinCols = 48
     static let headerMinRows = 18
 
@@ -114,14 +144,15 @@ enum NotRunningPanel {
         return paint(strong, String(repeating: "━", count: filled), d, bold: true) + paint(colour, String(repeating: rest, count: count - filled), d)
     }
 
-    static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil) -> [String] {
+    static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil, animation: Double? = nil) -> [String] {
+        let rows = animation.map { wordmark(at: $0) } ?? wordmark
         let left = 4, mark = wordmark[0].count
         let right = max(0, width - left - mark - 2)
         let label = "Dozable™", ver = version.map { "v" + $0 } ?? ""
         let gap = max(1, mark - label.count - ver.count)
         let meta = String(repeating: " ", count: left + 1) + paint(strong, label, d, bold: true) + String(repeating: " ", count: gap)
             + paint(strong, ver, d)
-        return [meta] + wordmark.enumerated().map { i, row in
+        return [meta] + rows.enumerated().map { i, row in
             paint(muted, String(repeating: "╱", count: left), d) + " " + gradient(row, deep, bright, d) + " "
                 // The middle row of the right field is the countdown's bar while one runs.
                 + (i == 1 && progress != nil ? bar(max(0, right - i), progress!, rest: "╱", muted, d)
@@ -254,7 +285,7 @@ enum NotRunningPanel {
     /// writes its help ("r restart now • e end • d detach"), the note when there is one. `depth` `.none` (NO_COLOR, a dumb
     /// terminal, `--color never`): the same layout, no escape at all.
     static func rows(_ n: NotRunning, note: String?, cols: Int, termRows: Int = 0, depth: Depth = .none, version: String? = nil,
-                     countdownFrom: Date? = nil, now: Date = Date()) -> [String] {
+                     countdownFrom: Date? = nil, animation: Double? = nil, now: Date = Date()) -> [String] {
         // The owner (2026-12-08), as the terminal loses rows: "the ascii art disappears but the very first line for dozable
         // with the version number should stay, then move to the right aligned border title, then the border itself should
         // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
@@ -353,7 +384,7 @@ enum NotRunningPanel {
         // The wordmark (under its meta row) only with rows to spare; without it, "Dozable™ v…" goes straight into the border
         // (the owner: "skip the breakpoint where the dozable label and version is above the border").
         if cols >= headerMinCols, termRows >= headerMinRows {
-            let head = header(width: width, version: version, depth, progress: countdown)
+            let head = header(width: width, version: version, depth, progress: countdown, animation: animation)
             bottomBar = nil
             for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) }
             bottomBar = countdown
