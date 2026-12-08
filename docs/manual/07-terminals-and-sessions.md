@@ -314,6 +314,15 @@ session's own words and saves the one you pick):
 Each says the same words and shortens the same way on a narrow terminal; with colour off every theme is plain.
 `doz config set ui.terminal_frame_theme gradient` sets one by hand.
 
+**Clicking the frame.** When the program you are attached to uses the mouse itself (Claude Code, an editor, `tmux`
+with its mouse on), a click on the frame's row opens the Ctrl-] menu — the program never sees that click — and while
+the menu's panel is open you can click it too: a session to switch to it, a key (**w**, **r**, **t** …) to press it,
+**y** or **n** in a question, a theme in the theme chooser; the wheel moves the choice, and a click above the panel
+closes it. The frame's last cell says which: **◉** when a click on the row reaches Dozable, **○** when it does not
+(the program has not turned the mouse on, so your terminal keeps its clicks for selecting text). Dozable never turns
+mouse reporting on for the program — only for its own panel while it is open, and puts the program's own back when
+it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, indicator included.
+
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while
 they show, the Ctrl-] menu's panel ends on it, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,

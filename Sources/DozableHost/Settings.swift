@@ -445,6 +445,8 @@ public enum SettingKey {
     public static let terminalFrame = "ui.terminal_frame"
     /// 825: how the frame's row is drawn (`TerminalFrame.Theme`).
     public static let terminalFrameTheme = "ui.terminal_frame_theme"
+    /// 825: clicks on the frame's row open the Ctrl-] menu (when the program reports the mouse), and the panel takes clicks.
+    public static let terminalFrameMouse = "ui.terminal_frame_mouse"
     public static let terminalFontSize = "ui.terminal_font_size"
     public static let theme = "ui.theme"
     /// 647: the dashboard's spacing — comfortable or compact.
@@ -840,6 +842,9 @@ public struct DozableSettings: Sendable {
             .init("ui", "terminal_frame_theme", .choice(["plain", "inverse", "gradient", "segments", "badges", "rule"]), .string("plain"),
                   "How the terminal frame's row is drawn: plain (coloured words on the terminal's own background), inverse (a solid bar: blue in control, amber while watching), gradient (a bar shading from deep to bright blue, amber while watching), segments (a block of colour for each part), badges (the plain row with Dozable and the mode as badges) or rule (a line like the Ctrl-] panel's border, with the words set into it). The same words in each; with colour off the row is always plain. The Ctrl-] menu's t previews and sets it.",
                   env: "DOZ_TERMINAL_FRAME_THEME", applies: .nextCommand),
+            .init("ui", "terminal_frame_mouse", .choice(["on", "off"]), .string("on"),
+                  "on: while the terminal frame shows and the program has turned mouse reporting on, a click on the frame's row opens the Ctrl-] menu (the program never sees it), and the menu's panel takes clicks — a session, a key, y or n — while it is open. The frame's last cell says whether a click on it reaches Dozable (◉) or not (○). Dozable never turns mouse reporting on for the program; off: no clicks and no indicator.",
+                  env: "DOZ_TERMINAL_FRAME_MOUSE", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),

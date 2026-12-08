@@ -90,13 +90,20 @@ enum TerminalFrame {
     static func theme(setting: String?) -> Theme { setting.flatMap(Theme.init(rawValue:)) ?? .plain }
 
     /// What each piece of the row is (its colour depends on the theme).
-    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut }
+    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff }
+
+    /// 825: the mouse indicator at the row's right end (`ui.terminal_frame_mouse`): `on` — a click on the row reaches
+    /// Dozable (the program has mouse reporting on); `off` — it does not. nil: the setting is off (no indicator).
+    enum MouseState: Equatable, Sendable { case on, off }
+    /// One cell each, in the family of the row's own ● and ◌ (geometric shapes, never an emoji: a terminal draws them in
+    /// one cell wherever it draws the mode's ●).
+    static let mouseOnGlyph = "◉", mouseOffGlyph = "○"
     struct Tok: Equatable { var text: String; var kind: Kind }
 
     /// The row's pieces, in order — the layout every theme shares. `rule`: the rule theme's own joints (a line between
     /// the words instead of spaces and the hatch); the words and the order they go as the row narrows are the same.
     static func tokens(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
-                       flash: String? = nil, rule: Bool = false) -> [Tok] {
+                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil) -> [Tok] {
         let width = max(1, cols - 1)
         let modeText = flash ?? modeWords(mode)
         let note = mode == .watch ? oversize : nil
@@ -114,13 +121,19 @@ enum TerminalFrame {
         }
         let lead: [Tok] = rule ? [Tok(text: "──", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: " ", kind: .gap)]
         func w(_ ts: [Tok]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
+        // The indicator: a space and its glyph at the right end — the last thing to go before the words are cut.
+        let indicator: [Tok] = mouse.map {
+            [Tok(text: " ", kind: .gap), $0 == .on ? Tok(text: mouseOnGlyph, kind: .mouseOn) : Tok(text: mouseOffGlyph, kind: .mouseOff)]
+        } ?? []
+        var ind: [Tok] = []
         func build(_ left: [Tok], hint h: Bool, hatch: Bool) -> [Tok]? {
             let l = lead + left
             var right: [Tok] = []
             if h, let t = hintText {
                 right = rule ? [Tok(text: t, kind: .hint), Tok(text: " ", kind: .gap), Tok(text: "──", kind: .rule)]
-                             : [Tok(text: " " + t + " ", kind: .hint)]
+                             : [Tok(text: " " + t + (ind.isEmpty ? " " : ""), kind: .hint)]
             }
+            right += ind
             let gap = width - w(l) - w(right)
             guard gap >= 1 else { return nil }
             var fill: [Tok]
@@ -135,12 +148,15 @@ enum TerminalFrame {
             }
             return l + fill + right
         }
-        for left in lefts {
-            for (h, hatch) in [(true, true), (true, false)] {
-                if let r = build(left, hint: h, hatch: hatch) { return r }
+        for withIndicator in indicator.isEmpty ? [false] : [true, false] {
+            ind = withIndicator ? indicator : []
+            for left in lefts {
+                for (h, hatch) in [(true, true), (true, false)] {
+                    if let r = build(left, hint: h, hatch: hatch) { return r }
+                }
             }
+            if let last = lefts.last, let r = build(last, hint: false, hatch: false) { return r }
         }
-        if let last = lefts.last, let r = build(last, hint: false, hatch: false) { return r }
         // Narrow: the shortest left, cut (its first words — the size, when watching a bigger session — kept).
         let plain = " " + (lefts.last?.map(\.text).joined() ?? "")
         return [Tok(text: plain.count > width ? String(plain.prefix(max(0, width - 1))) + "…" : plain, kind: .cut)]
@@ -153,10 +169,11 @@ enum TerminalFrame {
     /// the key hint, then the end is cut with "…". `depth` `.none`: the same words, no escape (every theme is plain). `flash`:
     /// a short message in place of the mode (a watcher's key — "read-only"), in the warning colour. `theme`: how it is drawn.
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
-                     oversize: String? = nil, flash: String? = nil, theme: Theme = .plain) -> String {
+                     oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil) -> String {
         typealias P = NotRunningPanel
         let t = depth == .none ? .plain : theme
-        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule)
+        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
+                          mouse: mouse)
         let amber = mode == .watch || flash != nil
         let modeColour = flash != nil ? P.warning : mode == .control ? P.success : P.warning
         let cutColour = (mode == .watch && oversize != nil) || flash != nil ? P.warning : (mode == .control ? P.success : P.warning)
@@ -172,6 +189,8 @@ enum TerminalFrame {
             case .hatch, .hint: return P.paint(P.muted, x.text, depth)
             case .rule: return P.paint(P.frame, x.text, depth)
             case .cut: return depth == .none ? x.text : P.paint(cutColour, x.text, depth)
+            case .mouseOn: return P.paint(P.bright, x.text, depth, bold: true)
+            case .mouseOff: return P.paint(P.muted, x.text, depth)
             }
         }
         switch t {
@@ -217,15 +236,17 @@ enum TerminalFrame {
                     case .who?: c = Cell(bg: P.strong, fg: .white)
                     case .mode?: c = Cell(bg: amber ? P.warning : P.success, fg: .white, bold: true)
                     case .note?: c = Cell(bg: P.warning, fg: .white)
-                    default: c = Cell(bg: nil, fg: k == .hatch ? P.muted : nil)
+                    default:
+                        c = Cell(bg: nil, fg: k == .hatch || k == .mouseOff ? P.muted : k == .mouseOn ? P.bright : nil, bold: k == .mouseOn)
                     }
                 } else if t == .gradient && depth != .basic {
                     let bg = P.RGB.mix(from, to, Double(i) / Double(n))
-                    c = Cell(bg: bg, fg: k == .hatch ? P.RGB.mix(bg, .black, 0.3) : .white, bold: k == .mark)
+                    c = Cell(bg: bg, fg: k == .hatch || k == .mouseOff ? P.RGB.mix(bg, .black, 0.3) : .white, bold: k == .mark || k == .mouseOn)
                 } else {
                     // inverse (and gradient and segments in 16 colours, or a cut row)
-                    c = Cell(bg: amber ? P.warning : P.strong, fg: k == .hatch ? (amber ? .amberHatch : P.deep) : .white, bold: k == .mark,
-                             basicHatch: k == .hatch)
+                    let dim = k == .hatch || k == .mouseOff
+                    c = Cell(bg: amber ? P.warning : P.strong, fg: dim ? (amber ? .amberHatch : P.deep) : .white, bold: k == .mark || k == .mouseOn,
+                             basicHatch: dim)
                 }
                 cells.append((ch, c))
             }

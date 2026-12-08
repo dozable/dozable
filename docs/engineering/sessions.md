@@ -910,6 +910,23 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     words as its sample; ↑/↓ choose, Enter saves as `doz config set` does (`DozableSettings.writing` — this Mac's
     doz.toml; an env override is said in the note) and sets this attach's `frameTheme` (the next repaint draws it), Esc
     goes back. The frame's own row is under the panel, so the samples are the preview.
+  - **The mouse (825)** — `ui.terminal_frame_mouse` (on|off, default on, env `DOZ_TERMINAL_FRAME_MOUSE`). Pure parts in
+    `MouseReports.swift` (`MouseReportTests`): `MouseScanner` finds reports in the keyboard's bytes — SGR (`ESC [ <
+    b;x;y M|m`), X10 (`ESC [ M` + 3 bytes), UTF-8 (?1005, by the program's modes) and urxvt (?1015, only then: a key's
+    CSI looks the same) — holding one cut by a read, but never a lone `ESC` or `ESC [` (an Esc key would wait: a report
+    cut right there passes as it came); everything else passes byte for byte. `FrameMouse`: while the frame shows and
+    the PROGRAM has tracking on (?1000/1002/1003 in `outerModes` — Dozable never turns it on for the program), a press
+    on the terminal's last row is swallowed with every report after it until its release (a wheel has none), and a
+    left press opens the menu; every other report is forwarded unchanged (the program's rows keep their coordinates).
+    While the panel is open (`menuMouseForced`) Dozable sends `MouseModes.panelOn` (?1000h ?1006h) and every report is
+    the panel's: a left press acts through `MenuPanel.click` on the layout's hit map (`MenuPanel.Layout.hits`: a
+    session's row → switch; a key's name in the explained or wrapped keys → that key; y / n / esc in a question; a
+    theme's row → save it), a press above the panel closes it, the wheel is ↑/↓. `MouseModes.restore(outerModes.dec)`
+    puts the program's modes back exactly at every close (`closeMenu`, `eraseMenuForEnd`, `restoreTerminal`); the
+    program's bytes are held while the panel shows, so its modes cannot change meanwhile. The indicator
+    (`TerminalFrame.MouseState`): a space and "◉" (bright) or "○" (muted) at the row's right end — the same geometric
+    family as the row's ● and ◌, one cell where those are — redrawn when the program turns tracking on or off
+    (`emitSessionLocked`); in the fallback it goes last, before any word is cut; absent with the setting off.
   - **Keeping the program out — `TerminalFrameFilter`** (DozableTUI, pure, `TerminalFrameTests`): a parser over the
     program's bytes (after `TitleFilter`, before `TerminalModes`), holding a cut CSI/ESC sequence to the next read
     (OSC/DCS/APC strings stream through; an ESC inside one ends it), so its output never depends on the cuts. It
