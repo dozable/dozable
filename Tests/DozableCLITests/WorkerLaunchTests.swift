@@ -217,5 +217,10 @@ final class WorkerLaunchTests: XCTestCase {
         var q = WorkerRequest(workspace: "w", name: "n")
         q.task = "t"; q.chrome = true
         XCTAssertTrue(WorkerAddCommand.argv(q).contains("--chrome"))
+        // 822: --any-local-port, the same way.
+        XCTAssertNil(problem(WorkerLaunch.Flags(anyLocalPort: true), .fenced))
+        XCTAssertEqual(problem(WorkerLaunch.Flags(anyLocalPort: true), .vm), "anyLocalPort")
+        q.anyLocalPort = true
+        XCTAssertTrue(WorkerAddCommand.argv(q).contains("--any-local-port"))
     }
 }

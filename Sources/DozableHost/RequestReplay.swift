@@ -80,6 +80,7 @@ public enum RequestReplay {
         case (.workerAdd, "allowTools"): return "--allow-tool"
         case (.workerAdd, "permissionMode"): return "--permissions"
         case (.workerAdd, "chrome"): return "--chrome"
+        case (.workerAdd, "anyLocalPort"): return "--any-local-port"
         case (.permissionsGrant, "agent"): return "SUBJECT"
         case (.permissionsGrant, "words"): return "the role or permissions"
         case (.permissionsGrant, "workspace"): return "--in"

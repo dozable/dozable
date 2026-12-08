@@ -51,6 +51,8 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public var loopbackListen = false
     /// 821: Chrome may run (`--chrome`).
     public var chrome = false
+    /// 822: any port of this Mac's loopback but Dozable's own (`--any-local-port`).
+    public var anyLocalPort = false
     public init(session: String, workdir: String, fenced: Bool) {
         self.session = session
         self.workdir = workdir
@@ -84,6 +86,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         sshAgent = f.sshAgent == true
         loopbackListen = f.loopbackListen == true
         chrome = f.chrome == true
+        anyLocalPort = f.anyLocalPort == true
     }
 
     /// The session a `doz run @mac` WOULD open — `--dry-run`, and the dashboard's New session wizard — from its fence
@@ -106,6 +109,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         s.github = q.github
         s.sshAgent = q.sshAgent == true
         s.chrome = q.chrome == true
+        s.anyLocalPort = q.anyLocalPort == true
         s.loopbackListen = settings.string(SettingKey.macFenceLoopbackListen) == "on"
         if let program = MacPlace.program(argv), let r = AgentRecipes.macAgent(program: program), let m = r.launch.macConfig {
             s.agent = r.title
@@ -187,8 +191,12 @@ extension MacFence {
                          s.secrets.map(\.facts).joined(separator: "; ") + ". The secret stays with Dozable on this Mac; the placeholder is refused anywhere else.",
                          link: "doz net show @mac --session \(s.session)"))
         }
+        // 822: any local port — listening and connecting, but Dozable's own.
+        if s.anyLocalPort {
+            out.append(c("listen", "Local ports", "any (not Dozable's own)",
+                         "May listen on any port and connect to any port of this Mac's loopback — its own test servers, and other programs' local services too (a database, a dev server); never this Dozable's dashboards or chat server (another Dozable store on this Mac, if you keep one, is not known to it). macOS cannot keep a server to the loopback — one it opens on every address is reachable from your network too."))
+        } else if s.loopbackListen {
         // 687: listening on any port (`mac.fence_loopback_listen` on) — said only when it may; never outbound.
-        if s.loopbackListen {
             out.append(c("listen", "Listening", "any port",
                          "May listen on this Mac's loopback (any port): your browser and other programs here reach it. macOS cannot keep it to the loopback — a server it opens on every address is reachable from your network too. It cannot connect to its own server from inside (--local-port N for that).",
                          link: "doz config set mac.fence_loopback_listen off"))

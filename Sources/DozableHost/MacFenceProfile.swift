@@ -223,7 +223,15 @@ public enum MacFenceProfile {
         // 687 (`mac.fence_loopback_listen`): listening on any port — bind and accept, TCP only, NEVER outbound (that would
         // reach every other program's loopback port; Seatbelt cannot say "its own listeners only"). Seatbelt does not
         // keep the bind to the loopback address (probes/687-*: 0.0.0.0 and the LAN address bind too).
-        if f.loopbackListen { s.append("(allow network-bind network-inbound (local tcp \"localhost:*\"))") }
+        if f.loopbackListen || f.anyLocalPort { s.append("(allow network-bind network-inbound (local tcp \"localhost:*\"))") }
+        // 822 (`--any-local-port`): connecting to any port of the loopback (its own servers on a free port) — but Dozable's
+        // own, refused AFTER (the last match wins; probe: an exact port's deny after the wildcard's allow holds).
+        if f.anyLocalPort {
+            s.append("(allow network-outbound (remote tcp \"localhost:*\"))")
+            for p in f.dozablePorts.sorted() where Optional(p) != f.proxyPort {
+                s.append("(deny network-outbound (remote tcp \"localhost:\(p)\"))")
+            }
+        }
         // 794: the program's own messaging socket (Claude Code's inbox, `MacFence.claudeSocketFolder`) — bind and accept a
         // Unix socket in that one folder of the session's own temp; never a connect out, never anywhere else.
         s.append("(allow network-bind network-inbound (local unix-socket (subpath \(lit(f.claudeSockets)))))")

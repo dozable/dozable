@@ -668,6 +668,8 @@ extension HostCore {
         for l in secretLines { note(MacPlace.name, "session \(name): " + l) }
         // 687: listening on any port, by the setting at this open (a restart follows it too).
         f.loopbackListen = settings.string(SettingKey.macFenceLoopbackListen) == "on"
+        // 822: with any local port, Dozable's own ports as they are now — refused in its profile.
+        if f.anyLocalPort { f.dozablePorts = Self.dozableLocalPorts(settings) }
         dropFenceWatch(name)
         dropFenceProxy(name)
         // 683 M4: its doors listen before its program starts (the proxy is attached once this host has made it).
@@ -1744,4 +1746,22 @@ extension HostCore {
         }
         return (env, f, bots)
     }
+}
+
+extension HostCore {
+    /// 822: Dozable's own ports on this Mac's loopback — the dashboards (`LocalDashboards`: `doz ui`'s, `doz serve`'s, the
+    /// setting `serve.port`) and the chat server's page and line ports — refused to a fenced session that may otherwise
+    /// connect to any local port (`--any-local-port`).
+    static func dozableLocalPorts(_ settings: DozableSettings) -> [UInt16] {
+        var p = LocalDashboards.protectedPorts
+        // The chat server's default ports too, whatever this store's settings say (another store on this Mac — yours beside
+        // a test one — most likely uses them).
+        p.formUnion(defaultChatPorts)
+        for k in [SettingKey.chatPagePort, SettingKey.chatLinePort] {
+            let v = settings.int(k)
+            if (1...65_535).contains(v) { p.insert(UInt16(v)) }
+        }
+        return p.sorted()
+    }
+    static let defaultChatPorts: Set<UInt16> = [8790, 8791]
 }

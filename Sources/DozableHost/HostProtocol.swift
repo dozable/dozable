@@ -2635,6 +2635,8 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var keep: Bool?
     /// 821 add: Chrome may run in its fence (`--chrome`; a fenced worker only). Additive.
     public var chrome: Bool?
+    /// 822 add: any port of this Mac's loopback but Dozable's own (`--any-local-port`; a fenced worker only). Additive.
+    public var anyLocalPort: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

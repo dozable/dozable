@@ -713,7 +713,8 @@ struct Run: AsyncParsableCommand {
             stays on the Mac; read-only refuses pushes), --ssh-agent your SSH agent for listing and signing only (git over \
             ssh goes through the proxy), --xcode Xcode's build services (DerivedData in the session: -derivedDataPath \
             "$DOZ_DERIVED"), --simulator the Simulator too (a guard rail, not a boundary: what it launches runs outside), \
-            --chrome lets Chrome and Chromium run (browser tests; with --no-sandbox, and it still opens no app). \
+            --chrome lets Chrome and Chromium run (browser tests; with --no-sandbox, and it still opens no app), \
+            --any-local-port any port of this Mac's loopback but Dozable's own (test servers on a free port). \
             doz run @mac --unfenced -- CMD runs it with no isolation at all: your files, Keychain and network (--folder \
             default your home) — what signing and notarisation need. The setting mac.fence (on by default) decides for a \
             new session; a session keeps its mode when it is restarted.
@@ -759,6 +760,7 @@ struct Run: AsyncParsableCommand {
     @Option(name: .long, help: "@mac, fenced: GitHub as you through Dozable's proxy — off, read (clone and read; pushes refused) or push; the token never enters the session.")
     var github: String?
     @Flag(name: .customLong("ssh-agent"), help: "@mac, fenced: your SSH agent, filtered to listing keys and signing (git over ssh, signed commits); never adding, removing or reading keys.") var sshAgent = false
+    @Flag(name: .customLong("any-local-port"), help: "@mac, fenced: it may listen on any port and connect to any port of this Mac's loopback (a test server on a free port) — never Dozable's own; other programs' local services become reachable to it, and a server it opens on every address is reachable from your network.") var anyLocalPort = false
     @Flag(name: .long, help: "@mac, fenced: Chrome and Chromium may run (browser tests): LaunchServices' check-in and Chromium's own services open, the browsers Playwright and Puppeteer download readable; it still opens no app. Run Chrome with --no-sandbox (the fence is its sandbox).") var chrome = false
     @Flag(name: .customLong("dry-run"), help: "@mac: say what the session would be able to do, and open nothing.") var dryRun = false
     @Flag(name: .long, help: "@mac: keep it running — Dozable restarts its program when it exits or dies (quitting it included), never when it is quiet; doz sessions end does not restart it. Not with -e.") var keep = false
@@ -766,7 +768,7 @@ struct Run: AsyncParsableCommand {
 
     var fenceFlags: Bool {
         keychain || !readDirs.isEmpty || !writeDirs.isEmpty || !permissions.isEmpty || !localPorts.isEmpty || !hostPorts.isEmpty || !secrets.isEmpty || agentConfig != nil || history != nil
-            || account != nil || openURL != nil || openFiles != nil || clipboard != nil || xcode || simulator || github != nil || sshAgent || chrome
+            || account != nil || openURL != nil || openFiles != nil || clipboard != nil || xcode || simulator || github != nil || sshAgent || chrome || anyLocalPort
     }
 
     func validate() throws {
@@ -781,14 +783,14 @@ struct Run: AsyncParsableCommand {
         }
         _ = try CreateArguments.hostPorts(hostPorts, words: [])
         if !MacPlace.isPlace(name), fenced || unfenced || (fenceFlags && !onlyHostPorts) || dryRun {
-            throw ValidationError("--fenced, --unfenced, --keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github, --ssh-agent, --chrome and --dry-run are for doz run @mac (a sandbox is a small Linux machine of its own)")
+            throw ValidationError("--fenced, --unfenced, --keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github, --ssh-agent, --chrome, --any-local-port and --dry-run are for doz run @mac (a sandbox is a small Linux machine of its own)")
         }
         if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
         // 790a: a kept session restarts from its record, which never holds an -e value.
         if keep, !MacPlace.isPlace(name) { throw ValidationError("--keep is for doz run @mac: keeping a Sandbox's program running comes in a later version") }
         if keep, !env.isEmpty { throw ValidationError(HostCore.keepWithEnvironmentRefusal.message) }
         if unfenced && fenceFlags {
-            throw ValidationError("--keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github, --ssh-agent and --chrome are for a fenced session — not with --unfenced")
+            throw ValidationError("--keychain, --read, --write, --permissions, --local-port, --agent-config, --history, --account, --open-url, --open-files, --clipboard, --xcode, --simulator, --github, --ssh-agent, --chrome and --any-local-port are for a fenced session — not with --unfenced")
         }
         for (flag, v, ok) in [("--agent-config", agentConfig, MacAgentConfig.modes), ("--history", history, AgentHistory.values),
                               ("--open-url", openURL, ["on", "off"]), ("--open-files", openFiles, ["on", "off"]), ("--clipboard", clipboard, ["write", "off"]),
@@ -801,7 +803,7 @@ struct Run: AsyncParsableCommand {
     /// 691: `--host-port` (692: and `--secret`) are the fence flags a sandbox takes too.
     var onlyHostPorts: Bool {
         (!hostPorts.isEmpty || !secrets.isEmpty) && !(keychain || !readDirs.isEmpty || !writeDirs.isEmpty || !permissions.isEmpty || !localPorts.isEmpty || agentConfig != nil
-            || history != nil || account != nil || openURL != nil || openFiles != nil || clipboard != nil || xcode || simulator || github != nil || sshAgent || chrome)
+            || history != nil || account != nil || openURL != nil || openFiles != nil || clipboard != nil || xcode || simulator || github != nil || sshAgent || chrome || anyLocalPort)
     }
 
     /// The fence request this run sends (nil: unfenced).
@@ -827,6 +829,7 @@ struct Run: AsyncParsableCommand {
         q.github = github.flatMap { $0 == "off" ? nil : $0 }
         q.sshAgent = sshAgent ? true : nil
         q.chrome = chrome ? true : nil
+        q.anyLocalPort = anyLocalPort ? true : nil
         return q
     }
 

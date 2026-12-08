@@ -642,6 +642,14 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   walked for repositories). Submodules: `.git/modules/**/hooks` write-denied at any depth; a module's `core.worktree`
   is allowed when it resolves inside the folder (`git submodule add` writes it). LFS lives in `.git/lfs` (writable);
   git-lfs's standard `filter.lfs.*` come from the person's global config.
+- **Any local port** (`--any-local-port`, 822: `doz run @mac`, `doz worker add`; `MacFence.anyLocalPort`, in the request,
+  record, grants — a widening — and capabilities): bind and accept `localhost:*` (as `mac.fence_loopback_listen`) and
+  connect to `localhost:*`, then a `(deny network-outbound (remote tcp "localhost:P"))` per Dozable port
+  (`HostCore.dozableLocalPorts`: `LocalDashboards.protectedPorts` and the chat server's page and line ports, as they are
+  at the open — recorded as `dozablePorts`), AFTER the wildcard (the last match wins; probe and
+  `MacFenceNetworkTests.testAnyLocalPortIsHeld`). Seatbelt cannot keep a listener to the loopback (687) nor tell the
+  program's own servers from another program's, so other loopback services become reachable — said in the line, the
+  capability and the manual.
 - **Chrome** (`--chrome`, 821: `doz run @mac`, `doz worker add`; `MacFence.chrome`, in the request, record, grants — a
   widening — and capabilities): Chrome registers as an application at its start, headless too, and aborts when
   `com.apple.coreservices.launchservicesd` is refused; its power monitor crashes without `RootDomainUserClient`; its

@@ -120,6 +120,7 @@ and other folders closed — doz run @mac --unfenced for none of this`; unfenced
 | `--github off\|read\|push` | GitHub as you, through the proxy (read refuses pushes) | — |
 | `--ssh-agent` | your SSH agent, for listing keys and signing only | — |
 | `--xcode`, `--simulator` | Xcode's build services; the Simulator too | — |
+| `--any-local-port` | it may listen on any port and connect to any port of this Mac's loopback — a test server on a free port — but never Dozable's own (this store's dashboards and chat server, and the chat server's default ports; another Dozable store you keep beside it is not known to it). Other programs' local services (a database, a dev server) become reachable to it, and a server it opens on every address is reachable from your network (macOS cannot keep it to the loopback); a worker takes it as `doz worker add … --any-local-port` | `mac.fence_loopback_listen` (listening only, every session) |
 | `--chrome` | Chrome and Chromium may run (browser tests, screenshots): run them with `--no-sandbox`; they still open no app | — |
 | `--open-url`, `--open-files`, `--clipboard` | the bridges (below) | `mac.open_url`, `mac.open_files`, `mac.clipboard` |
 
