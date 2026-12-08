@@ -105,7 +105,9 @@ public enum SettingType: Sendable, Equatable {
         // 617: a long list (defaults.image: every agent and tool) is not spelled out, so the file does not grow with
         // the recipes; the setting is still checked against all of them.
         // 634: a list of bases (defaults.base) is spelled out — it is the catalogue's, not the recipes'.
-        case .choice(let c) where c.count > 8 && !c.allSatisfy({ BaseCatalogue.base($0) != nil }): c.prefix(4).joined(separator: " | ") + ", or an agent or tool's id (doz try lists them)"
+        // 820: only a list of agents and tools (claude-code among them) — another long list (ui.wordmark_animation) is spelled out.
+        case .choice(let c) where c.count > 8 && c.contains("claude-code") && !c.allSatisfy({ BaseCatalogue.base($0) != nil }):
+            c.prefix(4).joined(separator: " | ") + ", or an agent or tool's id (doz try lists them)"
         case .choice(let c): c.joined(separator: " | ")
         case .path: "path (\"\" = automatic)"
         case .subnet: "IPv4 subnet, a.b.c.d/nn (\"\" = a free one)"
@@ -458,6 +460,8 @@ public enum SettingKey {
     public static let progress = "ui.progress"
     /// 819: the not-running panel's wordmark animation — auto (while someone watches) or reduced (never).
     public static let motion = "ui.motion"
+    /// 820: which style the panel's wordmark is drawn and erased in — rotate, random, or one style.
+    public static let wordmarkAnimation = "ui.wordmark_animation"
     /// 637: colour in the CLI — auto, always, never.
     public static let color = "ui.color"
     /// 693: the daemon stays running with nothing open (default on; the idle timeout applies only when off).
@@ -881,6 +885,11 @@ public struct DozableSettings: Sendable {
             .init("ui", "motion", .choice(["auto", "reduced"]), .string("auto"),
                   "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately) or reduced (it stands still). Never with colour off or in 16 colours.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
+            // 820 (owner: "create 7 more animation styles … get creative. try some inverse variations").
+            .init("ui", "wordmark_animation", .choice(["rotate", "random", "grow", "scan", "letters", "rows", "pong", "sine", "rain", "typewriter",
+                                                       "grow-inverse", "scan-inverse", "rows-inverse"]), .string("rotate"),
+                  "How the not-running panel's wordmark is drawn and erased while it animates (ui.motion): each cycle the next style, at random, or always one.",
+                  env: "DOZ_WORDMARK_ANIMATION", flag: nil, applies: .now),
             // 637 (owner: "colour should be able to be turned off with a flag and setting"): every colour the CLI draws.
             .init("ui", "color", .choice(["auto", "always", "never"]), .string("auto"),
                   "Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with --json or -q), always (even into a pipe or a file), never (plain text; the layout and the symbols stay the same). The dashboard has its own theme (ui.theme).",

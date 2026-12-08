@@ -481,7 +481,10 @@ the terminal draws the panel again at the new size.
 the ground, stands, and sinks back, again and again — but only while someone is plausibly watching: the terminal has
 focus (when it reports focus), the Mac is unlocked and its screen is yours, you used it in the last minute and a half,
 and you pressed a key in this terminal in the last five minutes. Otherwise it stands still, and so it does with
-`ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours.
+`ui.motion reduced` (`doz config set ui.motion reduced`, or `DOZ_MOTION=reduced`), with colour off and in 16 colours. Each
+cycle it is drawn and erased in another style — the pixels growing from the ground, a scan line, letters sliding in and out,
+rows from alternate sides, a game of pong, a sine wave, rain, a typewriter, and inverse ones that cut the word out of a solid
+banner; `ui.wordmark_animation` keeps one style (or `random`).
 
 **For an agent (or a script).** The panel is drawn only in an attached terminal; it is never part of the session, so
 nothing typed with `doz sessions send` can press its keys (a session with no program refuses `send`: "not running").

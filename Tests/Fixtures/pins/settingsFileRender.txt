@@ -164,6 +164,11 @@
 # (auto | reduced; env DOZ_MOTION; applies at once (the UI re-reads it))
 # motion = "auto"
 
+# How the not-running panel's wordmark is drawn and erased while it animates (ui.motion): each
+# cycle the next style, at random, or always one.
+# (rotate | random | grow | scan | letters | rows | pong | sine | rain | typewriter | grow-inverse | scan-inverse | rows-inverse; env DOZ_WORDMARK_ANIMATION; applies at once (the UI re-reads it))
+# wordmark_animation = "rotate"
+
 # Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with
 # --json or -q), always (even into a pipe or a file), never (plain text; the layout and the
 # symbols stay the same). The dashboard has its own theme (ui.theme).

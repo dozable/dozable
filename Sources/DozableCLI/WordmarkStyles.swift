@@ -217,7 +217,7 @@ enum WordmarkAnimation {
             let blinkOn = Int((s * 2.5).rounded(.down)) % 2 == 0
             let cursorShows = drawing || erasing || (holding && h < 1.2)
             if cursorShows, blinkOn, r == 1 || r == 2 {
-                let x = markX + min(markWidth - 1, 5 * shown)
+                let x = min(markX + 5 * shown, fieldX - 1)         // after the last letter (the gap after the word, at the end)
                 if x < row.count { row[x] = .accent("█") }
             }
             return row
