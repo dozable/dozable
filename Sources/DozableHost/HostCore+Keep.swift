@@ -213,6 +213,7 @@ extension HostCore {
         // 818: under the gate, again — you may have ended it (`e` in the panel, `doz sessions end`) while this restart
         // waited for the gate: then nothing starts (the peer saw "Ended by you", then the program start anyway).
         if let k = rec.keep, !k.active { throw KeeperCancelled() }
+        if macEndRequested.contains(s) { throw KeeperCancelled() }
         if let why = rec.fence?.stoppedForGit { throw HostError(.invalid, "it is stopped for a git config change (\(why))") }
         if await mac.isRunning(s) { return }
         // 791m (M5): its folder and its conversation first — a restart that cannot work is not tried.

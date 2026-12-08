@@ -1018,6 +1018,8 @@ extension HostCore {
     func macEnd(_ r: HostRequest, cancelPending: Bool = false) async throws -> SessionEnded {
         guard !readOnly else { throw HostError(.unavailable, "session-end needs the daemon") }
         let s = try macSession(r, "doz sessions end @mac SESSION")
+        if cancelPending { macEndRequested.insert(s) }
+        defer { if cancelPending { macEndRequested.remove(s) } }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         // The dashboard ends a running session only: one that is not running is never forgotten from here (forgetting is
@@ -1437,6 +1439,8 @@ extension HostCore {
         case .continued, .none: carriedID = nil
         }
         let openSize = TermSize(cols: size.cols > 0 ? size.cols : 80, rows: size.rows > 0 ? size.rows : 24)
+        // 818: the keeper's restart, and you asked to end it while it got here: nothing starts.
+        if Self.keeperRestarting, macEndRequested.contains(s) { throw KeeperCancelled() }
         let o: MacSessions.Opened
         if let f = rec.fence {
             // The same grants, this build's template, a new tag; the session's folder re-seeded.
@@ -1507,6 +1511,8 @@ extension HostCore {
     func macExitedAtOnce(_ s: String, within seconds: Double = 2) async -> Int32?? {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
+            // 818: the keeper's restart, and you asked to end it meanwhile: no more looking — the end comes next.
+            if Self.keeperRestarting, macEndRequested.contains(s) { return nil }
             switch await mac.state(s) {
             case .ended(let code): return .some(code)
             case .noSession: return .some(nil)

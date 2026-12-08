@@ -122,6 +122,9 @@ public actor HostCore {
     /// 818: the program (pid) of each session on this Mac that `doz sessions end` ended — a session that is not kept has no
     /// mark of it in its record, and a terminal that stays attached says "ended by you". A later program never matches.
     var macEndedByYouPids: [String: Int] = [:]
+    /// 818: sessions on this Mac whose `session-end` is waiting for the session gate — a keeper restart that holds it starts
+    /// nothing more and stops its "exited at once" look, so your end is not kept waiting behind it (the peer: ~2.5 s).
+    var macEndRequested: Set<String> = []
     func macEndedByYou(_ s: String, pid: Int?) -> Bool { pid != nil && macEndedByYouPids[s] == pid }
     var keeperBusy: Set<String> = []
     /// 792 (K-F1): this daemon is stopping (its SIGTERM, `doz daemon stop`, a shutdown) — a kept agent ending now is not a death.
