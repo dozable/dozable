@@ -191,56 +191,114 @@ enum NotRunningPanel {
     /// terminal, `--color never`): the same layout, no escape at all.
     static func rows(_ n: NotRunning, note: String?, cols: Int, termRows: Int = 0, depth: Depth = .none, version: String? = nil,
                      now: Date = Date()) -> [String] {
+        // The owner (2026-12-08), as the terminal loses rows: "the ascii art disappears but the very first line for dozable
+        // with the version number should stay, then move to the right aligned border title, then the border itself should
+        // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
+        // (0: as many rows as it needs, no wordmark), in this order.
+        let budget = termRows > 0 ? termRows : Int.max
         let width = max(20, cols - 1)
         let inner = width - 4                  // "│ " … " │"
         let w = n.words(now: now)
+        let explainRoom = cols >= explainMinCols && termRows >= explainMinRows
         func fit(_ s: String, _ m: Int) -> String { s.count > m ? String(s.prefix(max(0, m - 1))) + "…" : s }
         func boxed(_ plain: String, _ painted: String? = nil) -> String {
             let t = fit(plain, inner)
             let body = painted.map { t == plain ? $0 : t } ?? t
             return paint(frame, "│", depth) + " " + body + String(repeating: " ", count: max(0, inner - t.count)) + " " + paint(frame, "│", depth)
         }
-        var out: [String] = []
-        if cols >= headerMinCols, termRows >= headerMinRows { out += header(width: width, version: version, depth) }
-        let title = fit(w.title, max(1, width - 6))
-        out.append(paint(frame, "╭─ ", depth) + paint(strong, title, depth, bold: true) + " "
-                   + paint(frame, String(repeating: "─", count: max(0, width - title.count - 5)) + "╮", depth))
-        // The state's lines are wrapped at the frame, never cut (a narrow terminal kept "until you rest…").
-        for (i, l) in w.lines.enumerated() {
-            for piece in wrapped(l, inner) {
-                out.append(i == 0 ? boxed(piece, paint(stateColour(n), piece, depth, bold: true)) : boxed(piece))
-            }
+        // The keys on one line, as Crush writes its help ("r restart now • e end"), the key bright, its words muted.
+        let parts = w.keys.components(separatedBy: "    ").filter { !$0.isEmpty }
+        let plainKeys = parts.joined(separator: " • ")
+        func keysLine(_ m: Int) -> String {
+            let t = fit(plainKeys, m)
+            guard t == plainKeys, depth != .none else { return t }
+            return parts.map { p in paint(strong, String(p.prefix(1)), depth, bold: true) + paint(muted, String(p.dropFirst()), depth) }
+                .joined(separator: paint(muted, " • ", depth))
         }
-        out.append(boxed(""))
-        // Room enough: each key on its own line with what it does; else the keys on one line as Crush writes its help.
-        if cols >= explainMinCols, termRows >= explainMinRows {
-            let ex = explained(n)
-            let nameWidth = (ex.map(\.name.count).max() ?? 0) + 2
-            for e in ex {
-                let lead = e.key + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
-                let pieces = wrapped(e.what, max(10, inner - lead.count))
-                for (j, piece) in pieces.enumerated() {
-                    let left = j == 0 ? lead : String(repeating: " ", count: lead.count)
-                    let painted = (j == 0 ? paint(strong, e.key, depth, bold: true) + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
-                                          : left) + paint(muted, piece, depth)
-                    out.append(boxed(left + piece, painted))
+        let label = "Dozable™", ver = version.map { "v" + $0 }
+
+        // The framed body: the state's lines (wrapped, never cut), a blank, the keys (explained, or one line), the note.
+        func body(explain: Bool) -> [String] {
+            var out: [String] = []
+            for (i, l) in w.lines.enumerated() {
+                for piece in wrapped(l, inner) {
+                    out.append(i == 0 ? boxed(piece, paint(stateColour(n), piece, depth, bold: true)) : boxed(piece))
                 }
+            }
+            out.append(boxed(""))
+            if explain {
+                let ex = explained(n)
+                let nameWidth = (ex.map(\.name.count).max() ?? 0) + 2
+                for e in ex {
+                    let lead = e.key + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
+                    for (j, piece) in wrapped(e.what, max(10, inner - lead.count)).enumerated() {
+                        let left = j == 0 ? lead : String(repeating: " ", count: lead.count)
+                        let painted = (j == 0 ? paint(strong, e.key, depth, bold: true) + "  " + e.name
+                                                + String(repeating: " ", count: max(0, nameWidth - e.name.count)) : left) + paint(muted, piece, depth)
+                        out.append(boxed(left + piece, painted))
+                    }
+                }
+            } else {
+                let k = keysLine(inner)
+                out.append(boxed(fit(plainKeys, inner), k))
             }
             if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
             out.append(paint(frame, "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯", depth))
             return out
         }
-        // The keys: "r restart now    e end" → "r restart now • e end", the key bright, its words muted.
-        let parts = w.keys.components(separatedBy: "    ").filter { !$0.isEmpty }
-        let plainKeys = parts.joined(separator: " • ")
-        let paintedKeys = parts.map { p -> String in
-            let k = String(p.prefix(1)), rest = String(p.dropFirst())
-            return paint(strong, k, depth, bold: true) + paint(muted, rest, depth)
-        }.joined(separator: paint(muted, " • ", depth))
-        out.append(boxed(plainKeys, paintedKeys))
-        if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
-        out.append(paint(frame, "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯", depth))
-        return out
+        // The top border, titled with the session; `brand`: "Dozable™ v…" right-aligned in it (shortened to the version,
+        // then left out, before it would meet the title).
+        func top(brand: Bool) -> String {
+            let title = fit(w.title, max(1, width - 6))
+            let room = width - title.count - 5          // the rule between "╭─ title " and "╮"
+            var tag: String?
+            if brand {
+                for t in [[label, ver].compactMap { $0 }.joined(separator: " "), ver ?? label] where t.count + 6 <= room { tag = t; break }
+            }
+            guard let tag else {
+                return paint(frame, "╭─ ", depth) + paint(strong, title, depth, bold: true) + " "
+                    + paint(frame, String(repeating: "─", count: max(0, room)) + "╮", depth)
+            }
+            let rule = room - tag.count - 3             // "─" … " tag ─╮"
+            return paint(frame, "╭─ ", depth) + paint(strong, title, depth, bold: true) + " " + paint(frame, String(repeating: "─", count: rule), depth)
+                + " " + paint(strong, tag, depth) + " " + paint(frame, "─╮", depth)
+        }
+
+        var candidates: [[String]] = []
+        let explainChoices = explainRoom ? [true, false] : [false]
+        if cols >= headerMinCols, termRows > 0 {
+            let head = header(width: width, version: version, depth)
+            // The wordmark only with rows to spare (the last screen stays in view above it); the meta row while it fits.
+            if termRows >= headerMinRows { for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) } }
+            for e in explainChoices { candidates.append([head[0], top(brand: false)] + body(explain: e)) }
+        }
+        for e in explainChoices { candidates.append([top(brand: true)] + body(explain: e)) }
+        if let fitting = candidates.first(where: { $0.count <= budget }) { return fitting }
+
+        // No frame: 5 lines, then 4, 3, 2, 1.
+        let first = w.lines.first ?? "", second = w.lines.count > 1 ? w.lines[1] : ""
+        let statePainted = { (s: String) in paint(stateColour(n), s, depth, bold: true) }
+        let titleLine = paint(strong, fit(w.title, width), depth, bold: true)
+        let noteOrKeys: String = {
+            if let note, !note.isEmpty { return paint(muted, fit(note, width), depth) }
+            return keysLine(width)
+        }()
+        let firstShort = first.replacingOccurrences(of: #" at \d\d:\d\d\.$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let merged = n.session + " · " + firstShort
+        switch budget {
+        case 5...:
+            var out = [titleLine, statePainted(fit(first, width)), fit(second, width), "", keysLine(width)]
+            if let note, !note.isEmpty { out[3] = paint(muted, fit(note, width), depth) }
+            return out
+        case 4: return [titleLine, statePainted(fit(first, width)), fit(second, width), noteOrKeys]
+        case 3: return [statePainted(fit(merged, width)), fit(second, width), noteOrKeys]
+        case 2: return [statePainted(fit(merged, width)), noteOrKeys]
+        default:
+            let tail = (note.flatMap { $0.isEmpty ? nil : $0 }) ?? plainKeys
+            let line = fit(merged + " · " + tail, width)
+            return [depth == .none ? line : statePainted(line)]
+        }
     }
 }
 

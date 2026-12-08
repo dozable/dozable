@@ -197,7 +197,9 @@ final class NotRunningTests: XCTestCase {
             }
         }
         XCTAssertTrue(Style.strip(NotRunningPanel.rows(n, note: nil, cols: 47, termRows: 40, depth: .truecolor, now: t0)[0]).hasPrefix("╭"), "too narrow: no wordmark")
-        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 17, depth: .truecolor, now: t0).count, 6, "too short: no wordmark")
+        let short = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 17, depth: .truecolor, version: "0.60.32", now: t0).map { Style.strip($0) }
+        XCTAssertFalse(short.contains { $0.contains("█▀▀▄") }, "too short: no wordmark")
+        XCTAssertTrue(short[0].contains("Dozable™") && short[1].hasPrefix("╭"), "…but the meta row stays: \(short)")
         let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, depth: .none, now: t0)
         XCTAssertFalse(plain.contains { $0.contains("\u{1B}") }, "colour off: no escape at all")
         XCTAssertEqual(NotRunningPanel.depth(colour: false, environment: ["COLORTERM": "truecolor"]), .none)
@@ -270,6 +272,36 @@ final class NotRunningTests: XCTestCase {
         }
         let tight = NotRunningPanel.rows(kept, note: nil, cols: 59, termRows: 40, depth: .none, now: t0)
         XCTAssertTrue(tight.contains { $0.contains(" • ") }, "under 60 columns: the one line")
+    }
+
+    /// The owner (2026-12-08) on a terminal losing rows: the wordmark goes first, the "Dozable™ … version" line stays, then
+    /// moves into the frame's top border (right-aligned), then the frame goes, then 5, 4, 3, 2 and 1 lines. Every size fits
+    /// its rows and its width, and never grows as rows are taken away.
+    func testThePanelShrinksStepByStepAsRowsGo() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let n = state(record(keep: nil))
+        var last = Int.max
+        var stages: [String] = []
+        for rows in stride(from: 30, through: 1, by: -1) {
+            let out = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: rows, depth: .truecolor, version: "0.60.32", now: t0)
+            let plain = out.map { Style.strip($0) }
+            XCTAssertLessThanOrEqual(out.count, rows, "\(rows) rows: \(plain)")
+            XCTAssertLessThanOrEqual(out.count, last, "never grows as rows go")
+            last = out.count
+            for r in out { XCTAssertLessThanOrEqual(Style.visibleWidth(r), 79, "\(rows): \(Style.strip(r))") }
+            let stage: String
+            if plain.contains(where: { $0.contains("█▀▀▄") }) { stage = "wordmark" }
+            else if plain.first?.contains("Dozable™") == true && !(plain.first?.hasPrefix("╭") ?? false) { stage = "meta" }
+            else if plain.first?.hasPrefix("╭") == true { stage = plain.first!.contains("Dozable™ v0.60.32") ? "border" : "frame" }
+            else { stage = "lines\(out.count)" }
+            if stages.last != stage { stages.append(stage) }
+        }
+        XCTAssertEqual(stages, ["wordmark", "meta", "border", "lines5", "lines4", "lines3", "lines2", "lines1"])
+        let one = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 1, depth: .truecolor, now: t0)[0])
+        XCTAssertTrue(one.hasPrefix("s · Claude Code exited (exit 0)") && one.contains("r restart"), one)
+        // A narrow top border: the version alone, then nothing, before it meets the title.
+        let narrow = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 30, termRows: 12, depth: .none, version: "0.60.32", now: t0)[0])
+        XCTAssertTrue(narrow.hasPrefix("╭─ s · not running") && !narrow.contains("Dozable™"), narrow)
     }
 
     func testThePanelsKeysAreTheCommandsHostOps() {
