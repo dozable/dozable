@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import DozableTUI
+import DozableKit
 @testable import DozableCLI
 @testable import DozableHost
 
@@ -71,5 +72,23 @@ final class WatchingTests: XCTestCase {
         let s = DozableSettings.schema.first { $0.key == SettingKey.motion }
         XCTAssertNotNil(s)
         XCTAssertEqual(s?.defaultValue, .string("auto"))
+    }
+
+    /// The owner's screenshot: a refusal cut at the frame lost what to do ("…open in another Claude (process 92196):…").
+    /// The note wraps inside the frame; the holder is named findably; `f` restarts it fresh.
+    func testARefusalIsWhollyShownWithItsWayOut() {
+        let n = NotRunning(state: "ended", session: "deckosaurus", program: "Claude Code", exitCode: 0, kept: false,
+                           actions: ["restart", "keep", "detach"])
+        let note = "restart refused: deckosaurus's conversation d2bde4b9-3086-451d-a5f7-7a607c091d88 is open in another Claude (claude -r — process 92196, on ttys042, in ~/Developer/deck-factory-DFK): not restarted into it, so two Claudes don't write one conversation — end that one first, or doz sessions restart @mac deckosaurus --fresh · f: start it fresh (a new conversation)"
+        let rows = NotRunningPanel.rows(n, note: note, cols: 100, termRows: 40, depth: .none, version: "1").map { Style.strip($0) }
+        let text = rows.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "│ ")) }.joined(separator: " ")
+        XCTAssertTrue(text.contains("--fresh") && text.contains("f: start it fresh"), "\(rows)")
+        XCTAssertFalse(rows.contains { $0.contains("…") }, "nothing cut")
+        for r in rows { XCTAssertLessThanOrEqual(r.count, 99) }
+        let fresh = PanelStep.request(.fresh, sandbox: "@mac", session: "s", size: TermSize(cols: 80, rows: 24))
+        XCTAssertEqual(fresh.op, .sessionRestart)
+        XCTAssertEqual(fresh.fresh, true)
+        let me = HostCore.processWords(Int(getpid()))
+        XCTAssertTrue(me.contains("process \(getpid())"), me)
     }
 }

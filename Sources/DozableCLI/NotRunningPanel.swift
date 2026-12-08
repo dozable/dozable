@@ -356,7 +356,8 @@ enum NotRunningPanel {
             } else {
                 for k in keyLines(inner) { out.append(boxed(k.plain, k.painted)) }
             }
-            if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
+            // An action's note — a refusal says what to do after its colon — wrapped, never cut (the owner's screenshot).
+            if let note, !note.isEmpty { for piece in wrapped(note, inner) { out.append(boxed(piece, paint(muted, piece, depth))) } }
             out.append(paint(frame, "╰", depth) + (bottomBar.map { bar(max(0, width - 2), $0, rest: "─", frame, depth) }
                                                      ?? paint(frame, String(repeating: "─", count: max(0, width - 2)), depth)) + paint(frame, "╯", depth))
             return out
@@ -426,13 +427,14 @@ enum NotRunningPanel {
 
 /// 818: a panel key's step — exactly the HostOp of its command.
 enum PanelStep: Equatable {
-    case restart, end, keep
+    case restart, end, keep, fresh
 
     var word: String {
         switch self {
         case .restart: "restart"
         case .end: "end"
         case .keep: "keep"
+        case .fresh: "fresh restart"
         }
     }
 
@@ -444,6 +446,11 @@ enum PanelStep: Equatable {
             r.session = session
             r.cols = size.cols
             r.rows = size.rows
+            return r
+        case .fresh:
+            // `doz sessions restart @mac S --fresh`: a new conversation (the old one is open in another Claude).
+            var r = request(.restart, sandbox: sandbox, session: session, size: size)
+            r.fresh = true
             return r
         case .end:
             var r = HostRequest(.sessionEnd, name: sandbox)

@@ -223,6 +223,11 @@ private func panelShowing() -> Bool { outputLock.withLock { panel != nil } }
 
 /// The terminal's last focus report (nil: none yet — focus reporting is asked for while the panel shows).
 nonisolated(unsafe) private var panelFocused: Bool?
+/// 819: a restart was refused because its conversation is open in another Claude — `f` starts it fresh.
+nonisolated(unsafe) private var panelFreshOffered = false
+/// 819: each resize's number and time — its settling redraws, and the animation waits for them.
+nonisolated(unsafe) private var resizeGeneration = 0
+nonisolated(unsafe) private var lastResize = Date.distantPast
 /// The last key typed while the panel shows (or when it first showed).
 nonisolated(unsafe) private var panelLastKey = Date()
 /// When the animation (re)started (nil: still).
@@ -256,6 +261,8 @@ private func animationTick() {
     let was = outputLock.withLock { animationStart != nil }
     if on {
         if !was { outputLock.withLock { animationStart = now } }
+        // Not while a resize settles (its full redraws place the rows).
+        if outputLock.withLock({ now.timeIntervalSince(lastResize) < 1.5 }) { return }
         drawWordmarkRows()
     } else if was {
         outputLock.withLock { animationStart = nil }
@@ -339,6 +346,9 @@ private func panelKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) ->
         panelAction(store: store, sandbox: sandbox, session: p.session, doing: "restarting…", steps: [.restart])
     case ("e", let a) where a.contains("end"):
         panelAction(store: store, sandbox: sandbox, session: p.session, doing: "ending…", steps: [.end])
+    case ("f", _) where outputLock.withLock({ panelFreshOffered }):
+        outputLock.withLock { panelFreshOffered = false }
+        panelAction(store: store, sandbox: sandbox, session: p.session, doing: "starting it fresh (a new conversation)…", steps: [.fresh])
     case ("k", let a) where a.contains("keep"):
         panelAction(store: store, sandbox: sandbox, session: p.session, doing: "keeping it running, then restarting…", steps: [.keep, .restart])
     default:
@@ -367,7 +377,11 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
                 return
             }
             guard m.ok == true else {
-                setPanelNote("\(step.word) refused: \(m.error?.message ?? "no answer")")
+                let why = m.error?.message ?? "no answer"
+                // 819: its conversation is open in another Claude — f starts it with a new one.
+                let fresh = step == .restart && why.contains("--fresh")
+                outputLock.withLock { panelFreshOffered = fresh }
+                setPanelNote("\(step.word) refused: \(why)" + (fresh ? " · f: start it fresh (a new conversation)" : ""))
                 return
             }
         }
@@ -579,9 +593,18 @@ enum AttachClient {
         winch.setEventHandler {
             let fd = currentSocket()
             if fd >= 0 { UnixSocket.writeAll(fd, Data(ClientWire.resize(terminalSize()))) }
-            if panelShowing() {                                  // 818: the panel, drawn again at the new size —
-                drawPanel(clear: true)                           // and once more when the terminal has settled (an IDE's
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { drawPanel(clear: true) }   // reflow left a part-row)
+            if panelShowing() {
+                // 818/819: the panel, drawn again at the new size — and again as the terminal settles: a terminal
+                // re-wraps its old lines on a narrower window on its own time (an IDE's, after a drag, later than 0.2 s:
+                // the owner saw the old wide panel wrapped under the new one). Each redraw clears the screen first; a
+                // newer resize takes over from an older one's redraws.
+                let gen = outputLock.withLock { () -> Int in resizeGeneration += 1; lastResize = Date(); return resizeGeneration }
+                drawPanel(clear: true)
+                for delay in [0.2, 0.6, 1.2] {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                        if outputLock.withLock({ resizeGeneration == gen }) { drawPanel(clear: true) }
+                    }
+                }
             }
         }
         winch.resume()
