@@ -198,6 +198,9 @@ public enum MacFenceProfile {
             s.append("(allow mach-lookup " + chromeMachServices.map { "(global-name \(lit($0)))" }.joined(separator: " ") + " "
                      + chromeMachPrefixes.map { "(global-name-prefix \(lit($0)))" }.joined(separator: " ") + ")")
             s.append("(allow mach-register " + chromeMachPrefixes.map { "(global-name-prefix \(lit($0)))" }.joined(separator: " ") + ")")
+            // …and the power notifications its power monitor registers for at start (refused, it crashes: probe, macOS 27.2.1,
+            // chrome-headless-shell 131 — `IONotificationPortGetRunLoopSource` on a NULL port).
+            s.append("(allow iokit-open-user-client (iokit-user-client-class \"RootDomainUserClient\"))")
         }
         s.append("(allow user-preference-read (preference-domain \"kCFPreferencesAnyApplication\") (preference-domain-prefix \"com.apple.\"))")
         // 7. The Keychain, only when asked.

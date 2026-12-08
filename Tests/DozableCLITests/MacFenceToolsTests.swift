@@ -165,6 +165,8 @@ final class MacFenceToolsProfileTests: XCTestCase {
         let p = MacFenceProfile.render(f)
         XCTAssertTrue(p.contains("(allow mach-lookup (global-name \"com.apple.coreservices.launchservicesd\") (global-name-prefix \"org.chromium.\"))"), p)
         XCTAssertTrue(p.contains("(allow mach-register (global-name-prefix \"org.chromium.\"))"))
+        XCTAssertTrue(p.contains("(allow iokit-open-user-client (iokit-user-client-class \"RootDomainUserClient\"))"), "its power monitor")
+        XCTAssertFalse(closed.contains("RootDomainUserClient"))
         XCTAssertFalse(p.contains("lsd.modifydb") || p.contains("CoreSimulator") || p.contains("windowserver") || p.contains("SecurityServer"),
                        "only the check-in: never LaunchServices' database, the window server or the Keychain")
         // An open stays refused, said last (after every allow) so nothing above widens it.
