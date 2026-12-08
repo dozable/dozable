@@ -97,7 +97,22 @@ enum NotRunningPanel {
     /// The header: a meta row ("Dozable™" · the version) over the wordmark in its gradient, between two hatch fields of
     /// diagonals — a short one on the left, one to the terminal's edge on the right (stepping down) — each row at most
     /// `width` wide.
-    static func header(width: Int, version: String?, _ d: Depth) -> [String] {
+    /// 818 (the owner: "can the middle row of the ///// turn into a progress bar when the countdown is running?"): how
+    /// far a kept restart's countdown has run, 0…1 (nil: no countdown).
+    static func progress(_ n: NotRunning, now: Date) -> Double? {
+        guard n.state == "restarting", let due = n.dueAt, let start = n.endedAt else { return nil }
+        let total = due.timeIntervalSince(start)
+        guard total > 0 else { return 1 }
+        return min(1, max(0, now.timeIntervalSince(start) / total))
+    }
+
+    /// A run of `count` cells, the first `progress` of them filled ("━" in the bright colour), the rest `rest` in `colour`.
+    static func bar(_ count: Int, _ progress: Double, rest: Character, _ colour: RGB, _ d: Depth) -> String {
+        let filled = min(count, Int((Double(count) * progress).rounded()))
+        return paint(strong, String(repeating: "━", count: filled), d, bold: true) + paint(colour, String(repeating: rest, count: count - filled), d)
+    }
+
+    static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil) -> [String] {
         let left = 4, mark = wordmark[0].count
         let right = max(0, width - left - mark - 2)
         let label = "Dozable™", ver = version.map { "v" + $0 } ?? ""
@@ -106,7 +121,9 @@ enum NotRunningPanel {
             + paint(strong, ver, d)
         return [meta] + wordmark.enumerated().map { i, row in
             paint(muted, String(repeating: "╱", count: left), d) + " " + gradient(row, deep, bright, d) + " "
-                + paint(muted, String(repeating: "╱", count: max(0, right - i)), d)
+                // The middle row of the right field is the countdown's bar while one runs.
+                + (i == 1 && progress != nil ? bar(max(0, right - i), progress!, rest: "╱", muted, d)
+                                             : paint(muted, String(repeating: "╱", count: max(0, right - i)), d))
         }
     }
 
@@ -276,6 +293,8 @@ enum NotRunningPanel {
                     .joined(separator: paint(muted, " • ", depth)))
             }
         }
+        let countdown = progress(n, now: now)
+        var bottomBar = countdown                 // the bottom border carries the bar when the wordmark does not
         let label = "Dozable™", ver = version.map { "v" + $0 }
 
         // The framed body: the state's lines (wrapped, never cut), a blank, the keys (explained, or one line), the note.
@@ -303,7 +322,8 @@ enum NotRunningPanel {
                 for k in keyLines(inner) { out.append(boxed(k.plain, k.painted)) }
             }
             if let note, !note.isEmpty { out.append(boxed(note, paint(muted, note, depth))) }
-            out.append(paint(frame, "╰" + String(repeating: "─", count: max(0, width - 2)) + "╯", depth))
+            out.append(paint(frame, "╰", depth) + (bottomBar.map { bar(max(0, width - 2), $0, rest: "─", frame, depth) }
+                                                     ?? paint(frame, String(repeating: "─", count: max(0, width - 2)), depth)) + paint(frame, "╯", depth))
             return out
         }
         // The top border, titled with the session; `brand`: "Dozable™ v…" right-aligned in it (shortened to the version,
@@ -329,8 +349,10 @@ enum NotRunningPanel {
         // The wordmark (under its meta row) only with rows to spare; without it, "Dozable™ v…" goes straight into the border
         // (the owner: "skip the breakpoint where the dozable label and version is above the border").
         if cols >= headerMinCols, termRows >= headerMinRows {
-            let head = header(width: width, version: version, depth)
+            let head = header(width: width, version: version, depth, progress: countdown)
+            bottomBar = nil
             for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) }
+            bottomBar = countdown
         }
         for e in explainChoices { candidates.append([top(brand: true)] + body(explain: e)) }
         if let fitting = candidates.first(where: { $0.count <= budget }) { return fitting }

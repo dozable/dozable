@@ -341,6 +341,24 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(NotRunningPanel.agentLine(state(record(keep: nil)), now: t0).contains("sessions restart @mac s"))
     }
 
+    /// The owner: "can the middle row of the ///// turn into a progress bar when the countdown is running?" — it fills as the
+    /// countdown runs; without the wordmark the bottom border carries it; no countdown, no bar.
+    func testTheCountdownFillsTheHatchsMiddleRow() {
+        let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
+        let n = state(record(keep: after))
+        XCTAssertEqual(NotRunningPanel.progress(n, now: t0.addingTimeInterval(1)) ?? -1, 0.5, accuracy: 0.01)
+        func filled(_ s: String) -> Int { Style.strip(s).filter { $0 == "━" }.count }
+        let early = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(0.2))
+        let late = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(1.8))
+        XCTAssertLessThan(filled(early[2]), filled(late[2]), "the middle hatch row fills")
+        XCTAssertEqual(filled(early[1]) + filled(early[3]), 0, "the other two hatch rows stay as they are")
+        XCTAssertEqual(Style.visibleWidth(early[2]), Style.visibleWidth(late[2]), "the same width, filled or not")
+        let small = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 12, depth: .truecolor, version: "1", now: t0.addingTimeInterval(1))
+        XCTAssertGreaterThan(filled(small.last!), 0, "no wordmark: the bottom border carries the bar")
+        let none = NotRunningPanel.rows(state(record(keep: nil)), note: nil, cols: 80, termRows: 30, depth: .truecolor, now: t0)
+        XCTAssertEqual(none.map(filled).reduce(0, +), 0, "no countdown, no bar")
+    }
+
     func testThePanelsKeysAreTheCommandsHostOps() {
         let size = TermSize(cols: 100, rows: 30)
         let r = PanelStep.request(.restart, sandbox: "@mac", session: "s", size: size)

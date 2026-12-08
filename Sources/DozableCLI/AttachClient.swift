@@ -534,7 +534,7 @@ enum AttachClient {
 
         // 818: the panel's countdown (`dueAt`), drawn each second while a kept restart is due.
         let panelTick = DispatchSource.makeTimerSource(queue: .global())
-        panelTick.schedule(deadline: .now() + 1, repeating: 1)
+        panelTick.schedule(deadline: .now() + 0.25, repeating: 0.25)   // a countdown's seconds and its bar (818)
         panelTick.setEventHandler { if currentPanel()?.dueAt != nil { drawPanel() } }
         panelTick.resume()
         retainedPanelTick = panelTick
