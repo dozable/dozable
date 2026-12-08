@@ -331,8 +331,13 @@ func cliHostNotRunningRows(_ t: CLIHarness, work: URL, started: (String) -> Void
             c.type("q\r")
             check(c.wait(10) { $0.text.contains("nr1 · not running") && $0.text.contains("exited (exit 0)") },
                   "NR1 …it exits 0: the terminal stays and shows the panel with exit 0")
-            check(c.text.contains("Not kept") && c.text.contains("r restart") && c.text.contains("k keep running") && c.text.contains("d detach")
-                  && !c.text.contains("e end"), "NR1 …not kept: it offers r / k / d (no e)")
+            // The keys on one line ("r restart • …") or, where there is room, one each, explained ("r  restart   …").
+            func offers(_ t: String, _ k: String) -> Bool {
+                let plain = t.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+                return plain.contains(k) || plain.contains(String(k.prefix(1)) + "  " + k.dropFirst(2))
+            }
+            check(c.text.contains("Not kept") && offers(c.text, "r restart") && offers(c.text, "k keep running") && offers(c.text, "d detach")
+                  && !offers(c.text, "e end"), "NR1 …not kept: it offers r / k / d (no e)")
             check(c.exited(within: 1) == nil && !c.text.contains("has ended"), "NR1 …and the attach did not end")
             c.type("r")
             check(c.wait(15) { programs($0, "nr1-up").count == 2 }, "NR1 r: the restarted program in the same terminal (\(programs(c, "nr1-up").sorted()))")
@@ -354,7 +359,8 @@ func cliHostNotRunningRows(_ t: CLIHarness, work: URL, started: (String) -> Void
             c.type("q\r")
             check(c.wait(6) { $0.text.contains("Kept: restarting in 2 s") }, "NR2 …it exits 130: the panel says restarting in 2 s")
             check(c.wait(4) { $0.text.contains("Kept: restarting in 1 s") }, "NR2 …and counts down (1 s)")
-            check(c.text.contains("exited (exit 130)") && c.text.contains("e end (no restart)"), "NR2 …with its exit, and e to end it")
+            check(c.text.contains("exited (exit 130)") && (c.text.contains("e end (no restart)") || c.text.contains("cancel the restart")),
+                  "NR2 …with its exit, and e to end it")
             check(c.wait(15) { programs($0, "nr2-up").count == 2 }, "NR2 …then the new program in the same terminal (\(programs(c, "nr2-up").sorted()))")
             check(c.exited(within: 0.5) == nil && !c.text.contains("has ended"), "NR2 …the attach never ended")
             c.type("\u{1D}\u{1D}")
