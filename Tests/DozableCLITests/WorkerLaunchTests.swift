@@ -206,4 +206,21 @@ final class WorkerLaunchTests: XCTestCase {
             XCTAssertEqual(HostError.from(e).message, "Dozable does not start a manager running pi yet")
         }
     }
+
+    /// 821: `--chrome` goes with a fenced worker on this Mac only.
+    func testChromeIsForAFencedWorker() {
+        func problem(_ f: WorkerLaunch.Flags, _ iso: ManagerIsolation) -> String? { WorkerLaunch.flagProblem(f, isolation: iso, program: "claude")?.field }
+        XCTAssertNil(problem(WorkerLaunch.Flags(chrome: true), .fenced))
+        XCTAssertEqual(problem(WorkerLaunch.Flags(chrome: true), .vm), "chrome")
+        XCTAssertEqual(problem(WorkerLaunch.Flags(chrome: true), .unfenced), "chrome")
+        XCTAssertEqual(problem(WorkerLaunch.Flags(sandbox: "s", chrome: true), .vm), "chrome")
+        var q = WorkerRequest(workspace: "w", name: "n")
+        q.task = "t"; q.chrome = true
+        XCTAssertTrue(WorkerAddCommand.argv(q).contains("--chrome"))
+        // 822: --any-local-port, the same way.
+        XCTAssertNil(problem(WorkerLaunch.Flags(anyLocalPort: true), .fenced))
+        XCTAssertEqual(problem(WorkerLaunch.Flags(anyLocalPort: true), .vm), "anyLocalPort")
+        q.anyLocalPort = true
+        XCTAssertTrue(WorkerAddCommand.argv(q).contains("--any-local-port"))
+    }
 }

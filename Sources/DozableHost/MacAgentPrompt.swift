@@ -39,7 +39,8 @@ public enum MacAgentPrompt {
         if f.proxyPort != nil {
             let words = f.presetName ?? "custom"
             l.append("- The network goes only through Dozable's proxy (HTTPS_PROXY is set), by its permissions (\(words)); a refused site answers 403 with the reason. DNS is closed (the proxy resolves names). This Mac's own addresses are never reachable"
-                     + (f.localPorts.isEmpty ? "; it may not listen on any port." : "; it may listen on and connect to localhost:" + f.localPorts.map(String.init).joined(separator: ", ") + " only."))
+                     + (f.anyLocalPort ? "; it may listen on any port and connect to any localhost port (its own servers on a free port) — never Dozable's own (\(f.dozablePorts.map(String.init).joined(separator: ", ")))."
+                        : f.localPorts.isEmpty ? "; it may not listen on any port." : "; it may listen on and connect to localhost:" + f.localPorts.map(String.init).joined(separator: ", ") + " only."))
             // 691: services on this Mac it may reach, by name, through the proxy.
             if !f.hostPorts.isEmpty {
                 l.append("- Of this Mac it may reach only " + f.hostPorts.map { "port \($0.port) as http://\(HostRoute.hostName):\($0.port)" }.joined(separator: ", ")
@@ -57,6 +58,10 @@ public enum MacAgentPrompt {
                      + (f.profile == "simulator" ? "The Simulator and LaunchServices are open (what they launch runs outside the fence)." : "The Simulator and LaunchServices are closed."))
         }
         l.append("- Not available: sudo, open, osascript, launchctl, ps, Docker and other container tools; a headless browser needs --no-sandbox.")
+        // 821
+        l.append(f.chrome
+                 ? "- Chrome and Chromium may run (headless or not): start them with --no-sandbox (the fence is their sandbox — Puppeteer needs args: ['--no-sandbox']; Playwright does it by default). They open no other app. A browser kept outside the project, ~/.cache/puppeteer and ~/Library/Caches/ms-playwright cannot be read: it stops at its start (exit 133) — ask the person to open its folder (doz config set mac.fence_read .cache/NAME) or keep the browser in the project."
+                 : "- Chrome and Chromium cannot start here (LaunchServices is closed); a session started with --chrome may run them.")
         l.append("- A git config change outside a short list (remotes, branches, a few core keys) stops the session until the person resumes it; git hooks cannot be written.")
         if let a = agent {
             l.append(a.isPrivate

@@ -101,6 +101,65 @@ final class MacFenceNetworkTests: XCTestCase {
         XCTAssertTrue(cap?.sentence.contains("reachable from your network") == true, "the limit is said")
     }
 
+    /// 822 (791.B9): `--any-local-port` — listen on any port and connect to any port of the loopback, but Dozable's own,
+    /// refused after; recorded, kept, a widening, said with its trade; and enforced (sandbox-exec, below).
+    func testAnyLocalPort() throws {
+        var f = try w.fence()
+        f.proxyPort = 41234
+        XCTAssertFalse(MacFenceProfile.render(f).contains("localhost:*"))
+        f.anyLocalPort = true
+        f.dozablePorts = [8790, 8791, 51698]
+        let net = MacFenceProfile.render(f).split(separator: "\n").filter { $0.contains("network-") }.map(String.init)
+        XCTAssertTrue(net.contains("(allow network-bind network-inbound (local tcp \"localhost:*\"))"))
+        let any = try XCTUnwrap(net.firstIndex(of: "(allow network-outbound (remote tcp \"localhost:*\"))"))
+        for p in [8790, 8791, 51698] {
+            let d = try XCTUnwrap(net.firstIndex { $0.hasPrefix("(deny network-outbound (remote tcp \"localhost:\(p)\") (with message") }, "Dozable's \(p) refused")
+            XCTAssertGreaterThan(d, any, "after the wildcard (the last match wins)")
+        }
+        XCTAssertFalse(net.contains { $0.contains("udp") }, "TCP only")
+        XCTAssertTrue(f.line().contains("any port of this Mac's loopback but Dozable's own"))
+        let rec = f.record(profileSHA256: "x", gitBaseline: nil)
+        XCTAssertEqual(rec.anyLocalPort, true)
+        XCTAssertEqual(rec.dozablePorts, [8790, 8791, 51698])
+        XCTAssertEqual(rec.request.anyLocalPort, true, "a restart keeps it")
+        XCTAssertEqual(MacFenceRow(rec).state, "fenced · any local port")
+        XCTAssertTrue(f.grants.widens(try w.fence().grants))
+        XCTAssertTrue(MacAgentPrompt.facts(fence: f, agent: nil, workdir: f.workdir).contains("connect to any localhost port"))
+        var shape = MacCapabilityShape(session: "s", workdir: f.workdir, fenced: true)
+        shape.anyLocalPort = true
+        let cap = MacFence.capabilities(shape).first { $0.id == "listen" }
+        XCTAssertEqual(cap?.state, "any (not Dozable's own)")
+        XCTAssertTrue(cap?.sentence.contains("other programs' local services") == true && cap?.sentence.contains("reachable from your network") == true,
+                      "the trade is said")
+        // Made from the request.
+        var q = MacFenceRequest(); q.anyLocalPort = true
+        XCTAssertTrue(try MacFence.make(session: "s1", workdir: w.work, request: q, places: w.places, path: "/usr/bin", fenceRead: [], hooksPathGlobal: nil,
+                                        scratch: w.store).anyLocalPort)
+        // Dozable's own: the chat server's ports from the settings.
+        let mine = HostCore.dozableLocalPorts(DozableSettings(text: "[chat]\npage_port = 9001\nline_port = 9002\n"))
+        XCTAssertTrue(mine.contains(9001) && mine.contains(9002))
+    }
+
+    /// 822, enforced: its own server on a free port answers; a Dozable port does not.
+    func testAnyLocalPortIsHeld() throws {
+        let (proxyFD, proxyPort) = try MacFenceNetwork.bindLoopback()
+        defer { close(proxyFD) }
+        let (dozFD, dozPort) = try MacFenceNetwork.bindLoopback()
+        defer { close(dozFD) }
+        listen(dozFD, 1)
+        var f = try w.fence()
+        _ = try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        f.proxyPort = proxyPort
+        f.anyLocalPort = true
+        f.dozablePorts = [dozPort]
+        let env = ["xcrun_db": f.cache + "/xcrun_db", "TMPDIR": f.tmp + "/", "PYTHONPYCACHEPREFIX": f.cache + "/python"]
+        let p = MacFenceProfile.render(f)
+        let own = "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(1); c=socket.socket(); c.connect(s.getsockname())"
+        XCTAssertEqual(w.sandboxed(p, ["/usr/bin/python3", "-c", own], env: env).code, 0, "its own server on a free port")
+        XCTAssertNotEqual(w.sandboxed(p, ["/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", String(dozPort)], env: env).code, 0, "Dozable's port refused")
+        XCTAssertEqual(w.sandboxed(p, ["/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", String(proxyPort)], env: env).code, 0, "its proxy still")
+    }
+
     func testLocalPortsAreChecked() {
         XCTAssertEqual(try MacFence.localPorts([3000, 3000, 8080]), [3000, 8080])
         XCTAssertThrowsError(try MacFence.localPorts([80]), "below 1024")

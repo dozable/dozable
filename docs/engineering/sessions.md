@@ -643,6 +643,23 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   walked for repositories). Submodules: `.git/modules/**/hooks` write-denied at any depth; a module's `core.worktree`
   is allowed when it resolves inside the folder (`git submodule add` writes it). LFS lives in `.git/lfs` (writable);
   git-lfs's standard `filter.lfs.*` come from the person's global config.
+- **Any local port** (`--any-local-port`, 822: `doz run @mac`, `doz worker add`; `MacFence.anyLocalPort`, in the request,
+  record, grants — a widening — and capabilities): bind and accept `localhost:*` (as `mac.fence_loopback_listen`) and
+  connect to `localhost:*`, then a `(deny network-outbound (remote tcp "localhost:P"))` per Dozable port
+  (`HostCore.dozableLocalPorts`: `LocalDashboards.protectedPorts` and the chat server's page and line ports, as they are
+  at the open — recorded as `dozablePorts`), AFTER the wildcard (the last match wins; probe and
+  `MacFenceNetworkTests.testAnyLocalPortIsHeld`). Seatbelt cannot keep a listener to the loopback (687) nor tell the
+  program's own servers from another program's, so other loopback services become reachable — said in the line, the
+  capability and the manual.
+- **Chrome** (`--chrome`, 821: `doz run @mac`, `doz worker add`; `MacFence.chrome`, in the request, record, grants — a
+  widening — and capabilities): Chrome registers as an application at its start, headless too, and aborts when
+  `com.apple.coreservices.launchservicesd` is refused; its power monitor crashes without `RootDomainUserClient`; its
+  processes register and look up `org.chromium.*`. `--chrome` opens exactly those (`MacFenceProfile.chromeMachServices`,
+  `chromeMachPrefixes`, the one user client) and reads `MacFencePaths.chromeReads`; an OPEN stays refused —
+  `(deny lsopen)`, also the default, said again last (probe: `open -a Calculator` under it fails with -54), so the
+  check-in launches nothing outside: a boundary still, unlike `--simulator`. Chrome's own sandbox cannot nest in the
+  fence's (`sandbox initialization failed: Operation not permitted`), so it runs with `--no-sandbox`; the facts say so.
+  Found with chrome-headless-shell 131 on macOS 27.2.1; `MacFenceToolsProfileTests.testChrome`.
 - **Xcode** (`--xcode`: profile `xcode`; `--simulator`: `simulator`, implies `--xcode`): reads `~/Library/Developer/Xcode`
   but its `DerivedData`, `Archives`, `Products` (`MacFencePaths.xcodeReads/xcodeClosed`); `DOZ_DERIVED=<session>/derived`
   for `-derivedDataPath`; `MacFenceProfile.xcodeMachServices` (PROVISIONAL — empty: a scratch macOS tool built with the

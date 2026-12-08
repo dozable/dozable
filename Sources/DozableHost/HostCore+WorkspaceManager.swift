@@ -659,6 +659,9 @@ struct AgentMacLaunch {
     var bridgesOff: Bool
     /// 774: its place's enforcement: more folders, its network, its named credentials (nil: the defaults).
     var placeFence: PlaceFence? = nil
+    /// 821: Chrome may run in its fence (a worker's `--chrome`); 822: any local port (`--any-local-port`).
+    var chrome = false
+    var anyLocalPort = false
 }
 
 /// One launch of an agent in a sandbox: made the first time (`create`), its secret joined to the sandbox's record, started,
@@ -705,6 +708,8 @@ extension HostCore {
             req.account = l.account
             // 774: built from its place (option C) — each session its own fence, from the one policy.
             if let p = l.placeFence { p.apply(to: &req) }
+            if l.chrome { req.chrome = true }
+            if l.anyLocalPort { req.anyLocalPort = true }
             if l.bridgesOff {
                 req.openURL = false
                 req.clipboard = false

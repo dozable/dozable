@@ -15,6 +15,9 @@ public enum LocalDashboards {
         lock.lock(); provider = ports; lock.unlock()
     }
 
+    /// 822: the protected ports now (a fenced session with `--any-local-port` is refused each, in its profile).
+    public static var protectedPorts: Set<UInt16> { ports }
+
     static var ports: Set<UInt16> {
         lock.lock(); let p = provider; lock.unlock()
         return p?() ?? []
