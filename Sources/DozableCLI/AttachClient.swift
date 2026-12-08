@@ -228,6 +228,8 @@ nonisolated(unsafe) private var panelFreshOffered = false
 /// 819: each resize's number and time — its settling redraws, and the animation waits for them.
 nonisolated(unsafe) private var resizeGeneration = 0
 nonisolated(unsafe) private var lastResize = Date.distantPast
+/// This attach has shown a panel before.
+nonisolated(unsafe) private var panelEverShown = false
 /// The last key typed while the panel shows (or when it first showed).
 nonisolated(unsafe) private var panelLastKey = Date()
 /// When the animation (re)started (nil: still).
@@ -289,7 +291,12 @@ private func currentPanel() -> NotRunning? { outputLock.withLock { panel } }
 private func showPanel(_ n: NotRunning) {
     let first: Bool = outputLock.withLock { defer { panel = n; panelNote = nil }; return panel == nil }
     if first {
-        outputLock.withLock { panelLastKey = Date(); panelFocused = nil; animationStart = nil }
+        // The 5-minute key timer starts with this attach's FIRST panel only; after that, only a key resets it (a panel
+        // shown again — a program that came and went — is no one at the keyboard).
+        outputLock.withLock {
+            if !panelEverShown { panelLastKey = Date(); panelEverShown = true }
+            panelFocused = nil; animationStart = nil
+        }
         // 819: focus reports while the panel shows (the animation freezes when the terminal loses focus).
         if rawMode, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004h".utf8)) }
     }
@@ -714,6 +721,7 @@ enum AttachClient {
                     if panelKey(bytes, store: store, sandbox: sandbox) { detachNow([]); return }
                     continue
                 }
+                outputLock.withLock { panelLastKey = Date() }   // 819: someone is at this terminal (the program's keys too)
                 typeOrKeep(Data(bytes))
             }
         }
