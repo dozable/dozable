@@ -173,26 +173,36 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(NotRunningPanel.rows(n, note: nil, cols: 80, now: t0)[0].contains("s · not running"))
     }
 
-    /// The owner (2026-12-08): the panel in full colour, under a Dozable ASCII-art header — the header only where it fits,
-    /// nothing wider than the terminal, and plain (no escape at all) when colour is off (NO_COLOR, a dumb terminal).
-    func testThePanelsColourAndArtHeader() {
+    /// The owner (2026-12-08): the panel in full colour, in the style of Charm's Crush, in Dozable's colours — a gradient DOZABLE wordmark under its name and version between
+    /// diagonal fields, a rounded frame, the state in its colour, Crush-style help. The header only where it fits, nothing
+    /// wider than the terminal at any depth, and no escape at all when colour is off (NO_COLOR, a dumb terminal).
+    func testThePanelsColourAndWordmark() {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
         let n = state(record(keep: after))
-        let wide = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 24, colour: true, now: t0)
-        XCTAssertEqual(wide.count, NotRunningPanel.art.count + 6, "the art, then the panel")
-        XCTAssertTrue(Style.strip(wide[3]).contains("| (_| |"), "the art's d and a")
-        XCTAssertTrue(wide.contains { $0.contains("\u{1B}[32m") }, "restarting is green")
-        for cols in [50, 80, 200] {
-            for r in NotRunningPanel.rows(n, note: "restarting…", cols: cols, termRows: 40, colour: true, now: t0) {
-                XCTAssertLessThanOrEqual(Style.visibleWidth(r), cols - 1, "cols \(cols): \(Style.strip(r))")
+        let wide = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 24, depth: .truecolor, version: "0.60.32", now: t0)
+        XCTAssertEqual(wide.count, NotRunningPanel.wordmark.count + 7, "the meta row, the wordmark, then the panel")
+        XCTAssertTrue(Style.strip(wide[0]).contains("Dozable™") && Style.strip(wide[0]).contains("v0.60.32"), Style.strip(wide[0]))
+        XCTAssertTrue(Style.strip(wide[1]).contains("█▀▀▄ ▄▀▀▄ ▀▀▀█"), Style.strip(wide[1]))
+        XCTAssertTrue(wide[1].contains("38;2;36;83;201"), "the gradient starts at the dashboard's accent")
+        XCTAssertTrue(wide.contains { $0.contains("38;2;18;168;126") }, "restarting is the success green")
+        XCTAssertTrue(Style.strip(wide[wide.count - 2]).contains("r restart now • e end"), Style.strip(wide[wide.count - 2]))
+        for d in [NotRunningPanel.Depth.none, .basic, .c256, .truecolor] {
+            for cols in [20, 48, 80, 200] {
+                for r in NotRunningPanel.rows(n, note: "restarting…", cols: cols, termRows: 40, depth: d, version: "0.60.32", now: t0) {
+                    XCTAssertLessThanOrEqual(Style.visibleWidth(r), max(20, cols - 1), "\(d) cols \(cols): \(Style.strip(r))")
+                }
             }
         }
-        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 49, termRows: 40, colour: true, now: t0).count, 6, "too narrow: no art")
-        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 19, colour: true, now: t0).count, 6, "too short: no art")
-        let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, colour: false, now: t0)
+        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 47, termRows: 40, depth: .truecolor, now: t0).count, 6, "too narrow: no wordmark")
+        XCTAssertEqual(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 17, depth: .truecolor, now: t0).count, 6, "too short: no wordmark")
+        let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, depth: .none, now: t0)
         XCTAssertFalse(plain.contains { $0.contains("\u{1B}") }, "colour off: no escape at all")
-        XCTAssertEqual(NotRunningPanel.tone(n), .ok)
+        XCTAssertEqual(NotRunningPanel.depth(colour: false, environment: ["COLORTERM": "truecolor"]), .none)
+        XCTAssertEqual(NotRunningPanel.depth(colour: true, environment: ["COLORTERM": "truecolor"]), .truecolor)
+        XCTAssertEqual(NotRunningPanel.depth(colour: true, environment: ["TERM": "xterm-256color"]), .c256)
+        XCTAssertEqual(NotRunningPanel.depth(colour: true, environment: ["TERM": "xterm"]), .basic)
+        XCTAssertEqual(NotRunningPanel.stateColour(n), NotRunningPanel.success)
     }
 
     func testThePanelsKeysAreTheCommandsHostOps() {
