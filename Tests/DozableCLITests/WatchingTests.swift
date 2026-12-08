@@ -79,10 +79,11 @@ final class WatchingTests: XCTestCase {
     func testARefusalIsWhollyShownWithItsWayOut() {
         let n = NotRunning(state: "ended", session: "deckosaurus", program: "Claude Code", exitCode: 0, kept: false,
                            actions: ["restart", "keep", "detach"])
-        let note = "restart refused: deckosaurus's conversation d2bde4b9-3086-451d-a5f7-7a607c091d88 is open in another Claude (claude -r — process 92196, on ttys042, in ~/Developer/deck-factory-DFK): not restarted into it, so two Claudes don't write one conversation — end that one first, or doz sessions restart @mac deckosaurus --fresh · f: start it fresh (a new conversation)"
-        let rows = NotRunningPanel.rows(n, note: note, cols: 100, termRows: 40, depth: .none, version: "1").map { Style.strip($0) }
+        let note = "restart refused: deckosaurus's conversation d2bde4b9-3086-451d-a5f7-7a607c091d88 is open in another Claude (claude -r — process 92196, on ttys042, in ~/Developer/deck-factory-DFK): not restarted into it, so two Claudes don't write one conversation — end that one first, or doz sessions restart @mac deckosaurus --fresh"
+        let rows = NotRunningPanel.rows(n, note: note, cols: 100, termRows: 40, depth: .none, version: "1", offerFresh: true).map { Style.strip($0) }
         let text = rows.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "│ ")) }.joined(separator: " ")
-        XCTAssertTrue(text.contains("--fresh") && text.contains("f: start it fresh"), "\(rows)")
+        XCTAssertTrue(text.contains("--fresh"), "\(rows)")
+        XCTAssertTrue(rows.contains { $0.contains("f  start fresh") }, "f is a key of its own while it applies: \(rows)")
         XCTAssertFalse(rows.contains { $0.contains("…") }, "nothing cut")
         for r in rows { XCTAssertLessThanOrEqual(r.count, 99) }
         let fresh = PanelStep.request(.fresh, sandbox: "@mac", session: "s", size: TermSize(cols: 80, rows: 24))

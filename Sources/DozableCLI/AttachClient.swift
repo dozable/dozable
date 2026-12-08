@@ -277,7 +277,7 @@ private func drawWordmarkRows() {
     outputLock.lock(); defer { outputLock.unlock() }
     guard !outerRestored, let p = panel, !menuOpen, let top = panelTop else { return }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
-                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t)
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, offerFresh: panelFreshOffered)
     guard rows.count > 3 else { return }
     var out = "\u{1B}7\u{1B}[0m"
     for i in 1...3 where top + i <= Int(size.rows) { out += "\u{1B}[\(top + i);1H\u{1B}[2K" + rows[i] }
@@ -320,7 +320,7 @@ private func drawPanel(clear: Bool = false) {
     if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from,
-                                    animation: animationStart.map { Date().timeIntervalSince($0) })
+                                    animation: animationStart.map { Date().timeIntervalSince($0) }, offerFresh: panelFreshOffered)
     let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
     panelTop = top
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
@@ -381,7 +381,7 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
                 // 819: its conversation is open in another Claude — f starts it with a new one.
                 let fresh = step == .restart && why.contains("--fresh")
                 outputLock.withLock { panelFreshOffered = fresh }
-                setPanelNote("\(step.word) refused: \(why)" + (fresh ? " · f: start it fresh (a new conversation)" : ""))
+                setPanelNote("\(step.word) refused: \(why)")
                 return
             }
         }

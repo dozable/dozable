@@ -917,7 +917,10 @@ extension HostCore {
         var parts = ["process \(pid)"]
         if let t = f.ttyName { parts.append("on \(t)") }
         if let c = f.cwd { parts.append("in \(DisplayPath.tilde(c))") }
-        let cmd = f.argv.prefix(3).map { ($0 as NSString).lastPathComponent == $0 ? $0 : ($0 as NSString).lastPathComponent }.joined(separator: " ")
+        // The program's name and its first argument when that is short and not an option's value ("claude -r", "claude").
+        let name = f.argv.first.map { ($0 as NSString).lastPathComponent } ?? ""
+        let first = f.argv.dropFirst().first.flatMap { $0.count <= 12 && !$0.hasPrefix("--") ? $0 : nil }
+        let cmd = ([name] + (first.map { [$0] } ?? [])).filter { !$0.isEmpty }.joined(separator: " ")
         return (cmd.isEmpty ? "" : cmd + " — ") + parts.joined(separator: ", ")
     }
 

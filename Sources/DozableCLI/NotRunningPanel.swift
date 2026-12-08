@@ -285,7 +285,7 @@ enum NotRunningPanel {
     /// writes its help ("r restart now • e end • d detach"), the note when there is one. `depth` `.none` (NO_COLOR, a dumb
     /// terminal, `--color never`): the same layout, no escape at all.
     static func rows(_ n: NotRunning, note: String?, cols: Int, termRows: Int = 0, depth: Depth = .none, version: String? = nil,
-                     countdownFrom: Date? = nil, animation: Double? = nil, now: Date = Date()) -> [String] {
+                     countdownFrom: Date? = nil, animation: Double? = nil, offerFresh: Bool = false, now: Date = Date()) -> [String] {
         // The owner (2026-12-08), as the terminal loses rows: "the ascii art disappears but the very first line for dozable
         // with the version number should stay, then move to the right aligned border title, then the border itself should
         // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
@@ -305,7 +305,8 @@ enum NotRunningPanel {
             return paint(frame, "│", depth) + " " + body + String(repeating: " ", count: max(0, inner - t.count)) + " " + paint(frame, "│", depth)
         }
         // The keys on one line, as Crush writes its help ("r restart now • e end"), the key bright, its words muted.
-        let parts = w.keys.components(separatedBy: "    ").filter { !$0.isEmpty }
+        // 819: after a restart refused because its conversation is open in another Claude, f starts it fresh.
+        let parts = w.keys.components(separatedBy: "    ").filter { !$0.isEmpty } + (offerFresh ? ["f start fresh"] : [])
         let plainKeys = parts.joined(separator: " • ")
         func keysLine(_ m: Int) -> String {
             let t = fit(plainKeys, m)
@@ -342,7 +343,7 @@ enum NotRunningPanel {
             }
             out.append(boxed(""))
             if explain {
-                let ex = explained(n)
+                let ex = explained(n) + (offerFresh ? [(key: "f", name: "start fresh", what: "restart it with a new conversation (its own is open in another Claude)")] : [])
                 let nameWidth = (ex.map(\.name.count).max() ?? 0) + 2
                 for e in ex {
                     let lead = e.key + "  " + e.name + String(repeating: " ", count: max(0, nameWidth - e.name.count))
