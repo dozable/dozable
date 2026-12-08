@@ -456,6 +456,8 @@ public enum SettingKey {
     /// 650: how many lifecycle operations (start, wake, sleep …) the dashboard runs at once; the rest wait their turn.
     public static let batchConcurrency = "ui.batch_concurrency"
     public static let progress = "ui.progress"
+    /// 819: the not-running panel's wordmark animation — auto (while someone watches) or reduced (never).
+    public static let motion = "ui.motion"
     /// 637: colour in the CLI — auto, always, never.
     public static let color = "ui.color"
     /// 693: the daemon stays running with nothing open (default on; the idle timeout applies only when off).
@@ -875,6 +877,10 @@ public struct DozableSettings: Sendable {
             .init("ui", "progress", .choice(["animated", "plain"]), .string("animated"),
                   "How a start, wake or bake shows its progress — in the web UI's boot view and in the CLI on a terminal: animated (a spinner on the step under way, download bars, the output's last lines) or plain (one line per step, and a summary line per download). Not a terminal, --json or NO_COLOR: always plain.",
                   env: "DOZ_PROGRESS", flag: "--progress auto|plain", applies: .now),
+            // 819 (owner: "the animation should not run if noone is watching"): the panel's wordmark builds and dissolves.
+            .init("ui", "motion", .choice(["auto", "reduced"]), .string("auto"),
+                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately) or reduced (it stands still). Never with colour off or in 16 colours.",
+                  env: "DOZ_MOTION", flag: nil, applies: .now),
             // 637 (owner: "colour should be able to be turned off with a flag and setting"): every colour the CLI draws.
             .init("ui", "color", .choice(["auto", "always", "never"]), .string("auto"),
                   "Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with --json or -q), always (even into a pipe or a file), never (plain text; the layout and the symbols stay the same). The dashboard has its own theme (ui.theme).",

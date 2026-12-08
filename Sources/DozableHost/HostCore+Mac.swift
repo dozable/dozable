@@ -838,7 +838,7 @@ extension HostCore {
         if let argv = r.argv, MacPlace.isClaude(argv), let id = MacPlace.askedConversation(argv) {
             let projects = MacPlace.claudeSessions(mac.hostEnvironment)
             if let pid = ClaudeConversations.holders(sessions: projects)[id]?.first {
-                let owner = mac.records().sessions.first { $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? "process \(pid)"
+                let owner = mac.records().sessions.first { $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? Self.processWords(pid)
                 throw HostError(.conflict, "conversation \(id) is open in another Claude (\(owner)): not started into it, so two Claudes don't write one conversation — end that one first")
             }
         }
@@ -910,6 +910,20 @@ extension HostCore {
     }
 
     /// 818: the not-running state of session `s` as the attached panel computes it (`NotRunning.state`).
+    /// 819 (the peer, from the owner's terminal): who holds a conversation, in words a person can find it by — its
+    /// command, its terminal and its folder: "claude -r — process 92196, on ttys042, in ~/Developer/x".
+    nonisolated static func processWords(_ pid: Int) -> String {
+        guard let f = ProcessLook.facts(pid) else { return "process \(pid)" }
+        var parts = ["process \(pid)"]
+        if let t = f.ttyName { parts.append("on \(t)") }
+        if let c = f.cwd { parts.append("in \(DisplayPath.tilde(c))") }
+        // The program's name and its first argument when that is short and not an option's value ("claude -r", "claude").
+        let name = f.argv.first.map { ($0 as NSString).lastPathComponent } ?? ""
+        let first = f.argv.dropFirst().first.flatMap { $0.count <= 12 && !$0.hasPrefix("--") ? $0 : nil }
+        let cmd = ([name] + (first.map { [$0] } ?? [])).filter { !$0.isEmpty }.joined(separator: " ")
+        return (cmd.isEmpty ? "" : cmd + " — ") + parts.joined(separator: ", ")
+    }
+
     func macNotRunningState(_ s: String, code: Int32?, endedAt: Date?) -> NotRunning {
         let rec = mac.records().sessions[s]
         // A look, not a watch: the keeper's record as it stands (never "deciding" — which program's exit it handled is a
@@ -1342,7 +1356,7 @@ extension HostCore {
         guard let id, MacPlace.isClaude(rec.argv) else { return nil }
         let others = (ClaudeConversations.holders(sessions: macClaudeFolders(rec).sessions)[id] ?? []).filter { $0 != ownPid }
         guard let pid = others.first else { return nil }
-        let owner = mac.records().sessions.first { $0.key != s && $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? "process \(pid)"
+        let owner = mac.records().sessions.first { $0.key != s && $0.value.pid == pid }.map { "session \($0.key) on this Mac" } ?? Self.processWords(pid)
         return "\(s)'s conversation \(id) is open in another Claude (\(owner)): not restarted into it, so two Claudes don't write one conversation — end that one first, or \(CommandName.current) sessions restart @mac \(s) --fresh"
     }
 

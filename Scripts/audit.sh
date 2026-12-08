@@ -52,12 +52,14 @@ fail() {
 # (step 1b).
 # 667: + AVFoundation — macOS's microphone permission for sandboxes with sound (its status, and the question when
 # undecided); it never opens a device. Confined in step 1b to Sources/DozableHost/Microphone.swift.
+# 819: + IOKit — whether someone is watching (the person's idle time, the screen locked, the console session), read
+# only, for the not-running panel's animation. Confined in step 1b to Sources/DozableCLI/Watching.swift.
 # The chat server: + DozableChat (its own target), confined in step 1d: Foundation, Darwin, CryptoKit, the system SQLite3
 # and swift-nio's NIOCore, NIOPosix and NIOHTTP1 only — none of the VM parts.
 # The menu bar app: + AppKit and ServiceManagement (Start at Login — SMAppService; its executable target only) and its
 # own core module — confined in step 1c. 791: + WebKit, the dashboard's own window — in
 # Sources/DozableMenuBar/DashboardWindowController.swift alone (step 1c).
-ALLOWED='Foundation|Darwin|os|CryptoKit|Security|AppKit|ServiceManagement|WebKit|DozableMenuBarCore|NIOCore|NIOEmbedded|NIOPosix|NIOSSL|X509|SwiftASN1|Virtualization|Containerization|ContainerizationArchive|ContainerizationEXT4|SystemPackage|ContainerizationError|ContainerizationExtras|ContainerizationOCI|ContainerizationOS|DozableKit|DozableHost|DozableCLI|SQLite3|ArgumentParser|DozableWeb|NIOHTTP1|NIOWebSocket|CoreServices|Yams|dnssd|DozableCloud|DozableTUI|AVFoundation|DozableChat'
+ALLOWED='Foundation|Darwin|os|CryptoKit|Security|AppKit|ServiceManagement|WebKit|DozableMenuBarCore|NIOCore|NIOEmbedded|NIOPosix|NIOSSL|X509|SwiftASN1|Virtualization|Containerization|ContainerizationArchive|ContainerizationEXT4|SystemPackage|ContainerizationError|ContainerizationExtras|ContainerizationOCI|ContainerizationOS|DozableKit|DozableHost|DozableCLI|SQLite3|ArgumentParser|DozableWeb|NIOHTTP1|NIOWebSocket|CoreServices|Yams|dnssd|DozableCloud|DozableTUI|AVFoundation|DozableChat|IOKit'
 BAD=$(grep -rhoE --include='*.swift' '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*(public[[:space:]]+)?import[[:space:]]+[A-Za-z_][A-Za-z0-9_.]*' \
         "$PACKAGE/Sources" \
       | sed -E 's/.*import[[:space:]]+//' \
@@ -114,6 +116,9 @@ $CS"
 AV=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+AVFoundation([[:space:]]|$)' "$PACKAGE/Sources" | grep -vE "/Sources/DozableHost/Microphone.swift$" || true)
 [[ -z "$AV" ]] || fail "AVFoundation is imported outside Sources/DozableHost/Microphone.swift:
 $AV"
+IOK=$(grep -rlE --include='*.swift' '^[[:space:]]*import[[:space:]]+IOKit([[:space:]]|$)' "$PACKAGE/Sources" | grep -vE "/Sources/DozableCLI/Watching.swift$" || true)
+[[ -z "$IOK" ]] || fail "IOKit is imported outside Sources/DozableCLI/Watching.swift:
+$IOK"
 AVC=$(grep -nE 'AVCaptureSession|AVAudioEngine|AVCaptureDeviceInput|AVAudioRecorder' "$PACKAGE/Sources/DozableHost/Microphone.swift" || true)
 [[ -z "$AVC" ]] || fail "Microphone.swift opens a device — it may only read and ask the permission:
 $AVC"
