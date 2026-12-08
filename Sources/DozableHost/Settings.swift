@@ -888,7 +888,7 @@ public struct DozableSettings: Sendable {
             // 820 (owner: "create 7 more animation styles … get creative"; the inverse variations dropped at review;
             // then invade, starfield, the creatures and the bulldozer).
             .init("ui", "wordmark_animation", .choice(["rotate", "random", "grow", "scan", "letters", "rows", "pong", "sine", "rain", "typewriter",
-                                                       "invade", "starfield", "beetle", "moth", "ants", "spider", "bulldoze"]),
+                                                       "invade", "starfield", "beetle", "moth", "ants", "spider", "bulldoze", "train"]),
                   .string("rotate"),
                   "How the not-running panel's wordmark is drawn and erased while it animates (ui.motion): each cycle the next style, at random, or always one.",
                   env: "DOZ_WORDMARK_ANIMATION", flag: nil, applies: .now),

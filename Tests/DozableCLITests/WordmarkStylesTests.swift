@@ -120,6 +120,22 @@ final class WordmarkStylesTests: XCTestCase {
         XCTAssertGreaterThan(marks(lowered), 0)
         XCTAssertLessThan(marks(lowered), whole, "a letter at a time")
 
+        // The train: a steam train setting the word down behind it, puffing; a bullet train tearing it away, in big steps.
+        let steaming = grid(.train, 1.6)
+        XCTAssertGreaterThan(accents(steaming, "▐") + accents(steaming, "▌"), 0, "the locomotive and its cars")
+        XCTAssertTrue(stride(from: 0.5, to: A.trainDraw, by: 0.1).contains { grid(.train, $0)[0].contains { if case .star = $0 { return true }; return false } },
+                      "steam")
+        let laid = stride(from: 0.0, to: A.trainDraw, by: 0.1).map { marks(grid(.train, $0)) }
+        XCTAssertEqual(laid, laid.sorted(), "the word behind its last car")
+        let tErase = A.drawTime(.train) + A.holdTime(.train)
+        let torn = stride(from: tErase, to: tErase + A.bulletErase, by: 0.1).map { marks(grid(.train, $0)) }
+        XCTAssertEqual(torn, torn.sorted(by: >), "torn away")
+        XCTAssertGreaterThan(A.bulletLength, A.markWidth, "never all on screen at once")
+        let fast = (markWidthPlus: Double(A.markWidth + A.bulletLength + A.blurLength), frames: A.bulletErase * 10)
+        XCTAssertGreaterThan(fast.markWidthPlus / fast.frames, 6, "fast by big steps at 10 frames a second, not more frames")
+        XCTAssertTrue(stride(from: tErase, to: tErase + A.bulletErase, by: 0.1).contains {
+            grid(.train, $0).flatMap { $0 }.contains { $0 == .star("░", 0) } }, "a blur fading behind it")
+
         // The bulldozer: driving in from the left, a tumbling pile ahead of its blade, the word shoved off the edge.
         let dErase = A.drawTime(.bulldoze) + A.holdTime(.bulldoze)
         let shoving = grid(.bulldoze, dErase + 1.8)

@@ -17,9 +17,10 @@ import Foundation
 /// starfield the word assembles out of (`starfield`); four creatures each with its own way — a beetle that nibbles the
 /// letters away, a moth that flutters and lands on one, ants carrying the pixels in and out, a spider lowering and lifting
 /// the letters on its thread (`beetle`, `moth`, `ants`, `spider`); and a bulldozer that shoves the word off the edge
-/// (`bulldoze`). Everything a creature does stays in the word's own place: its three rows and its width.
+/// (`bulldoze`); a steam train whose cars set the letters down, and a bullet train that tears them away (`train`).
+/// Everything a creature does stays in the word's own place: its three rows and its width.
 enum WordmarkStyle: String, CaseIterable, Sendable {
-    case grow, scan, letters, rows, pong, sine, rain, typewriter, invade, starfield, beetle, moth, ants, spider, bulldoze
+    case grow, scan, letters, rows, pong, sine, rain, typewriter, invade, starfield, beetle, moth, ants, spider, bulldoze, train
 }
 
 enum BannerCell: Equatable, Sendable {
@@ -50,6 +51,7 @@ enum WordmarkAnimation {
         case .beetle: beetleTime
         case .ants: antsDraw
         case .spider: spiderTime
+        case .train: trainDraw
         default: draw
         }
     }
@@ -61,6 +63,7 @@ enum WordmarkAnimation {
         case .ants: antsErase
         case .spider: spiderTime
         case .bulldoze: dozeErase
+        case .train: bulletErase
         default: erase
         }
     }
@@ -442,6 +445,46 @@ enum WordmarkAnimation {
             }
             putIn(dozer[Int((e * 10).rounded(.down)) % 2], x: x, dy: 0, row: r, into: &row)
             return row
+
+        case .train:
+            // Drawing: a steam train runs in from the right, puffing, and the word stands behind its last car. Erasing: a
+            // bullet train, longer than the word's place, rushes through from the left in big steps, tearing the letters
+            // away, a blur fading behind it.
+            guard drawing || erasing else { return base(r, width: width, mark: holding) }
+            var row = base(r, width: width, mark: false)
+            if drawing {
+                let len = steamTrain(0)[0].count
+                let x = markX + markWidth - Int((p * Double(markWidth + len)).rounded(.down))
+                for c in 0..<markWidth where markX + c >= x + len { mark(&row, r, c) }
+                putIn(steamTrain(Int((s * 8).rounded(.down)) % 2), x: x, dy: 0, row: r, into: &row)
+                if r == 0 {                                                         // steam: left behind, fading
+                    let every = 0.12, last = (s / every).rounded(.down) * every
+                    for k in 0..<5 {
+                        let at = last - Double(k) * every, age = s - at
+                        guard at >= 0 else { continue }
+                        let fx = markX + markWidth - Int((at / trainDraw * Double(markWidth + len)).rounded(.down)) + 3
+                        let depth = max(0, 2 - Int((age / 0.2).rounded(.down)))
+                        if inWord(fx), row[fx] == .blank { row[fx] = .star(["·", "◦", "○"][depth], depth) }
+                    }
+                }
+                return row
+            }
+            let head = markX - 1 + Int((p * Double(markWidth + bulletLength + blurLength)).rounded(.down))
+            for x in markX..<markX + markWidth {
+                if x > head { mark(&row, r, x - markX); continue }
+                let i = head - x                                                    // 0: the tip of the nose
+                if i < bulletNose[r].count {
+                    let ch = Array(bulletNose[r])[bulletNose[r].count - 1 - i]
+                    row[x] = ch == " " ? .blank : .accent(ch)
+                } else if i < bulletLength {
+                    let j = i - bulletNose[r].count
+                    row[x] = .accent(r == 0 ? "▄" : r == 2 ? "▀" : (j % 12 == 11 ? "▐" : j % 4 == 0 ? "█" : "▀"))
+                } else if i < bulletLength + blurLength {
+                    let k = i - bulletLength
+                    row[x] = .star(["▓", "▓", "▒", "▒", "▒", "░", "░", "░", "░", "░"][min(9, k * 10 / blurLength)], k < blurLength / 4 ? 2 : k < blurLength / 2 ? 1 : 0)
+                }
+            }
+            return row
         }
     }
 
@@ -454,6 +497,16 @@ enum WordmarkAnimation {
     static let antsFirst = 1.45, antsGap = 0.045, antsDraw = 3.1, antsErase = 3.2
     static let spiderSlot = 0.38, spiderTime = 3.1
     static let dozeErase = 3.6
+    static let trainDraw = 3.6, bulletErase = 1.4, bulletLength = 76, blurLength = 14
+
+    /// The steam train, side on, facing left: the locomotive (funnel, boiler, cab, wheels in two steps) and three cars.
+    static func steamTrain(_ step: Int) -> [String] {
+        let loco = ["   ▐▌  ▄▄▄", "▄█████▄█▀█", step == 0 ? " ●○● ●○●▀ " : " ○●○ ○●○▀ "]
+        let car = ["  ▄▄▄▄▄ ", "═▐█████▌", step == 0 ? "  ●   ● " : "  ○   ○ "]
+        return (0..<3).map { loco[$0] + String(repeating: car[$0], count: 3) }
+    }
+    /// The bullet train's sloped nose (its tip at the right); its body is drawn behind it, longer than the word's place.
+    static let bulletNose = ["▄▄▖   ", "███▙▄ ", "▀▀▀▀▀▘"]
 
     /// Three visitors, seven cells by three rows, each with its feet in two steps.
     static let visitorWidth = 7
