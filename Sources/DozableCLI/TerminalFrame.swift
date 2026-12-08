@@ -33,7 +33,7 @@ enum TerminalFrame {
         guard let s = session, s.cols > 0, s.rows > 0 else { return nil }
         let room = sessionSize(terminal, frame: frame)
         guard s.cols > room.cols || s.rows > room.rows else { return nil }
-        return "session \(s.cols)×\(s.rows) is bigger than this terminal (\(terminal.cols)×\(terminal.rows))"
+        return "\(s.cols)×\(s.rows) session > \(terminal.cols)×\(terminal.rows) terminal"
     }
 
     /// The key hint at the right: the menu, and in watch mode how to take control. Nil with no detach key (no menu).
@@ -44,7 +44,7 @@ enum TerminalFrame {
 
     /// The row, at most `cols − 1` columns (the last column is never written: no wrap). In control: " Dozable  SESSION ·
     /// PLACE  ● control ╱╱╱  Ctrl-] menu ". Watching a session bigger than this terminal, the size comes FIRST, so a
-    /// narrow terminal still says it: " session 100×30 is bigger than this terminal (60×20) · ◌ watching — read-only
+    /// narrow terminal still says it: " 100×30 session > 60×20 terminal · ◌ watching — read-only
     /// · SESSION · PLACE ╱╱  Ctrl-] c control ". The fullest form that fits: the hatch goes first, then "Dozable" and the session, then
     /// the key hint, then the end is cut with "…". `depth` `.none`: the same words, no escape. `flash`: a short message
     /// in place of the mode (a watcher's key — "read-only"), in the warning colour.

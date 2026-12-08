@@ -364,15 +364,15 @@ final class TerminalFrameTests: XCTestCase {
             for mode in [TerminalFrame.Mode.control, .watch] {
                 for depth in [NotRunningPanel.Depth.none, .basic, .c256, .truecolor] {
                     let row = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
-                                                 oversize: mode == .watch ? "session 200×60 is bigger than this terminal (80×24)" : nil)
+                                                 oversize: mode == .watch ? "200×60 session > 80×24 terminal" : nil)
                     let plain = Style.strip(row)
                     XCTAssertLessThanOrEqual(plain.count, cols - 1, "\(cols) \(mode) \(depth): \(plain)")
                     if depth == .none { XCTAssertFalse(row.contains("\u{1B}"), "colour off: no escape") }
                     XCTAssertEqual(plain, TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
-                                                            oversize: mode == .watch ? "session 200×60 is bigger than this terminal (80×24)" : nil),
+                                                            oversize: mode == .watch ? "200×60 session > 80×24 terminal" : nil),
                                    "the same words in every depth")
                     if mode == .watch, cols >= 20 {
-                        XCTAssertTrue(plain.hasPrefix(" session 200×60"), "the size first: \(plain)")
+                        XCTAssertTrue(plain.hasPrefix(" 200×60 session"), "the size first: \(plain)")
                     }
                     if cols >= 120 {
                         XCTAssertTrue(plain.contains("claude · @mac"), plain)
@@ -408,15 +408,15 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertNil(TerminalFrame.oversize(session: TermSize(cols: 80, rows: 23), terminal: TermSize(cols: 80, rows: 24), frame: true))
         XCTAssertNotNil(TerminalFrame.oversize(session: TermSize(cols: 80, rows: 24), terminal: TermSize(cols: 80, rows: 24), frame: true))
         XCTAssertEqual(TerminalFrame.oversize(session: TermSize(cols: 100, rows: 30), terminal: TermSize(cols: 60, rows: 20), frame: false),
-                       "session 100×30 is bigger than this terminal (60×20)")
+                       "100×30 session > 60×20 terminal")
         XCTAssertEqual(TerminalFrame.watchingLine(session: "deckosaurus", key: "Ctrl-]"),
                        "watching deckosaurus — read-only · Ctrl-] c to take control")
         // The size first, so a 60-column line still says it.
         let note = TerminalFrame.oversize(session: TermSize(cols: 100, rows: 30), terminal: TermSize(cols: 60, rows: 20), frame: true)
         XCTAssertTrue(TerminalFrame.watchingLine(session: "deckosaurus", key: "Ctrl-]", oversize: note)
-            .hasPrefix("session 100×30 is bigger than this terminal (60×20) · watching"))
+            .hasPrefix("100×30 session > 60×20 terminal · watching"))
         let sixty = TerminalFrame.line(session: "deckosaurus", place: "@mac", mode: .watch, cols: 60, depth: .none, key: "Ctrl-]", oversize: note)
-        XCTAssertTrue(sixty.hasPrefix(" session 100×30 is bigger than this terminal (60×20)"), sixty)
+        XCTAssertTrue(sixty.hasPrefix(" 100×30 session > 60×20 terminal"), sixty)
         XCTAssertLessThanOrEqual(sixty.count, 59)
         // A watcher's key: the hint in place of the mode.
         let flash = TerminalFrame.line(session: "s", place: "@mac", mode: .watch, cols: 100, depth: .none, key: "Ctrl-]",
