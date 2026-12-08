@@ -37,6 +37,8 @@ public struct WorkerLaunchOrder: Equatable, Sendable {
     public var restart = false
     /// 774: what its place's policy makes of its fence or its new sandbox (nil: the defaults, as before).
     public var placeFence: PlaceFence? = nil
+    /// 821: Chrome may run in its fence (`--chrome`).
+    public var chrome = false
 }
 
 /// What ending a worker needs.
@@ -276,6 +278,8 @@ extension HostCore {
         var cpus: Int?
         var memoryMiB: UInt64?
         var allowTools: [String]
+        /// 821: `--chrome` (a fenced worker).
+        var chrome = false
         /// `bypass`: its own argv bypasses its permissions (marked); nil: as today.
         var permissionMode: String? = nil
         /// A look with no daemon: the checks that need one, skipped ("checked again when you add").
@@ -349,7 +353,7 @@ extension HostCore {
             throw no(bot != nil ? "fromBot" : "agent", HostError(.invalid, "Dozable starts a worker running Claude Code or Codex — --agent claude-code or codex, not \(agent.prefix(40))"))
         }
         let flags = WorkerLaunch.Flags(isolation: q.isolation, sandbox: q.sandbox, session: q.session, cpus: q.cpus, memory: q.memory, agent: q.agent,
-                                       fromBot: q.fromBot, name: q.name, allowTools: q.allowTools ?? [])
+                                       fromBot: q.fromBot, name: q.name, allowTools: q.allowTools ?? [], chrome: q.chrome == true)
         if let p = WorkerLaunch.flagProblem(flags, isolation: iso, program: program) { throw no(p.field, HostError(.invalid, p.text)) }
         var memoryMiB: UInt64?
         if let m = q.memory {
@@ -491,6 +495,7 @@ extension HostCore {
                                       permissionMode: WorkerBypass.launchMode(asked: q.permissionMode, workspaceBypass: rec.defaults.workerBypass == true,
                                                                               isolation: iso, agent: agent), notes: notes)
         prepared.reuse = lasting != nil
+        prepared.chrome = q.chrome == true && iso == .fenced
         if lasting != nil { prepared.notes.append("\(name) is a lasting identity of \(n): it comes back as itself, with its memory and a new token") }
         return prepared
     }
@@ -525,6 +530,7 @@ extension HostCore {
             plan.control = WorkerLaunch.control(isolation: p.isolation.rawValue, shares: plan.shares)
             plan.rooms = p.rooms
             plan.allowTools = p.isolation == .fenced && program == "claude" ? WorkerLaunch.allowedTools(isolation: .fenced, extra: p.allowTools) : []
+            if p.chrome { plan.notes.append("Chrome may run in its fence (--chrome): run it with --no-sandbox; it opens no app") }
             plan.actsAsYou = p.isolation == .unfenced
             if p.permissionMode == "bypass", q.permissionMode != "bypass" {
                 plan.notes.append("it starts with its permissions bypassed: \(n)'s No-fence Claude Code workers do (\(CommandName.current) workspace edit \(n) --worker-bypass off)")
@@ -728,6 +734,7 @@ extension HostCore {
                                       workdir: workdir, plan: plan, start: start, agent: p.agent, account: p.bot?.account, model: p.bot?.model,
                                       permissions: p.permissions, sites: p.sites, cpus: p.cpus, memoryMiB: p.memoryMiB)
         order.placeFence = try Self.placeFence(p.placeFence, isolation: p.isolation, workdir: workdir, shared: p.shared)
+        order.chrome = p.chrome
         if let pf = order.placeFence { notes += Self.placeFenceNotes(pf, isolation: p.isolation) }
         notes += try await workerLauncher.launch(order)
         return notes
@@ -909,6 +916,7 @@ extension HostCore {
                                         account: program.account, secrets: o.plan.secret.map { [$0] },
                                         start: o.isolation == .fenced ? o.start : nil, startFolder: "worker", bridgesOff: true)
             launch.placeFence = o.isolation == .fenced ? o.placeFence : nil
+            launch.chrome = o.isolation == .fenced && o.chrome
             return try await launchAgentOnMac(launch)
         case .vm:
             if let no = stubVMRefusal(o.name, isolation: .vm) { throw no }

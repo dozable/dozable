@@ -372,7 +372,7 @@ final class MacAgentConfigTests: XCTestCase {
         r.fence = f.record(profileSHA256: "x", gitBaseline: nil)
         r.fence?.policy = try MacFenceNetwork.policy(words: ["standard"])
         let c = MacFence.capabilities(MacCapabilityShape(session: "s", record: r, home: w.home))
-        XCTAssertEqual(c.map(\.id), ["fence", "keychain", "network", "agent-config", "history", "claude-login", "github", "ssh-agent",
+        XCTAssertEqual(c.map(\.id), ["fence", "keychain", "network", "agent-config", "history", "claude-login", "github", "ssh-agent", "chrome",
                                      "open-url", "open-files", "clipboard", "writable", "readable"])
         XCTAssertEqual(c.first { $0.id == "agent-config" }?.state, "shared (less isolated)")
         XCTAssertEqual(c.first { $0.id == "claude-login" }?.state, "swapped in (account mac)")

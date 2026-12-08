@@ -2633,6 +2633,8 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var placeName: String?
     /// 790a add: keep it running — its program on this Mac is restarted when it dies (not for a Sandbox). Additive.
     public var keep: Bool?
+    /// 821 add: Chrome may run in its fence (`--chrome`; a fenced worker only). Additive.
+    public var chrome: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

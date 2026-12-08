@@ -49,6 +49,8 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public var sshAgent = false
     /// 687: it may listen on any port (`mac.fence_loopback_listen`).
     public var loopbackListen = false
+    /// 821: Chrome may run (`--chrome`).
+    public var chrome = false
     public init(session: String, workdir: String, fenced: Bool) {
         self.session = session
         self.workdir = workdir
@@ -81,6 +83,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         github = f.github
         sshAgent = f.sshAgent == true
         loopbackListen = f.loopbackListen == true
+        chrome = f.chrome == true
     }
 
     /// The session a `doz run @mac` WOULD open — `--dry-run`, and the dashboard's New session wizard — from its fence
@@ -102,6 +105,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         s.profile = q.profile
         s.github = q.github
         s.sshAgent = q.sshAgent == true
+        s.chrome = q.chrome == true
         s.loopbackListen = settings.string(SettingKey.macFenceLoopbackListen) == "on"
         if let program = MacPlace.program(argv), let r = AgentRecipes.macAgent(program: program), let m = r.launch.macConfig {
             s.agent = r.title
@@ -134,6 +138,7 @@ extension MacFence {
                 c("claude-login", "Claude login", s.claude ? "its own Keychain login" : "none", s.claude ? "Signs in with this Mac's Claude Code login, read by the program itself." : "Not a Claude session."),
                 c("github", "GitHub as you", "as you", "Uses whatever GitHub login this Mac has."),
                 c("ssh-agent", "SSH agent", "yours", "Can use your SSH agent and keys."),
+                c("chrome", "Chrome", "may run", "Runs Chrome as you would."),
                 c("open-url", "Open a URL", "off", "Opens pages itself (it runs as you) — Dozable does not announce them.", live: true),
                 c("open-files", "Open files", "off", "Opens files itself (it runs as you).", live: true),
                 c("clipboard", "Clipboard", "write on", "Can put text on your clipboard (never read it through Dozable); each copy is announced.", live: true),
@@ -223,6 +228,9 @@ extension MacFence {
         out.append(s.sshAgent
                    ? c("ssh-agent", "SSH agent", "on (list + sign only)", "Can sign with your SSH keys, never read or add them; ssh goes through the proxy.")
                    : c("ssh-agent", "SSH agent", "off", "Cannot use your SSH keys."))
+        out.append(s.chrome
+                   ? c("chrome", "Chrome", "may run", "Can run Chrome and Chromium (with --no-sandbox — the fence is their sandbox); it still opens no other app.")
+                   : c("chrome", "Chrome", "closed", "Cannot start Chrome or Chromium (they need LaunchServices' check-in; --chrome opens it)."))
         out.append(s.bridges.openURL
                    ? c("open-url", "Open a URL", "on", "Can open web pages in your browser — each one is announced.", live: true, link: "doz sessions bridges @mac \(s.session)")
                    : c("open-url", "Open a URL", "off", "Cannot open pages in your browser.", live: true, link: "doz sessions bridges @mac \(s.session)"))

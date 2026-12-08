@@ -57,6 +57,10 @@ public enum MacAgentPrompt {
                      + (f.profile == "simulator" ? "The Simulator and LaunchServices are open (what they launch runs outside the fence)." : "The Simulator and LaunchServices are closed."))
         }
         l.append("- Not available: sudo, open, osascript, launchctl, ps, Docker and other container tools; a headless browser needs --no-sandbox.")
+        // 821
+        l.append(f.chrome
+                 ? "- Chrome and Chromium may run (headless or not): start them with --no-sandbox (the fence is their sandbox — Puppeteer needs args: ['--no-sandbox']; Playwright does it by default). They open no other app. A browser kept outside the project, ~/.cache/puppeteer and ~/Library/Caches/ms-playwright cannot be read: it stops at its start (exit 133) — ask the person to open its folder (doz config set mac.fence_read .cache/NAME) or keep the browser in the project."
+                 : "- Chrome and Chromium cannot start here (LaunchServices is closed); a session started with --chrome may run them.")
         l.append("- A git config change outside a short list (remotes, branches, a few core keys) stops the session until the person resumes it; git hooks cannot be written.")
         if let a = agent {
             l.append(a.isPrivate

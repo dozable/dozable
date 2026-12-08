@@ -120,6 +120,7 @@ and other folders closed — doz run @mac --unfenced for none of this`; unfenced
 | `--github off\|read\|push` | GitHub as you, through the proxy (read refuses pushes) | — |
 | `--ssh-agent` | your SSH agent, for listing keys and signing only | — |
 | `--xcode`, `--simulator` | Xcode's build services; the Simulator too | — |
+| `--chrome` | Chrome and Chromium may run (browser tests, screenshots): run them with `--no-sandbox`; they still open no app | — |
 | `--open-url`, `--open-files`, `--clipboard` | the bridges (below) | `mac.open_url`, `mac.open_files`, `mac.clipboard` |
 
 ## Its files
@@ -343,7 +344,7 @@ or read), and host keys it learns stay in the session.
 | codesign, notarytool, tools that use Apple's own networking | fail | run them unfenced (the Signing & notarisation case) |
 | Java | fails | no proxy for Java yet |
 | Docker, Podman, VMs, `open`, `osascript`, `sudo` | refused | |
-| headless Chrome, Playwright | `--no-sandbox`, browsers in the session | Chrome's own sandbox cannot run inside another |
+| headless Chrome, Playwright, Puppeteer | `--chrome`, and Chrome started with `--no-sandbox` | without `--chrome` Chrome stops at its start (it registers with LaunchServices); Chrome's own sandbox cannot run inside another, so the fence is its sandbox; the browsers Playwright and Puppeteer download (`~/Library/Caches/ms-playwright`, `~/.cache/puppeteer`) are readable with `--chrome` — a browser kept elsewhere in your home needs `mac.fence_read` (or `--read`); a worker takes it as `doz worker add … --chrome`; a script can tell it runs fenced by `$DOZ_FENCE` |
 
 The list of macOS services Claude Code and Xcode may use inside the fence is still being settled from real sessions;
 a later version may open or close a few. `doz net log @mac --session NAME --fence` shows what was refused.

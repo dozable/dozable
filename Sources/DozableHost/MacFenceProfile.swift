@@ -77,6 +77,12 @@ public enum MacFenceProfile {
         "com.apple.CoreServices.coreservicesd", "com.apple.DiskArbitration.diskarbitrationd", "com.apple.window_proxies",
         "com.apple.windowserver.active", "com.apple.dock.server",
     ]
+    /// 821 (`--chrome`): LaunchServices' check-in — Chrome registers as an application at its start, headless too, and
+    /// aborts when refused (found by probe on macOS 27.2.1 with chrome-headless-shell 131: `_RegisterApplication` →
+    /// abort) — and Chromium's own names, registered and looked up between its processes. An open (`lsopen`) stays
+    /// refused: the check-in launches nothing (probe: `open -a Calculator` under `(deny lsopen)` fails with -54).
+    public static let chromeMachServices = ["com.apple.coreservices.launchservicesd"]
+    public static let chromeMachPrefixes = ["org.chromium."]
     public static let simulatorMachPrefixes = ["com.apple.CoreSimulator.", "com.apple.testmanagerd", "com.apple.dt.testmanagerd"]
 
     /// `--keychain`: the Keychain's services.
@@ -186,6 +192,16 @@ public enum MacFenceProfile {
             let rules = names.map { "(global-name \(lit($0)))" } + prefixes.map { "(global-name-prefix \(lit($0)))" }
             if !rules.isEmpty { s.append("(allow mach-lookup " + rules.joined(separator: " ") + ")") }
         }
+        // 821: `--chrome` — LaunchServices' check-in and Chromium's own names between its processes. An OPEN (`lsopen`) stays
+        // refused (the default; said again last), so the check-in launches nothing outside the fence.
+        if f.chrome {
+            s.append("(allow mach-lookup " + chromeMachServices.map { "(global-name \(lit($0)))" }.joined(separator: " ") + " "
+                     + chromeMachPrefixes.map { "(global-name-prefix \(lit($0)))" }.joined(separator: " ") + ")")
+            s.append("(allow mach-register " + chromeMachPrefixes.map { "(global-name-prefix \(lit($0)))" }.joined(separator: " ") + ")")
+            // …and the power notifications its power monitor registers for at start (refused, it crashes: probe, macOS 27.2.1,
+            // chrome-headless-shell 131 — `IONotificationPortGetRunLoopSource` on a NULL port).
+            s.append("(allow iokit-open-user-client (iokit-user-client-class \"RootDomainUserClient\"))")
+        }
         s.append("(allow user-preference-read (preference-domain \"kCFPreferencesAnyApplication\") (preference-domain-prefix \"com.apple.\"))")
         // 7. The Keychain, only when asked.
         if f.keychain {
@@ -257,6 +273,9 @@ public enum MacFenceProfile {
         }
         s.append("(deny file-read* file-write* (subpath \(lit(f.places.store))) (subpath \(lit(f.places.socketDirectory)))"
                  + " (regex #\"^\(regexEscape(f.places.userTemp))dh-\") (subpath \(lit(f.places.dozConfig))))")
+        // 821: with Chrome's LaunchServices check-in open, an open through it stays refused — the default already, said
+        // again last so no rule above can widen it (the Simulator's guard rail is the one profile that launches apps).
+        if f.chrome && f.profile != "simulator" { s.append("(deny lsopen)") }
         // Every refusal carries this session's tag (the system log's line ends with it — the ONLY place it is matched),
         // so a path the program chooses can never put another session's tag last.
         let tag = " (with message \"doz-fence:\(f.tag)\"))"
