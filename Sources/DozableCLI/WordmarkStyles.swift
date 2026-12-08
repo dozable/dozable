@@ -104,29 +104,52 @@ enum WordmarkAnimation {
     static func ease(_ p: Double) -> Double { let q = min(1, max(0, p)); return q * q * (3 - 2 * q) }
 
     /// The three rows at `t` seconds into the animation (the cycle's style for `setting`).
-    static func frame(at t: Double, width: Int, setting: String = "rotate") -> [[BannerCell]] {
-        let (style, s) = locate(t, setting: setting)
+    static func frame(at t: Double, width: Int, setting: String = "rotate", exits: Bool = true) -> [[BannerCell]] {
+        let (style, s, dozed) = locate(t, setting: setting, exits: exits)
+        let from = drawTime(style) + holdTime(style)
+        if dozed, s >= from {
+            // The bulldozer's exit instead of the style's own erase; then the rest.
+            let e = s - from
+            if e < dozeErase { return (0..<3).map { cells(.bulldoze, row: $0, s: drawTime(.bulldoze) + holdTime(.bulldoze) + e, width: width) } }
+            return (0..<3).map { base($0, width: width, mark: false) }
+        }
         return (0..<3).map { cells(style, row: $0, s: s, width: width) }
     }
 
-    /// The style at `t` seconds into the animation and the seconds into its cycle (cycles differ in length: pong's is longer).
-    static func locate(_ t: Double, setting: String) -> (WordmarkStyle, Double) {
+    // MARK: the bulldozer's occasional exit (the owner: "now and then, instead of a style's own erase")
+
+    /// About one cycle in `exitShare` ends with the bulldozer — never two in a row, never after its own style's cycle,
+    /// never its own style (it is already its erase), never the first cycle.
+    static let exitShare: UInt64 = 5
+    static func dozerExit(cycle n: Int, setting: String) -> Bool {
+        func pick(_ k: Int) -> Bool {
+            var x = UInt64(truncatingIfNeeded: k) &* 0xD1B5_4A32_D192_ED03
+            x ^= x >> 31
+            return x % exitShare == 0
+        }
+        guard n > 0, style(cycle: n, setting: setting) != .bulldoze, style(cycle: n - 1, setting: setting) != .bulldoze else { return false }
+        return pick(n) && !pick(n - 1)
+    }
+    static func period(of style: WordmarkStyle, dozed: Bool) -> Double {
+        dozed ? drawTime(style) + holdTime(style) + dozeErase + rest : period(of: style)
+    }
+
+    /// The style at `t` seconds into the animation, the seconds into its cycle, and whether the bulldozer ends it
+    /// (cycles differ in length: pong's is longer, a bulldozer's exit takes its own time).
+    static func locate(_ t: Double, setting: String, exits: Bool = true) -> (WordmarkStyle, Double, Bool) {
         let t = max(0, t)
-        if let one = WordmarkStyle(rawValue: setting) { return (one, t.truncatingRemainder(dividingBy: period(of: one))) }
-        if setting == "random" {
-            var n = 0, start = 0.0
-            while true {
-                let style = style(cycle: n, setting: setting), p = period(of: style)
-                if t < start + p { return (style, t - start) }
-                start += p; n += 1
-            }
+        var n = 0, start = 0.0
+        while true {
+            let style = style(cycle: n, setting: setting), dozed = exits && dozerExit(cycle: n, setting: setting)
+            let p = period(of: style, dozed: dozed)
+            if t < start + p { let s = t - start; return (style, s < 1e-9 ? 0 : s, dozed) }  // never a hair past 0
+            start += p; n += 1
         }
-        var s = t.truncatingRemainder(dividingBy: rotation.map { period(of: $0) }.reduce(0, +))
-        for style in rotation {
-            if s < period(of: style) { return (style, s < 1e-9 ? 0 : s) }                     // never a hair past 0
-            s -= period(of: style)
-        }
-        return (rotation[0], 0)
+    }
+
+    /// When cycle `n` starts.
+    static func cycleStart(_ n: Int, setting: String, exits: Bool = true) -> Double {
+        (0..<n).map { k in period(of: style(cycle: k, setting: setting), dozed: exits && dozerExit(cycle: k, setting: setting)) }.reduce(0, +)
     }
 
     /// Where `style`'s cycle starts in the rotation (tests, a demo).

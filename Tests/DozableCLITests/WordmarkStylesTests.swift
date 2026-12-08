@@ -14,7 +14,7 @@ final class WordmarkStylesTests: XCTestCase {
 
     /// The cells of a style at `s` seconds into its cycle.
     func grid(_ style: WordmarkStyle, _ s: Double) -> [[BannerCell]] {
-        A.frame(at: A.start(of: style) + s, width: width, setting: "rotate")
+        A.frame(at: A.start(of: style) + s, width: width, setting: "rotate", exits: false)
     }
     func marks(_ g: [[BannerCell]]) -> Int { g.flatMap { $0 }.filter { if case .mark = $0 { return true }; return false }.count }
     func accents(_ g: [[BannerCell]], _ ch: Character) -> Int { g.flatMap { $0 }.filter { $0 == .accent(ch) }.count }
@@ -157,6 +157,28 @@ final class WordmarkStylesTests: XCTestCase {
         let s = DozableSettings.schema.first { $0.key == SettingKey.wordmarkAnimation }
         guard case .choice(let choices)? = s?.type else { return XCTFail("a choice") }
         XCTAssertEqual(choices, A.settingChoices)
+    }
+
+    /// The owner: the bulldozer now and then instead of a style's own erase — about one in five, never twice in a row,
+    /// under rotate, random and one style alike; `bulldoze` stays a style of its own.
+    func testTheBulldozerIsAnOccasionalExit() {
+        for setting in ["rotate", "random", "grow", "pong", "starfield"] {
+            let dozed = (0..<300).map { A.dozerExit(cycle: $0, setting: setting) }
+            let share = Double(dozed.filter { $0 }.count) / 300
+            XCTAssertTrue(share > 0.08 && share < 0.3, "\(setting): occasional (\(share))")
+            XCTAssertFalse(zip(dozed, dozed.dropFirst()).contains { $0 && $1 }, "\(setting): never twice in a row")
+            // A dozed cycle: the style's own draw and hold, then the bulldozer, then nothing.
+            let n = dozed.firstIndex(of: true)!
+            let style = A.style(cycle: n, setting: setting)
+            let t0 = A.cycleStart(n, setting: setting), from = t0 + A.drawTime(style) + A.holdTime(style)
+            XCTAssertEqual(marks(A.frame(at: from - 0.1, width: width, setting: setting)), whole, "\(setting): the word stands")
+            XCTAssertTrue(stride(from: from, to: from + A.dozeErase, by: 0.1).contains {
+                accents(A.frame(at: $0, width: width, setting: setting), "▐") == 3 }, "\(setting): the bulldozer comes")
+            XCTAssertEqual(marks(A.frame(at: from + A.dozeErase + 0.1, width: width, setting: setting)), 0, "\(setting): the place clear")
+        }
+        XCTAssertFalse((0..<300).contains { A.dozerExit(cycle: $0, setting: "bulldoze") }, "its own style is its erase already")
+        XCTAssertFalse((1..<300).contains { A.dozerExit(cycle: $0, setting: "rotate") && A.style(cycle: $0 - 1, setting: "rotate") == .bulldoze },
+                       "never right after its own style")
     }
 
     func testThePanelPaintsEveryStyleWithinItsWidth() {

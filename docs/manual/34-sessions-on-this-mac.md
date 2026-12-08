@@ -486,7 +486,8 @@ and you pressed a key in this terminal in the last five minutes. Otherwise it st
 cycle it is drawn and erased in another style — the pixels growing from the ground, a scan line, letters sliding in and out,
 rows from alternate sides, a game of pong played where the word stood, a sine wave, rain, a typewriter,
 a wave of visitors marching across, a starfield the word assembles out of, a beetle nibbling the letters, a moth that
-lands on one, ants carrying the pixels, a spider on its thread, and a bulldozer that shoves the word off the edge;
+lands on one, ants carrying the pixels, a spider on its thread, and a bulldozer that shoves the word off the edge — which
+now and then also clears the word in place of another style's own ending;
 `ui.wordmark_animation` keeps one style (or `random`).
 
 **For an agent (or a script).** The panel is drawn only in an attached terminal; it is never part of the session, so
