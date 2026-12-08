@@ -55,7 +55,7 @@ final class WordmarkStylesTests: XCTestCase {
         var differ = false
         for s in stride(from: A.draw + A.pongIn + 0.05, to: A.draw + A.pongHold - A.pongOut, by: 0.1) {
             let pong = grid(.pong, s)
-            XCTAssertEqual(accents(pong, "●"), 1, "one ball")
+            XCTAssertEqual(accents(pong, "▀") + accents(pong, "▄"), 1, "one ball, a square pixel")
             XCTAssertEqual(accents(pong, "▐"), 2, "the left paddle, two rows")
             XCTAssertEqual(accents(pong, "▌"), 2, "the right paddle, two rows")
             XCTAssertEqual(marks(pong), 0, "the word steps aside for the game")
@@ -70,27 +70,63 @@ final class WordmarkStylesTests: XCTestCase {
         }
         XCTAssertTrue(differ, "the paddles move on their own, not as a mirrored pair")
 
-        // The visitor: in before the word, looking around, gone before the word grows; back again to erase it.
-        let looking = grid(.invade, 1.0)
-        XCTAssertEqual(marks(looking), 0, "the visitor comes before the word")
-        XCTAssertGreaterThan(accents(looking, "█"), 2, "the visitor stands in the word's place")
-        XCTAssertNotEqual(grid(.invade, 0.6), grid(.invade, 1.0), "it looks around")
-        XCTAssertEqual(grid(.invade, 2.81).flatMap { $0 }.filter { if case .accent = $0 { return true }; return false }.count, 0,
-                       "it has left before the word grows")
-        let erased = A.drawTime(.invade) + A.holdTime(.invade) + A.erase + 1.0
-        XCTAssertEqual(marks(grid(.invade, erased)), 0, "the word goes first when it erases")
-        XCTAssertGreaterThan(accents(grid(.invade, erased), "▄"), 0, "and the visitor comes back to look where it stood")
+        // The wave of visitors: dropping in, marching left, the word drawn behind them; marching in from the left to erase.
+        XCTAssertEqual(marks(grid(.invade, 0.2)), 0, "they come before the word")
+        let marching = grid(.invade, 1.2)
+        XCTAssertGreaterThan(accents(marching, "█"), 6, "the visitors, wide")
+        let wave = stride(from: 0.0, to: A.invadeDraw, by: 0.1).map { marks(grid(.invade, $0)) }
+        XCTAssertEqual(wave, wave.sorted(), "the word drawn behind them as they pass")
+        XCTAssertNotEqual(grid(.invade, 1.2), grid(.invade, 1.35), "they step")
+        let invErase = A.drawTime(.invade) + A.holdTime(.invade)
+        let away = stride(from: invErase, to: invErase + A.invadeErase, by: 0.1).map { marks(grid(.invade, $0)) }
+        XCTAssertEqual(away, away.sorted(by: >), "and erased behind them")
 
-        // The chase: the dots first, then the chomper eating them, three ghosts ahead, the word behind it.
-        XCTAssertGreaterThan(accents(grid(.chase, 0.45), "·"), 5, "the dots appear first")
-        XCTAssertEqual(marks(grid(.chase, 0.45)), 0)
-        let mid = grid(.chase, 1.6)
-        XCTAssertEqual(accents(mid, "◐") + accents(mid, "●"), 1, "one chomper")
-        XCTAssertEqual(accents(mid, "∩"), 3, "three ghosts")
-        XCTAssertGreaterThan(marks(mid), 0, "the word behind it")
-        XCTAssertLessThan(marks(mid), whole)
-        let run = stride(from: 0.6, to: A.chaseDraw, by: 0.2).map { marks(grid(.chase, $0)) }
-        XCTAssertEqual(run, run.sorted(), "revealed as it runs")
+        // The creatures and the bulldozer stay in the word's own place.
+        for style in [WordmarkStyle.invade, .beetle, .moth, .ants, .spider, .bulldoze, .pong] {
+            for s in stride(from: 0.0, to: A.period(of: style), by: 0.1) {
+                for row in grid(style, s) {
+                    for (x, cell) in row.enumerated() {
+                        if case .accent = cell { XCTAssertTrue(A.inWord(x), "\(style) at \(s): in the word's place") }
+                    }
+                }
+            }
+        }
+
+        // The beetle: crawling along the bottom, the letters rising behind it; nibbling them away along the middle.
+        XCTAssertEqual(accents(grid(.beetle, 1.0), "◖"), 1, "one beetle")
+        let crawl = stride(from: 0.0, to: A.beetleTime, by: 0.1).map { marks(grid(.beetle, $0)) }
+        XCTAssertEqual(crawl, crawl.sorted())
+        let bErase = A.drawTime(.beetle) + A.holdTime(.beetle)
+        XCTAssertLessThan(marks(grid(.beetle, bErase + 1.0)), whole, "nibbled")
+        XCTAssertEqual(grid(.beetle, bErase + 1.0)[1].filter { $0 == .accent("◖") }.count, 1, "along the middle of the letters")
+
+        // The moth: fluttering about, then landed on the top of the A a while.
+        let flights = Set(stride(from: A.draw + 1.0, to: A.draw + 3.0, by: 0.1).map { s in A.mothAt(s - A.draw - 0.8).0 })
+        XCTAssertGreaterThan(flights.count, 5, "it flutters about")
+        let landed = grid(.moth, A.draw + 0.8 + 3.0)
+        XCTAssertEqual(landed[0][A.markX + 16], .accent("ʚ"), "landed on a letter")
+
+        // The ants: a line along the bottom row, each with its pixel, the word built column by column.
+        let carrying = grid(.ants, 2.0)
+        XCTAssertGreaterThan(accents(carrying, "ж") + accents(carrying, "җ"), 3, "a line of ants")
+        XCTAssertGreaterThan(accents(carrying, "▪"), 3, "each with its pixel")
+        let built = stride(from: 0.0, to: A.antsDraw, by: 0.1).map { marks(grid(.ants, $0)) }
+        XCTAssertEqual(built, built.sorted())
+
+        // The spider: on its thread, lowering the letters one by one and lifting them out.
+        XCTAssertTrue(stride(from: 0.0, to: A.spiderTime, by: 0.05).contains { accents(grid(.spider, $0), "ѫ") == 1 && accents(grid(.spider, $0), "│") > 0 },
+                      "a spider on a thread")
+        let lowered = grid(.spider, 1.2)
+        XCTAssertGreaterThan(marks(lowered), 0)
+        XCTAssertLessThan(marks(lowered), whole, "a letter at a time")
+
+        // The bulldozer: driving in from the left, a tumbling pile ahead of its blade, the word shoved off the edge.
+        let dErase = A.drawTime(.bulldoze) + A.holdTime(.bulldoze)
+        let shoving = grid(.bulldoze, dErase + 1.8)
+        XCTAssertEqual(accents(shoving, "▐"), 3, "the blade, three rows")
+        XCTAssertTrue(shoving.flatMap { $0 }.contains { if case .mark(let ch, _) = $0 { return "▓▚▒▞".contains(ch) }; return false }, "the pile")
+        let shoved = stride(from: dErase, to: dErase + A.dozeErase, by: 0.1).map { marks(grid(.bulldoze, $0)) }
+        XCTAssertEqual(shoved.last, 0, "the place clear")
 
         // The starfield: three depths streaming past, the word assembling out of them and dissolving back.
         func stars(_ g: [[BannerCell]], _ depth: Int) -> Int { g.flatMap { $0 }.filter { if case .star(_, depth) = $0 { return true }; return false }.count }

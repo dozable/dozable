@@ -886,9 +886,9 @@ public struct DozableSettings: Sendable {
                   "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
             // 820 (owner: "create 7 more animation styles … get creative"; the inverse variations dropped at review;
-            // invade, chase and starfield added then).
+            // then invade, starfield, the creatures and the bulldozer).
             .init("ui", "wordmark_animation", .choice(["rotate", "random", "grow", "scan", "letters", "rows", "pong", "sine", "rain", "typewriter",
-                                                       "invade", "chase", "starfield"]),
+                                                       "invade", "starfield", "beetle", "moth", "ants", "spider", "bulldoze"]),
                   .string("rotate"),
                   "How the not-running panel's wordmark is drawn and erased while it animates (ui.motion): each cycle the next style, at random, or always one.",
                   env: "DOZ_WORDMARK_ANIMATION", flag: nil, applies: .now),
