@@ -99,8 +99,9 @@ enum NotRunningPanel {
     /// `width` wide.
     /// 818 (the owner: "can the middle row of the ///// turn into a progress bar when the countdown is running?"): how
     /// far a kept restart's countdown has run, 0…1 (nil: no countdown).
-    static func progress(_ n: NotRunning, now: Date) -> Double? {
-        guard n.state == "restarting", let due = n.dueAt, let start = n.endedAt else { return nil }
+    /// `from`: when this countdown was first drawn (the bar starts full there — the owner: "start full width"); else its exit.
+    static func progress(_ n: NotRunning, now: Date, from: Date? = nil) -> Double? {
+        guard n.state == "restarting", let due = n.dueAt, let start = from ?? n.endedAt else { return nil }
         let total = due.timeIntervalSince(start)
         guard total > 0 else { return 1 }
         return min(1, max(0, now.timeIntervalSince(start) / total))
@@ -253,7 +254,7 @@ enum NotRunningPanel {
     /// writes its help ("r restart now • e end • d detach"), the note when there is one. `depth` `.none` (NO_COLOR, a dumb
     /// terminal, `--color never`): the same layout, no escape at all.
     static func rows(_ n: NotRunning, note: String?, cols: Int, termRows: Int = 0, depth: Depth = .none, version: String? = nil,
-                     now: Date = Date()) -> [String] {
+                     countdownFrom: Date? = nil, now: Date = Date()) -> [String] {
         // The owner (2026-12-08), as the terminal loses rows: "the ascii art disappears but the very first line for dozable
         // with the version number should stay, then move to the right aligned border title, then the border itself should
         // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
@@ -296,7 +297,7 @@ enum NotRunningPanel {
             }
         }
         // The owner: "the progress bar should be a countdown (ie start full width and reduce to 0)" — the bar is what is LEFT.
-        let countdown = progress(n, now: now).map { 1 - $0 }
+        let countdown = progress(n, now: now, from: countdownFrom).map { 1 - $0 }
         var bottomBar = countdown                 // the bottom border carries the bar when the wordmark does not
         let label = "Dozable™", ver = version.map { "v" + $0 }
 

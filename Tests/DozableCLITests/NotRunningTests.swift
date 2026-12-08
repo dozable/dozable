@@ -353,6 +353,10 @@ final class NotRunningTests: XCTestCase {
         XCTAssertGreaterThan(filled(early[2]), filled(late[2]), "a countdown: full at the start, shorter as it runs")
         let end = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1", now: t0.addingTimeInterval(2))
         XCTAssertEqual(filled(end[2]), 0, "empty at \"now\"")
+        let first = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 30, depth: .truecolor, version: "1",
+                                         countdownFrom: t0.addingTimeInterval(0.4), now: t0.addingTimeInterval(0.4))
+        XCTAssertEqual(filled(first[2]), Style.strip(first[2]).split(separator: " ").last.map { $0.count } ?? -1,
+                       "drawn first 0.4 s after the exit: full all the same")
         XCTAssertEqual(filled(early[1]) + filled(early[3]), 0, "the other two hatch rows stay as they are")
         XCTAssertEqual(Style.visibleWidth(early[2]), Style.visibleWidth(late[2]), "the same width, filled or not")
         let small = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 12, depth: .truecolor, version: "1", now: t0.addingTimeInterval(1))

@@ -245,12 +245,17 @@ private func drawPanel(clear: Bool = false) {
     let size = terminalSize()
     outputLock.lock(); defer { outputLock.unlock() }
     guard !outerRestored, let p = panel, !menuOpen else { return }
+    // The countdown's bar starts full when this terminal first draws it (each new due time is a new countdown).
+    if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
     let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
-                                    version: DozableCommand.version)
+                                    version: DozableCommand.version, countdownFrom: countdownSeen?.from)
     let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
     panelTop = top
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
 }
+
+/// The countdown this terminal is drawing (its due time) and when it first drew it.
+nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
 
 /// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
 nonisolated(unsafe) private var panelTop: Int?
