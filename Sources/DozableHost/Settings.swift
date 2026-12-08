@@ -441,6 +441,8 @@ public enum SettingKey {
     public static let terminals = "ui.terminals"
     /// 599 (594.B4): the terminal title template.
     public static let terminalTitle = "ui.terminal_title"
+    /// 823: `doz attach` keeps the bottom row of the terminal for Dozable's frame (the session gets one row fewer).
+    public static let terminalFrame = "ui.terminal_frame"
     public static let terminalFontSize = "ui.terminal_font_size"
     public static let theme = "ui.theme"
     /// 647: the dashboard's spacing — comfortable or compact.
@@ -828,6 +830,11 @@ public struct DozableSettings: Sendable {
             .init("ui", "terminal_title", .titleTemplate, .string("{sandbox} · {session} · {time}"),
                   "The title doz attach gives your terminal (window or tab) while attached, and a doz ui terminal's tab: {sandbox} {session} {image} {time} (this Mac's, HH:MM, refreshed each minute) {phase}. The terminal's own title comes back when you detach (where the terminal keeps a title stack: iTerm2, Ghostty, kitty, xterm). While doz sets it, a session's own title is not shown; \"\" leaves the title to the session.",
                   applies: .now),
+            // 823 (owner: "reserve lines in the client terminal and report fewer available lines to the running program";
+            // 599's ruling was no reserved rows, so it is opt-in).
+            .init("ui", "terminal_frame", .choice(["off", "on"]), .string("off"),
+                  "on: a terminal attached to a session (doz attach, run, up, new) keeps its bottom row for a frame — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key — and the program gets one row fewer. Needs at least 10 rows. doz attach --frame or --no-frame overrides it.",
+                  env: "DOZ_TERMINAL_FRAME", flag: "--frame, --no-frame", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),

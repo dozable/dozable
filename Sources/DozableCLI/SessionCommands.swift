@@ -683,18 +683,21 @@ struct SessionsList: AsyncParsableCommand {
 struct Attach: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Attach this terminal to a session (a paused or sleeping sandbox is woken).",
-        discussion: "Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · Esc back); Ctrl-] twice detaches (the session keeps running). The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.")
+        discussion: "Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · w watch or c control · Esc back); Ctrl-] twice detaches (the session keeps running). --watch attaches read-only; w and c in the menu switch between watching and control. With ui.terminal_frame on (or --frame) the bottom row of the terminal is Dozable's: the session, where it runs, the mode and the menu's key, and the program gets one row fewer. The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.")
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     @Argument(help: "The session (default: the image's own — claude, pi or shell).") var session: String?
     @Flag(name: .long, help: "Do not wake a sleeping sandbox; wait for it instead.") var noWake = false
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
+    @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program and your terminal never resizes the session. Ctrl-] c takes control.") var watch = false
+    @Flag(inversion: .prefixedNo, help: "Keep the bottom row of the terminal for a frame (the session, the mode, the menu's key) — overrides ui.terminal_frame for this attach.") var frame: Bool?
 
     func run() async throws {
         let key = try parseDetachKey(detachKey)
         noteHostBuild(g)                // W33: before the terminal is taken over
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
-        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true)
+        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
+                         frame: frame, watch: watch)
     }
 }
 

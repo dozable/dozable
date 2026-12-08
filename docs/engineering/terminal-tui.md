@@ -6,7 +6,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 
 | Path | What |
 |---|---|
-| `Sources/DozableTUI/` | 637: what the CLI draws on a terminal — `Terminal` (the colour decision), `Style` (semantic tones, the ONE place SGR lives), `Components`, `Keys` (the input seam, raw mode, key decoding), `Prompter` (the questions; `Asker` is its alias); `Tests/DozableCLITests/TUITests.swift` |
+| `Sources/DozableTUI/` | 637: what the CLI draws on a terminal — `Terminal` (the colour decision), `Style` (semantic tones, the ONE place SGR lives), `Components`, `Keys` (the input seam, raw mode, key decoding), `Prompter` (the questions; `Asker` is its alias); `Tests/DozableCLITests/TUITests.swift`; 823: `TerminalFrameFilter` + `CursorReplyTaker` (the terminal frame's filter — sessions.md, "The terminal frame and watching"; `TerminalFrameTests`) |
 
 ## The terminal — DozableTUI, colour on one switch
 

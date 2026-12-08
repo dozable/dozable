@@ -717,6 +717,10 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 818: `attach` to a session on this Mac — stay connected when its program is not running (the `not-running` notice,
     /// then the next program). `doz attach` on a terminal sends it; `doz run` and an older client do not, and get the end.
     public var stay: Bool?
+    /// 823: `attach` as a WATCHER (`doz attach --watch`, the Ctrl-] menu's `w`): read-only — the daemon drops every key and
+    /// size this connection sends (its HELLO is 0×0: it never resizes the session), and never opens a session for it. An
+    /// older daemon ignores it (the client then also sends no key and no size of its own).
+    public var watch: Bool?
     public var plan: String?
     /// 617 (RP-1) `ports`: a forward to add (kept in the sandbox's record) or a guest port to stop forwarding.
     public var portAdd: PortForwardEntry?
