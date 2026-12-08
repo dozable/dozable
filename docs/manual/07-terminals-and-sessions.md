@@ -213,7 +213,7 @@ runs, what its program is doing and whether you are in control or watching, then
 the one you are on is marked "← here" — and the keys:
 
 ```
-╭─ studio ──────────────────────────────── this Mac · fenced · Dozable™ v0.60.39 ─╮
+╭─ studio ──────────────────────────────── this Mac · fenced · Dozable™ v0.60.40 ─╮
 │ ● Claude Code · idle · kept running · you are in control                        │
 │                                                                                 │
 │ Sessions on this Mac                                                            │
@@ -222,7 +222,7 @@ the one you are on is marked "← here" — and the keys:
 │   3  svc-gweb  running  ~/doz-workspaces/studio                                 │
 │                                                                                 │
 │ ↑↓ choose • enter switch • w watch • r restart • e end • k stop keeping         │
-│ d detach • esc back                                                             │
+│ t frame theme • d detach • esc back                                             │
 ╰───────────────────────────────────────────────────────── Ctrl-] again detaches ─╯
 ```
 
@@ -235,6 +235,7 @@ the one you are on is marked "← here" — and the keys:
 | **r** | restart its program — after a question; Claude Code keeps the same conversation |
 | **e** | end its program — after a question; it stays ended until you start it |
 | **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
+| **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
 | **Ctrl-]** again (or **d**) | detach — the session keeps running |
 | **Esc** | back to the session |
 
@@ -298,8 +299,20 @@ It names the session and where it runs, the mode, and the key that opens the men
 session shows when its program is not running. It is drawn only on a terminal (input and output) with at least ten
 rows — fewer, and the program gets every row back until the terminal grows again. `--no-frame` leaves it off for one
 attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
-`doz config set ui.terminal_frame_style inverse` draws the row as a solid bar instead, the width of the terminal: blue
-while you are in control, amber while you are watching (with colour off it stays plain).
+The row has six themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
+session's own words and saves the one you pick):
+
+- **plain** (the default): coloured words on your terminal's own background, as above;
+- **inverse**: a solid bar the width of the terminal, blue while you are in control and amber while you are watching;
+- **gradient**: a bar that shades from deep to bright blue (amber, darker to lighter, while watching);
+- **segments**: a block of colour for each part — Dozable, the session, the mode and the key — with the hatch between
+  them on your terminal's background;
+- **badges**: the plain row, with "Dozable" and the mode as small coloured badges;
+- **rule**: a line like the Ctrl-] panel's border, with the words set into it
+  (`── Dozable ─ claude · @mac ─ ● control ──────── Ctrl-] menu ──`).
+
+Each says the same words and shortens the same way on a narrow terminal; with colour off every theme is plain.
+`doz config set ui.terminal_frame_theme gradient` sets one by hand.
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while

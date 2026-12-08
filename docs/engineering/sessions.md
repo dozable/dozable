@@ -899,6 +899,17 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     `paint`/`Depth`/palette (`strong` mark, `success` control, `warning` watching, `muted` hatch and hint), at most
     `cols − 1` columns (the last column is never written: no autowrap); as it narrows the oversize note goes, then the
     hatch, then the hint, then the left is cut with "…"; `Depth.none` is the same words with no escape.
+  - **Themes (825)** — `ui.terminal_frame_theme` (`TerminalFrame.Theme`: plain, inverse, gradient, segments, badges,
+    rule; env `DOZ_TERMINAL_FRAME_THEME`). `TerminalFrame.tokens` is the ONE layout (the pieces and the fallback
+    order); each theme only paints it — plain and rule by piece, the bar themes cell by cell (`paintCells`: an SGR only
+    where the look changes, a reset at the end). Rule has its own joints ("── ", " ─ ", the line as the fill), so it may
+    step down one form sooner; the others are the plain row's characters exactly. `owners` gives the spaces between
+    words to the word they pad (segments' blocks, badges). Palette: `NotRunningPanel`'s plus white; amber replaces blue
+    watching or flashing; `.basic` draws the bar themes as inverse; `Depth.none` is always plain (`TerminalFrameTests`).
+    The Ctrl-] panel's **t** opens the chooser (`MenuPanel.Model.chooser`): each theme's real row with this session's
+    words as its sample; ↑/↓ choose, Enter saves as `doz config set` does (`DozableSettings.writing` — this Mac's
+    doz.toml; an env override is said in the note) and sets this attach's `frameTheme` (the next repaint draws it), Esc
+    goes back. The frame's own row is under the panel, so the samples are the preview.
   - **Keeping the program out — `TerminalFrameFilter`** (DozableTUI, pure, `TerminalFrameTests`): a parser over the
     program's bytes (after `TitleFilter`, before `TerminalModes`), holding a cut CSI/ESC sequence to the next read
     (OSC/DCS/APC strings stream through; an ESC inside one ends it), so its output never depends on the cuts. It

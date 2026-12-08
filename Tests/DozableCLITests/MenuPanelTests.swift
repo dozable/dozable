@@ -237,4 +237,57 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertFalse(cleared.contains("\u{1B}[4;1H"))
         XCTAssertEqual(MenuPanel.frame(rows, termRows: 10, clearFrom: 9).0, plain, "nothing above to clear")
     }
+    /// 825: `t` opens the frame theme chooser: one row per theme with a sample of its real row inside the box, the one set
+    /// now marked; ↑/↓ choose, Enter saves, Esc goes back.
+    func testTheFrameThemeChooser() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        XCTAssertEqual(MenuPanel.action(.char("t"), m), .themes)
+        XCTAssertEqual(MenuPanel.action(.char("t"), model(0, watching: true)), .themes, "watching too")
+        XCTAssertEqual(MenuPanel.action(.char("t"), model(0, confirm: .end)), .none, "not at a question")
+        let p0 = plain(MenuPanel.rows(m, cols: 120, termRows: 40))
+        XCTAssertTrue(p0.contains { $0.contains("t   frame theme") })
+        XCTAssertTrue(plain(MenuPanel.rows(m, cols: 80, termRows: 24)).contains { $0.contains("t frame theme") })
+
+        m.chooser = 2
+        m.theme = .inverse
+        XCTAssertEqual(MenuPanel.action(.up, m), .chooseTheme(1))
+        XCTAssertEqual(MenuPanel.action(.down, m), .chooseTheme(3))
+        XCTAssertEqual(MenuPanel.action(.enter, m), .saveTheme(.gradient))
+        XCTAssertEqual(MenuPanel.action(.escape, m), .closeThemes)
+        XCTAssertEqual(MenuPanel.action(.char("d"), m), .none, "only the chooser's keys")
+        XCTAssertEqual(MenuPanel.action(.char("t"), m), .none)
+        var top = m; top.chooser = 0
+        XCTAssertEqual(MenuPanel.action(.up, top), .none)
+        var bottom = m; bottom.chooser = TerminalFrame.Theme.allCases.count - 1
+        XCTAssertEqual(MenuPanel.action(.down, bottom), .none)
+
+        for (cols, termRows) in [(120, 40), (80, 24), (60, 16), (40, 14), (200, 60)] {
+            for d in [MenuPanel.Depth.none, .basic, .c256, .truecolor] {
+                for watching in [false, true] {
+                    var c = m; c.watching = watching
+                    guard let rows = MenuPanel.rows(c, cols: cols, termRows: termRows, depth: d, version: "0.60.40") else { continue }
+                    for r in rows {
+                        XCTAssertLessThanOrEqual(Style.visibleWidth(r), cols - 1, "\(cols)×\(termRows) \(d): \(Style.strip(r))")
+                        if d == .none { XCTAssertFalse(r.contains(esc)) }
+                    }
+                    let p = plain(rows)
+                    XCTAssertTrue(p.contains { $0.contains("Frame theme") })
+                    XCTAssertFalse(p.contains { $0.contains("Sessions on this Mac") }, "the chooser replaces the list")
+                    for t in TerminalFrame.Theme.allCases {
+                        let line = try XCTUnwrap(p.first { $0.hasPrefix("│ ") && $0.dropFirst(2).drop { $0 == "▸" || $0 == " " }.hasPrefix(t.rawValue + " ") },
+                                                 "\(t) at \(cols)×\(termRows)")
+                        XCTAssertTrue(line.hasSuffix("│"), line)
+                        if cols >= 80 { XCTAssertTrue(line.contains("studio"), "a sample with this session's words: \(line)") }
+                    }
+                    XCTAssertTrue(p.contains { $0.contains("▸ gradient") }, "the chosen row")
+                    XCTAssertTrue(p.contains { $0.contains("inverse") && $0.contains("✓") }, "the one set now")
+                    XCTAssertTrue(p.contains { $0.contains("↑↓ choose • enter save • esc back") })
+                }
+            }
+        }
+        // The samples ARE the themes' rows: the gradient's row carries its backgrounds.
+        let colour = try XCTUnwrap(MenuPanel.rows(m, cols: 120, termRows: 40, depth: .truecolor))
+        XCTAssertTrue(colour.contains { $0.contains(NotRunningPanel.bg(NotRunningPanel.deep, .truecolor)) })
+    }
 }

@@ -151,11 +151,11 @@ private func frameLineLocked(cols: Int) -> [UInt8] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
                                   depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
-                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, inverse: frameInverse)
+                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, theme: frameTheme)
     return Array(line.utf8)
 }
-/// `ui.terminal_frame_style inverse`: the row as a solid bar.
-nonisolated(unsafe) private var frameInverse = false
+/// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
+nonisolated(unsafe) private var frameTheme = TerminalFrame.Theme.plain
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
@@ -373,7 +373,7 @@ private func openMenu(store: DozableStore, sandbox: String) {
         menuOpen = true; menuSessions = nil; menuAsLine = false
         menuEntries = []
         menuChosen = 0
-        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false; menuChooser = nil
         menuOpenGeneration += 1
         return menuOpenGeneration
     }
@@ -409,7 +409,41 @@ private func menuModelLocked() -> MenuPanel.Model {
     return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
-                           note: menuNote, key: frameKey ?? "Ctrl-]")
+                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace)
+}
+/// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
+nonisolated(unsafe) private var menuChooser: Int?
+
+/// 825: the frame is off — how to show it (the chooser's note says so).
+private let frameOffNote = "the frame is off: doz attach --frame, or doz config set ui.terminal_frame on"
+
+/// 825: save the chosen frame theme as `doz config set ui.terminal_frame_theme THEME` does (this Mac's doz.toml), use it for
+/// this attach's frame at once, and say so — and when the environment overrides the file, that too.
+private func saveFrameTheme(_ t: TerminalFrame.Theme) {
+    var note: String
+    do {
+        let now = try DozableSettings.load().writing(SettingKey.terminalFrameTheme, .string(t.rawValue))
+        let r = now.resolve(SettingKey.terminalFrameTheme)
+        note = "frame theme: \(t.rawValue) — saved"
+        if r.source == .env {
+            let env = DozableSettings.definition(SettingKey.terminalFrameTheme)?.environment ?? "DOZ_TERMINAL_FRAME_THEME"
+            note += "; $\(env) overrides it in new attaches (it is \(r.value.plain))"
+        }
+    } catch let e as SettingsError {
+        note = "frame theme: \(t.rawValue) for this attach — not saved: \(e.message)"
+    } catch {
+        note = "frame theme: \(t.rawValue) for this attach — not saved: \(error.localizedDescription)"
+    }
+    let cols = Int(terminalSize().cols)
+    let showing: Bool = outputLock.withLock {
+        frameTheme = t
+        // The row is drawn with it when the program's screen comes back (the repaint draws the frame again).
+        if var f = frameFilter { f.line = frameLineLocked(cols: cols); frameFilter = f }
+        return frameFilter != nil
+    }
+    if !frameWanted || !showing { note += "; " + frameOffNote }
+    outputLock.withLock { menuChooser = nil; menuNote = note }
+    drawMenu()
 }
 
 /// Draw the menu: the panel over the bottom rows (its bottom border on the frame's row when the frame shows), or — when
@@ -466,7 +500,7 @@ private func closeMenu(repaint: Bool = true) {
         let top = menuTop
         menuOpen = false
         menuSessions = nil
-        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false; menuChooser = nil
         menuDrawGeneration += 1
         defer { pendingNotices = [] }
         return (pendingNotices, top)
@@ -566,6 +600,22 @@ private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> 
         return true
     case .close:
         closeMenu()
+    case .themes:
+        let off = !frameShowing()
+        outputLock.withLock {
+            menuChooser = TerminalFrame.Theme.allCases.firstIndex(of: frameTheme) ?? 0
+            menuConfirm = nil
+            menuNote = off ? frameOffNote : nil
+        }
+        drawMenu()
+    case .chooseTheme(let i):
+        outputLock.withLock { menuChooser = i }
+        drawMenu()                                     // the samples are the live preview (the frame's row is under the panel)
+    case .saveTheme(let t):
+        saveFrameTheme(t)
+    case .closeThemes:
+        outputLock.withLock { menuChooser = nil; menuNote = nil }
+        drawMenu()
     }
     return false
 }
@@ -1119,7 +1169,7 @@ enum AttachClient {
         frameKey = detachKey.map(describeKey)
         let settings = DozableSettings.load()
         frameWanted = TerminalFrame.wanted(flag: frame, setting: settings.string(SettingKey.terminalFrame))
-        frameInverse = TerminalFrame.inverse(setting: settings.string(SettingKey.terminalFrameStyle))
+        outputLock.withLock { frameTheme = TerminalFrame.theme(setting: settings.string(SettingKey.terminalFrameTheme)) }
         let startSize = terminalSize()
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
         outputLock.withLock {

@@ -1,6 +1,7 @@
 import Foundation
 import DozableHost
 import DozableKit
+import DozableTUI
 
 /// 824: the Ctrl-] menu of `doz attach` as a panel that grows up from the bottom of the terminal, in the not-running
 /// panel's style (its colours, `paint`, the static wordmark `header`, a rounded frame). Its rows are pure
@@ -57,6 +58,11 @@ enum MenuPanel {
         var note: String? = nil
         /// The detach key's name.
         var key = "Ctrl-]"
+        /// 825: the frame theme chooser (nil: not open) — the chosen theme's index in `TerminalFrame.Theme.allCases`.
+        var chooser: Int? = nil
+        /// The frame theme set now (marked in the chooser), and the frame's own words for its samples.
+        var theme: TerminalFrame.Theme = .plain
+        var framePlace = ""
 
         var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
         var here: Int? { sessions.firstIndex { $0.name == session } }
@@ -139,6 +145,7 @@ enum MenuPanel {
             out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
                               : ("k", "keep running", "restart it whenever it exits, until you end it"))
         }
+        out.append(("t", "frame theme", "how the frame's row is drawn: each theme previewed here"))
         out.append(("d", "detach", "back to your shell; \(name) keeps running"))
         out.append(("esc", "back", "back to \(name)"))
         return out
@@ -261,13 +268,41 @@ enum MenuPanel {
                               Seg("esc", strong, bold: true), Seg(" cancel", muted)]))
             return out
         }
+        /// 825: one row per theme — the marker, its name (✓ the one set now) and a sample of that theme's real row with this
+        /// session's words, inside the box.
+        func chooserRows(_ at: Int) -> [String] {
+            let themes = TerminalFrame.Theme.allCases
+            let nameW = (themes.map(\.rawValue.count).max() ?? 0) + 1
+            let lead = 2 + nameW + 2                          // "▸ " name "✓ "
+            let sampleCols = inner - lead + 1                  // a row is at most cols − 1 wide
+            var out = [boxed([Seg("Frame theme", muted)])]
+            for (i, t) in themes.enumerated() {
+                let picked = i == at
+                let prefix = render([Seg(picked ? "▸ " : "  ", strong, bold: true),
+                                     Seg(t.rawValue.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
+                                     Seg(t == m.theme ? "✓ " : "  ", NotRunningPanel.success, bold: true)], lead, d)
+                let sample = sampleCols >= 2
+                    ? TerminalFrame.line(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control, cols: sampleCols,
+                                         depth: d, key: m.key, theme: t)
+                    : ""
+                let sw = Style.visibleWidth(sample)
+                out.append(NotRunningPanel.paint(frame, "│", d) + " " + prefix.painted + sample
+                    + String(repeating: " ", count: max(0, inner - prefix.width - sw)) + " " + NotRunningPanel.paint(frame, "│", d))
+            }
+            out.append(boxed([]))
+            out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
+                              Seg(" save", muted), Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
+            return out
+        }
         func build(header: Bool, explain: Bool, listMax: Int) -> [String] {
             var out: [String] = []
             if header { out += NotRunningPanel.header(width: width, version: version, d) }
             out.append(top(brand: !header))
             out.append(stateLine())
             out.append(boxed([]))
-            if let k = m.confirm {
+            if let at = m.chooser {
+                out += chooserRows(at)
+            } else if let k = m.confirm {
                 out += confirm(k)
             } else {
                 out += list(listMax)
@@ -364,12 +399,24 @@ enum MenuPanel {
     /// What a key does.
     enum Action: Equatable {
         case none, move(Int), switchTo(Int), next, previous, watch, control, ask(Confirm), confirm(Confirm), cancel,
+             /// 825: the frame theme chooser — open it, choose a theme (its index), save the chosen one, back without saving.
+             themes, chooseTheme(Int), saveTheme(TerminalFrame.Theme), closeThemes,
              keep(Bool), detach, close
     }
 
     /// The key's action for the panel's state. Unknown keys do nothing (the panel stays). ↑/↓ choose a row (j/k are not
     /// read: k is Keep running); Enter switches to it, 1–9 to that row; at a confirmation only y, n and Esc answer.
     static func action(_ key: Key, _ m: Model) -> Action {
+        if let at = m.chooser {
+            let all = TerminalFrame.Theme.allCases
+            switch key {
+            case .up: return at > 0 ? .chooseTheme(at - 1) : .none
+            case .down: return at + 1 < all.count ? .chooseTheme(at + 1) : .none
+            case .enter: return all.indices.contains(at) ? .saveTheme(all[at]) : .none
+            case .escape: return .closeThemes
+            default: return .none
+            }
+        }
         if let k = m.confirm {
             switch key {
             case .char("y"), .char("Y"): return .confirm(k)
@@ -394,6 +441,7 @@ enum MenuPanel {
             case "r": return .ask(.restart)
             case "e": return .ask(.end)
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
+            case "t": return .themes
             case "d", "D": return .detach
             default: return .none
             }

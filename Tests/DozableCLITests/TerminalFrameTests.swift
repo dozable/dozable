@@ -359,29 +359,91 @@ final class TerminalFrameTests: XCTestCase {
 
     // MARK: the row's words
 
-    /// `ui.terminal_frame_style inverse`: the same words, padded to the row's width on a solid background (blue in
-    /// control, amber watching); colour off is the plain row.
-    func testTheInverseRowIsTheSameWordsOnASolidBar() {
-        XCTAssertTrue(TerminalFrame.inverse(setting: "inverse"))
-        XCTAssertFalse(TerminalFrame.inverse(setting: "plain"))
-        XCTAssertFalse(TerminalFrame.inverse(setting: nil))
-        for cols in [10, 40, 80, 120] {
-            for mode in [TerminalFrame.Mode.control, .watch] {
-                let plain = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]")
-                XCTAssertEqual(TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
-                                                  inverse: true), plain, "colour off: the plain row")
-                for depth in [NotRunningPanel.Depth.basic, .c256, .truecolor] {
-                    let row = TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
-                                                 inverse: true)
-                    let words = Style.strip(row)
-                    XCTAssertEqual(words.count, cols - 1, "the bar fills the row: \(cols) \(mode) \(depth)")
-                    XCTAssertEqual(words.trimmingCharacters(in: .whitespaces), plain.trimmingCharacters(in: .whitespaces))
-                    let bg = NotRunningPanel.bg(mode == .control ? NotRunningPanel.strong : NotRunningPanel.warning, depth)
-                    XCTAssertTrue(row.contains(bg), "\(mode) \(depth): its background")
-                    XCTAssertTrue(row.hasSuffix("\u{1B}[0m"), "the colours are reset after the row")
+    /// `ui.terminal_frame_theme`: every theme says the same words as plain, fits, resets after itself, has no escape with
+    /// colour off, and carries its own backgrounds.
+    func testEveryFrameThemeSaysTheSameWordsAndFits() {
+        typealias P = NotRunningPanel
+        XCTAssertEqual(TerminalFrame.theme(setting: "gradient"), .gradient)
+        XCTAssertEqual(TerminalFrame.theme(setting: nil), .plain)
+        XCTAssertEqual(TerminalFrame.theme(setting: "bogus"), .plain)
+        XCTAssertEqual(TerminalFrame.Theme.allCases.map(\.rawValue), ["plain", "inverse", "gradient", "segments", "badges", "rule"])
+        /// The words, without the joints: spaces, the hatch and the rule.
+        func words(_ s: String) -> [String] {
+            Style.strip(s).split(whereSeparator: { $0 == " " || $0 == "╱" || $0 == "─" }).map(String.init)
+        }
+        let cases: [(TerminalFrame.Mode, String?, String?)] = [(.control, nil, nil), (.watch, nil, nil), (.watch, "100×30 session > 60×20 terminal", nil),
+                                                               (.watch, nil, "read-only — Ctrl-] c to take control")]
+        for cols in [8, 12, 20, 30, 44, 60, 80, 120, 200] {
+            for (mode, over, flash) in cases {
+                let plain = TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
+                                               oversize: over, flash: flash)
+                for theme in TerminalFrame.Theme.allCases {
+                    let off = TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: cols, depth: .none, key: "Ctrl-]",
+                                                 oversize: over, flash: flash, theme: theme)
+                    XCTAssertEqual(off, plain, "colour off is plain: \(theme) \(cols)")
+                    XCTAssertFalse(off.contains("\u{1B}"))
+                    for depth in [P.Depth.basic, .c256, .truecolor] {
+                        let row = TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
+                                                     oversize: over, flash: flash, theme: theme)
+                        let label = "\(theme) \(mode) \(depth) \(cols) over=\(over != nil) flash=\(flash != nil)"
+                        XCTAssertLessThanOrEqual(Style.visibleWidth(row), cols - 1, label)
+                        // Its last escape is a reset: nothing it paints reaches past the row.
+                        if let last = row.range(of: "\u{1B}[", options: .backwards) {
+                            XCTAssertTrue(row[last.lowerBound...].hasPrefix("\u{1B}[0m"), "reset after the row: \(label)")
+                        }
+                        if theme == .rule, Style.strip(row).count == cols - 1, !Style.strip(plain).hasSuffix("…") {
+                            // The rule's joints are wider: the same words, in the same order, maybe one step further down.
+                            let w = words(row)
+                            XCTAssertTrue(w.allSatisfy(words(plain).contains) || words(plain).allSatisfy(w.contains), "\(label): \(Style.strip(row))")
+                        } else if theme != .rule {
+                            XCTAssertEqual(words(row), words(plain), label)
+                        }
+                        let amber = mode == .watch || flash != nil
+                        let cut = Style.strip(plain).hasSuffix("…") || !Style.strip(plain).contains("●") && !Style.strip(plain).contains("◌") && flash == nil
+                        switch theme {
+                        case .inverse:
+                            XCTAssertTrue(row.contains(P.bg(amber ? P.warning : P.strong, depth)), label)
+                            XCTAssertEqual(Style.strip(row).count, cols - 1, "the bar fills the row: \(label)")
+                        case .gradient:
+                            let first = depth == .basic ? P.bg(amber ? P.warning : P.strong, depth)
+                                                        : P.bg(amber ? NotRunningPanel.RGB.amberDark : P.deep, depth)
+                            XCTAssertTrue(row.contains(first), "it starts deep: \(label)")
+                            XCTAssertEqual(Style.strip(row).count, cols - 1, label)
+                        case .segments where !cut && !Style.strip(row).hasSuffix("…"):
+                            XCTAssertTrue(row.contains(P.bg(amber ? P.warning : P.success, depth)) || row.contains(P.bg(P.warning, depth)), "the mode's block: \(label)")
+                        case .badges where !cut && !Style.strip(row).hasSuffix("…"):
+                            XCTAssertTrue(row.contains(P.bg(amber ? P.warning : P.success, depth)), "the mode's badge: \(label)")
+                        case .plain, .rule:
+                            XCTAssertFalse(row.contains("\u{1B}[48;") || row.contains("\u{1B}[4"), "no background: \(label)")
+                        default: break
+                        }
+                    }
                 }
             }
         }
+    }
+
+    func testTheThemesLookAsDescribed() {
+        func row(_ t: TerminalFrame.Theme, _ m: TerminalFrame.Mode = .control, depth: NotRunningPanel.Depth = .truecolor) -> String {
+            TerminalFrame.line(session: "docs-site", place: "@mac", mode: m, cols: 80, depth: depth, key: "Ctrl-]", theme: t)
+        }
+        let rule = Style.strip(row(.rule))
+        XCTAssertTrue(rule.hasPrefix("── Dozable ─ docs-site · @mac ─ ● control ─"), rule)
+        XCTAssertTrue(rule.hasSuffix(" Ctrl-] menu ──"), rule)
+        XCTAssertEqual(rule.count, 79)
+        let seg = row(.segments)
+        XCTAssertTrue(seg.contains(NotRunningPanel.bg(NotRunningPanel.deep, .truecolor)) && seg.contains(NotRunningPanel.bg(NotRunningPanel.strong, .truecolor))
+                      && seg.contains(NotRunningPanel.bg(NotRunningPanel.success, .truecolor)))
+        XCTAssertFalse(seg.unicodeScalars.contains { (0xE0A0...0xE0D7).contains($0.value) }, "no powerline glyphs")
+        let badges = row(.badges)
+        XCTAssertTrue(badges.contains(NotRunningPanel.bg(NotRunningPanel.strong, .truecolor)), "the Dozable badge")
+        XCTAssertTrue(row(.badges, .watch).contains(NotRunningPanel.bg(NotRunningPanel.warning, .truecolor)), "watching: an amber badge")
+        // gradient: many backgrounds, from deep to bright
+        let g = row(.gradient)
+        XCTAssertTrue(g.contains(NotRunningPanel.bg(NotRunningPanel.deep, .truecolor)) && g.contains(NotRunningPanel.bg(NotRunningPanel.bright, .truecolor)))
+        XCTAssertGreaterThan(g.components(separatedBy: "\u{1B}[48;2;").count, 20)
+        XCTAssertEqual(row(.gradient, depth: .basic), row(.inverse, depth: .basic), "16 colours: as inverse")
+        XCTAssertTrue(row(.gradient, depth: .c256).contains("\u{1B}[48;5;"), "256 colours: quantised")
     }
 
     func testTheRowSaysTheSessionWhereTheModeAndTheKey() {

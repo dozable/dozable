@@ -106,7 +106,7 @@ final class RecipeSettingsTests: XCTestCase {
         // chat.asks, chat.ask_max_open, chat.ask_expiry_seconds, chat.ask_cooldown_seconds. 747: daemon.mac_name,
         // timeline.sample_seconds and one timeline.SOURCE retention per kept source (12). 790c: mac.remote_control.
         // 791m: trust.agents_act_as_you. 792: agent.pre_trust. 791n: agent.move_timeout. 800: ui.setup_on_open.
-        // 819: ui.motion. 820: ui.wordmark_animation. 823: ui.terminal_frame. 825: ui.terminal_frame_style.
+        // 819: ui.motion. 820: ui.wordmark_animation. 823: ui.terminal_frame. 825: ui.terminal_frame_theme.
         XCTAssertEqual(own, 116)
         XCTAssertEqual(fresh.components(separatedBy: "\n# ").filter { $0.range(of: #"^[a-z_]+ = "#, options: .regularExpression) != nil }.count, own)
         // One value of a recipe: exactly its block, the others commented.
