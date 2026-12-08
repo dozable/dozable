@@ -503,7 +503,10 @@ enum AttachClient {
         winch.setEventHandler {
             let fd = currentSocket()
             if fd >= 0 { UnixSocket.writeAll(fd, Data(ClientWire.resize(terminalSize()))) }
-            if panelShowing() { drawPanel(clear: true) }          // 818: the panel, drawn again at the new size
+            if panelShowing() {                                  // 818: the panel, drawn again at the new size —
+                drawPanel(clear: true)                           // and once more when the terminal has settled (an IDE's
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { drawPanel(clear: true) }   // reflow left a part-row)
+            }
         }
         winch.resume()
         retainedWinch = winch

@@ -199,7 +199,7 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(Style.strip(NotRunningPanel.rows(n, note: nil, cols: 47, termRows: 40, depth: .truecolor, now: t0)[0]).hasPrefix("╭"), "too narrow: no wordmark")
         let short = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 17, depth: .truecolor, version: "0.60.32", now: t0).map { Style.strip($0) }
         XCTAssertFalse(short.contains { $0.contains("█▀▀▄") }, "too short: no wordmark")
-        XCTAssertTrue(short[0].contains("Dozable™") && short[1].hasPrefix("╭"), "…but the meta row stays: \(short)")
+        XCTAssertTrue(short[0].hasPrefix("╭") && short[0].contains("Dozable™ v0.60.32"), "…the name and version go into the border: \(short)")
         let plain = NotRunningPanel.rows(n, note: "x", cols: 80, termRows: 24, depth: .none, now: t0)
         XCTAssertFalse(plain.contains { $0.contains("\u{1B}") }, "colour off: no escape at all")
         XCTAssertEqual(NotRunningPanel.depth(colour: false, environment: ["COLORTERM": "truecolor"]), .none)
@@ -274,18 +274,18 @@ final class NotRunningTests: XCTestCase {
         XCTAssertTrue(tight.contains { $0.contains(" • ") }, "under 60 columns: the one line")
     }
 
-    /// The owner (2026-12-08) on a terminal losing rows: the wordmark goes first, the "Dozable™ … version" line stays, then
-    /// moves into the frame's top border (right-aligned), then the frame goes, then 5, 4, 3, 2 and 1 lines. Every size fits
-    /// its rows and its width, and never grows as rows are taken away.
+    /// The owner (2026-12-08) on a terminal losing rows: the wordmark (with its "Dozable™ … version" row) goes first, the
+    /// name and version straight into the frame's top border (right-aligned), then the frame goes, then 5, 4, 3, 2 and 1
+    /// lines — the terminal's top row always kept blank. Every size fits its rows and its width, and never grows as rows go.
     func testThePanelShrinksStepByStepAsRowsGo() {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         let n = state(record(keep: nil))
         var last = Int.max
         var stages: [String] = []
-        for rows in stride(from: 30, through: 1, by: -1) {
+        for rows in stride(from: 30, through: 2, by: -1) {
             let out = NotRunningPanel.rows(n, note: nil, cols: 80, termRows: rows, depth: .truecolor, version: "0.60.32", now: t0)
             let plain = out.map { Style.strip($0) }
-            XCTAssertLessThanOrEqual(out.count, rows, "\(rows) rows: \(plain)")
+            XCTAssertLessThanOrEqual(out.count, rows - 1, "\(rows) rows, the top one kept blank: \(plain)")
             XCTAssertLessThanOrEqual(out.count, last, "never grows as rows go")
             last = out.count
             for r in out { XCTAssertLessThanOrEqual(Style.visibleWidth(r), 79, "\(rows): \(Style.strip(r))") }
@@ -296,8 +296,12 @@ final class NotRunningTests: XCTestCase {
             else { stage = "lines\(out.count)" }
             if stages.last != stage { stages.append(stage) }
         }
-        XCTAssertEqual(stages, ["wordmark", "meta", "border", "lines5", "lines4", "lines3", "lines2", "lines1"])
-        let one = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 1, depth: .truecolor, now: t0)[0])
+        XCTAssertEqual(stages, ["wordmark", "border", "lines5", "lines4", "lines3", "lines2", "lines1"])
+        // The top row is cleared at every draw and never drawn on.
+        let (drawn, top) = NotRunningPanel.frame(["x"], termRows: 2, previousTop: nil)
+        XCTAssertEqual(top, 2)
+        XCTAssertTrue(drawn.contains("\u{1B}[1;1H\u{1B}[2K") && !drawn.contains("\u{1B}[1;1H\u{1B}[2Kx"))
+        let one = Style.strip(NotRunningPanel.rows(n, note: nil, cols: 80, termRows: 2, depth: .truecolor, now: t0)[0])
         XCTAssertTrue(one.hasPrefix("s · Claude Code exited (exit 0)") && one.contains("r restart"), one)
         // The peer's narrow sweep: at 40 columns the border keeps the version alone ("Dozable™" would meet the title).
         let v = NotRunningPanel.rows(n, note: nil, cols: 40, termRows: 12, depth: .none, version: "0.60.32", now: t0)

@@ -159,11 +159,13 @@ enum NotRunningPanel {
 
     /// What draws `rows` over the bottom of a `termRows`-high screen (the cursor and attributes saved and restored around
     /// it), and the top row it starts at. A panel drawn before from a higher row (`previousTop`: it was taller — a state
-    /// with more lines, or keys that went) has those rows cleared too: the owner saw the meta row twice after `e`.
+    /// with more lines, or keys that went) has those rows cleared too: the owner saw the meta row twice after `e`. Row 1 is
+    /// cleared and never drawn on (the owner: "always keep the top row blank").
     static func frame(_ rows: [String], termRows: Int, previousTop: Int?, clear: Bool = false) -> (String, Int) {
-        let top = max(1, termRows - rows.count + 1)
+        let top = max(2, termRows - rows.count + 1)      // row 1 stays blank (the owner)
         var out = "\u{1B}7\u{1B}[0m"
         if clear { out += "\u{1B}[H\u{1B}[2J" }
+        out += "\u{1B}[1;1H\u{1B}[2K"
         if let old = previousTop, old < top {
             for r in old..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
         }
@@ -195,7 +197,9 @@ enum NotRunningPanel {
         // with the version number should stay, then move to the right aligned border title, then the border itself should
         // disappear for dealing with 5 lines, then 4, then 3, then 2, then 1". So: the fullest layout that fits `termRows`
         // (0: as many rows as it needs, no wordmark), in this order.
-        let budget = termRows > 0 ? termRows : Int.max
+        // The owner: "always keep the top row blank" — the panel never uses row 1 (a margin that also hides what a
+        // terminal's reflow leaves there).
+        let budget = termRows > 0 ? termRows - 1 : Int.max
         let width = max(20, cols - 1)
         let inner = width - 4                  // "│ " … " │"
         let w = n.words(now: now)
@@ -279,11 +283,11 @@ enum NotRunningPanel {
 
         var candidates: [[String]] = []
         let explainChoices = explainRoom ? [true, false] : [false]
-        if cols >= headerMinCols, termRows > 0 {
+        // The wordmark (under its meta row) only with rows to spare; without it, "Dozable™ v…" goes straight into the border
+        // (the owner: "skip the breakpoint where the dozable label and version is above the border").
+        if cols >= headerMinCols, termRows >= headerMinRows {
             let head = header(width: width, version: version, depth)
-            // The wordmark only with rows to spare (the last screen stays in view above it); the meta row while it fits.
-            if termRows >= headerMinRows { for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) } }
-            for e in explainChoices { candidates.append([head[0], top(brand: false)] + body(explain: e)) }
+            for e in explainChoices { candidates.append(head + [top(brand: false)] + body(explain: e)) }
         }
         for e in explainChoices { candidates.append([top(brand: true)] + body(explain: e)) }
         if let fitting = candidates.first(where: { $0.count <= budget }) { return fitting }
