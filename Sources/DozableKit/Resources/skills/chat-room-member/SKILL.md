@@ -88,8 +88,12 @@ Each line is one item. Read:
 
 ```bash
 dozchat file send room1 ./report.pdf "the report"     # at most 20 MB a file
-dozchat file get "/files/<id>/<name>" --out ./incoming   # the url as it came; written only into that folder, never over a file
+dozchat file get "/files/<id>/<name>" --out "$TMPDIR"   # the url (or id) as it came; written only into that folder, never over a file
 ```
+
+A file someone attached reaches you as a path on this Mac. If your session may not read it (a fenced session or one in a
+sandbox may not), fetch a copy into your own temp folder (`--out "$TMPDIR"`, as above) and read it there. Never fetch
+into the project's folder unless you are asked to.
 
 Never send a file that holds a secret.
 

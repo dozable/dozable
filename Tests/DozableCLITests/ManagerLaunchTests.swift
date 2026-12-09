@@ -168,6 +168,22 @@ final class ManagerLaunchTests: XCTestCase {
         let r = MacPlace.restartArgv(argv, fresh: false, knownID: id, transcriptExists: { _ in true }, hasConversation: true)
         XCTAssertEqual(r.how, .resume(id))
         XCTAssertTrue(r.argv.contains("--resume") && r.argv.contains(id))
+        // 827: the conversation already had its start — the prompt is not sent again; the list flag's values stay.
+        XCTAssertEqual(r.argv, ["claude", "--permission-mode", "dontAsk", "--allowedTools", "Bash(dozchat:*)", "--resume", id])
+        let c = MacPlace.restartArgv(argv, fresh: false, knownID: nil, transcriptExists: { _ in false }, hasConversation: true)
+        XCTAssertEqual(c.how, .continued)
+        XCTAssertFalse(c.argv.contains(argv[1]), "--continue resumes too: no prompt")
+        // Never talked (its id has no transcript), fresh, or --print: the prompt is still its first turn.
+        let s = MacPlace.restartArgv(argv, fresh: false, knownID: id, transcriptExists: { _ in false }, hasConversation: true)
+        XCTAssertEqual(s.how, .sessionID(id))
+        XCTAssertTrue(s.argv.contains(argv[1]))
+        XCTAssertTrue(MacPlace.restartArgv(argv, fresh: true, knownID: id, transcriptExists: { _ in true }, hasConversation: true).argv.contains(argv[1]))
+        let p = MacPlace.restartArgv(["claude", "-p", "hi", "--resume", id], fresh: false, knownID: nil, transcriptExists: { _ in true }, hasConversation: true)
+        XCTAssertEqual(p.argv, ["claude", "-p", "hi", "--resume", id])
+        // A prompt between flags, and after a list flag closed by another flag.
+        let m = MacPlace.restartArgv(["claude", "--model", "opus", "Go.", "--add-dir", "/a", "/b", "--verbose", "--name", "w"],
+                                     fresh: false, knownID: id, transcriptExists: { _ in true }, hasConversation: true)
+        XCTAssertEqual(m.argv, ["claude", "--model", "opus", "--add-dir", "/a", "/b", "--verbose", "--name", "w", "--resume", id])
     }
 
     // MARK: 798 (D-F13) — a restart re-plans the allow-list, never a person's command
