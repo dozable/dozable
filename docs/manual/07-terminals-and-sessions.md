@@ -286,9 +286,9 @@ bigger than this terminal (60×20)"), and what is past your terminal's edge is n
 
 ### The frame: a row of your terminal for Dozable
 
-With `ui.terminal_frame` on (`doz config set ui.terminal_frame on`, `DOZ_TERMINAL_FRAME=on`), or `doz attach --frame`
-for one attach, the bottom row of your terminal is Dozable's while you are attached, and the program is told the
-terminal is one row shorter:
+With `ui.terminal_frame` on — the default — the bottom row of your terminal is Dozable's while you are attached, and
+the program is told the terminal is one row shorter (`doz attach --no-frame` leaves it off for one attach,
+`doz config set ui.terminal_frame off` or `DOZ_TERMINAL_FRAME=off` for good):
 
 ```
  Dozable  claude · @mac  ● control  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] menu
@@ -326,8 +326,8 @@ it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, i
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while
 they show, the Ctrl-] menu's panel ends on it, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
-your terminal gets its whole screen back and the row is cleared. It is new and off by default — if a program draws
-oddly with it on, `--no-frame` (or `doz config set ui.terminal_frame off`) puts things back as they were.
+your terminal gets its whole screen back and the row is cleared. If a program draws oddly with it on, `--no-frame`
+(or `doz config set ui.terminal_frame off`) gives it every row again.
 
 ### Your terminal's title
 
@@ -348,6 +348,43 @@ While Dozable sets the title, a program's own title (Claude Code sets one) isn't
 
 If the sandbox hibernates while you're attached, the terminal waits and reattaches by itself when it
 wakes. With `--no-wake`, `attach` waits for a sleeping sandbox instead of waking it.
+
+## Hold a program here
+
+`doz hold` runs a program in a session on this Mac, in the folder you are in, and the same command brings you back
+to it. Close the terminal, open another, type `doz hold` again: you are back in the same program, its screen as it
+is now.
+
+```sh
+doz hold                          # your login shell, in a session named after this folder (my-app)
+doz hold claude                   # Claude Code, in the session my-app-claude
+doz hold claude -- --model opus   # the same, with words added to its command
+doz hold web -d --keep -- python3 -m http.server 8123   # a server in the background, restarted when it exits
+doz hold --in ~/src/site          # another folder
+doz hold --list                   # this folder's sessions: name, state, who made it, what it runs
+```
+
+- **What runs.** With nothing after it, `doz hold` runs your login shell (the start line says what decided that). A
+  NAME it knows — `claude`, `codex` — runs that program, and words after `--` are added to it. Any other NAME needs
+  its command after `--` (`doz hold test -- make test`); `doz hold -- CMD` runs a command in the folder's own session.
+- **The session's name** is the folder's, made a name like the dashboard's (lower-case, other characters as `-`;
+  a long one shortened with a short hash), plus `-NAME` when you give one: `my-app`, `my-app-claude`. `--session S`
+  names it outright.
+- **Coming back.** When that session is already running in this folder, `doz hold` attaches to it — no second
+  program. A different command given now is not used: one line says what is running. When its program has ended,
+  you see why and can press **r** to restart it (never a silent restart).
+- **Another folder.** A session of that name in another folder is not joined: `doz hold` names this one
+  `<parent>-<folder>` (`work-my-app`) when that is free, and refuses when it is taken too, naming both and
+  suggesting `--session`. `doz hold` only ever joins a session it started itself: one opened by `doz run`, a
+  workspace's agent or manager is refused with what owns it (`doz attach @mac NAME` reaches it).
+- **Isolation.** A session `doz hold` starts runs with **no isolation**, as you — your files, Keychain and network —
+  in its folder (never your home). `--fenced` holds it to its folder like `doz run @mac --fenced`; the setting
+  `hold.fence` (`doz config set hold.fence on`, `DOZ_HOLD_FENCE`) makes that the default; `--unfenced` decides for
+  one session. `doz run @mac` keeps following `mac.fence`. A session keeps its mode when it is restarted.
+- **Options.** `-d` starts it (or says it runs) and returns; `--watch` attaches read-only; `--keep` keeps it running
+  (restarted when it exits or dies, never when it is quiet — as `doz run @mac --keep`); `--frame` / `--no-frame`
+  decide the [frame](#the-frame-a-row-of-your-terminal-for-dozable) for this attach; `--json` with `-d` or `--list`.
+  Ctrl-] opens the menu, Ctrl-] twice detaches and the program keeps running.
 
 ## In the browser
 

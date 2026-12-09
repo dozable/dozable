@@ -126,6 +126,29 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
 - **Daemon stop / uninstall / nuke**: stop says how many keep running (`HostStopResult.macSessions`); uninstall asks
   whether to end them; nuke ends them and removes the socket folder.
 
+### Holding a program here (`doz hold`, 828)
+
+`Sources/DozableHost/Hold.swift` (pure: `HoldNaming`, `HoldDefault`, `HoldConfigs`, `HoldCommand`, `HoldDecision`),
+`Sources/DozableCLI/HoldCommand.swift`; `HoldTests`.
+
+- **No path of its own.** Starting is `doz run @mac`'s open (`Run.open`: the same request, refusals and lines) with
+  `--folder` always sent (an unfenced hold never runs in the home folder) and `--session`; attaching is
+  `doz attach @mac`'s (`AttachClient.run`, `stay: true`: the not-running panel). The fence is `hold.fence` (default
+  off; flags first) — `mac.fence` is `doz run @mac`'s only.
+- **The mark.** `MacSessionRecord.hold` (`MacHeld`: what decided its command) is set by the daemon on a NEW open whose
+  request carries `hold` (`HostProtocol.holdVersion`, 5: an older daemon refuses rather than opening an unmarked
+  session) and cleared on every other new open (`markHold` — a same-name record never lends its mark); a restart keeps
+  it (`MacSessions.open`'s `previous`). nil decodes from every older record. `SessionRow.hold` carries it.
+- **The decision is one pure function** (`HoldDecision.decide`): no session of the name → start; hold's own in the
+  same folder (compared by `realpath`) → attach (running; a different command asked now is said, not used) or the
+  panel (ended or gone); a session hold did not make → refused, naming its owner; the name in another folder →
+  `<parent>-<folder>[-NAME]`, else refused (`conflict`, exit 3 — the exit table's "not possible now"; 2 is "not found"
+  only). `--session` has no fallback.
+- **Names**: `HoldNaming.slug` is the dashboard's `workspaceNameFrom` rule; too long → `ManagerLaunch.sessionName`'s
+  form (start + `-` + 4 hex of sha256), the `-NAME` suffix never cut.
+- **What a bare hold runs** is ONE resolver, `HoldDefault.resolve(folder:)`, an ordered list of sources (v1: the
+  login shell) — a later source (the folder's project file, its workspace, a per-user default) goes ahead of it.
+
 ### Kept agents (`--keep`, 790a)
 
 A kept session is one the daemon restarts when its program dies — any exit, `/exit`'s 0 included — and never when it is

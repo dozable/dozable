@@ -1,0 +1,189 @@
+import ArgumentParser
+import DozableHost
+import DozableKit
+import Foundation
+
+/// 828: `doz hold` — a program held in a session on this Mac, in a folder; the same command brings you back to it.
+/// What it decides is `HoldDecision` / `HoldNaming` / `HoldCommand` (DozableHost, pure); starting is `doz run @mac`'s own
+/// open (`Run.open`), attaching `doz attach @mac`'s (`AttachClient.run`, the not-running panel kept).
+struct Hold: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Hold a program in a Dozable session in this folder (or --in DIR): it keeps running when your terminal closes, and the same command brings you back to it.",
+        discussion: """
+            doz hold runs your login shell; doz hold claude runs Claude Code (doz hold claude -- --model opus adds its \
+            words); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
+            session is named after the folder (my-app, my-app-claude; --session S names it outright) and runs on this Mac \
+            with no isolation unless --fenced or the setting hold.fence says so. Run the same command again — from this \
+            terminal or another — and you are back in it: a running one is attached (a different command given now is \
+            not used; it says what runs), one whose program ended shows why and offers r to restart it. A session of that \
+            name in another folder makes it <parent>-<folder>; doz hold never joins a session it did not start (doz \
+            attach @mac NAME reaches those). Ctrl-] opens the menu; Ctrl-] twice detaches and the program keeps running. \
+            --list shows this folder's sessions.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "A program doz hold knows (claude, codex), or a name of your own for the command after --.") var name: String?
+    @Option(name: [.customLong("in"), .customLong("folder")], help: "The folder it works in (default: the one you are in).") var folder: String?
+    @Option(name: .long, help: "The session's name, outright (default: the folder's, with -NAME).") var session: String?
+    @Flag(name: .long, help: "Run it fenced: held to its folder, its own temp and caches, your Keychain, secrets and other folders closed (setting hold.fence).") var fenced = false
+    @Flag(name: .long, help: "Run it with no isolation at all (the default; setting hold.fence).") var unfenced = false
+    @Flag(name: [.short, .customLong("detach")], help: "Start it (or say that it runs) and return; do not attach.") var detach = false
+    @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program. Ctrl-] c takes control.") var watch = false
+    @Flag(name: .long, help: "Keep it running: Dozable restarts its program when it exits or dies, never when it is quiet.") var keep = false
+    @Flag(name: .long, help: "List this folder's sessions: name, state, who made it and what it runs.") var list = false
+    @Flag(inversion: .prefixedNo, help: "Keep the bottom row of the terminal for the frame (the session, the mode, the menu's key) — overrides ui.terminal_frame for this attach.") var frame: Bool?
+    @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
+    @Argument(parsing: .postTerminator, help: "The program and its arguments, after -- (after a known NAME: words added to its command).") var command: [String] = []
+
+    func validate() throws {
+        if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
+        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil {
+            throw ValidationError("--list takes only --in DIR: doz hold --list")
+        }
+    }
+
+    /// Whether a NEW session hold starts is fenced: the flag, else `hold.fence` (its environment variable, the file), else
+    /// off. A session it joins keeps its own mode.
+    static func fencedHold(fenced: Bool, unfenced: Bool, settings: DozableSettings) -> Bool {
+        if fenced { return true }
+        if unfenced { return false }
+        return settings.string(SettingKey.holdFence) == "on"
+    }
+
+    func run() async throws {
+        let key = try parseDetachKey(detachKey)
+        let dir = HoldNaming.canonical(folder ?? FileManager.default.currentDirectoryPath)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dir, isDirectory: &isDir), isDir.boolValue else {
+            throw fail(HostError(.invalid, "--in \(DisplayPath.tilde(dir)): not a folder on this Mac"), g)
+        }
+        let rows = try decode(try await query(HostRequest(.sessions, name: MacPlace.name), g), [SessionRow].self, g)
+        let facts = rows.map(HoldSessionFact.init)
+        if list { return printList(facts, dir) }
+
+        let asked: HoldDefault.Resolved
+        let primary: String
+        let fallback: String?
+        do {
+            asked = try HoldCommand.resolve(name: name, extra: command, folder: dir)
+            if let s = session {
+                try MacPlace.validateSessionName(s)
+                primary = s
+                fallback = nil
+            } else {
+                if let n = name { try MacPlace.validateSessionName(n) }
+                primary = try HoldNaming.folderName(dir, suffix: name)
+                fallback = HoldNaming.parentName(dir, suffix: name)
+            }
+        } catch {
+            throw fail(HostError.from(error), g)
+        }
+        let decision = HoldDecision.decide(primary: primary, fallback: fallback, folder: dir, asked: asked.argv, sessions: facts)
+        switch decision {
+        case .refuse(let why):
+            throw fail(HostError(.conflict, why), g)
+        case .attach(let s, let running):
+            if let running, !g.json {
+                Out.stderr("[doz] session \(s) runs \(running.joined(separator: " ")) — not the command given now; attaching to it\n")
+            }
+            if detach || g.json {
+                answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: running ?? asked.argv, source: nil),
+                       line: "session \(s) is running on this Mac — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
+                return
+            }
+            attach(s, key)
+        case .panel(let s):
+            let fact = facts.first { $0.name == s }
+            if detach || g.json {
+                answer(HoldAnswer(session: s, folder: dir, state: fact?.gone == true ? "gone" : "ended", created: false,
+                                  command: fact?.argv ?? asked.argv, source: nil, exitCode: fact?.exitCode),
+                       line: "session \(s) on this Mac is not running (\(fact?.state ?? "ended")) — doz hold\(name.map { " \($0)" } ?? "") here shows it, and r restarts it")
+                return
+            }
+            attach(s, key)
+        case .start(let s):
+            let settings = DozableSettings.load()
+            let fence = Self.fencedHold(fenced: fenced, unfenced: unfenced, settings: settings)
+            if !fence, !g.quiet, !g.json { Out.stderr("[doz] \(MacPlace.noIsolationLine)\n") }
+            var r = HostRequest(.openSession, name: MacPlace.name)
+            r.start = true
+            r.session = s
+            r.argv = asked.argv
+            r.folder = dir                                  // always the folder: an unfenced one never runs in your home
+            if fence {
+                r.macFence = MacFenceRequest(keychain: settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,
+                                             permissions: [settings.string(SettingKey.macPermissions) ?? "standard"], localPorts: nil)
+            }
+            if keep { r.keep = true }
+            r.hold = MacHeld(source: asked.source)
+            r.v = HostProtocol.holdVersion                  // ≥ fencedVersion and keepVersion: an older daemon refuses it whole
+            let size = terminalSize()
+            r.cols = size.cols
+            r.rows = size.rows
+            let opened = try Run.open(r, onMac: true, fence: fence, keep: keep, g)
+            if !g.quiet, !g.json {
+                Out.stderr("[doz] holding \(asked.argv.joined(separator: " ")) (\(asked.source)) in session \(opened.session), \(DisplayPath.tilde(dir))"
+                           + "\(fence ? ", fenced" : "") — doz hold\(name.map { " \($0)" } ?? "") here comes back to it\n")
+            }
+            if detach || g.json {
+                answer(HoldAnswer(session: opened.session, folder: dir, state: "running", created: opened.created, command: asked.argv,
+                                  source: asked.source, fenced: fence),
+                       line: "session \(opened.session) \(opened.created ? "started" : "is already running") on this Mac — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
+                return
+            }
+            attach(opened.session, key)
+        }
+    }
+
+    func attach(_ s: String, _ key: UInt8?) -> Never {
+        // `doz attach @mac S`: a terminal that stays — a program that is not running shows the panel (r restarts it).
+        AttachClient.run(store: g.dozableStore, sandbox: MacPlace.name, session: s, wake: true, detachKey: key, quiet: g.quiet, stay: true,
+                         frame: frame, watch: watch)
+    }
+
+    func answer(_ a: HoldAnswer, line: String) {
+        if g.json { Out.json(a) } else { Out.stdout(line + "\n") }
+    }
+
+    func printList(_ facts: [HoldSessionFact], _ dir: String) {
+        let here = facts.filter { $0.folder.map(HoldNaming.canonical) == dir }
+        if g.json {
+            Out.json(here.map { HoldListRow(session: $0.name, state: $0.state, owner: $0.owner, command: $0.argv ?? [], source: $0.hold?.source) })
+            return
+        }
+        if here.isEmpty {
+            Out.stdout("no sessions in \(DisplayPath.tilde(dir)) — doz hold starts one\n")
+            return
+        }
+        var t = [["SESSION", "STATE", "MADE BY", "COMMAND"]]
+        for f in here {
+            let by = f.hold.flatMap { $0.source.map { "hold (\($0))" } } ?? f.owner
+            t.append([f.name, f.state, by, (f.argv ?? []).joined(separator: " ")])
+        }
+        Out.stdout(Out.table(t))
+    }
+}
+
+/// `doz hold -d --json` / `--json`.
+struct HoldAnswer: Codable, Equatable {
+    var session: String
+    var folder: String
+    /// running, ended or gone.
+    var state: String
+    /// It was started now.
+    var created: Bool
+    var command: [String]
+    /// What decided the command (a start only).
+    var source: String?
+    var fenced: Bool? = nil
+    var exitCode: Int32? = nil
+}
+
+/// `doz hold --list --json`: one row per session in the folder.
+struct HoldListRow: Codable, Equatable {
+    var session: String
+    var state: String
+    /// hold, workspace W, or run.
+    var owner: String
+    var command: [String]
+    var source: String?
+}

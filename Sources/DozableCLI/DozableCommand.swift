@@ -57,7 +57,7 @@ public struct DozableCommand: AsyncParsableCommand {
         subcommands: setup + [
             New.self] + tryCommands + [SearchCommand.self, RecipeCommand.self, ModelsCommand.self, GuideCommand.self, Create.self, Up.self, Down.self, Start.self, Pause.self, Resume.self, SleepCommand.self, Hibernate.self, Wake.self,
             Shutdown.self, Reset.self, Remove.self, Rename.self,
-            List.self, Inspect.self, Sessions.self, Attach.self, Run.self, Exec.self, GetCommand.self, PutCommand.self, CpCommand.self, FilesCommand.self,
+            List.self, Inspect.self, Sessions.self, Attach.self, Run.self, Hold.self, Exec.self, GetCommand.self, PutCommand.self, CpCommand.self, FilesCommand.self,
             ImageCommand.self, BaseCommand.self, BuilderCommand.self, ResourcesCommand.self, TemplateCommand.self, Duplicate.self, PointCommand.self, NetCommand.self, KeyCommand.self, AccountCommand.self, AccessCommand.self, ToolsCommand.self, DotfilesCommand.self, IgnoreCommand.self, PortsCommand.self, OpenCommand.self,
             MetricsCommand.self, TimelineCommand.self, Doctor.self, HostCommand.self, Events.self, Console.self, UICommand.self, ServeCommand.self, ConfigCommand.self,
             TelemetryCommand.self, SignupCommand.self, UpdateCommand.self, AppCommand.self, Uninstall.self, Nuke.self, Inventory.self,
