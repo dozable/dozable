@@ -187,10 +187,25 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, doz-ci]
     timeout-minutes: 60
+    # 837: the cli flavour builds deckhold-mac, which needs the pinned Zig + ghostty. Kept BESIDE the checkout (as the
+    # dozchat job does): checkout's clean deletes a .tools inside it at every job start, which failed this job on every
+    # push from 8 Dec.
+    env:
+      DECKHOLD_TOOLS: ${{ github.workspace }}/../doz-ci-tools
     steps:
       - uses: actions/checkout@v4
         with:
           set-safe-directory: false
+      - name: The pinned deckhold toolchain (fetched once per runner, kept across runs)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="$(sed -n 's/^GHOSTTY_SHA="\(.*\)"$/\1/p' Guest/deckhold/build.sh)"
+          if [ -x "$DECKHOLD_TOOLS/zig-0.16.0/zig" ] && [ "$(git -C "$DECKHOLD_TOOLS/ghostty-src" rev-parse HEAD 2>/dev/null)" = "$SHA" ]; then
+            echo "toolchain present in $DECKHOLD_TOOLS (ghostty $SHA)"
+          else
+            Guest/deckhold/build.sh
+          fi
       - name: The pinned kernel (a verified cache hit after the first run)
         run: make kernel KERNEL_CACHE="$HOME/Library/Caches/DozableKit-ci/kernels" VMTEST_STORE="$RUNNER_TEMP/doz-vmtest-store"
       - name: make release, both flavours (ad hoc, never published)
