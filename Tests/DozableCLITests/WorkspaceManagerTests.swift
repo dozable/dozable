@@ -529,6 +529,30 @@ final class WorkspaceManagerTests: BotTestCase {
         try? FileManager.default.removeItem(atPath: c.managerTokenRoot)
     }
 
+    /// 838: a start waits for an unfenced manager's Claude Code to record itself only when its session runs Claude Code — a
+    /// session this daemon holds no record of, or another program (the stub agent, another vendor's), is not waited for
+    /// (it used to cost the whole 20 s); a Claude Code session still is, bounded.
+    func testAStartWaitsOnlyForAClaudeCodeThatCanRecordItself() async throws {
+        let c = await mgr()
+        var all = MacSessionRecords()
+        all.sessions["stubby"] = MacSessionRecord(argv: ["/usr/bin/true", "stub-agent"], workdir: work.path, openedAt: Date())
+        all.sessions["cc"] = MacSessionRecord(argv: ["claude", "--name", "cc"], workdir: work.path, openedAt: Date())
+        let dir = store.root.appendingPathComponent("mac-sessions")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try HostWire.encoder.encode(all).write(to: dir.appendingPathComponent("sessions.json"))
+        let clock = ContinuousClock()
+        let t0 = clock.now
+        let noRecord = await c.managerSessionRecorded("nobody")
+        let notClaude = await c.managerSessionRecorded("stubby")
+        XCTAssertTrue(noRecord, "no session of that name here: nothing to wait for")
+        XCTAssertTrue(notClaude, "not Claude Code: it never records itself")
+        XCTAssertLessThan(clock.now - t0, .seconds(5), "neither waited")
+        let claude = await c.managerSessionRecorded("cc", timeout: .milliseconds(300))
+        XCTAssertFalse(claude, "a Claude Code session is waited for — and said, when it has not recorded itself")
+        let wait = await c.managerRecordWait
+        XCTAssertEqual(wait, .seconds(20), "the product's wait")
+    }
+
     /// #668 (Bug 3): a restart of an unfenced manager gives it its chat token file again — written back from its login
     /// keychain item even when the folder was swept (a daemon's start) — and a session that is no workspace's agent gets none.
     func testARestartedUnfencedManagerGetsItsTokenFileAgain() async throws {
@@ -624,6 +648,8 @@ final class WorkspaceManagerTests: BotTestCase {
     /// D-F19: its session has ended — resumed from its record (the same conversation, its own flags), never a fresh one.
     func testAnEndedOwnSessionIsResumedWithItsOwnFlags() async throws {
         let c = await mgr()
+        // Its record runs a real `claude`, which the fake launcher "resumes" — nothing records itself: not 20 s of waiting.
+        await c.setManagerRecordWait(.milliseconds(300))
         try await movedAgent(c, running: false)
         _ = try await newWorkspace(c, "peerws", manager: "peer", isolation: "unfenced")
         let s = try started(await ws(c, .workspaceStart, "peerws"))

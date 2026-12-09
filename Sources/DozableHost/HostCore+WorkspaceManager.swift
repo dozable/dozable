@@ -956,9 +956,9 @@ extension HostCore {
 
     /// 794: a FENCED manager's Claude Code has recorded itself in its own folder with a messaging socket (bounded) — the
     /// chat server then hands it the brief. The record by the pid this daemon holds, never by a name.
-    func managerHeldSessionRecorded(_ place: String, timeout: Duration = .seconds(20)) async -> Bool {
+    func managerHeldSessionRecorded(_ place: String, timeout: Duration? = nil) async -> Bool {
         let clock = ContinuousClock()
-        let deadline = clock.now + timeout
+        let deadline = clock.now + (timeout ?? managerRecordWait)
         while true {
             // No fenced Claude Code session of that name on this Mac (a launcher that is not this daemon's, the test's stub
             // agent): nothing to wait for.
@@ -998,14 +998,21 @@ extension HostCore {
 }
 
 extension HostCore {
+    /// How long a start waits for a manager's Claude Code to record itself: 20 s (a test may set a shorter one).
+    var managerRecordWait: Duration { managerRecordWaitOverride ?? .seconds(20) }
+
     /// Whether a Claude Code session named `name` has recorded itself in the sessions folder the chat server reads (a
     /// `<pid>.json` of a running pid with that name and a socket) — waiting up to `timeout` for it. Read only.
-    func managerSessionRecorded(_ name: String, timeout: Duration = .seconds(20)) async -> Bool {
+    /// 838: as the fenced path (`managerHeldSessionRecorded`), only when that session on this Mac runs Claude Code: a session
+    /// this daemon holds no record of (a launcher that is not this daemon's) or another program (the stub agent, another
+    /// vendor's) never records itself there, so there is nothing to wait for — it used to wait the whole 20 s.
+    func managerSessionRecorded(_ name: String, timeout: Duration? = nil) async -> Bool {
         let folder = ChatClaudeSessions.folder()
         let clock = ContinuousClock()
-        let deadline = clock.now + timeout
+        let deadline = clock.now + (timeout ?? managerRecordWait)
         while true {
             if ClaudeSessionRecords.running(named: name, in: folder) { return true }
+            guard let rec = mac.records().sessions[name], MacPlace.isClaude(rec.argv) else { return true }
             if clock.now >= deadline { return false }
             try? await Task.sleep(for: .milliseconds(250))
         }
