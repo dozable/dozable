@@ -37,10 +37,16 @@ enum MouseModes {
     /// What Dozable turns on while its panel is open: presses, SGR-encoded.
     static let panelOn = "\u{1B}[?1000h\u{1B}[?1006h"
 
-    /// What puts the terminal's mouse modes back to exactly `dec` (the program's) after the panel's.
+    /// What puts the terminal's mouse modes back to exactly `dec` (the program's) after the panel's: every mode off
+    /// first, then the program's on (826: a reset of any tracking mode turns tracking off, so an `l` after an `h`
+    /// would undo it).
     static func restore(_ dec: Set<Int>) -> String {
-        all.map { "\u{1B}[?\($0)\(dec.contains($0) ? "h" : "l")" }.joined()
+        all.map { "\u{1B}[?\($0)l" }.joined() + all.filter(dec.contains).map { "\u{1B}[?\($0)h" }.joined()
     }
+
+    /// 826: every tracking mode off — written when the program turns tracking off, so a terminal that kept another
+    /// tracking mode on (from a repaint or the panel) stops reporting too.
+    static let trackingOff = "\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l"
 }
 
 /// Finds mouse reports in the keyboard's bytes, holding one cut by the read to the next (never a lone ESC, never

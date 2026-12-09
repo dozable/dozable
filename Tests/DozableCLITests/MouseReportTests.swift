@@ -99,14 +99,32 @@ final class MouseReportTests: XCTestCase {
         XCTAssertEqual(MouseModes.panelOn, "\(esc)[?1000h\(esc)[?1006h")
         XCTAssertEqual(MouseModes.restore([]), "\(esc)[?1000l\(esc)[?1002l\(esc)[?1003l\(esc)[?1005l\(esc)[?1006l\(esc)[?1015l",
                        "a program without mouse modes: every one off")
-        XCTAssertEqual(MouseModes.restore([1002, 1006, 2004]), "\(esc)[?1000l\(esc)[?1002h\(esc)[?1003l\(esc)[?1005l\(esc)[?1006h\(esc)[?1015l",
-                       "its own back, nothing else touched")
+        let allOff = "\(esc)[?1000l\(esc)[?1002l\(esc)[?1003l\(esc)[?1005l\(esc)[?1006l\(esc)[?1015l"
+        XCTAssertEqual(MouseModes.restore([1002, 1006, 2004]), allOff + "\(esc)[?1002h\(esc)[?1006h",
+                       "its own back after every one off (a reset after a set would undo it), nothing else touched")
         XCTAssertTrue(MouseModes.reporting([1003]))
         XCTAssertFalse(MouseModes.reporting([1006, 2004]), "an encoding alone reports nothing")
         // The modes the client follows are the program's own.
         var m = TerminalModes()
         m.feed(Array("\(esc)[?1002h\(esc)[?1006h".utf8))
-        XCTAssertEqual(MouseModes.restore(m.dec), "\(esc)[?1000l\(esc)[?1002h\(esc)[?1003l\(esc)[?1005l\(esc)[?1006h\(esc)[?1015l")
+        XCTAssertEqual(MouseModes.restore(m.dec), allOff + "\(esc)[?1002h\(esc)[?1006h")
+    }
+
+    /// 826 (the peer's 0.60.40 retest): a repaint set `?1000h ?1002h`, the program then reset only `?1002l` — tracking
+    /// is one setting, so nothing reports any more, and a panel's close restores no tracking mode.
+    func testTrackingIsOneSetting() {
+        var m = TerminalModes()
+        m.feed(Array("\(esc)[?1000h\(esc)[?1002h\(esc)[?1004h\(esc)[?1006h".utf8))
+        XCTAssertEqual(m.dec.intersection(TerminalModes.mouseTracking), [1002], "setting one replaces the others")
+        m.feed(Array("\(esc)[?1002l".utf8))
+        XCTAssertFalse(MouseModes.reporting(m.dec), "resetting one turns tracking off")
+        XCTAssertTrue(m.dec.contains(1006), "the encoding is its own mode")
+        XCTAssertFalse(MouseModes.restore(m.dec).contains("[?1000h"))
+        XCTAssertFalse(MouseModes.restore(m.dec).contains("[?1002h"))
+        // A reset of a mode that is not the one on still turns tracking off (xterm, ghostty).
+        m.feed(Array("\(esc)[?1003h\(esc)[?1000l".utf8))
+        XCTAssertFalse(MouseModes.reporting(m.dec))
+        XCTAssertEqual(MouseModes.trackingOff, "\(esc)[?1000l\(esc)[?1002l\(esc)[?1003l")
     }
 
     // MARK: the panel's hit map

@@ -84,7 +84,10 @@ private func emitSessionLocked(_ bytes: [UInt8]) {
         if f.needsCursor { scheduleCursorAskLocked() } else if f.dirty { scheduleFrameFlushLocked() }
     }
     let mouseBefore = frameMouseStateLocked()
+    let reportingBefore = MouseModes.reporting(outerModes.dec)
     outerModes.feed(out)
+    // 826: the program turned tracking off — every tracking mode off at the terminal, whichever it reset.
+    if reportingBefore, !MouseModes.reporting(outerModes.dec) { out += Array(MouseModes.trackingOff.utf8) }
     UnixSocket.writeAll(STDOUT_FILENO, Data(out))
     // 825: the program turned mouse reporting on or off — the frame's indicator follows.
     if frameMouseStateLocked() != mouseBefore, var f = frameFilter, panel == nil, !menuOpen {
