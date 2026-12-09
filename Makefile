@@ -119,6 +119,8 @@ $(TEST_TARGETS): export DOZ_TEST_APPLICATIONS_DIR := $(TEST_SCRATCH)-application
 # session's record, key or socket) — a SCRATCH sessions folder for every test target (forced, outside the REAL_MAC block).
 # `TestSafety` stops a guarded daemon that would still name the real one.
 $(TEST_TARGETS): export DOZ_TEST_CLAUDE_SESSIONS := $(TEST_SCRATCH)-claude-sessions
+# 838: the web asset compiler as the refusal tests run it — compiled once (swiftc -O), kept here by the script's sha256.
+$(TEST_TARGETS): export DOZ_TEST_WEB_COMPILER_DIR := $(TEST_SCRATCH)-webc
 
 # The scratch settings file every test target starts from (written once; a test that changes it keeps its own).
 test-safety:

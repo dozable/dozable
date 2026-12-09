@@ -27,6 +27,8 @@
 //   swift Scripts/build-web-assets.swift --check   fail when Resources/Web is not exactly what the
 //                                                  sources produce (make web-assets-check — run by
 //                                                  make test and Scripts/audit.sh)
+//   … --root PACKAGE                               838: compile that package's WebSource instead of this file's
+//                                                  (a compiled copy of this script has no useful #filePath)
 //
 // Two classes of file, two sets of rules (591.01-DESIGN.md §3):
 //   · the page's own code must be what the CSP and the XSS rule allow: no inline script, inline
@@ -42,7 +44,7 @@ enum Failure: Error, CustomStringConvertible {
     case usage, source(String), stale(String)
     var description: String {
         switch self {
-        case .usage: "usage: build-web-assets.swift [--check]"
+        case .usage: "usage: build-web-assets.swift [--check] [--root PACKAGE]"
         case .source(let s), .stale(let s): s
         }
     }
@@ -497,10 +499,19 @@ func isPlainName(_ s: String) -> Bool {
 }
 
 func main() throws {
-    let args = Array(CommandLine.arguments.dropFirst())
+    var args = Array(CommandLine.arguments.dropFirst())
+    // 838: `--root PACKAGE` names the package to compile, so a compiled copy of this script (the tests build it once,
+    // `swiftc -O`) can be pointed at a scratch tree; without it the package is the one this file sits in.
+    var root: String?
+    if let i = args.firstIndex(of: "--root") {
+        guard i + 1 < args.count else { throw Failure.usage }
+        root = args[i + 1]
+        args.removeSubrange(i...(i + 1))
+    }
     guard args.isEmpty || args == ["--check"] else { throw Failure.usage }
     let check = args == ["--check"]
-    let package = URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
+    let package = root.map { URL(fileURLWithPath: $0).standardizedFileURL }
+        ?? URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
     let sources = package.appendingPathComponent("Sources/DozableWeb/WebSource")
     let output = package.appendingPathComponent("Sources/DozableWeb/Resources/Web")
     let fm = FileManager.default
