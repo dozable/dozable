@@ -110,7 +110,9 @@ struct Hold: AsyncParsableCommand {
             var r = HostRequest(.openSession, name: MacPlace.name)
             r.start = true
             r.session = s
-            r.argv = asked.argv
+            // Claude Code labelled with the session's name (else it makes one up from the folder): what its own list,
+            // Remote Control and the chat server's inbox lookup show.
+            r.argv = AgentLaunch.namedArgv(asked.argv, session: s)
             r.folder = dir                                  // always the folder: an unfenced one never runs in your home
             if fence {
                 r.macFence = MacFenceRequest(keychain: settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,

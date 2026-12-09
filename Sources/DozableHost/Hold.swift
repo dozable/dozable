@@ -210,7 +210,9 @@ public enum HoldDecision: Equatable, Sendable {
                 return .refuse("session \(s.name) on this Mac is \(s.ownerWords), not one doz hold made, so doz hold does not join it — "
                                + "doz attach @mac \(s.name) reaches it; doz hold NAME or doz hold --session NAME holds another here")
             }
-            if s.running { return .attach(session: s.name, running: s.argv.flatMap { asked == nil || $0 == asked ? nil : $0 }) }
+            // What it was started with carries the session's `--name` for Claude Code (`AgentLaunch.namedArgv`): compared alike.
+            let same = asked.map { AgentLaunch.namedArgv($0, session: s.name) }
+            if s.running { return .attach(session: s.name, running: s.argv.flatMap { asked == nil || $0 == asked || $0 == same ? nil : $0 }) }
             return .panel(session: s.name)
         }
         guard let p = at(primary) else { return .start(session: primary) }

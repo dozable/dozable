@@ -104,6 +104,9 @@ final class HoldTests: XCTestCase {
         XCTAssertEqual(decide([s], asked: ["top"]), .attach(session: "my-app", running: ["/bin/zsh", "-l"]))
         // A name of your own with no `-- CMD` (nothing asked) comes back to its session, with no note.
         XCTAssertEqual(decide([s], asked: nil), .attach(session: "my-app", running: nil))
+        // Claude Code is started named after its session: the same command, so no note.
+        let c = HoldSessionFact(name: "my-app", folder: here, running: true, hold: held, argv: ["claude", "--name", "my-app"])
+        XCTAssertEqual(decide([c], asked: ["claude"]), .attach(session: "my-app", running: nil))
         XCTAssertEqual(decide([], asked: nil), .start(session: "my-app"), "only starting one needs a command (the caller refuses then)")
     }
 
