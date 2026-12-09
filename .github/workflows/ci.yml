@@ -5,7 +5,8 @@
 # macOS ONLY — there is no Linux job: the package is built on Virtualization.framework and vmnet.
 #
 # Jobs:
-#   package  every push/PR: audit, build, unit tests (no VM).
+#   package-shard  every push/PR: build + one of 4 unit-test shards (no VM); shard 1 also the audit (835).
+#   package  "Swift package (Mac runner)": green when all 4 shards are — what `needs: package` waits for.
 #   vm       the entitled VM integration suite (`make test-vm`). Runs only when asked for
 #            (workflow_dispatch `vm: true`) or when the repository variable DOZ_VM_CI is "1" —
 #            set that once the runner is verified to boot VMs (logged-in user session; network
@@ -82,36 +83,74 @@ jobs:
           echo "This pull request comes from a fork. The build, tests and VM suite run only on this repository's own"
           echo "Mac runners, which never run a fork's code: a maintainer runs them by pushing the change to a branch here."
 
-  package:
-    name: Swift package (Mac runner)
+  # 835: the unit tests in 4 SHARDS on separate runners (each a serial `swift test --filter`, never --parallel; the
+  # suites placed by Scripts/test-shards.json, a new one by a hash of its name — every test in exactly one shard). Shard 1
+  # also runs the toolchain assertion, the audit, the shards' coverage check and chat conformance. The wait for the
+  # runner's build lock does not count against the work: the job's limit is generous (60) and ci-build-lock's
+  # --run-timeout bounds the build + tests from the moment a slot is acquired (exit 124 when it runs out).
+  package-shard:
+    name: Swift package (Mac runner) ${{ matrix.shard }}/4
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, doz-ci]
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
           set-safe-directory: false    # 558 §D: the runner's ~/.gitconfig is a relative symlink
       - name: Assert the toolchain
+        if: matrix.shard == 1
         run: |
           swift --version
           swift --version 2>&1 | grep -q '6\.4' || { echo "x expected Swift 6.4 on the runner" >&2; exit 1; }
       - name: Neutrality audit
+        if: matrix.shard == 1
         run: Scripts/audit.sh
       - name: Per-job SwiftPM security directory
         run: echo "DECK_SWIFTPM_SECURITY_DIR=$RUNNER_TEMP/swiftpm-security" >> "$GITHUB_ENV"
-      - name: Build and unit-test (serialised across repos on the runner)
+      - name: Build and unit-test shard ${{ matrix.shard }}/4 (under the runner's build lock)
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
+          # Each job's own test scratch (settings, store, the test list): two shards may run at once on one Mac.
+          SCRATCH="$RUNNER_TEMP/doz-test"
+          RUN="make build"
+          if [ "$SHARD" = 1 ]; then RUN="$RUN && make test-shards-check TEST_SCRATCH=$SCRATCH"; fi
+          RUN="$RUN && make test SHARD=$SHARD/4 TEST_SCRATCH=$SCRATCH"
           LOCK="$HOME/Developer/bin/ci-build-lock"
           if [ -x "$LOCK" ]; then
-            "$LOCK" --name "$GITHUB_REPOSITORY#$GITHUB_JOB" -- bash -c 'make build && make test'
+            LIMIT=()
+            if "$LOCK" --help | grep -q -- --run-timeout; then LIMIT=(--run-timeout 25m)
+            else echo "! $LOCK has no --run-timeout (reinstall it: Scripts/local-runners setup) — the job's limit is the only bound"; fi
+            "$LOCK" ${LIMIT[@]+"${LIMIT[@]}"} --name "$GITHUB_REPOSITORY#$GITHUB_JOB-$SHARD" -- bash -c "$RUN"
           else
             echo "! $LOCK missing — building unserialised"
-            make build && make test
+            bash -c "$RUN"
           fi
       - name: Chat conformance (only where the private runner is installed; elsewhere it says it was not run)
+        if: matrix.shard == 1
         run: Scripts/chat-conformance.sh
+
+  # The one check named as before ("Swift package (Mac runner)") and what `needs: package` waits for: green only when all
+  # four shards are. It runs nothing of the repository, on a GitHub-hosted runner.
+  package:
+    name: Swift package (Mac runner)
+    needs: package-shard
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.package-shard.result }}
+        run: |
+          echo "the four shards: $RESULT"
+          [ "$RESULT" = success ] || { echo "x a shard did not pass" >&2; exit 1; }
 
   vm:
     name: VM integration suite (entitled test host)

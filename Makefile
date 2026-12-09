@@ -72,7 +72,7 @@ DOCC_OUT         ?= .docc-build
 DOCC_BASE_PATH   ?= /DozableKit/
 DOCC_PREVIEW_PORT ?= 8000
 
-.PHONY: help build test publish-docs test-chat-conformance chat-markdown-check app app-dev test-cli-app test-cli-alwayson test-cli-chat test-cli-workspace test-cli-workspace-vm test-cli-timeline test-cli-timeline-vm test-cli-bots test-cli-macs test-cli-skill test-cli-daemontest-cli-helper test-cli-startup test-cli-exectimeout test-cli-sessionsend test-cli-host test-cli-fence test-cli-keychainlocked deckhold-mac deckhold-mac-check dozchat-mac dozchat-linux-x86_64 dozchat-check dozchat dozchat-verify css-lint css-perf dashboard-walk recipes test-safety test-updates test-recipe-catalogue test-community-recipes publish-recipes doz-update-keys publish promote audit audit-resolved web-assets web-assets-check templates templates-check canonical-expected test-cli-onboarding test-cli-terminal test-cli-hoststop test-cli-agentsudo test-cli-points test-cli-timezone test-cli-sessions test-cli-images test-cli-bases test-cli-permissions test-cli-clipboard test-cli-browser test-cli-ports test-cli-openfiles test-cli-files test-cli-github test-cli-codex test-cli-try test-cli-agents profile-agents recipe-check agent-currency recipe-audit test-recipe-audit test-cli-access test-cli-tools test-cli-dotfiles tools-fixture test-cli-quickadd test-cli-projectwizard test-cli-tmux pullbench test-vm test-vm-agents test-vm-network test-vm-hardening test-vm-lineage prev-cli test-vm-upgrade vmtest-host kernel deckhold deckhold-snapshot-check deckhold-status-check deckhold-grid-check deckhold-verify doznet doznet-verify dozview dozview-verify tmux tmux-verify sound-kernel test-cli-tmux38 test-vm-ignore test-vm-agentwrite test-vm-cwd test-vm-status test-cli-grids cli install-cli test-cli test-vm-claude test-vm-templates docs docs-preview docs-drift-check release bump bump-minor
+.PHONY: help build test test-shards-check publish-docs test-chat-conformance chat-markdown-check app app-dev test-cli-app test-cli-alwayson test-cli-chat test-cli-workspace test-cli-workspace-vm test-cli-timeline test-cli-timeline-vm test-cli-bots test-cli-macs test-cli-skill test-cli-daemontest-cli-helper test-cli-startup test-cli-exectimeout test-cli-sessionsend test-cli-host test-cli-fence test-cli-keychainlocked deckhold-mac deckhold-mac-check dozchat-mac dozchat-linux-x86_64 dozchat-check dozchat dozchat-verify css-lint css-perf dashboard-walk recipes test-safety test-updates test-recipe-catalogue test-community-recipes publish-recipes doz-update-keys publish promote audit audit-resolved web-assets web-assets-check templates templates-check canonical-expected test-cli-onboarding test-cli-terminal test-cli-hoststop test-cli-agentsudo test-cli-points test-cli-timezone test-cli-sessions test-cli-images test-cli-bases test-cli-permissions test-cli-clipboard test-cli-browser test-cli-ports test-cli-openfiles test-cli-files test-cli-github test-cli-codex test-cli-try test-cli-agents profile-agents recipe-check agent-currency recipe-audit test-recipe-audit test-cli-access test-cli-tools test-cli-dotfiles tools-fixture test-cli-quickadd test-cli-projectwizard test-cli-tmux pullbench test-vm test-vm-agents test-vm-network test-vm-hardening test-vm-lineage prev-cli test-vm-upgrade vmtest-host kernel deckhold deckhold-snapshot-check deckhold-status-check deckhold-grid-check deckhold-verify doznet doznet-verify dozview dozview-verify tmux tmux-verify sound-kernel test-cli-tmux38 test-vm-ignore test-vm-agentwrite test-vm-cwd test-vm-status test-cli-grids cli install-cli test-cli test-vm-claude test-vm-templates docs docs-preview docs-drift-check release bump bump-minor
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 22
@@ -91,7 +91,7 @@ build: ## Build every product (and the VM test host)
 # `make test-vm-claude DOZ_TEST_REAL_MAC=1` (e.g. to add this Mac's own Claude login, read-only).
 TEST_SCRATCH ?= $(or $(TMPDIR),/tmp/)doz-test
 TEST_XDG     ?= $(TEST_SCRATCH)-xdg
-TEST_TARGETS := test test-vm test-vm-% test-cli test-cli-% test-chat-conformance test-updates test-recipe-catalogue test-community-recipes kernel pullbench prev-cli recipes sound-kernel
+TEST_TARGETS := test test-shards-check test-vm test-vm-% test-cli test-cli-% test-chat-conformance test-updates test-recipe-catalogue test-community-recipes kernel pullbench prev-cli recipes sound-kernel
 ifneq ($(DOZ_TEST_REAL_MAC),1)
 $(TEST_TARGETS): export DOZ_TEST_GUARD := 1
 $(TEST_TARGETS): export DOZ_TEST_NO_MAC_LOGIN := 1
@@ -128,8 +128,25 @@ test-safety:
 	grep -qE '^path = "/' "$$f" 2>/dev/null && grep -qE '^projects_dir = "/' "$$f" 2>/dev/null || \
 	  printf '[store]\npath = "%s"\n\n[defaults]\nprojects_dir = "%s"\n' "$(TEST_SCRATCH)-store" "$(TEST_SCRATCH)-projects" > "$$f"
 
-test: test-safety web-assets-check templates-check css-lint ## Unit tests — no VM, no entitlement (never --parallel); first, the web assets' and the templates' drift checks and the CSS check (FILTER=Suite runs the matching tests only)
+# 835: SHARD=K/N runs only shard K of N (CI runs the 4 on separate runners — never --parallel): the suites are placed
+# by Scripts/test-shards.json (balanced from a CI log's timings; a suite it does not name, by a hash of its name), the
+# shard's filter computed from `swift test list` — so every test runs in exactly one shard. `make test-shards-check`
+# proves it (union = every listed test, disjoint).
+TEST_LIST = $(TEST_SCRATCH)-list.txt
+test: test-safety web-assets-check templates-check css-lint ## Unit tests — no VM, no entitlement (never --parallel); first, the web assets' and the templates' drift checks and the CSS check (FILTER=Suite runs the matching tests only; SHARD=K/N one CI shard)
+ifneq ($(SHARD),)
+	@if [ -n "$(FILTER)" ]; then echo "x SHARD and FILTER together: pick one" >&2; exit 2; fi
+	swift test list $(SWIFT_BUILD_SYSTEM) -j $(JOBS) > "$(TEST_LIST)"
+	f="$$(python3 Scripts/test-shards.py filter '$(SHARD)' --list "$(TEST_LIST)")" && \
+	  echo "shard $(SHARD): $$(printf '%s' "$$f" | awk -F'|' '{print NF}') suites (or tests of a split suite)" && \
+	  swift test $(SWIFT_BUILD_SYSTEM) -j $(JOBS) --filter "$$f"
+else
 	swift test $(SWIFT_BUILD_SYSTEM) -j $(JOBS) $(if $(FILTER),--filter '$(FILTER)',)
+endif
+
+test-shards-check: test-safety ## Every unit test is in exactly one of the SHARDS (4) CI shards: the union is `swift test list`, disjoint
+	swift test list $(SWIFT_BUILD_SYSTEM) -j $(JOBS) > "$(TEST_LIST)"
+	python3 Scripts/test-shards.py check --list "$(TEST_LIST)" --shards $(or $(SHARDS),4)
 
 # The chat server's outside-in gate (docs/engineering/chat.md): the reference's conformance runner — private, pinned by
 # Tests/Conformance/RUNNER — starts `doz chat serve` once per check on 127.0.0.1 in scratch folders it makes; every check in

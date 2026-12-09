@@ -446,7 +446,7 @@ make deckhold / deckhold-verify / deckhold-snapshot-check # the guest PTY holder
 make deckhold-mac / deckhold-mac-check # deckhold built for THIS Mac (sessions on the Mac; not committed, shipped beside doz in the CLI tarball only) / the status, grid, snapshot checks + mac-smoke.sh
 make deckhold-status-check / deckhold-grid-check # 612: the OSC 7501 consumer (the query, the records' rules and limits, invalid input, every cut offset + a fuzz) / 648: the GRID (each row's text is the holder's screen, colours/flags/cursor, the gen, the limits, + a fuzz)
 make test-cli-grids  # 648: session-grids through a real daemon — a coloured session's grid, unchanged/moved gens, asleep stays asleep with a saved grid, no daemon starts nothing
-make test FILTER=Suite # the matching unit tests only (swift test --filter)
+make test FILTER=Suite # the matching unit tests only (swift test --filter); SHARD=K/N: CI's shard (Scripts/test-shards.py; make test-shards-check)
 make test-cli-startup  # the cost of a start: ls/sessions/exec/attach build no recipe part (DOZ_TEST_STARTUP_TRACE=1); doz ls --json median <= 60 ms, <= 1 s under taskpolicy -b; doctor's priority warning; a daemon started from the background leaves it (scratch store, no VM)
 make test-vm-status  # 612: a FAKE agent's status through deckhold, the daemon and the CLI — no viewer and a viewer, sleep/hibernate + wake, the exit, shutdown (scratch store)
 make test-cli-hoststop # 594 W22: test-cli's host-stop part alone (per-sandbox progress plain/animated, --json, nothing running, a daemon killed mid-stop); make pullbench (D12): 3 vs 6 concurrent layer downloads
