@@ -176,6 +176,9 @@ public enum MacPlace {
                                                 "--permission-mode", "--settings", "--agent"]
     /// …and the ones whose value is optional (taken only when the next word is not a flag).
     static let claudeOptionalValueFlags: Set<String> = ["--resume", "-r", "--remote-control"]
+    /// …and the ones that take a LIST: every word after them up to the next flag is theirs (827: never the prompt).
+    static let claudeVariadicFlags: Set<String> = ["--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
+                                                   "--add-dir", "--mcp-config", "--betas", "--tools", "--plugin-dir"]
 
     /// A Claude Code session id as Dozable uses one: an RFC 4122 UUID, lower-cased (nil: not one).
     public static func claudeSessionID(_ s: String?) -> String? {
@@ -203,11 +206,21 @@ public enum MacPlace {
         var kept: [String] = [argv[0]]
         var insertAt: Int?
         var argSessionID: String?, argResumeID: String?
+        // 827: the starting prompt's words (their places in `kept`) — a restart that resumes the conversation drops them.
+        var prompt: [Int] = []
+        var inVariadic = false
         var i = 1
         func strip() { if insertAt == nil { insertAt = kept.count } }
         while i < argv.count {
             let a = argv[i]
             if a == "--" { kept.append(contentsOf: argv[i...]); break }
+            if !a.hasPrefix("-") {
+                // A word that is no flag's value: a value of a list flag (`--allowedTools A B`) while one is open,
+                // else the prompt.
+                if !inVariadic { prompt.append(kept.count) }
+                kept.append(a); i += 1; continue
+            }
+            inVariadic = claudeVariadicFlags.contains(a)
             let next: String? = i + 1 < argv.count ? argv[i + 1] : nil
             switch a {
             case "--session-id":
@@ -244,6 +257,19 @@ public enum MacPlace {
             add = ["--continue"]; how = .continued
         } else {
             return (kept, .none)
+        }
+        // 827 (owner): a restart that resumes the conversation does not send the starting prompt again — the
+        // conversation already has it (a manager's "Read START and do what it says" ran its start-up a second time).
+        // Kept with --print (its prompt is the whole run) and when it never talked (--session-id: the prompt is still
+        // its first turn).
+        var neverTalked = false
+        if case .sessionID = how { neverTalked = true }
+        let printMode = kept.contains("-p") || kept.contains("--print")
+        if !neverTalked, !printMode, !prompt.isEmpty {
+            for k in prompt.reversed() {
+                kept.remove(at: k)
+                if let at = insertAt, k < at { insertAt = at - 1 }
+            }
         }
         let at = min(insertAt ?? kept.count, kept.count)
         // A `--` ends the flags: what is put back goes before it.

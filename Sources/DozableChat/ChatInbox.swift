@@ -287,10 +287,19 @@ extension ChatServerCore {
         let how = "To answer in the room: dozchat send \(room) --re \(m.msgID) \"…\""
         var said = m.content.isEmpty ? "  │ (no text)" : Self.indent(m.content)
         if !m.attachments.isEmpty {
+            // 827 (#712): the path is inside the chat's store, which a fenced session (or one in a sandbox) cannot read —
+            // each line also says how to fetch a copy into the session's own temp folder, never its work folder.
             said += "\n\nAttached, as files on this Mac you can read with your file tools:"
+            var fetch: [String] = []
             for v in m.attachments {
                 let a = ChatAttachment.read(v)
                 said += "\n- \(localPath(v)) (\(a.type), \(ChatFileRules.humanSize(a.size)))"
+                if ChatFileRules.isFileID(a.id) { fetch.append("dozchat file get \(a.id) --out \"$TMPDIR\"") }
+            }
+            if !fetch.isEmpty {
+                said += "\nIf your session may not read " + (fetch.count == 1 ? "that path" : "those paths")
+                    + " (a fenced session or one in a sandbox may not), fetch a copy into your own temp folder and read it there: "
+                    + fetch.joined(separator: " ; ") + ". Never into the project's folder unless you are asked to."
             }
         }
         return head + "]\n" + said + "\n\n" + Self.whoFor(m, p.name) + Self.trustSentence(m) + how

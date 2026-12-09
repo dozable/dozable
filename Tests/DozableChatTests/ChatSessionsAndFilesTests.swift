@@ -353,6 +353,8 @@ final class ChatSessionsAndFilesTests: XCTestCase {
         let aid = try XCTUnwrap(try message(core, "room1", id)?.attachments.first?.field("id")?.stringValue)
         let text = try XCTUnwrap(s.texts.first)
         XCTAssertTrue(text.contains("  │ (no text)\n\nAttached, as files on this Mac you can read with your file tools:\n- \(dataDir)/files/\(aid)/mid.bin (application/octet-stream, 2 KB)"), text)
+        // 827 (#712): a session that may not read the store (fenced, a sandbox) is told the fetch into its own temp folder.
+        XCTAssertTrue(text.contains("fetch a copy into your own temp folder and read it there: dozchat file get \(aid) --out \"$TMPDIR\". Never into the project's folder"), text)
     }
 
     // MARK: - The start of a msg_id
