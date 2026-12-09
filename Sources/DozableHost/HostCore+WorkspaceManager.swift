@@ -454,7 +454,7 @@ extension HostCore {
         let start = startText.map { Data($0.utf8) } ?? Data(ManagerKickoff.startText(bot: bot, workspace: rec.name, room: rec.mainRoom?.chatRoom ?? rec.name, isolation: iso,
                                                   skills: b.skills, instructions: instructions,
                                                   brief: WorkDescription.goal(brief: workspaceBriefText(rec) ?? "", addenda: rec.addenda),
-                                                  refs: rec.brief.refs, inbox: iso != .vm && b.deliver == "inbox",
+                                                  refs: rec.brief.refs, inbox: HeldInbox.willBeReachedByInbox(isolation: iso, agent: b.agent, deliver: b.deliver, stub: TestSafety.stubAgent()),
                                                   skillFiles: AgentSkillFiles.paths(AgentSkillFiles.manager, isolation: iso)).utf8)
         var notes: [String] = []
         let fingerprint: String

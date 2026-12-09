@@ -59,7 +59,7 @@ extension HostCore {
                 text = ManagerKickoff.startText(bot: b.name, workspace: w.name, room: room, isolation: iso, skills: b.skills,
                                                 instructions: bots.readInstructions(b.name),
                                                 brief: WorkDescription.goal(brief: workspaceBriefText(w) ?? "", addenda: w.addenda),
-                                                refs: w.brief.refs, inbox: b.deliver == "inbox", skillFiles: AgentSkillFiles.paths(skills, isolation: iso))
+                                                refs: w.brief.refs, inbox: HeldInbox.willBeReachedByInbox(isolation: iso, agent: b.agent, deliver: b.deliver, stub: TestSafety.stubAgent()), skillFiles: AgentSkillFiles.paths(skills, isolation: iso))
             }
         } else {
             var director: String?

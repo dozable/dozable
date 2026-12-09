@@ -31,7 +31,7 @@ struct ChatCommand: AsyncParsableCommand {
             A Claude Code session on this Mac can be handed each message in its own inbox (doz chat add NAME --kind \
             claude-session --inbox), busy or idle, with nothing for it to keep running; it answers with dozchat and its \
             own token. The chat server then reads your ~/.claude/sessions to find it. This reaches Claude Code sessions \
-            run on this Mac without a fence; a fenced session polls with dozchat.
+            on this Mac, fenced or not: for a fenced session Dozable started, the daemon tells it where the inbox is.
 
             Exit codes: 0 ok · 1 failed · 2 no such participant or room · 4 already exists · 6 chat is off or not ready · 64 usage · 65 an invalid name or value.
             """,
@@ -459,15 +459,15 @@ struct ChatAdd: AsyncParsableCommand {
 
             With --inbox (--kind claude-session) the server writes each message for it into the inbox of the running Claude \
             Code session of that name (--session, by default NAME) on this Mac, busy or idle — nothing for the session to keep \
-            running. The server reads your ~/.claude/sessions to find it. Only Claude Code sessions run on this Mac without \
-            a fence keep their record there: a fenced session polls with dozchat instead. The session answers with \
+            running. The server reads your ~/.claude/sessions to find it; for a fenced session Dozable started, the daemon \
+            tells it where that session's inbox is. A session reached this way never polls. The session answers with \
             dozchat send ROOM --re MSG_ID "…" and its own token, from CHAT_TOKEN_FILE.
             """)
     @Argument(help: "Its name: a lower-case letter, then lower-case letters, digits and -. Several names need --to-dir.") var names: [String]
     @Option(name: .long, help: "Its kind: agent (the default; claude-session with --inbox), claude-session, grok-bot — how its messages are labelled — or feed (it posts notices only: never asks, decides or reads the room).") var kind: String?
     @Flag(name: .long, help: "The server calls it at its webhook entry with each message for it (instead of it polling).") var webhook = false
     @Option(name: .customLong("webhook-entry"), help: "The webhook entry it uses (with --webhook; default: its own name). One entry may serve several agents.") var webhookEntry: String?
-    @Flag(name: .long, help: "The server writes each message for it into a running Claude Code session's inbox on this Mac (a session run without a fence).") var inbox = false
+    @Flag(name: .long, help: "The server writes each message for it into a running Claude Code session's inbox on this Mac, fenced or not.") var inbox = false
     @Option(name: .long, help: "With --inbox: the Claude Code session's name, as its record says it (default: NAME).") var session: String?
     @Option(name: .customLong("to-file"), help: "Write its token to this new file instead of the terminal.") var toFile: String?
     @Flag(name: .customLong("from-stdin"), help: "Use a token it already has, read from standard input (16 to 256 characters).") var fromStdin = false
@@ -602,8 +602,8 @@ struct ChatSet: AsyncParsableCommand {
             
             --deliver inbox: the server writes each message for it into the inbox of the running Claude Code session of that \
             name (--session, by default NAME) on this Mac — its kind must be claude-session (--kind claude-session changes it \
-            here). Only a Claude Code session run on this Mac without a fence can be reached this way; a fenced session polls \
-            with dozchat. --deliver poll: it collects its messages with its token (GET /agent/receive, dozchat receive). \
+            here). A Claude Code session on this Mac is reached this way, fenced or not (a fenced one Dozable started: \
+            the daemon tells it where the inbox is). --deliver poll: it collects its messages with its token (GET /agent/receive, dozchat receive). \
             --deliver webhook: the server calls its webhook entry (--webhook-entry, by default NAME; doz chat webhook set). \
             The chat server restarts to take it (under a second); what still waits for it is handed over the new way.
             """)
