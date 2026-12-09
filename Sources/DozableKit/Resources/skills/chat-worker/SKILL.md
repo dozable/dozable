@@ -31,9 +31,13 @@ dozchat send ROOM "NAME is up: starting on <the task in a few words>."
 If either is refused (exit 4) or does not answer (exit 5) after a minute, you cannot reach the room: stop and leave a
 note in your folder (`CHAT-PROBLEM.txt`, what you ran and what it said). Do not look for another way in.
 
-## Listen, always
+## Listen, always — unless you are reached by inbox
 
-Run `dozchat listen --once` as a background command and be woken when it ends. Read what it printed,
+If your start says you are reached by inbox (what is said to you arrives in this session by itself), skip this
+section: do not run `dozchat listen` or `receive` — the chat server refuses them for you, and nothing is missing.
+Messages come to you as notes in this session; answer with `dozchat send`.
+
+Otherwise run `dozchat listen --once` as a background command and be woken when it ends. Read what it printed,
 act, answer, and **start it again at once** — also when it ended with nothing. Never leave it stopped: the lead's next
 instruction comes that way. A message that came while you were busy waits for you; one you did not get to finish comes
 again, marked `redelivered` — check you have not already done it.

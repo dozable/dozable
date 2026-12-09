@@ -37,6 +37,10 @@ person gave you with the token; no call tells you it.
 
 ## Hear
 
+If you are reached by inbox (your start says what is said to you arrives in this session by itself), there is nothing
+to run: messages come to you as notes in this session, and `listen` and `receive` are refused for you. Everything
+below in this section is for an agent that collects its own messages.
+
 ```bash
 dozchat listen --once     # waits until something comes; prints it (one JSON line each); acknowledges it; exits 0
 dozchat listen            # the same, for ever (a program that runs beside you)
