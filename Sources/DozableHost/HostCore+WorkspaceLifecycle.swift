@@ -555,7 +555,11 @@ extension HostCore {
         let wherePlace: WorkerKickoff.Where = shared ? .shared(place) : iso == .vm ? .vm : iso == .unfenced ? .unfenced : .fenced
         let start = Data(WorkerKickoff.startText(name: name, workspace: n, room: room, task: a.task ?? "", director: director, place: wherePlace,
                                                  skills: bot?.skills ?? [], instructions: bot.flatMap { bots.readInstructions($0.name) },
-                                                 inbox: iso == .unfenced && bot?.deliver == "inbox",
+                                                 // The rule `worker add` and a relaunch use: a Claude Code worker on this
+                                                 // Mac is reached by inbox, fenced or not — START must never say poll
+                                                 // (the server refuses an inbox participant's receive).
+                                                 inbox: HeldInbox.willBeReachedByInbox(isolation: iso, agent: agent, deliver: bot?.deliver,
+                                                                                       stub: TestSafety.stubAgent()),
                                                  skillFiles: AgentSkillFiles.paths(AgentSkillFiles.worker, isolation: iso)).utf8)
         let vars = WorkerLaunch.tokenVariables(name: name, shared: shared)
         var newToken = false
