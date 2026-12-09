@@ -877,6 +877,7 @@ extension HostCore {
             s.fenceNotes = allNotes.isEmpty ? nil : allNotes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
             if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
+            if o.created { await markHold(o.session, given.hold) }
             return s
         }
         // 792: pre-trust its folder for Claude (No fence), for whoever may start it so.
@@ -899,7 +900,14 @@ extension HostCore {
         if !inboxNotes.isEmpty { s.notice = ([s.notice].compactMap { $0 } + inboxNotes).joined(separator: "\n") }
         if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
+        if o.created { await markHold(o.session, given.hold) }
         return s
+    }
+
+    /// 828: a NEW open is hold's exactly when `doz hold` asked (a record of the same name before it never lends its mark;
+    /// a restart keeps the record's — `MacSessions.open`).
+    func markHold(_ s: String, _ hold: MacHeld?) async {
+        await mac.updateRecord(s) { $0.hold = hold }
     }
 
     /// 790a: `--keep` with `-e`.

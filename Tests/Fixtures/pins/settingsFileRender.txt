@@ -64,12 +64,12 @@
 # (a title with {sandbox} {session} {image} {time} {phase} ("" = leave the title alone); applies at once (the UI re-reads it))
 # terminal_title = "{sandbox} · {session} · {time}"
 
-# on: a terminal attached to a session (doz attach, run, up, new) keeps its bottom row for a frame
-# — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key —
-# and the program gets one row fewer. Needs at least 10 rows. doz attach --frame or --no-frame
-# overrides it.
+# on (the default): a terminal attached to a session (doz attach, run, hold, up, new) keeps its
+# bottom row for a frame — the session, where it runs, the mode (in control, or watching:
+# read-only) and the menu's key — and the program gets one row fewer. Needs at least 10 rows. off:
+# the program has every row. doz attach --frame or --no-frame overrides it for one attach.
 # (off | on; env DOZ_TERMINAL_FRAME; flag --frame, --no-frame; applies to the next doz command (a running doz ui keeps its store))
-# terminal_frame = "off"
+# terminal_frame = "on"
 
 # How the terminal frame's row is drawn: plain (coloured words on the terminal's own background),
 # inverse (a solid bar: blue in control, amber while watching), gradient (a bar shading from deep
@@ -318,6 +318,15 @@
 # that. From the next session (or restart).
 # (off | on; applies to sessions opened from now on)
 # fence_loopback_listen = "off"
+
+[hold]
+
+# Whether a new session doz hold starts runs fenced (on: held to its folder, as doz run @mac
+# --fenced) or with no isolation at all (off, the default: your files, Keychain and network, in
+# its folder). doz hold --fenced or --unfenced decides for one session; a session keeps its mode
+# when it is restarted. doz run @mac follows mac.fence instead.
+# (off | on; env DOZ_HOLD_FENCE; flag doz hold --fenced | --unfenced; applies to the next doz command (a running doz ui keeps its store))
+# fence = "off"
 
 [trust]
 

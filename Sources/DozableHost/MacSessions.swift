@@ -42,6 +42,9 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     public var carriedEnvironment: CarriedEnvironmentRef? = nil
     /// 791n: where it came from (`continued`: a conversation a program held, moved in by `doz agent new --from`). Additive.
     public var origin: MacSessionOrigin? = nil
+    /// 828: `doz hold` made it (and what decided its command) — the only sessions `doz hold` joins. nil: another command
+    /// made it, and every record before. A restart keeps it. Additive.
+    public var hold: MacHeld? = nil
 }
 
 /// 791n: the names of a moved session's carried variables and their values' fingerprint (never a value).
@@ -196,6 +199,7 @@ public actor MacSessions {
             row.fence = MacFenceRow(f)
         }
         row.keep = rec.keep.map(MacKeepRow.init)
+        row.hold = rec.hold
         // F3: a running program is never "restarting".
         if !row.ended, row.keep?.state == "restarting" { row.keep?.state = "kept"; row.keep?.nextAt = nil }
         // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
@@ -492,7 +496,8 @@ public actor MacSessions {
                                       keep: { if case .set(let k) = keep { return k }; return records().sessions[name]?.keep }(),
                                       // 790b: the login it runs in (its holder's, inherited from this daemon).
                                       loginSession: LoginGeneration.asid(environment: hostEnvironment),
-                                      agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin))
+                                      agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin,
+                                      hold: previous?.hold))
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
     }
 

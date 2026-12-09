@@ -567,6 +567,8 @@ public enum SettingKey {
     public static let serveChat = "serve.chat"
     /// A new session on this Mac runs fenced (on) or not (off); its Keychain; the person's extra home paths it may read.
     public static let macFence = "mac.fence"
+    /// 828: a new session `doz hold` starts runs fenced (on) or not (off, the default).
+    public static let holdFence = "hold.fence"
     public static let macKeychain = "mac.keychain"
     public static let macFenceRead = "mac.fence_read"
     /// What a fenced session's proxy allows by default (`doz run @mac --permissions` decides for one session).
@@ -836,8 +838,9 @@ public struct DozableSettings: Sendable {
                   applies: .now),
             // 823 (owner: "reserve lines in the client terminal and report fewer available lines to the running program";
             // 599's ruling was no reserved rows, so it is opt-in).
-            .init("ui", "terminal_frame", .choice(["off", "on"]), .string("off"),
-                  "on: a terminal attached to a session (doz attach, run, up, new) keeps its bottom row for a frame — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key — and the program gets one row fewer. Needs at least 10 rows. doz attach --frame or --no-frame overrides it.",
+            // 828 (owner): on by default — every attach shows the row.
+            .init("ui", "terminal_frame", .choice(["off", "on"]), .string("on"),
+                  "on (the default): a terminal attached to a session (doz attach, run, hold, up, new) keeps its bottom row for a frame — the session, where it runs, the mode (in control, or watching: read-only) and the menu's key — and the program gets one row fewer. Needs at least 10 rows. off: the program has every row. doz attach --frame or --no-frame overrides it for one attach.",
                   env: "DOZ_TERMINAL_FRAME", flag: "--frame, --no-frame", applies: .nextCommand),
             .init("ui", "terminal_frame_theme", .choice(["plain", "inverse", "gradient", "segments", "badges", "rule"]), .string("plain"),
                   "How the terminal frame's row is drawn: plain (coloured words on the terminal's own background), inverse (a solid bar: blue in control, amber while watching), gradient (a bar shading from deep to bright blue, amber while watching), segments (a block of colour for each part), badges (the plain row with Dozable and the mode as badges) or rule (a line like the Ctrl-] panel's border, with the words set into it). The same words in each; with colour off the row is always plain. The Ctrl-] menu's t previews and sets it.",
@@ -974,6 +977,10 @@ public struct DozableSettings: Sendable {
             .init("mac", "fence_loopback_listen", .choice(["off", "on"]), .string("off"),
                   "Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server to this Mac's loopback: one that listens on every address is reachable from your network too (your firewall decides). The program still cannot connect to its own server from inside (its only way out is Dozable's proxy) — use --local-port N, or --any-local-port for one session, for that. From the next session (or restart).",
                   applies: .nextSession, ui: false),
+            // 828: `doz hold` — unfenced by default (its own setting: doz run @mac keeps mac.fence).
+            .init("hold", "fence", .choice(["off", "on"]), .string("off"),
+                  "Whether a new session doz hold starts runs fenced (on: held to its folder, as doz run @mac --fenced) or with no isolation at all (off, the default: your files, Keychain and network, in its folder). doz hold --fenced or --unfenced decides for one session; a session keeps its mode when it is restarted. doz run @mac follows mac.fence instead.",
+                  env: "DOZ_HOLD_FENCE", flag: "doz hold --fenced | --unfenced", applies: .nextCommand, ui: false),
             .init("trust", "agents_act_as_you", .bool, .bool(true),
                   "Whether an agent that runs as you (No fence, on your own login) counts as you: it may keep agents running — No fence and bypassed ones included — and confirm on your behalf, each recorded as done for you (true). False: it counts as any other agent and keeps only Fenced agents. Only a person changes this.",
                   applies: .now, ui: false),

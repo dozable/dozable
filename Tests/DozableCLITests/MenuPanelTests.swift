@@ -205,6 +205,12 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(MenuPanel.action(.char("c"), model(0, watching: true)), .control)
         XCTAssertEqual(MenuPanel.action(.char("r"), m), .ask(.restart))
         XCTAssertEqual(MenuPanel.action(.char("e"), model(0, watching: true)), .ask(.end), "a watcher may end it too, after the question")
+        // 828: q asks first; a held session's quit is "quit and release the hold session (unhold)".
+        XCTAssertEqual(MenuPanel.action(.char("q"), model(0)), .ask(.quit))
+        var held = model(0)
+        held.sessions[0].held = true
+        XCTAssertTrue(MenuPanel.keys(held).contains { $0.key == "q" && $0.what.hasPrefix("quit and release the hold session (unhold)") })
+        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "q" && $0.what == "end it and leave: back to your shell" })
         XCTAssertEqual(MenuPanel.action(.char("k"), m), .keep(false), "kept: k stops keeping it")
         XCTAssertEqual(MenuPanel.action(.char("k"), model(1)), .keep(true))
         XCTAssertEqual(MenuPanel.action(.char("d"), m), .detach)
