@@ -71,6 +71,23 @@
 # (off | on; env DOZ_TERMINAL_FRAME; flag --frame, --no-frame; applies to the next doz command (a running doz ui keeps its store))
 # terminal_frame = "off"
 
+# How the terminal frame's row is drawn: plain (coloured words on the terminal's own background),
+# inverse (a solid bar: blue in control, amber while watching), gradient (a bar shading from deep
+# to bright blue, amber while watching), segments (a block of colour for each part), badges (the
+# plain row with Dozable and the mode as badges) or rule (a line like the Ctrl-] panel's border,
+# with the words set into it). The same words in each; with colour off the row is always plain.
+# The Ctrl-] menu's t previews and sets it.
+# (plain | inverse | gradient | segments | badges | rule; env DOZ_TERMINAL_FRAME_THEME; applies to the next doz command (a running doz ui keeps its store))
+# terminal_frame_theme = "plain"
+
+# on: while the terminal frame shows and the program has turned mouse reporting on, a click on the
+# frame's row opens the Ctrl-] menu (the program never sees it), and the menu's panel takes clicks
+# — a session, a key, y or n — while it is open. The frame's last cell says whether a click on it
+# reaches Dozable (◉) or not (○). Dozable never turns mouse reporting on for the program; off: no
+# clicks and no indicator.
+# (on | off; env DOZ_TERMINAL_FRAME_MOUSE; applies to the next doz command (a running doz ui keeps its store))
+# terminal_frame_mouse = "on"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13

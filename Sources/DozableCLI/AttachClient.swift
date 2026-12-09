@@ -83,8 +83,17 @@ private func emitSessionLocked(_ bytes: [UInt8]) {
         frameFilter = f
         if f.needsCursor { scheduleCursorAskLocked() } else if f.dirty { scheduleFrameFlushLocked() }
     }
+    let mouseBefore = frameMouseStateLocked()
     outerModes.feed(out)
     UnixSocket.writeAll(STDOUT_FILENO, Data(out))
+    // 825: the program turned mouse reporting on or off — the frame's indicator follows.
+    if frameMouseStateLocked() != mouseBefore, var f = frameFilter, panel == nil, !menuOpen {
+        f.line = frameLineLocked(cols: Int(terminalSize().cols))
+        let o = f.markDirty()
+        frameFilter = f
+        if !o.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(o)) }
+        if f.needsCursor { scheduleCursorAskLocked() }
+    }
 }
 
 /// The frame is drawn at most this often (a burst of clears draws it once).
@@ -151,9 +160,12 @@ private func frameLineLocked(cols: Int) -> [UInt8] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
                                   depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
-                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash)
+                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, theme: frameTheme,
+                                  mouse: frameMouseStateLocked())
     return Array(line.utf8)
 }
+/// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
+nonisolated(unsafe) private var frameTheme = TerminalFrame.Theme.plain
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
@@ -365,17 +377,33 @@ private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
 private func openMenu(store: DozableStore, sandbox: String) {
     let current = attachedSession?.session
-    let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
-    outputLock.withLock {
+    // Open at once (the program's bytes held from here); the sessions are asked for off the keyboard's path, and the
+    // panel is drawn when they come — unless it was closed or detached meanwhile.
+    let mine: Int = outputLock.withLock {
         menuOpen = true; menuSessions = nil; menuAsLine = false
-        menuEntries = entries
-        menuChosen = entries.firstIndex { $0.name == current } ?? 0
-        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false
+        menuEntries = []
+        menuChosen = 0
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false; menuChooser = nil
+        menuOpenGeneration += 1
+        return menuOpenGeneration
     }
     socketLock.lock(); overlayGeneration += 1; socketLock.unlock()
-    drawMenu(reveal: true)
     menuKeyed()
+    DispatchQueue.global().async {
+        let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+        let still: Bool = outputLock.withLock {
+            guard menuOpen, menuOpenGeneration == mine else { return false }
+            menuEntries = entries
+            menuChosen = entries.firstIndex { $0.name == current } ?? 0
+            return true
+        }
+        if still { drawMenu(reveal: true) }
+    }
 }
+/// Each opening's number: a list that comes back for an older opening is not drawn. Under `outputLock`.
+nonisolated(unsafe) private var menuOpenGeneration = 0
+/// The terminal's rows when the panel was last drawn. Under `outputLock`.
+nonisolated(unsafe) private var menuTermRows = 0
 
 /// A key at the menu (or its opening): it closes 30 s after the last one (the screen is held while it shows).
 private func menuKeyed() {
@@ -391,7 +419,138 @@ private func menuModelLocked() -> MenuPanel.Model {
     return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
-                           note: menuNote, key: frameKey ?? "Ctrl-]")
+                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace)
+}
+/// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
+nonisolated(unsafe) private var menuChooser: Int?
+/// 825: the panel as last drawn (its hit map) and its own top row (`menuTop` may be higher: what it clears). Under `outputLock`.
+nonisolated(unsafe) private var menuLayout: MenuPanel.Layout?
+nonisolated(unsafe) private var menuPanelTop: Int?
+
+// MARK: 825 — the mouse (`ui.terminal_frame_mouse`): the frame's row opens the menu; the panel takes clicks
+
+/// The setting (read once per attach).
+nonisolated(unsafe) private var frameMouseOn = true
+/// Dozable turned press reporting on for its panel (under `outputLock`): the program's own modes are put back at its close.
+nonisolated(unsafe) private var menuMouseForced = false
+/// The keyboard thread's mouse state (only that thread touches them).
+nonisolated(unsafe) private var mouseScanner = MouseScanner()
+nonisolated(unsafe) private var frameMouse = FrameMouse()
+
+/// What puts the program's mouse modes back after the panel's (empty: the panel turned none on). Under `outputLock`.
+private func menuMouseRestoreLocked() -> String {
+    guard menuMouseForced else { return "" }
+    menuMouseForced = false
+    return MouseModes.restore(outerModes.dec)
+}
+
+/// The frame's mouse indicator now (nil: the setting is off). Under `outputLock`.
+private func frameMouseStateLocked() -> TerminalFrame.MouseState? {
+    guard frameMouseOn else { return nil }
+    return MouseModes.reporting(outerModes.dec) ? .on : .off
+}
+
+/// The keyboard's bytes with the mouse reports that are Dozable's taken out: while the menu is open, every report (its
+/// clicks); while the frame shows and the program reports the mouse, a press on the frame's row (a left one opens the
+/// menu). Everything else is passed on as it came. Returns the bytes left, whether the menu should open, and whether a
+/// click detached.
+private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> (rest: [UInt8], open: Bool, detach: Bool) {
+    let (menu, programReports, frame, notRunning, dec): (Bool, Bool, Bool, Bool, Set<Int>) = outputLock.withLock {
+        (menuOpen && menuMouseForced, MouseModes.reporting(outerModes.dec), frameFilter != nil, panel != nil, outerModes.dec)
+    }
+    let active = frameMouseOn && (menu || (frame && programReports && !notRunning))
+    guard active else {
+        // Not scanning: anything held from a cut report goes on first.
+        let held = mouseScanner.holding
+        mouseScanner = MouseScanner()
+        frameMouse = FrameMouse()
+        return (held + bytes, false, false)
+    }
+    mouseScanner.utf8 = !menu && dec.contains(1005)
+    mouseScanner.urxvt = !menu && dec.contains(1015)
+    let items = mouseScanner.feed(bytes)
+    if menu {
+        frameMouse = FrameMouse()                      // a frame-row press that opened it is over
+        var rest: [UInt8] = []
+        for item in items {
+            switch item {
+            case .bytes(let b): rest += b
+            case .report(let r): if menuMouse(r, store: store, sandbox: sandbox) { return (rest, false, true) }
+            }
+        }
+        return (rest, false, false)
+    }
+    var rest: [UInt8] = []
+    var open = false
+    for o in frameMouse.handle(items, frameRow: Int(terminalSize().rows)) {
+        switch o {
+        case .forward(let b): rest += b
+        case .openMenu: open = true
+        }
+    }
+    return (rest, open, false)
+}
+
+/// A mouse report while the menu is open: a click on the panel acts as its row or key, a click above it closes it, the
+/// wheel moves the choice. Releases and motion do nothing. True: detach.
+private func menuMouse(_ r: MouseReport, store: DozableStore, sandbox: String) -> Bool {
+    guard !r.released, !r.motion else { return false }
+    let (layout, top, asLine, m): (MenuPanel.Layout?, Int?, Bool, MenuPanel.Model) = outputLock.withLock {
+        (menuLayout, menuPanelTop, menuAsLine, menuModelLocked())
+    }
+    let rows = Int(terminalSize().rows)
+    if asLine {
+        if r.press, r.row < rows { closeMenu() }
+        return false
+    }
+    guard let layout, let top else { return false }
+    if r.row < top {
+        if r.press { closeMenu() }
+        return false
+    }
+    let action: MenuPanel.Action
+    if r.wheel {
+        action = r.wheelUp ? MenuPanel.action(.up, m) : r.wheelDown ? MenuPanel.action(.down, m) : .none
+    } else if r.leftPress {
+        action = MenuPanel.click(layout, row: r.row - top, col: r.col - 1)
+    } else {
+        return false
+    }
+    guard action != .none else { return false }
+    menuKeyed()
+    return menuPerform(action, m, store: store, sandbox: sandbox)
+}
+
+/// 825: the frame is off — how to show it (the chooser's note says so).
+private let frameOffNote = "the frame is off: doz attach --frame, or doz config set ui.terminal_frame on"
+
+/// 825: save the chosen frame theme as `doz config set ui.terminal_frame_theme THEME` does (this Mac's doz.toml), use it for
+/// this attach's frame at once, and say so — and when the environment overrides the file, that too.
+private func saveFrameTheme(_ t: TerminalFrame.Theme) {
+    var note: String
+    do {
+        let now = try DozableSettings.load().writing(SettingKey.terminalFrameTheme, .string(t.rawValue))
+        let r = now.resolve(SettingKey.terminalFrameTheme)
+        note = "frame theme: \(t.rawValue) — saved"
+        if r.source == .env {
+            let env = DozableSettings.definition(SettingKey.terminalFrameTheme)?.environment ?? "DOZ_TERMINAL_FRAME_THEME"
+            note += "; $\(env) overrides it in new attaches (it is \(r.value.plain))"
+        }
+    } catch let e as SettingsError {
+        note = "frame theme: \(t.rawValue) for this attach — not saved: \(e.message)"
+    } catch {
+        note = "frame theme: \(t.rawValue) for this attach — not saved: \(error.localizedDescription)"
+    }
+    let cols = Int(terminalSize().cols)
+    let showing: Bool = outputLock.withLock {
+        frameTheme = t
+        // The row is drawn with it when the program's screen comes back (the repaint draws the frame again).
+        if var f = frameFilter { f.line = frameLineLocked(cols: cols); frameFilter = f }
+        return frameFilter != nil
+    }
+    if !frameWanted || !showing { note += "; " + frameOffNote }
+    outputLock.withLock { menuChooser = nil; menuNote = note }
+    drawMenu()
 }
 
 /// Draw the menu: the panel over the bottom rows (its bottom border on the frame's row when the frame shows), or — when
@@ -405,13 +564,18 @@ private func drawMenu(reveal: Bool = false) {
     outputLock.lock()
     guard menuOpen, !outerRestored else { outputLock.unlock(); return }
     let model = menuModelLocked()
-    guard let rows = MenuPanel.rows(model, cols: Int(size.cols), termRows: Int(size.rows), depth: depth, version: DozableCommand.version,
-                                    atLeast: menuHeight) else {
-        menuAsLine = true; menuHeight = 0; menuTop = nil
+    // 825: the panel takes clicks while it is open (presses, SGR) — the program's own mouse modes come back at its close.
+    if frameMouseOn, !menuMouseForced { menuMouseForced = true; UnixSocket.writeAll(STDOUT_FILENO, Data(MouseModes.panelOn.utf8)) }
+    guard let layout = MenuPanel.layout(model, cols: Int(size.cols), termRows: Int(size.rows), depth: depth, version: DozableCommand.version,
+                                        atLeast: menuHeight) else {
+        menuAsLine = true; menuHeight = 0; menuTop = nil; menuLayout = nil; menuPanelTop = nil
         outputLock.unlock()
         drawBottomLine("doz: " + menuLine)
         return
     }
+    let rows = layout.rows
+    menuLayout = layout
+    menuPanelTop = MenuPanel.frame(rows, termRows: Int(size.rows)).1
     menuAsLine = false
     menuHeight = rows.count
     menuDrawGeneration += 1
@@ -419,10 +583,15 @@ private func drawMenu(reveal: Bool = false) {
     let steps = reveal && MenuPanel.reveals(depth: depth, motion: motionSetting, countingDown: countingDown)
         ? MenuPanel.revealSteps(rows.count) : [rows.count]
     let termRows = Int(size.rows)
+    // Drawn before at another height: a terminal that lost rows moved its lines up, the old panel's top with them — those
+    // rows down to the new top are cleared (the program's screen comes back when the menu closes).
+    let clearFrom: Int? = menuTop.map { old in old - max(0, menuTermRows - termRows) }
+    menuTermRows = termRows
+    // The whole panel's top, known before its first step: a detach mid-opening erases from there (the steps' rows are
+    // all below it).
+    menuTop = min(clearFrom ?? Int.max, MenuPanel.frame(rows, termRows: termRows).1)
     @Sendable func step(_ k: Int) -> String {
-        let (out, top) = MenuPanel.frame(Array(rows.prefix(k)), termRows: termRows)
-        if k == rows.count { menuTop = top }
-        return out
+        MenuPanel.frame(Array(rows.prefix(k)), termRows: termRows, clearFrom: k == steps[0] ? clearFrom : nil).0
     }
     UnixSocket.writeAll(STDOUT_FILENO, Data(step(steps[0]).utf8))
     outputLock.unlock()
@@ -443,7 +612,10 @@ private func closeMenu(repaint: Bool = true) {
         let top = menuTop
         menuOpen = false
         menuSessions = nil
-        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false
+        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false; menuChooser = nil
+        menuLayout = nil; menuPanelTop = nil
+        let mouse = menuMouseRestoreLocked()
+        if !mouse.isEmpty, !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data(mouse.utf8)) }
         menuDrawGeneration += 1
         defer { pendingNotices = [] }
         return (pendingNotices, top)
@@ -468,8 +640,16 @@ private func closeMenu(repaint: Bool = true) {
 /// back next), never left drawn under the shell's prompt.
 private func eraseMenuForEnd() {
     outputLock.withLock {
-        guard menuOpen, !outerRestored, let top = menuTop else { return }
+        guard menuOpen else { return }
+        // Closed first, whatever was drawn: an opening step or a list still on its way draws nothing after this.
         menuOpen = false
+        menuDrawGeneration += 1
+        menuOpenGeneration += 1
+        menuLayout = nil; menuPanelTop = nil
+        let mouse = menuMouseRestoreLocked()                // 825: the program's mouse modes back
+        if !mouse.isEmpty, !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data(mouse.utf8)) }
+        guard !outerRestored, let top = menuTop else { return }
+        menuTop = nil
         UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[\(top);1H\u{1B}[J\u{1B}8".utf8))
     }
 }
@@ -503,7 +683,12 @@ private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> 
     if key == .release { return false }
     menuKeyed()
     let m = outputLock.withLock { menuModelLocked() }
-    switch MenuPanel.action(key, m) {
+    return menuPerform(MenuPanel.action(key, m), m, store: store, sandbox: sandbox)
+}
+
+/// 825: what a menu action does — a key's, or a click's (the same action). True: detach.
+private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store: DozableStore, sandbox: String) -> Bool {
+    switch action {
     case .none:
         break                                          // 824: an unknown key leaves the panel as it is
     case .move(let i):
@@ -519,7 +704,7 @@ private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> 
             drawMenu()
             return false
         }
-        switchSession(to: all[(at + (MenuPanel.action(key, m) == .next ? 1 : all.count - 1)) % all.count])
+        switchSession(to: all[(at + (action == .next ? 1 : all.count - 1)) % all.count])
     case .watch, .control:
         // 823: the same session again, in the other mode (the reattach path n/p/s use).
         socketLock.withLock { watching = !watching }
@@ -538,6 +723,22 @@ private func menuKey(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> 
         return true
     case .close:
         closeMenu()
+    case .themes:
+        let off = !frameShowing()
+        outputLock.withLock {
+            menuChooser = TerminalFrame.Theme.allCases.firstIndex(of: frameTheme) ?? 0
+            menuConfirm = nil
+            menuNote = off ? frameOffNote : nil
+        }
+        drawMenu()
+    case .chooseTheme(let i):
+        outputLock.withLock { menuChooser = i }
+        drawMenu()                                     // the samples are the live preview (the frame's row is under the panel)
+    case .saveTheme(let t):
+        saveFrameTheme(t)
+    case .closeThemes:
+        outputLock.withLock { menuChooser = nil; menuNote = nil }
+        drawMenu()
     }
     return false
 }
@@ -926,7 +1127,8 @@ private func restoreTerminal() {
         outerRestored = true
         // 599 (594.B4): and the terminal's own title back (pushed when doz first set one).
         // 819: the panel's focus reports off (a detach while it shows).
-        let focusOff = panel != nil ? "\u{1B}[?1004l" : ""
+        // 825: the panel's mouse modes off first (the program's are then reset with the rest).
+        let focusOff = menuMouseRestoreLocked() + (panel != nil ? "\u{1B}[?1004l" : "")
         // 823: the whole screen back and the frame's row cleared — after the modes (the alternate screen left first).
         let frameOff = frameFilter != nil ? String(decoding: TerminalFrameFilter.restore(rows: Int(terminalSize().rows)), as: UTF8.self) : ""
         if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((focusOff + outerModes.restoreSequence + frameOff + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
@@ -1089,7 +1291,10 @@ enum AttachClient {
         // 823: watching, and the frame — decided once (the flag over the setting), shown while the terminal has the rows.
         socketLock.withLock { watching = watch }
         frameKey = detachKey.map(describeKey)
-        frameWanted = TerminalFrame.wanted(flag: frame, setting: DozableSettings.load().string(SettingKey.terminalFrame))
+        let settings = DozableSettings.load()
+        frameWanted = TerminalFrame.wanted(flag: frame, setting: settings.string(SettingKey.terminalFrame))
+        outputLock.withLock { frameTheme = TerminalFrame.theme(setting: settings.string(SettingKey.terminalFrameTheme)) }
+        frameMouseOn = settings.string(SettingKey.terminalFrameMouse) != "off"
         let startSize = terminalSize()
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
         outputLock.withLock {
@@ -1212,6 +1417,12 @@ enum AttachClient {
                     bytes = pass
                     if bytes.isEmpty { continue }
                 }
+                // 825: the mouse reports that are Dozable's — a press on the frame's row, the open menu's clicks — taken out.
+                let mouse = takeMouse(bytes, store: store, sandbox: sandbox)
+                if mouse.detach { detachNow([]); return }
+                bytes = mouse.rest
+                if mouse.open, menuAllowed, !menuIsOpen() { openMenu(store: store, sandbox: sandbox) }
+                if bytes.isEmpty { continue }
                 if menuIsOpen() {
                     // At the menu: the detach key (any encoding) detaches; the rest are menu keys.
                     if scanner != nil, case .detach(let before, _) = scanner!.scan(bytes) { detachNow(before); return }
