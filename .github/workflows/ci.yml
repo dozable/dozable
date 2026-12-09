@@ -117,8 +117,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
-          # Each job's own test scratch (settings, store, the test list): two shards may run at once on one Mac.
-          SCRATCH="$RUNNER_TEMP/doz-test"
+          # Each job's own test scratch (settings, store, the test list): two shards may run at once on one Mac. Under the
+          # system temp folder, never the runner's work folder: that is under the real home, which TestSafety refuses.
+          SCRATCH="${TMPDIR:-/tmp}"; SCRATCH="${SCRATCH%/}/doz-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SHARD"
           RUN="make build"
           if [ "$SHARD" = 1 ]; then RUN="$RUN && make test-shards-check TEST_SCRATCH=$SCRATCH"; fi
           RUN="$RUN && make test SHARD=$SHARD/4 TEST_SCRATCH=$SCRATCH"
