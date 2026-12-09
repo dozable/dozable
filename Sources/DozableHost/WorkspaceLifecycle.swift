@@ -171,6 +171,12 @@ public enum WorkspaceLifecycle {
 
     // MARK: building
 
+    /// The agents a wake starts that act as you — the manager when it does, and every other agent it starts unfenced (the
+    /// Admin template's `admin`): a browser's wake of any of them needs the person's tick (`unfencedConfirmed`). Pure.
+    public static func wakesActingAsYou(_ plan: WorkspaceLifecyclePlan, manager m: WorkspaceAgent?) -> [String] {
+        plan.rows.filter { r in r.changes && (r.isolation == "unfenced" || (m.map { $0.actsAsYou && $0.name == r.name } ?? false)) }.map(\.name)
+    }
+
     /// The plan of `verb` for `rec` (its derived `state`), from `facts` and `options`. Pure.
     public static func plan(verb: WorkspaceVerb, record rec: WorkspaceRecord, state: String, facts: Facts, options o: Options) -> WorkspaceLifecyclePlan {
         let n = rec.name

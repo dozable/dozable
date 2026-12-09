@@ -130,6 +130,13 @@ export function madeNote(name, line, tone, row) {
   if (tone === 'ok' && row && row.state === 'waiting-on-you') return [name + ' is made but waits on you — its room says why', 'warn'];
   return [line, tone];
 }
+/// A template's agents that run unfenced and act as you (`where: unfenced`, the Admin template's): their names. Each is
+/// confirmed at every up — on a template's screen by the tick "Yes, NAME acts as me", never preselected.
+export function templateUnfenced(t) {
+  return ((t && t.agents) || []).filter((a) => a.where === 'unfenced').map((a) => a.name);
+}
+/// What acting as you means, in plain words (a card's chip, a template's screen).
+export const ACTS_AS_YOU_MEANING = 'your files, Keychain and network, with no fence';
 /// A template's agents in the full view's words: [name, role words, where words].
 export function templateAgentWords(a) {
   const role = a.where === 'manager' ? 'manager — your agent, where it runs' : a.readOnly ? a.role + ' — reads only' : a.role;

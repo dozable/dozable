@@ -17,5 +17,5 @@ agent, so two workspaces from one template never share an agent's name). Each va
 never parses YAML), `DESCRIPTION.md` (posted in the room when it starts; `--brief` replaces it). These three are
 GENERATED into `Sources/DozableKit/Resources/templates/solo/` by `make templates` — edit them here, never there.
 
-**Rules every template keeps.** No agent is ever unfenced (a built-in never acts as you); a manager is always one of
+**Rules every template keeps.** No agent here is unfenced (only `admin` runs one, confirmed at every up); a manager is always one of
 your bots (`external: { bot: … }`), never owned.

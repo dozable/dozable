@@ -3420,6 +3420,7 @@ a.btn.is-disabled { color: var(--ink-3); cursor: not-allowed; }
 .wz-card-pic { display: block; height: 128px; border-bottom: var(--bw) solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface-2); }
 .wz-card-text { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
 .wz-card-text span { color: var(--ink-2); font-size: var(--fs-sm); line-height: var(--lh-prose); }
+.wz-card-text .ws-chip { align-self: flex-start; font-size: var(--fs-xs); line-height: 1; }
 .wz-custom { justify-content: space-between; gap: var(--sp-3); min-height: 12rem; }
 .wz-custom .ws-chip { align-self: flex-start; margin: 0 var(--sp-4) var(--sp-4); }
 .wz-view { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--sp-5); background: var(--scrim); }
