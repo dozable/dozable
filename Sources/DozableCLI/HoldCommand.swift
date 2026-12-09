@@ -60,11 +60,13 @@ struct Hold: AsyncParsableCommand {
         let facts = rows.map(HoldSessionFact.init)
         if list { return printList(facts, dir) }
 
-        let asked: HoldDefault.Resolved
+        // What runs is needed only to START one: `doz hold web` comes back to my-app-web with no `-- CMD`.
+        var asked: HoldDefault.Resolved?
+        var cannotStart: Error?
+        do { asked = try HoldCommand.resolve(name: name, extra: command, folder: dir) } catch { cannotStart = error }
         let primary: String
         let fallback: String?
         do {
-            asked = try HoldCommand.resolve(name: name, extra: command, folder: dir)
             if let s = session {
                 try MacPlace.validateSessionName(s)
                 primary = s
@@ -77,7 +79,7 @@ struct Hold: AsyncParsableCommand {
         } catch {
             throw fail(HostError.from(error), g)
         }
-        let decision = HoldDecision.decide(primary: primary, fallback: fallback, folder: dir, asked: asked.argv, sessions: facts)
+        let decision = HoldDecision.decide(primary: primary, fallback: fallback, folder: dir, asked: asked?.argv, sessions: facts)
         switch decision {
         case .refuse(let why):
             throw fail(HostError(.conflict, why), g)
@@ -86,7 +88,7 @@ struct Hold: AsyncParsableCommand {
                 Out.stderr("[doz] session \(s) runs \(running.joined(separator: " ")) — not the command given now; attaching to it\n")
             }
             if detach || g.json {
-                answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: running ?? asked.argv, source: nil),
+                answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: running ?? asked?.argv ?? [], source: nil),
                        line: "session \(s) is running on this Mac — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
                 return
             }
@@ -95,12 +97,13 @@ struct Hold: AsyncParsableCommand {
             let fact = facts.first { $0.name == s }
             if detach || g.json {
                 answer(HoldAnswer(session: s, folder: dir, state: fact?.gone == true ? "gone" : "ended", created: false,
-                                  command: fact?.argv ?? asked.argv, source: nil, exitCode: fact?.exitCode),
+                                  command: fact?.argv ?? asked?.argv ?? [], source: nil, exitCode: fact?.exitCode),
                        line: "session \(s) on this Mac is not running (\(fact?.state ?? "ended")) — doz hold\(name.map { " \($0)" } ?? "") here shows it, and r restarts it")
                 return
             }
             attach(s, key)
         case .start(let s):
+            guard let asked else { throw fail(HostError.from(cannotStart ?? HostError(.invalid, "nothing to run")), g) }
             let settings = DozableSettings.load()
             let fence = Self.fencedHold(fenced: fenced, unfenced: unfenced, settings: settings)
             if !fence, !g.quiet, !g.json { Out.stderr("[doz] \(MacPlace.noIsolationLine)\n") }

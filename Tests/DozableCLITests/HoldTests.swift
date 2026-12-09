@@ -88,7 +88,7 @@ final class HoldTests: XCTestCase {
     let held = MacHeld(source: "your login shell")
 
     func decide(_ sessions: [HoldSessionFact], primary: String = "my-app", fallback: String? = "work-my-app",
-                asked: [String] = ["/bin/zsh", "-l"]) -> HoldDecision {
+                asked: [String]? = ["/bin/zsh", "-l"]) -> HoldDecision {
         HoldDecision.decide(primary: primary, fallback: fallback, folder: here, asked: asked, sessions: sessions)
     }
 
@@ -102,6 +102,9 @@ final class HoldTests: XCTestCase {
         XCTAssertEqual(decide([s]), .attach(session: "my-app", running: nil), "the same folder, however it is spelled")
         // A different command given now is not used: what runs is said.
         XCTAssertEqual(decide([s], asked: ["top"]), .attach(session: "my-app", running: ["/bin/zsh", "-l"]))
+        // A name of your own with no `-- CMD` (nothing asked) comes back to its session, with no note.
+        XCTAssertEqual(decide([s], asked: nil), .attach(session: "my-app", running: nil))
+        XCTAssertEqual(decide([], asked: nil), .start(session: "my-app"), "only starting one needs a command (the caller refuses then)")
     }
 
     func testItsOwnEndedOrGoneSessionHereShowsThePanel() {

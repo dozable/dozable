@@ -199,7 +199,9 @@ public enum HoldDecision: Equatable, Sendable {
 
     /// - `primary`: the folder's name (or `--session`'s); `fallback`: `<parent>-<folder>[-NAME]`, nil with `--session`.
     /// - `asked`: the command this call would run.
-    public static func decide(primary: String, fallback: String?, folder: String, asked: [String], sessions: [HoldSessionFact]) -> HoldDecision {
+    /// `asked` is nil when the words given name no command (a name of your own with no `-- CMD`): fine for a session that
+    /// exists — it is reached — and refused by the caller only when one has to be started.
+    public static func decide(primary: String, fallback: String?, folder: String, asked: [String]?, sessions: [HoldSessionFact]) -> HoldDecision {
         func at(_ n: String) -> HoldSessionFact? { sessions.first { $0.name == n } }
         func here(_ s: HoldSessionFact) -> Bool { s.folder.map { HoldNaming.canonical($0) == HoldNaming.canonical(folder) } ?? false }
         func place(_ s: HoldSessionFact) -> String { s.folder.map { DisplayPath.tilde($0) } ?? "another folder" }
@@ -208,7 +210,7 @@ public enum HoldDecision: Equatable, Sendable {
                 return .refuse("session \(s.name) on this Mac is \(s.ownerWords), not one doz hold made, so doz hold does not join it — "
                                + "doz attach @mac \(s.name) reaches it; doz hold NAME or doz hold --session NAME holds another here")
             }
-            if s.running { return .attach(session: s.name, running: s.argv.flatMap { $0 == asked ? nil : $0 }) }
+            if s.running { return .attach(session: s.name, running: s.argv.flatMap { asked == nil || $0 == asked ? nil : $0 }) }
             return .panel(session: s.name)
         }
         guard let p = at(primary) else { return .start(session: primary) }
