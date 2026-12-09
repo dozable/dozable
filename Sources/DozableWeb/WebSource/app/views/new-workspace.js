@@ -1,7 +1,8 @@
 // views/new-workspace — The New workspace wizard (#/new-workspace[?bot=NAME|?template=ID], 782): a modal over the page under
-// it. It opens on a gallery — five templates, each drawn as the workspace it makes (⤢: the full-page view), and Custom.
-// A template is one screen: the name (the next free workspaceN), a new empty folder, the manager only when the template has
-// one, and Create and start — `workspace-from-template` (its files in ~/doz-workspaces/NAME, then up). Custom is five short
+// it. It opens on a gallery — six templates, each drawn as the workspace it makes (⤢: the full-page view), and Custom; a
+// template whose agent runs unfenced (Admin) says "Unfenced — acts as you" on its card. A template is one screen: the name
+// (the next free workspaceN), a new empty folder, the manager only when the template has one, the tick "Yes, NAME acts as
+// me" (never preselected) when an agent of it runs unfenced, and Create and start — `workspace-from-template` (its files in ~/doz-workspaces/NAME, then up). Custom is five short
 // steps (views/wsn-custom.js) ending in `workspace-new` and, with Start it now, `workspace-start`; its header draws the
 // workspace as chosen so far. A new bot is made inline, at Create (`bot-new`), and nothing ever leaves the wizard. Every
 // action is exactly one HostOp the CLI also sends; only this Mac's own browser makes or starts a workspace.
@@ -11,8 +12,8 @@ import { actOrThrow, waitForOp } from '../core/operations.js';
 import { roomHash } from '../core/routes.js';
 import { state } from '../core/state.js';
 import { loadBots, loadWorkspaces } from '../core/workspaces.js';
-import { NETWORKS, PROGRAM_WORDS, WHERE_WORDS, WORKSPACE_DEFINITION, WSN_STEPS, findingsOf, madeNote, nextFree, pictureText, requestFrom,
-  templateAgentWords, templateRequestFrom } from '../core/ws-new.js';
+import { ACTS_AS_YOU_MEANING, NETWORKS, PROGRAM_WORDS, WHERE_WORDS, WORKSPACE_DEFINITION, WSN_STEPS, findingsOf, madeNote, nextFree, pictureText,
+  requestFrom, templateAgentWords, templateRequestFrom, templateUnfenced } from '../core/ws-new.js';
 import { chatRooms } from '../components/bot-invite.js';
 import { btn } from '../components/button.js';
 import { callout } from '../components/callout.js';
@@ -119,7 +120,9 @@ function gallery(w) {
   const cards = (w.templates || []).map((t) => {
     const open = h('button', { type: 'button', class: 'wz-card-open', 'data-wsn-template': t.id, on: { click: () => useTemplate(t.id) } },
       h('span', { class: 'wz-card-pic' }, t.picture ? drawing(t.picture, THUMB, 'thumb', t.title + ', drawn') : null),
-      h('span', { class: 'wz-card-text' }, h('b', null, t.title), h('span', null, t.summary)));
+      h('span', { class: 'wz-card-text' }, h('b', null, t.title), h('span', null, t.summary),
+        templateUnfenced(t).length ? h('span', { class: 'ws-chip acts-as-you', 'data-wsn-unfenced': '', title: 'It acts as you: ' + ACTS_AS_YOU_MEANING },
+          icon('triangle-alert'), WHERE_WORDS.unfenced) : null));
     return h('div', { class: 'wz-card', 'data-wsn-card': t.id }, open, expandButton(t.title, (b) => templateView(t, b, true)));
   });
   const custom = h('button', { type: 'button', class: 'wz-card-open wz-custom', 'data-wsn-template': 'custom',
@@ -188,13 +191,23 @@ function managerSelect(w) {
   });
   return h('label', { class: 'field' }, h('span', null, 'Manager'), sel);
 }
+/// Who on this screen acts as you: the manager when its bot runs unfenced, and on a template's screen each of the
+/// template's agents that runs unfenced. One tick confirms them all; it is never preselected.
+function actsAsYouNames(w) {
+  const names = actsAsYouNeeded(w) ? [w.manager] : [];
+  if (w.screen === 'template') names.push(...templateUnfenced((w.templates || []).find((x) => x.id === w.template)));
+  return names;
+}
 function actsAsYouTick(w, create) {
-  if (!actsAsYouNeeded(w)) return null;
+  const names = actsAsYouNames(w);
+  if (!names.length) return null;
+  const who = names.join(' and '), one = names.length === 1;
   const tick = h('input', { type: 'checkbox', 'data-wsn-acts-as-you': '' });
   tick.checked = !!w.actsAsYou;
   tick.addEventListener('change', () => { w.actsAsYou = tick.checked; save(); paintCreate(create, w); });
-  return h('div', { class: 'wz-acts-as-you' }, h('p', null, icon('triangle-alert'), w.manager + ' runs unfenced: it acts as you on this Mac — your files, keys and network.'),
-    h('label', { class: 'wz-inline-check' }, tick, ' Yes, ' + w.manager + ' acts as me'));
+  return h('div', { class: 'wz-acts-as-you', 'data-wsn-acts': who },
+    h('p', null, icon('triangle-alert'), who + (one ? ' runs unfenced: it acts' : ' run unfenced: they act') + ' as you on this Mac — ' + ACTS_AS_YOU_MEANING + '.'),
+    h('label', { class: 'wz-inline-check' }, tick, ' Yes, ' + who + (one ? ' acts' : ' act') + ' as me'));
 }
 function createButton(run) {
   const b = h('button', { type: 'button', class: 'btn lg primary', 'data-wsn-create': '' });
@@ -205,7 +218,7 @@ function createButton(run) {
 function paintCreate(b, w) {
   const custom = w.screen === 'custom';
   const start = custom ? w.start : true;
-  const blocked = !!w.busy || !!nameIssue(w) || (actsAsYouNeeded(w) && !w.actsAsYou)
+  const blocked = !!w.busy || !!nameIssue(w) || (actsAsYouNames(w).length > 0 && !w.actsAsYou)
     || (custom && (((w.plan && w.plan.findings) || []).length > 0 || !w.plan)) || (!custom && !w.plan);
   b.disabled = blocked;
   b.replaceChildren(w.busy ? icon('hourglass') : icon(start ? 'play' : 'folder-plus'), start ? 'Create and start' : 'Create');
@@ -313,7 +326,7 @@ async function createFromTemplate(w, t) {
   draw(false);
   const name = w.name;
   try {
-    const acts = actsAsYouNeeded(w) && w.actsAsYou;
+    const acts = actsAsYouNames(w).length > 0 && w.actsAsYou;
     if (t.needs.manager) await makeNewBot(w);
     const end = await waitForOp(await actOrThrow({ action: 'workspace-from-template',
       ...templateRequestFrom({ template: t.id, name, folder: w.folder, manager: t.needs.manager ? w.manager : null, actsAsYou: acts }) }), 600);

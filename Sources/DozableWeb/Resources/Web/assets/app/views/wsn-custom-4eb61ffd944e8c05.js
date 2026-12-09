@@ -10,13 +10,13 @@ import { tildePath } from '../core/paths-074fefdb8b1d48aa.js';
 import { setting } from '../core/settings-1dd31ee086a35147.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
 import { loadBots } from '../core/workspaces-23e8753960a816c0.js';
-import { BOT_NAME, NETWORKS, PROGRAM_WORDS, WHERE_WORDS, WORKER_PLACES, WSN_STEPS, findingsOf, nameProblem, nextFree } from '../core/ws-new-8d4b9044162db48b.js';
+import { BOT_NAME, NETWORKS, PROGRAM_WORDS, WHERE_WORDS, WORKER_PLACES, WSN_STEPS, findingsOf, nameProblem, nextFree } from '../core/ws-new-fdc71c32f0a5f960.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { chatOnForm } from '../components/chat-on-eda7ba133ba924bc.js';
 import { choiceCard } from '../components/choice-fdde57632eb1dcb5.js';
 import { pageFailure, toast } from '../components/notices-0ae09a5cb5706315.js';
 import { BRIEF_MAX_BYTES } from '../components/ws-brief-02d1e8e968d725e8.js';
-import { botOf, bots, changed, chatOn, managerWhere, projectPreset, render, save } from './wsn-state-196f146ad2a1295d.js';
+import { botOf, bots, changed, chatOn, managerWhere, projectPreset, render, save } from './wsn-state-da5cbfcdf91723c3.js';
 import { chatNavCheck } from './chat-a790e8614d0eb3f8.js';
 
 const DELIVER_WORDS = { poll: 'reached by poll', inbox: 'reached by inbox', webhook: 'reached by webhook' };

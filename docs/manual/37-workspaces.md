@@ -217,8 +217,8 @@ workspace (`working`) and `doz workspace show --json` what each agent's program 
 **New workspace** on Home (or the **+** beside **Workspaces** in the sidebar, or **⋯ › New workspace with this agent**
 on an agent) opens over the page, `#/new-workspace`. It always opens fresh, on a gallery of templates.
 
-**The gallery.** Five templates — **One agent**, **One agent in a Sandbox**, **Build & review**, **Fix-it team** and
-**Remotion video** — each a card with a drawing of the workspace it makes, and a sixth card, **Custom**. **⤢** on a
+**The gallery.** Six templates — **Admin**, **One agent**, **One agent in a Sandbox**, **Build & review**, **Fix-it
+team** and **Remotion video** — each a card with a drawing of the workspace it makes, and a sixth card, **Custom**. **⤢** on a
 template's card expands it to a full page: the drawing, labelled; its agents and where each runs; its room; its network
 in one line; and **Use this template**. Escape, **✕** or a click outside closes it.
 
@@ -233,7 +233,13 @@ in one line; and **Use this template**. Escape, **✕** or a click outside close
 
 The template's files, `NAME.workspace.yaml` and `DESCRIPTION.md`, are written to `~/doz-workspaces/NAME/` (your
 `defaults.projects_dir`; when that is not under your home folder, the files go in `~/doz-workspaces/NAME/` and the agents
-still work in `defaults.projects_dir`), and the workspace is set up and started from them. It opens on its room. No built-in template runs an agent unfenced.
+still work in `defaults.projects_dir`), and the workspace is set up and started from them. It opens on its room.
+
+**Admin** is one Claude Code agent, `admin`, with your full access: it runs **unfenced and acts as you** — your files,
+your Keychain and your network, with no fence. Its card says **Unfenced — acts as you**, and its screen has the tick
+**Yes, admin acts as me**, never ticked for you: **Create and start** waits for it. Like any unfenced agent it is
+confirmed again at every `doz workspace up`, and waking it from the dashboard asks the same tick. It is the only template
+that runs an agent unfenced; **One agent** (`solo`), right after it, is the same agent fenced on this Mac.
 
 **Custom** has five short steps — **Name · Manager · Workers · How they chat · Confirm**. Every step's header draws the
 workspace as chosen so far, with **⤢** for the full view.
@@ -260,8 +266,9 @@ the start is refused after the workspace is made, its page opens anyway, still s
 description too long for the page (over 15 KiB) is made with `--prompt-file` instead. Only this Mac's own browser makes
 or starts a workspace; another computer sees the command to run in a terminal on the Mac.
 
-**The same in a terminal.** `doz workspace templates` lists the templates. `doz workspace new [NAME] --template ID
-[--manager AGENT] [--folder DIR]` makes one; with no `NAME` it takes the next free `workspaceN`. `--brief` and
+**The same in a terminal.** `doz workspace templates` lists the templates; an agent that runs unfenced is listed as
+`admin (unfenced · acts as you)`. `doz workspace new [NAME] --template ID [--manager AGENT] [--folder DIR]` makes one
+(`--template admin` needs `--yes`: it is refused until you confirm that admin acts as you); with no `NAME` it takes the next free `workspaceN`. `--brief` and
 `--prompt-file` are optional. `--room-name R` names the room that is made, and `--invite NAME` (repeatable) says who is
 invited. `--worker-isolation sandbox` (`vm` is the same) puts new workers in Sandboxes. The presets `swift-tests`,
 `mac-admin` and `research` are retired; `blank` and `remotion-video` remain for `--preset`.

@@ -11,7 +11,7 @@ import { api } from '../core/api.js';
 import { actOrThrow, waitForOp } from '../core/operations.js';
 import { isRemote } from '../core/session.js';
 import { state } from '../core/state.js';
-import { LIFECYCLE, MENU_ORDER, TRANSITIONAL, actionBody, canConfirm, planBody, primaryVerb, sizeWords } from '../core/ws-lifecycle.js';
+import { LIFECYCLE, MENU_ORDER, TRANSITIONAL, actionBody, canConfirm, planBody, primaryVerb, sizeWords, wakesActingAsYou } from '../core/ws-lifecycle.js';
 import { btn } from './button.js';
 import { callout } from './callout.js';
 import { cmdLine } from './cmd-line.js';
@@ -108,7 +108,8 @@ export async function openLifecycle(d, verb, onDone) {
       return;
     }
     const m = d.agents.find((a) => a.role === 'manager');
-    o.needsActsAsYou = verb === 'wake' && !!(m && m.actsAsYou) && plan.rows.some((r) => r.name === m.name && r.changes);
+    o.actsAsYouNames = wakesActingAsYou(verb, plan, m);
+    o.needsActsAsYou = o.actsAsYouNames.length > 0;
     body.replaceChildren(h('p', { class: 'wl-state' }, d.name + ' is ' + plan.state.replace(/-/g, ' ') + ' now.'), planView(plan));
     drawExtras(m);
     gate();
@@ -130,7 +131,8 @@ export async function openLifecycle(d, verb, onDone) {
     if (verb === 'delete') parts.push(tick('Also move the folders Dozable made for it to the Bin', 'binFolders',
       d.folders.length ? 'Your own folders are never moved — the plan lists which go and which stay' : 'It has no folder'));
     if (plan.archive) parts.push(tick(verb === 'archive' ? 'Archive without the run’s evidence' : 'Finish without an archive', 'noArchive', 'No copy of the run’s messages, conversations, screens and usage is kept'));
-    if (o.needsActsAsYou) parts.push(tick('Yes, ' + m.name + ' acts as me: unfenced, no proxy, no placeholders, no guard', 'actsAsYou'));
+    if (o.needsActsAsYou) parts.push(tick('Yes, ' + o.actsAsYouNames.join(' and ') + (o.actsAsYouNames.length === 1 ? ' acts' : ' act')
+      + ' as me: unfenced, no proxy, no placeholders, no guard', 'actsAsYou'));
     if (plan.confirm === 'typed') {
       const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'data-wl-typed': '', placeholder: plan.confirmName });
       input.value = o.typed;

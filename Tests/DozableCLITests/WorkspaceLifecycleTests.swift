@@ -119,6 +119,11 @@ final class WorkspaceLifecycleTests: XCTestCase {
         var rec3 = rec
         rec3.agents[0].isolation = "unfenced"
         XCTAssertTrue(plan(.wake, rec3, facts: f).notes.contains("mira runs unfenced: it acts as you"))
+        // Who a browser's wake must confirm: every agent it starts unfenced (an Admin template's `admin` is one), and the
+        // manager when it acts as you; nothing a sleep does, nothing fenced, nothing it leaves alone.
+        XCTAssertEqual(L.wakesActingAsYou(plan(.wake, rec, facts: f), manager: rec.manager), ["bot2", "shell"])
+        XCTAssertEqual(L.wakesActingAsYou(plan(.wake, rec3, facts: f), manager: rec3.manager), ["mira", "bot2", "shell"])
+        XCTAssertEqual(L.wakesActingAsYou(plan(.wake, rec2, facts: f), manager: rec2.manager), ["bot2"], "an adopted program left alone is not asked")
     }
 
     /// 756 (D3): stop ends every agent's process — not only the manager's — and removes nothing; it asks a yes.

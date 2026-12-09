@@ -1,0 +1,29 @@
+# Admin: one Claude Code agent, unfenced on this Mac — it acts as you (your files, Keychain and network, no fence);
+# you talk to it in the room. doz asks you to confirm it at every up.
+doz: space/3.1
+space: {{space}}
+owner: {{owner}}
+about:
+  title: Admin
+  summary: "One agent with your full access. It runs unfenced and acts as you: your files, Keychain and network, with no fence."
+brief: { file: DESCRIPTION.md }
+
+folders:
+  work: { external: {{folder}}, main: true }
+
+agents:
+  {{who}}-admin:
+    kind: claude-code
+    role: worker
+    where: desk
+    prompt: Say hello in the room, then wait for the first task.
+
+chat:
+  rooms:
+    {{space}}: { main: true, members: [owner, {{who}}-admin] }
+
+x-dozable:
+  lifetime: standing
+  places:
+    desk:
+      isolation: unfenced

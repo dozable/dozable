@@ -6,10 +6,10 @@ import { icon } from '../dom/icons-aaec6b77d82a3494.js';
 import { refresh } from '../core/router-8057e59376be4c2f.js';
 import { roomHash } from '../core/routes-bbf32923220ec52d.js';
 import { isDone, loadWorkspace, loadWorkspaces } from '../core/workspaces-23e8753960a816c0.js';
-import { LIFECYCLE, primaryVerb } from '../core/ws-lifecycle-88cf439c69606368.js';
+import { LIFECYCLE, primaryVerb } from '../core/ws-lifecycle-081e55f14b6c3f47.js';
 import { cmdLine } from './cmd-line-a5ed11036d5d5e13.js';
 import { toast } from './notices-0ae09a5cb5706315.js';
-import { lifecycleCommand, lifecycleRefusal, openLifecycle, transitional } from './ws-lifecycle-b52e04543bec6254.js';
+import { lifecycleCommand, lifecycleRefusal, openLifecycle, transitional } from './ws-lifecycle-9fad23626cf9f2ba.js';
 
 /// `w` a row of the listing; `d` its detail when read (a setting-up one's gaps), else null.
 export function wsNext(w, d) {

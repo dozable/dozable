@@ -815,8 +815,10 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   `views/wsn-custom.js` (Custom's five steps; `nameAndFolder` the template screen shares), `views/wsn-state.js` (the
   choices, the templates' read, the plan), `components/wsn-picture.js` (the drawings: a thumbnail, ⤢, the full-page view) and
   the pure `core/ws-new.js` (`WSN_STEPS`, `nameProblem`, `nextFree`, `requestFrom`, `templateRequestFrom`, `pictureText`,
-  `templateAgentWords` — imports nothing; JavaScriptCore in `WebModulesTests.testTheNewWorkspaceWizard`).
-- **The gallery**: the five templates of `GET /api/v1/templates` (`WebTemplates.list`: each `template.json` doz carries, with
+  `templateAgentWords`, `templateUnfenced` — imports nothing; JavaScriptCore in `WebModulesTests.testTheNewWorkspaceWizard`).
+- **The gallery**: the six templates of `GET /api/v1/templates` (Admin first: its card carries the chip "Unfenced — acts
+  as you", `data-wsn-unfenced`, and its screen the tick "Yes, admin acts as me" — never preselected; Create waits for it
+  and sends `actsAsYou`) (`WebTemplates.list`: each `template.json` doz carries, with
   `picture` — its `workspace.yaml` rendered with sample names and put in the renderer's words by doz ui's picture reader; kind
   `read`, no HostOp) and **Custom**. Each card is drawn by the dashboard's own renderer (`loadRenderer` — the one lazy import;
   `detail: 'thumb'`, no words), so a card looks like the workspace it makes. ⤢ (shown on hover or focus, always with

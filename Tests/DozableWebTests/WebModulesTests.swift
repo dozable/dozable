@@ -62,6 +62,11 @@ final class WebModulesTests: XCTestCase {
         XCTAssertEqual(js("canConfirm({refusals:['no'], confirm:'none'}, {})"), "false", "never while it would be refused")
         XCTAssertEqual(js("[canConfirm({refusals:[], confirm:'none'}, {needsActsAsYou:true}), canConfirm({refusals:[], confirm:'none'}, {needsActsAsYou:true, actsAsYou:true})]"),
                        "[false,true]", "an unfenced manager's wake: the tick")
+        // Who a wake starts acting as you: the manager when it runs unfenced, and any other agent it starts unfenced (Admin's).
+        let rows = "{rows:[{name:'boss', isolation:'fenced', changes:true}, {name:'w-admin', isolation:'unfenced', changes:true}, {name:'idle', isolation:'unfenced', changes:false}]}"
+        XCTAssertEqual(js("wakesActingAsYou('wake', " + rows + ", {name:'boss', actsAsYou:false})"), #"["w-admin"]"#, "an unfenced worker's wake: the tick")
+        XCTAssertEqual(js("wakesActingAsYou('wake', " + rows + ", {name:'boss', actsAsYou:true})"), #"["boss","w-admin"]"#)
+        XCTAssertEqual(js("wakesActingAsYou('sleep', " + rows + ", null)"), "[]", "only a wake starts anything")
         XCTAssertEqual(js("[sizeWords(6200000000), sizeWords(420000000), sizeWords(0)]"), #"["6.2 GB","420 MB",""]"#)
         // One component sends them, each its plan's sha; the plan route first; no other module sends a lifecycle action.
         let comp = try read("app/components/ws-lifecycle.js")
@@ -420,6 +425,15 @@ final class WebModulesTests: XCTestCase {
         XCTAssertTrue(pic.hasPrefix("\"doz: space/3.1\\n"), pic)
         XCTAssertTrue(pic.contains("sandbox:box") && pic.contains("new-workers") && pic.contains("vera"), pic)
         XCTAssertEqual(js("templateAgentWords({name:'reviewer', role:'reviewer', where:'fenced', readOnly:true})"), #"["reviewer","reviewer — reads only","Fenced on this Mac"]"#)
+        // The Admin template's agent runs unfenced: it says so, and its screen asks the tick.
+        XCTAssertEqual(js("templateAgentWords({name:'admin', role:'worker', where:'unfenced'})"), #"["admin","worker","Unfenced — acts as you"]"#)
+        XCTAssertEqual(js("[templateUnfenced({agents:[{name:'admin', where:'unfenced'}]}), templateUnfenced({agents:[{name:'agent', where:'fenced'}]}), templateUnfenced(null)]"),
+                       #"[["admin"],[],[]]"#)
+        XCTAssertEqual(js("templateRequestFrom({template:'admin', name:'w3', folder:null, manager:null, actsAsYou:true})"), #"{"template":"admin","workspace":"w3","actsAsYou":true}"#)
+        let wizard = try read("app/views/new-workspace.js")
+        XCTAssertTrue(wizard.contains("templateUnfenced((w.templates || []).find((x) => x.id === w.template))"), "a template's unfenced agents need the tick")
+        XCTAssertTrue(wizard.contains("(actsAsYouNames(w).length > 0 && !w.actsAsYou)"), "Create waits for the tick")
+        XCTAssertTrue(wizard.contains("tick.checked = !!w.actsAsYou") && wizard.contains("actsAsYou: false });\n  go('template'"), "never preselected")
         // What the pages send: the wizard's four actions; only the wizard and a workspace's page start one.
         let files = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? [])
             .filter { $0.hasSuffix(".js") }.map { "app/" + $0 } + ["app.js"]
