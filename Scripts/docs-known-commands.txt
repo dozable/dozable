@@ -55,6 +55,8 @@ sessions/status
 sessions/wait
 attach
 run
+hold
+unhold
 exec
 get
 put

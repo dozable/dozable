@@ -481,7 +481,7 @@ final class TerminalFrameTests: XCTestCase {
     }
 
     func testWhenTheFrameShowsAndTheSizeTheSessionIsTold() {
-        XCTAssertFalse(TerminalFrame.wanted(flag: nil, setting: nil), "off by default")
+        XCTAssertFalse(TerminalFrame.wanted(flag: nil, setting: nil), "no value at all: off (the setting's own default, on since 828, is resolved before this)")
         XCTAssertFalse(TerminalFrame.wanted(flag: nil, setting: "off"))
         XCTAssertTrue(TerminalFrame.wanted(flag: nil, setting: "on"))
         XCTAssertFalse(TerminalFrame.wanted(flag: false, setting: "on"), "--no-frame over the setting")
@@ -513,7 +513,8 @@ final class TerminalFrameTests: XCTestCase {
 
     func testTheSettingIsInTheSchema() throws {
         let d = try XCTUnwrap(DozableSettings.schema.first { $0.key == SettingKey.terminalFrame })
-        XCTAssertEqual(d.defaultValue, .string("off"))
+        // 828 (owner): on by default — every attach shows the row; --no-frame or the setting off takes it away.
+        XCTAssertEqual(d.defaultValue, .string("on"))
         XCTAssertEqual(d.environment, "DOZ_TERMINAL_FRAME")
         guard case .choice(let c) = d.type else { return XCTFail("a choice") }
         XCTAssertEqual(c, ["off", "on"])

@@ -902,6 +902,21 @@ struct Run: AsyncParsableCommand {
         let size = terminalSize()
         r.cols = size.cols
         r.rows = size.rows
+        let opened = try Self.open(r, onMac: onMac, fence: fence, keep: keep, g)
+        if detach || g.json {
+            if g.json { Out.json(opened) } else if onMac {
+                Out.stdout("session \(opened.session) \(opened.created ? "started" : "is already running") on this Mac — doz attach @mac \(opened.session)\n")
+            } else {
+                Out.stdout("session \(opened.session) \(opened.created ? "started" : "is already running") in \(name) — \(reattachCommand(sandbox: name, session: opened.session, defaultSession: opened.defaultSession))\n")
+            }
+            return
+        }
+        AttachClient.run(store: g.dozableStore, sandbox: name, session: opened.session, wake: true, detachKey: key, quiet: g.quiet)
+    }
+
+    /// The open of a session as `doz run` does it — the request sent, its refusals, and the lines it says (a fence's, a
+    /// keep's, a bypass's). 828: `doz hold` starts its sessions through this too.
+    static func open(_ r: HostRequest, onMac: Bool, fence: Bool, keep: Bool, _ g: GlobalOptions) throws -> SessionOpened {
         // A program the sandbox does not have is doz's failure, not the program's: 125, like exec.
         let m = try rawCall(r, g)
         guard m.ok == true else {
@@ -931,15 +946,7 @@ struct Run: AsyncParsableCommand {
         if onMac, opened.bypassed == true, !g.quiet {
             Out.stderr("[doz] session \(opened.session): \(fence ? "permissions bypassed — fenced" : MacPlace.bypassedMark) (its own command line asked for it)\n")
         }
-        if detach || g.json {
-            if g.json { Out.json(opened) } else if onMac {
-                Out.stdout("session \(opened.session) \(opened.created ? "started" : "is already running") on this Mac — doz attach @mac \(opened.session)\n")
-            } else {
-                Out.stdout("session \(opened.session) \(opened.created ? "started" : "is already running") in \(name) — \(reattachCommand(sandbox: name, session: opened.session, defaultSession: opened.defaultSession))\n")
-            }
-            return
-        }
-        AttachClient.run(store: g.dozableStore, sandbox: name, session: opened.session, wake: true, detachKey: key, quiet: g.quiet)
+        return opened
     }
 }
 

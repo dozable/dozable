@@ -32,8 +32,11 @@ public enum HostProtocol {
     public static let agentFromVersion = 1
     /// 792: `group-*` requests carry it in their `GroupRequest`.
     public static let groupsVersion = 1
+    /// 828: an open-session that `doz hold` marks as its own (`HostRequest.hold`) carries it — an older daemon refuses it
+    /// ("version") rather than opening a session it would not mark (the next `doz hold` would then refuse to join it).
+    public static let holdVersion = 5
     /// The newest request this host answers.
-    public static let accepted = 4
+    public static let accepted = 5
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -827,6 +830,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 790a: open-session on `@mac`: keep it running (`doz run @mac --keep`); `session-keep`: keep (true) or unkeep (false).
     /// Such a request carries `HostProtocol.keepVersion`.
     public var keep: Bool?
+    /// 828: open-session on `@mac` by `doz hold`: mark the new session as hold's (its record's `hold`). Such a request carries
+    /// `HostProtocol.holdVersion`.
+    public var hold: MacHeld?
     /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
     public var consent: ConsentRequest?
     /// 790b: `daemon-handover`'s reason (`dead-login`).
@@ -1476,6 +1482,8 @@ public struct SessionRow: Codable, Equatable, Sendable {
     /// 790c: what its screen says, as marks ("login expires in 3 days", "asks whether to trust its folder", "Remote
     /// Control turned back on 09:02", "waiting for you: …"). nil: none, or not a Claude Code agent.
     public var claudeMarks: [String]? = nil
+    /// 828: a session on this Mac that `doz hold` made (from its record); nil: another command made it, or an older record.
+    public var hold: MacHeld? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name

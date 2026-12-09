@@ -301,7 +301,9 @@ final class FolderRenameTests: XCTestCase {
         XCTAssertEqual(HostRequest(.ls).v, 3)
         // 790a: a keep carries keepVersion (4), which this daemon answers and an older one refuses; newer than that is refused.
         XCTAssertEqual(HostProtocol.keepVersion, 4)
-        XCTAssertEqual(HostProtocol.accepted, HostProtocol.keepVersion)
+        // 828: doz hold's mark carries holdVersion (5), the newest this daemon answers.
+        XCTAssertEqual(HostProtocol.holdVersion, 5)
+        XCTAssertEqual(HostProtocol.accepted, HostProtocol.holdVersion)
         let c = await core()
         for v in [1, 2, HostProtocol.accepted + 1] {
             var r = HostRequest(.create, name: "old")
