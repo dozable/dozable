@@ -189,6 +189,9 @@ struct TerminalModes: Sendable, Equatable {
     /// xterm modifyOtherKeys set (`CSI > 4 ; 1|2 m`).
     private(set) var modifyOtherKeys = false
 
+    /// The mouse's tracking modes: one setting, at most one of them on.
+    static let mouseTracking: Set<Int> = [1000, 1002, 1003]
+
     private enum State: Sendable, Equatable { case ground, esc, csi }
     private var state: State = .ground
     private var buf: [UInt8] = []
@@ -228,10 +231,18 @@ struct TerminalModes: Sendable, Equatable {
         let params = String(decoding: buf.dropFirst(), as: UTF8.self)
         let numbers = params.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) }
         switch (first, final) {
+        // 826: the mouse's tracking modes (1000/1002/1003) are ONE setting in a terminal, as in xterm and ghostty:
+        // setting one replaces the others, resetting any of them turns tracking off. A repaint that set
+        // `?1000h ?1002h` and a program's later `?1002l` must leave no reporting on.
         case (UInt8(ascii: "?"), UInt8(ascii: "h")):
-            for case let n? in numbers { dec.insert(n) }
+            for case let n? in numbers {
+                if Self.mouseTracking.contains(n) { dec.subtract(Self.mouseTracking) }
+                dec.insert(n)
+            }
         case (UInt8(ascii: "?"), UInt8(ascii: "l")):
-            for case let n? in numbers { dec.remove(n) }
+            for case let n? in numbers {
+                if Self.mouseTracking.contains(n) { dec.subtract(Self.mouseTracking) } else { dec.remove(n) }
+            }
         case (UInt8(ascii: ">"), UInt8(ascii: "u")):
             kittyPushed = min(kittyPushed + 1, 64)
         case (UInt8(ascii: "<"), UInt8(ascii: "u")):
