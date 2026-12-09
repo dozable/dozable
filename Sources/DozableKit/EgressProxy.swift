@@ -1226,6 +1226,13 @@ public final class EgressProxy: @unchecked Sendable {
 
     /// The longest a refusal inside a tunnel waits for the request, and the most it reads of it.
     static let refusalSeconds: TimeInterval = 10
+    /// This proxy's wait: `refusalSeconds`; 838: a test sets a shorter one (it changes no rule, only how long a silent
+    /// client is held before it is closed).
+    var refusalWait: TimeInterval {
+        get { lock.withLock { _refusalWait } }
+        set { lock.withLock { _refusalWait = newValue } }
+    }
+    private var _refusalWait: TimeInterval = EgressProxy.refusalSeconds
     static let refusalBytes = 65_536
     /// The most TLS server contexts (one per host name) kept; past it, the cache starts again.
     static let maximumServerContexts = 512
@@ -1260,7 +1267,7 @@ public final class EgressProxy: @unchecked Sendable {
             guard let a = take(leftover) else { return }
             asked = a
         }
-        let deadline = Date().addingTimeInterval(Self.refusalSeconds)
+        let deadline = Date().addingTimeInterval(refusalWait)
         var buf = [UInt8](repeating: 0, count: 16_384)
         while !asked, read < Self.refusalBytes {
             let left = deadline.timeIntervalSinceNow

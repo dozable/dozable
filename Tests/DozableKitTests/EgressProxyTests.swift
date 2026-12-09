@@ -194,15 +194,21 @@ final class EgressProxyTests: XCTestCase {
         XCTAssertTrue(plain.contains("blocked by the sandbox network policy: example.org:22 (default deny)\nrefused by"), plain)
     }
 
-    /// 775: a client that sends nothing inside a refused tunnel is closed after `refusalSeconds`, never held.
+    /// 775: a client that sends nothing inside a refused tunnel is closed after `refusalSeconds`, never held. 838: the
+    /// wait is this proxy's `refusalWait` (the product's 10 s by default), shortened here so the test does not sit it out.
     func testARefusedTunnelThatSendsNothingIsClosed() throws {
+        XCTAssertEqual(try EgressProxy(policy: .agent, ca: nil).refusalWait, EgressProxy.refusalSeconds, "the product's wait")
+        XCTAssertEqual(EgressProxy.refusalSeconds, 10)
         let proxy = try EgressProxy(policy: .agent, ca: try SandboxCA.generate(sandbox: "s1"))
+        proxy.refusalWait = 0.5
         let fd = open(proxy, header: "DOZ1 P\nCONNECT example.org:443 HTTP/1.1\r\n\r\n")
         defer { close(fd) }
         let t0 = Date()
         let got = readAll(fd)
         XCTAssertTrue(got.hasPrefix("HTTP/1.1 200"), got)
-        XCTAssertLessThan(Date().timeIntervalSince(t0), EgressProxy.refusalSeconds + 5)
+        let held = Date().timeIntervalSince(t0)
+        XCTAssertGreaterThanOrEqual(held, 0.4, "held for its wait, then closed")
+        XCTAssertLessThan(held, 0.5 + 5)
     }
 
     func testInspectionWithoutACAIsDenied() throws {

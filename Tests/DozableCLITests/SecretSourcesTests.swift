@@ -232,15 +232,28 @@ final class SecretSourcesTests: XCTestCase {
 
     func testATimeoutKillsTheWholeGroup() async throws {
         let pidFile = root.appendingPathComponent("child.pid")
-        try script("hang", "#!/bin/sh\nsleep 30 &\necho $! > \"$1\"\nsleep 30\n")
-        let started = Date()
-        // 6 s: on a heavily loaded runner the shell may take seconds to start its background child and write its pid
-        // (0.5 s and then 2 s both failed on the missing pid file, never on the group kill this test is about).
-        let r = SecretSources.run([bin.appendingPathComponent("hang").path, pidFile.path], environment: ["PATH": SecretSources.standardPath], timeout: 6)
-        XCTAssertTrue(r.timedOut)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 20)
-        let child = try XCTUnwrap(Int32(String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
-        await waitFor(kill(child, 0) != 0, "the background child was killed with its group")
+        // The child's pid file is the READY file: written only once the background child runs. 838: rather than one fixed
+        // 6 s timeout (on a heavily loaded runner the shell may take seconds to start its child — 0.5 s and then 2 s both
+        // failed on the missing pid file, never on the group kill this test is about), the timeout starts short and doubles
+        // until the program was ready before it fired: ~0.5 s on an idle Mac, as long as a loaded one needs, at most 8 s.
+        // A run that timed out before the pid was written killed its group anyway (the child, if any, with it).
+        try script("hang", "#!/bin/sh\nsleep 30 &\necho $! > \"$1.partial\" && mv \"$1.partial\" \"$1\"\nsleep 30\n")
+        var timeout: TimeInterval = 0.5
+        var child: Int32?
+        while child == nil {
+            try? FileManager.default.removeItem(at: pidFile)
+            let started = Date()
+            let r = SecretSources.run([bin.appendingPathComponent("hang").path, pidFile.path], environment: ["PATH": SecretSources.standardPath], timeout: timeout)
+            XCTAssertTrue(r.timedOut)
+            XCTAssertLessThan(Date().timeIntervalSince(started), timeout + 5, "the run ends at its timeout")
+            child = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if child == nil {
+                guard timeout < 8 else { return XCTFail("the program never wrote its child's pid, even with an 8 s timeout") }
+                timeout *= 2
+            }
+        }
+        let pid = try XCTUnwrap(child)
+        await waitFor(kill(pid, 0) != 0, "the background child was killed with its group")
     }
 
     func testStdinIsNullAndNoShellRuns() throws {

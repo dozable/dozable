@@ -5,8 +5,10 @@
 # macOS ONLY — there is no Linux job: the package is built on Virtualization.framework and vmnet.
 #
 # Jobs:
-#   package-shard  every push/PR: build + one of 4 unit-test shards (no VM); shard 1 also the audit (835).
-#   package  "Swift package (Mac runner)": green when all 4 shards are — what `needs: package` waits for.
+#   package-shard  every push/PR: build + one of 4 unit-test shards (no VM); each shard also proves the shards' coverage
+#            from the test list it made (838).
+#   package-checks every push/PR, beside the shards (838): the toolchain assertion and the neutrality audit — no build.
+#   package  "Swift package (Mac runner)": green when all 4 shards and package-checks are — what `needs: package` waits for.
 #   vm       the entitled VM integration suite (`make test-vm`). Runs only when asked for
 #            (workflow_dispatch `vm: true`) or when the repository variable DOZ_VM_CI is "1" —
 #            set that once the runner is verified to boot VMs (logged-in user session; network
@@ -83,11 +85,31 @@ jobs:
           echo "This pull request comes from a fork. The build, tests and VM suite run only on this repository's own"
           echo "Mac runners, which never run a fork's code: a maintainer runs them by pushing the change to a branch here."
 
+  # 838: what needs no build, off the shards' critical path, in parallel with them: the toolchain assertion and the
+  # neutrality audit (Scripts/audit.sh — ~18 s that shard 1 used to run before its build). No build, so no build lock.
+  package-checks:
+    name: Audit (Mac runner)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, doz-ci]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          set-safe-directory: false    # 558 §D: the runner's ~/.gitconfig is a relative symlink
+      - name: Assert the toolchain
+        run: |
+          swift --version
+          swift --version 2>&1 | grep -q '6\.4' || { echo "x expected Swift 6.4 on the runner" >&2; exit 1; }
+      - name: Neutrality audit
+        run: Scripts/audit.sh
+
   # 835: the unit tests in 4 SHARDS on separate runners (each a serial `swift test --filter`, never --parallel; the
-  # suites placed by Scripts/test-shards.json, a new one by a hash of its name — every test in exactly one shard). Shard 1
-  # also runs the toolchain assertion, the audit, the shards' coverage check and chat conformance. The wait for the
-  # runner's build lock does not count against the work: the job's limit is generous (60) and ci-build-lock's
-  # --run-timeout bounds the build + tests from the moment a slot is acquired (exit 124 when it runs out).
+  # suites placed by Scripts/test-shards.json, a new one by a hash of its name — every test in exactly one shard). 838:
+  # `make test SHARD=K/N` proves the shards' coverage (union = every listed test, disjoint) from the ONE `swift test list`
+  # it makes anyway, on every shard (a second list cost shard 1 ~13 s); shard 1 also runs chat conformance. The audit is
+  # package-checks'. The wait for the runner's build lock does not count against the work: the job's limit is generous
+  # (60) and ci-build-lock's --run-timeout bounds the build + tests from the moment a slot is acquired (exit 124 when it
+  # runs out).
   package-shard:
     name: Swift package (Mac runner) ${{ matrix.shard }}/4
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -101,14 +123,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           set-safe-directory: false    # 558 §D: the runner's ~/.gitconfig is a relative symlink
-      - name: Assert the toolchain
-        if: matrix.shard == 1
-        run: |
-          swift --version
-          swift --version 2>&1 | grep -q '6\.4' || { echo "x expected Swift 6.4 on the runner" >&2; exit 1; }
-      - name: Neutrality audit
-        if: matrix.shard == 1
-        run: Scripts/audit.sh
       - name: Per-job SwiftPM security directory
         run: echo "DECK_SWIFTPM_SECURITY_DIR=$RUNNER_TEMP/swiftpm-security" >> "$GITHUB_ENV"
       - name: Build and unit-test shard ${{ matrix.shard }}/4 (under the runner's build lock)
@@ -120,9 +134,7 @@ jobs:
           # Each job's own test scratch (settings, store, the test list): two shards may run at once on one Mac. Under the
           # system temp folder, never the runner's work folder: that is under the real home, which TestSafety refuses.
           SCRATCH="${TMPDIR:-/tmp}"; SCRATCH="${SCRATCH%/}/doz-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SHARD"
-          RUN="make build"
-          if [ "$SHARD" = 1 ]; then RUN="$RUN && make test-shards-check TEST_SCRATCH=$SCRATCH"; fi
-          RUN="$RUN && make test SHARD=$SHARD/4 TEST_SCRATCH=$SCRATCH"
+          RUN="make build && make test SHARD=$SHARD/4 TEST_SCRATCH=$SCRATCH"
           LOCK="$HOME/Developer/bin/ci-build-lock"
           if [ -x "$LOCK" ]; then
             LIMIT=()
@@ -138,20 +150,22 @@ jobs:
         run: Scripts/chat-conformance.sh
 
   # The one check named as before ("Swift package (Mac runner)") and what `needs: package` waits for: green only when all
-  # four shards are. It runs nothing of the repository, on a GitHub-hosted runner.
+  # four shards and the audit are. It runs nothing of the repository, on a GitHub-hosted runner.
   package:
     name: Swift package (Mac runner)
-    needs: package-shard
+    needs: [package-shard, package-checks]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard passed
+      - name: Every shard and the audit passed
         env:
           RESULT: ${{ needs.package-shard.result }}
+          CHECKS: ${{ needs.package-checks.result }}
         run: |
-          echo "the four shards: $RESULT"
+          echo "the four shards: $RESULT · the audit: $CHECKS"
           [ "$RESULT" = success ] || { echo "x a shard did not pass" >&2; exit 1; }
+          [ "$CHECKS" = success ] || { echo "x the audit did not pass" >&2; exit 1; }
 
   vm:
     name: VM integration suite (entitled test host)

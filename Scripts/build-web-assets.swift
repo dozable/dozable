@@ -27,6 +27,8 @@
 //   swift Scripts/build-web-assets.swift --check   fail when Resources/Web is not exactly what the
 //                                                  sources produce (make web-assets-check — run by
 //                                                  make test and Scripts/audit.sh)
+//   … --root PACKAGE                               838: compile that package's WebSource instead of this file's
+//                                                  (a compiled copy of this script has no useful #filePath)
 //
 // Two classes of file, two sets of rules (591.01-DESIGN.md §3):
 //   · the page's own code must be what the CSP and the XSS rule allow: no inline script, inline
@@ -42,7 +44,7 @@ enum Failure: Error, CustomStringConvertible {
     case usage, source(String), stale(String)
     var description: String {
         switch self {
-        case .usage: "usage: build-web-assets.swift [--check]"
+        case .usage: "usage: build-web-assets.swift [--check] [--root PACKAGE]"
         case .source(let s), .stale(let s): s
         }
     }
@@ -130,6 +132,17 @@ struct PeerVendor: Decodable {
     let files: [File]
 }
 
+/// 838: the scans over vendored scripts use NSRegularExpression (ICU), not `String.range(of:options: .regularExpression)`:
+/// that one runs Swift Regex, whose `\b` checks cost ~8 s over the 4 MB monaco.js. The two agree on `\b` (simple word
+/// boundaries, non-ASCII letters and marks included — checked when this changed); the output is byte-identical.
+func reHas(_ text: String, _ pattern: String) -> Bool {
+    (try! NSRegularExpression(pattern: pattern)).firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+}
+/// Every match of `pattern` replaced by `with` (a literal, no `$` template).
+func reBlank(_ text: String, _ pattern: String, with: String = " ") -> String {
+    (try! NSRegularExpression(pattern: pattern)).stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: with)
+}
+
 /// 744: what a tree's script may hold — checked on every `module` and `worker`, whatever its size. Each static `import` /
 /// `export … from` and each `import("…")` a literal `./` path (no `..`) to a listed module of the tree; no bare, absolute,
 /// URL or computed `import(`; `import.meta` only as `new URL("<literal>", import.meta.url)` naming a listed worker or style;
@@ -151,7 +164,7 @@ func treeScriptCheck(_ file: String, _ raw: String, sha: String, pkg: String, mo
     }
     for (pattern, what) in [(#"\beval\s*\("#, "eval("), (#"\bFunction\s*\("#, "the Function constructor"),
                             (#"\bset(?:Timeout|Interval)\s*\(\s*["'`]"#, "a string timer"), (#"\bimportScripts\s*\("#, "an importScripts call")]
-    where text.range(of: pattern, options: .regularExpression) != nil {
+    where reHas(text, pattern) {
         throw Failure.source("\(at) holds \(what) — a vendored tree runs only its own listed files")
     }
     // new URL("<literal>", import.meta.url): a listed worker or style. Then no other import.meta, and every Worker over one.
@@ -160,11 +173,11 @@ func treeScriptCheck(_ file: String, _ raw: String, sha: String, pkg: String, mo
         let lit = ns.substring(with: m.range(at: 2))
         guard urlTargets.contains(try treeResolve(lit, from: file, at)) else { throw Failure.source("\(at): new URL(\"\(lit)\", import.meta.url) names no listed worker or style") }
     }
-    let workerFree = text.replacingOccurrences(of: #"new\s+Worker\(\s*"# + urlForm, with: " ", options: .regularExpression)
-    if workerFree.range(of: #"\bnew\s+Worker\s*\("#, options: .regularExpression) != nil {
+    let workerFree = reBlank(text, #"new\s+Worker\(\s*"# + urlForm)
+    if reHas(workerFree, #"\bnew\s+Worker\s*\("#) {
         throw Failure.source("\(at): new Worker( over anything but new URL(\"<listed worker>\", import.meta.url) — no blob:, data: or computed worker")
     }
-    if text.replacingOccurrences(of: urlForm, with: " ", options: .regularExpression).range(of: #"\bimport\s*\.\s*meta\b"#, options: .regularExpression) != nil {
+    if reHas(reBlank(text, urlForm), #"\bimport\s*\.\s*meta\b"#) {
         throw Failure.source("\(at): import.meta only as new URL(\"<literal>\", import.meta.url)")
     }
     // import("./x.js"): a literal, a listed module.
@@ -174,7 +187,7 @@ func treeScriptCheck(_ file: String, _ raw: String, sha: String, pkg: String, mo
         guard lit.hasPrefix("./") else { throw Failure.source("\(at): import(\"\(lit)\") — a vendored module imports only by './…', a file of its tree") }
         guard modules.contains(try treeResolve(lit, from: file, at)) else { throw Failure.source("\(at): import(\"\(lit)\") names no listed module of the tree") }
     }
-    if text.replacingOccurrences(of: dynamicForm, with: " ", options: .regularExpression).range(of: #"\bimport\s*\("#, options: .regularExpression) != nil {
+    if reHas(reBlank(text, dynamicForm), #"\bimport\s*\("#) {
         throw Failure.source("\(at): a computed import( — only import(\"./<listed module>\")")
     }
     // Static imports and re-exports, at a statement's start.
@@ -486,10 +499,19 @@ func isPlainName(_ s: String) -> Bool {
 }
 
 func main() throws {
-    let args = Array(CommandLine.arguments.dropFirst())
+    var args = Array(CommandLine.arguments.dropFirst())
+    // 838: `--root PACKAGE` names the package to compile, so a compiled copy of this script (the tests build it once,
+    // `swiftc -O`) can be pointed at a scratch tree; without it the package is the one this file sits in.
+    var root: String?
+    if let i = args.firstIndex(of: "--root") {
+        guard i + 1 < args.count else { throw Failure.usage }
+        root = args[i + 1]
+        args.removeSubrange(i...(i + 1))
+    }
     guard args.isEmpty || args == ["--check"] else { throw Failure.usage }
     let check = args == ["--check"]
-    let package = URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
+    let package = root.map { URL(fileURLWithPath: $0).standardizedFileURL }
+        ?? URL(fileURLWithPath: #filePath).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent()
     let sources = package.appendingPathComponent("Sources/DozableWeb/WebSource")
     let output = package.appendingPathComponent("Sources/DozableWeb/Resources/Web")
     let fm = FileManager.default
@@ -683,7 +705,7 @@ func main() throws {
                 let text = String(decoding: data, as: UTF8.self)
                 for (pattern, what) in [(#"(?:^|[;}\n])\s*import\b"#, "an import"), (#"\bexport\s*(?:\*|\{[^}]*\})\s*from\b"#, "a re-export"),
                                         (#"\bimport\s*\("#, "an import()"), (#"\bimport\.meta\b"#, "import.meta")]
-                where text.range(of: pattern, options: .regularExpression) != nil {
+                where reHas(text, pattern) {
                     throw Failure.source("vendor/\(pkg)/\(f.file) holds \(what) — a flat module loads nothing else")
                 }
                 let path = "assets/\(name)-\(f.sha256.prefix(16)).js"

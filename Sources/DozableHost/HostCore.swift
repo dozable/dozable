@@ -199,6 +199,10 @@ public actor HostCore {
     /// How a workspace's manager is started and stopped (nil: the daemon's own, `DaemonManagerLauncher`; tests give a fake).
     var managerLauncherOverride: (any ManagerLauncher)?
     public func setManagerLauncher(_ l: (any ManagerLauncher)?) { managerLauncherOverride = l }
+    /// 838: how long a start waits for a Claude Code manager reached by inbox to record itself (nil: 20 s) — a test whose
+    /// fake launcher "runs" a real `claude` record that never records itself sets a short one.
+    var managerRecordWaitOverride: Duration?
+    public func setManagerRecordWait(_ d: Duration?) { managerRecordWaitOverride = d }
     /// How a worker is started and ended (nil: the daemon's own, `DaemonWorkerLauncher`; tests give a fake).
     var workerLauncherOverride: (any WorkerLauncher)?
     public func setWorkerLauncher(_ l: (any WorkerLauncher)?) { workerLauncherOverride = l }

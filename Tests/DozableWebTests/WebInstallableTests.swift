@@ -175,24 +175,12 @@ final class WebInstallableTests: XCTestCase {
         defer { try? fm.removeItem(at: tmp) }
         func fresh() throws {
             try? fm.removeItem(at: tmp)
-            try fm.createDirectory(at: tmp.appendingPathComponent("Scripts"), withIntermediateDirectories: true)
             try fm.createDirectory(at: tmp.appendingPathComponent("Sources/DozableWeb"), withIntermediateDirectories: true)
-            try fm.copyItem(at: Self.root.appendingPathComponent("Scripts/build-web-assets.swift"), to: tmp.appendingPathComponent("Scripts/build-web-assets.swift"))
             try fm.copyItem(at: Self.root.appendingPathComponent("Sources/DozableWeb/WebSource"), to: tmp.appendingPathComponent("Sources/DozableWeb/WebSource"))
             try fm.copyItem(at: Self.root.appendingPathComponent("Sources/DozableWeb/Resources"), to: tmp.appendingPathComponent("Sources/DozableWeb/Resources"))
         }
-        func compile() throws -> (Int32, String) {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            p.arguments = ["swift", tmp.appendingPathComponent("Scripts/build-web-assets.swift").path, "--check"]
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = out
-            try p.run()
-            let d = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            return (p.terminationStatus, String(decoding: d, as: UTF8.self))
-        }
+        // 838: the compiler compiled once per run (swiftc -O), pointed at the scratch copy.
+        func compile() throws -> (Int32, String) { try WebAssetCompiler.compile(package: tmp, check: true) }
         let src = tmp.appendingPathComponent("Sources/DozableWeb/WebSource")
         func append(_ file: String, _ text: String) throws {
             let u = src.appendingPathComponent(file)

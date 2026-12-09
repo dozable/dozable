@@ -119,6 +119,8 @@ $(TEST_TARGETS): export DOZ_TEST_APPLICATIONS_DIR := $(TEST_SCRATCH)-application
 # session's record, key or socket) — a SCRATCH sessions folder for every test target (forced, outside the REAL_MAC block).
 # `TestSafety` stops a guarded daemon that would still name the real one.
 $(TEST_TARGETS): export DOZ_TEST_CLAUDE_SESSIONS := $(TEST_SCRATCH)-claude-sessions
+# 838: the web asset compiler as the refusal tests run it — compiled once (swiftc -O), kept here by the script's sha256.
+$(TEST_TARGETS): export DOZ_TEST_WEB_COMPILER_DIR := $(TEST_SCRATCH)-webc
 
 # The scratch settings file every test target starts from (written once; a test that changes it keeps its own).
 test-safety:
@@ -131,12 +133,14 @@ test-safety:
 # 835: SHARD=K/N runs only shard K of N (CI runs the 4 on separate runners — never --parallel): the suites are placed
 # by Scripts/test-shards.json (balanced from a CI log's timings; a suite it does not name, by a hash of its name), the
 # shard's filter computed from `swift test list` — so every test runs in exactly one shard. `make test-shards-check`
-# proves it (union = every listed test, disjoint).
+# proves it (union = every listed test, disjoint); 838: so does every `make test SHARD=K/N`, from the one list it makes
+# anyway (CI's shards — a second `swift test list` cost ~13 s).
 TEST_LIST = $(TEST_SCRATCH)-list.txt
 test: test-safety web-assets-check templates-check css-lint ## Unit tests — no VM, no entitlement (never --parallel); first, the web assets' and the templates' drift checks and the CSS check (FILTER=Suite runs the matching tests only; SHARD=K/N one CI shard)
 ifneq ($(SHARD),)
 	@if [ -n "$(FILTER)" ]; then echo "x SHARD and FILTER together: pick one" >&2; exit 2; fi
 	swift test list $(SWIFT_BUILD_SYSTEM) -j $(JOBS) > "$(TEST_LIST)"
+	python3 Scripts/test-shards.py check --list "$(TEST_LIST)" --shards $(lastword $(subst /, ,$(SHARD)))
 	f="$$(python3 Scripts/test-shards.py filter '$(SHARD)' --list "$(TEST_LIST)")" && \
 	  echo "shard $(SHARD): $$(printf '%s' "$$f" | awk -F'|' '{print NF}') suites (or tests of a split suite)" && \
 	  swift test $(SWIFT_BUILD_SYSTEM) -j $(JOBS) --filter "$$f"

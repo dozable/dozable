@@ -17,10 +17,21 @@ final class TimelineQueryTests: XCTestCase {
     }
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
 
-    /// The recording loaded as the indexer would store it.
+    /// 838: the week's store, built once per class (~2.5 s each) — the tests that use it only read it. Removed with the class.
+    nonisolated(unsafe) static var week: (dir: URL, store: TimelineStore, recording: TimelineRecording)?
+    override class func tearDown() {
+        if let w = week { try? FileManager.default.removeItem(at: w.dir) }
+        week = nil
+        super.tearDown()
+    }
+
+    /// The recording loaded as the indexer would store it — once per class; the callers only query it.
     func weekStore() throws -> (TimelineStore, TimelineRecording) {
+        if let w = Self.week { return (w.store, w.recording) }
+        let weekDir = FileManager.default.temporaryDirectory.appendingPathComponent("doz-747-week-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: weekDir, withIntermediateDirectories: true)
         let rec = try TimelineMatchTests.recording()
-        let t = try TimelineStore(url: dir.appendingPathComponent("timeline.sqlite"))
+        let t = try TimelineStore(url: weekDir.appendingPathComponent("timeline.sqlite"))
         t.host = Self.host
         try t.upsert(rec.events.compactMap { TimelineStore.stored($0, host: Self.host) })
         var points: [(series: String, scope: String, t: Int64, min: Double, max: Double, sum: Double, count: Int64)] = []
@@ -29,6 +40,7 @@ final class TimelineQueryTests: XCTestCase {
             points.append((s, rel, tt, v, v, v, 1))
         }
         try t.putMinutes(points)
+        Self.week = (weekDir, t, rec)
         return (t, rec)
     }
 
