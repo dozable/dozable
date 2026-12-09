@@ -8,7 +8,10 @@ import Foundation
 ///   `{{folder}}` (not `${…}`: that is a space file's own environment substitution), rendered by
 ///   `render` (each value JSON-quoted, so a path never changes the YAML around it);
 /// - `DESCRIPTION.md` — what is posted in the room when it starts.
-/// No template runs an agent unfenced (a built-in never acts as you); one that needs a manager takes your bot
+/// One template, `admin` (first in the gallery, the owner's choice), runs its one agent unfenced: it acts as you. It is
+/// never unfenced by inheritance (the agent writes its own `where:` into an unfenced place) and is confirmed at EVERY up
+/// like any unfenced agent (`SpacePlan.confirm`; the terminal's `--yes`, the dashboard's tick "Yes, admin acts as me",
+/// never preselected). No other template runs an agent unfenced; one that needs a manager takes your bot
 /// (`external: {bot: …}` — space files refuse an owned manager). docs/engineering/workspaces.md, "Workspace templates".
 public struct WorkspaceTemplate: Codable, Equatable, Sendable {
     public struct Needs: Codable, Equatable, Sendable {
@@ -16,12 +19,14 @@ public struct WorkspaceTemplate: Codable, Equatable, Sendable {
         public init(manager: Bool) { self.manager = manager }
     }
     /// One agent as the full view lists it: its name, its role, where it runs (`manager`: where your bot runs; `sandbox`;
-    /// `fenced`), and whether it only reads.
+    /// `fenced`; `unfenced`: it acts as you), and whether it only reads.
     public struct Agent: Codable, Equatable, Sendable {
         public var name: String
         public var role: String
         public var `where`: String
         public var readOnly: Bool?
+        /// It runs unfenced on this Mac: it acts as you.
+        public var actsAsYou: Bool { self.where == "unfenced" }
         public init(name: String, role: String, where w: String, readOnly: Bool? = nil) {
             self.name = name; self.role = role; self.where = w; self.readOnly = readOnly
         }
@@ -35,6 +40,8 @@ public struct WorkspaceTemplate: Codable, Equatable, Sendable {
     /// The room in words ("you and all 3 agents"); the network in one line ("Standard + npm").
     public var room: String
     public var network: String
+    /// The agents that run unfenced and act as you — each confirmed at every up.
+    public var unfencedAgents: [String] { agents.filter(\.actsAsYou).map(\.name) }
     /// The drawing, in the dashboard's renderer's words — filled by `doz ui` from `workspace.yaml` (never in the file).
     public var picture: String?
 }
@@ -42,6 +49,18 @@ public struct WorkspaceTemplate: Codable, Equatable, Sendable {
 public enum WorkspaceTemplates {
     public static let folder = "templates"
     public static let placeholders = ["space", "owner", "manager", "folder", "who"]
+    /// What an unfenced template agent is, in plain words, wherever a template is listed.
+    public static let unfencedWords = "unfenced · acts as you"
+    public static let unfencedMeaning = "your files, Keychain and network, with no fence"
+    /// How a template's agent is placed, in the CLI's words.
+    public static func placeWords(_ a: WorkspaceTemplate.Agent) -> String {
+        switch a.where {
+        case "manager": "your agent, where it runs"
+        case "sandbox": "Sandbox"
+        case "unfenced": "\(unfencedWords) (\(unfencedMeaning))"
+        default: "fenced on this Mac"
+        }
+    }
     /// The longest agent name a template gives (`reviewer`, `renderer`): a prefix leaves room for it under chat's 40.
     static let longestAgent = 8
 

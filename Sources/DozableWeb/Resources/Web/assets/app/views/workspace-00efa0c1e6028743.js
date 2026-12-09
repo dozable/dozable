@@ -22,11 +22,11 @@ import { menuButton } from '../components/menus-2bfb74f31fa5969c.js';
 import { pageFailure, toast } from '../components/notices-0ae09a5cb5706315.js';
 import { dialog } from '../components/dialog-b0f9a6ee539350b8.js';
 import { startsOnce } from '../components/ws-gaps-15c7aaeee0b547f7.js';
-import { newWorkspaceRefusal } from './new-workspace-c11a11f75641f7d4.js';
+import { newWorkspaceRefusal } from './new-workspace-420eb1156bedae4f.js';
 import { briefCard } from '../components/ws-brief-02d1e8e968d725e8.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { renderNavWorkspaces } from '../components/ws-nav-c3f3d5a6e0afc1a6.js';
-import { lifecycleItems, primaryButton, transitional } from '../components/ws-lifecycle-b52e04543bec6254.js';
+import { lifecycleItems, primaryButton, transitional } from '../components/ws-lifecycle-9fad23626cf9f2ba.js';
 import { agentMeta, wsPanel } from '../components/ws-panel-be217565505aeb5f.js';
 import { chatLeave, chatNavCheck, chatRefresh, mountChat } from './chat-a790e8614d0eb3f8.js';
 import { chatOnForm } from '../components/chat-on-eda7ba133ba924bc.js';
@@ -36,8 +36,8 @@ import { agentsTab } from './ws-agents-d0a8d1f67f41f925.js';
 import { networkTab } from './ws-network-0d358b5e9eea5acc.js';
 import { foldersTab } from './ws-folders-7bbcfc996168e1b4.js';
 import { activityTab } from './ws-activity-9746a4ca43063c09.js';
-import { runsTab } from './ws-runs-b75c13ab3fa8a7fe.js';
-import { homeDispose, homeTab } from './ws-home-a5ce8ade3ce98a2d.js';
+import { runsTab } from './ws-runs-48e2a889b1c45995.js';
+import { homeDispose, homeTab } from './ws-home-a5ed56725c928e41.js';
 
 /// The permissions tab's name — ONE constant (the owner's choice; every place that names the tab reads it).
 export const PERMISSIONS_TAB = 'Permissions';

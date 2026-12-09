@@ -47,7 +47,7 @@
 //     CacheStorage, IndexedDB, ui.operations.json, ui.log and doz ui's output, daemon.log, server.log and ps — zero, with a
 //     positive control; no page error on any bot screen. (Another computer's 403 is ServeHTTPTests'.)
 //   · the New workspace wizard (WIZARD_ONLY=1 runs it alone), chat still on, a FAKE claude first on DOZ_TEST_MAC_PATH: 1 the
-//     gallery — five templates drawn by the dashboard's renderer and Custom, no "micro VM"; 2 ⤢ → the full-page view, Escape
+//     gallery — six templates drawn by the dashboard's renderer (Admin first, its card saying it acts as you) and Custom, no "micro VM"; 2 ⤢ → the full-page view, Escape
 //     closes it alone; 3 a template's one screen (its drawing, workspaceN, a new empty folder, the manager); 4 a taken name;
 //     5 Custom's five steps → wiz1 made and started; 6 a second New workspace is fresh; 7 + New bot inline, made only at
 //     Create, an invite redraws the header, Create without start; 8 ?bot= and ?template= while open; 9 a modal left by
@@ -1028,13 +1028,15 @@ async function openWizardFromHome() {
 }
 async function walkNewWorkspace() {
   const errorsBefore = pageErrors.length;
-  // 1. Home's New workspace opens the gallery over Home: five drawn templates and Custom, nothing else.
+  // 1. Home's New workspace opens the gallery over Home: six drawn templates and Custom, nothing else; only Admin's card says
+  // it acts as you.
   check(await openWizardFromHome() && await evaluate(`state.view === 'home'`), 'wizard 1 Home\'s New workspace opens #/new-workspace over Home, at the gallery');
   check(await evaluate(`!!document.querySelector('#nav-ws-new:not([disabled])')`), 'wizard 1 …and the sidebar\'s Workspaces + is there');
-  const cards = await waitFor(`document.querySelectorAll('[data-wsn-card]').length === 6 && document.querySelectorAll('[data-wsn-card] [data-wz-pic-drawn]').length === 5`, 15000);
-  check(cards && await evaluate(`[...document.querySelectorAll('[data-wsn-card]')].map((c) => c.dataset.wsnCard).join(',') === 'solo,solo-sandbox,build-review,fix-it,video,custom'
+  const cards = await waitFor(`document.querySelectorAll('[data-wsn-card]').length === 7 && document.querySelectorAll('[data-wsn-card] [data-wz-pic-drawn]').length === 6`, 15000);
+  check(cards && await evaluate(`[...document.querySelectorAll('[data-wsn-card]')].map((c) => c.dataset.wsnCard).join(',') === 'admin,solo,solo-sandbox,build-review,fix-it,video,custom'
+    && [...document.querySelectorAll('[data-wsn-unfenced]')].map((e) => e.closest('[data-wsn-card]').dataset.wsnCard).join(',') === 'admin'
     && !document.querySelector('.wm-steps') && !document.querySelector('[data-wsn="gallery"] .wz-head-sub')`),
-    'wizard 1 the gallery: five template cards, each drawn by the dashboard\'s renderer, and Custom — no stepper, no subtitle — '
+    'wizard 1 the gallery: six template cards (only Admin says it acts as you), each drawn by the dashboard\'s renderer, and Custom — no stepper, no subtitle — '
     + JSON.stringify(await evaluate(`[...document.querySelectorAll('[data-wsn-card]')].map((c) => [c.dataset.wsnCard, !!c.querySelector('[data-wz-pic-drawn]')])`)));
   check(await evaluate(NO_MICRO_VM), 'wizard 1 no "micro VM" anywhere on the gallery');
   await wizShot('01-gallery');

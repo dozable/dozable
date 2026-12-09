@@ -17,7 +17,7 @@
 //     resolve, a newer build offers a reload); a sign-in again happens INSIDE the page, over what it shows.
 
 import { chatEnter, chatLeave, chatNavCheck, chatRefresh } from './app/views/chat-a790e8614d0eb3f8.js';
-import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-669c4b7d71c4d725.js';
+import { PERMISSIONS_TAB, wsEnter, wsRefresh } from './app/views/workspace-00efa0c1e6028743.js';
 import { viewWsAgent } from './app/views/ws-agents-d0a8d1f67f41f925.js';
 import { viewIsolationGuide } from './app/views/isolation-guide-6667afad7981a3d0.js';
 import { viewAddWorker } from './app/views/add-worker-f55de97d47cc8d0e.js';
@@ -78,13 +78,13 @@ import { viewDoctor } from './app/views/doctor-81c3f83258198d68.js';
 import { viewImages } from './app/views/images-d4e05925413b6697.js';
 import { viewMetrics } from './app/views/metrics-9a1478a8aca1e097.js';
 import { newSandboxWizard, viewNew } from './app/views/new-sandbox-197a96c181ae5c1f.js';
-import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-c11a11f75641f7d4.js';
+import { forgetNewWorkspace, newWorkspaceDirty, newWorkspaceRefusal, openNewWorkspace, viewNewWorkspace } from './app/views/new-workspace-420eb1156bedae4f.js';
 import { renderWizard, viewOnboarding, wizardStopPolling, wizGo } from './app/views/onboarding-d52ea5280cf64610.js';
 import { acknowledgeOps, renderOperations, renderOps, viewOperations } from './app/views/operations-b8168c7da0813a0e.js';
-import { viewBots } from './app/views/bots-93997f70c9b4db07.js';
-import { viewBot } from './app/views/bot-fb0067fe701d1969.js';
-import { viewHome } from './app/views/home-4a263fa925ff0cb8.js';
-import { viewWorkspaces } from './app/views/workspaces-147eb28d672eb386.js';
+import { viewBots } from './app/views/bots-d8ff51cba011c142.js';
+import { viewBot } from './app/views/bot-a20d86d938af3f95.js';
+import { viewHome } from './app/views/home-d14c4d53dfe1160c.js';
+import { viewWorkspaces } from './app/views/workspaces-027d7e4021e00fad.js';
 import { viewGroup } from './app/views/group-8273c1203448f16c.js';
 import { viewLoose } from './app/views/loose-88852200f378e400.js';
 import { viewMacs } from './app/views/macs-c39e4dc8cf1482ed.js';

@@ -11,7 +11,7 @@ import { api } from '../core/api-496fd9f39af2a514.js';
 import { actOrThrow, waitForOp } from '../core/operations-9a6064547bc5ad66.js';
 import { isRemote } from '../core/session-d1ca323148740b13.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
-import { LIFECYCLE, MENU_ORDER, TRANSITIONAL, actionBody, canConfirm, planBody, primaryVerb, sizeWords } from '../core/ws-lifecycle-88cf439c69606368.js';
+import { LIFECYCLE, MENU_ORDER, TRANSITIONAL, actionBody, canConfirm, planBody, primaryVerb, sizeWords, wakesActingAsYou } from '../core/ws-lifecycle-081e55f14b6c3f47.js';
 import { btn } from './button-030d384b64f8d75d.js';
 import { callout } from './callout-a906e34ef11cba9d.js';
 import { cmdLine } from './cmd-line-a5ed11036d5d5e13.js';
@@ -108,7 +108,8 @@ export async function openLifecycle(d, verb, onDone) {
       return;
     }
     const m = d.agents.find((a) => a.role === 'manager');
-    o.needsActsAsYou = verb === 'wake' && !!(m && m.actsAsYou) && plan.rows.some((r) => r.name === m.name && r.changes);
+    o.actsAsYouNames = wakesActingAsYou(verb, plan, m);
+    o.needsActsAsYou = o.actsAsYouNames.length > 0;
     body.replaceChildren(h('p', { class: 'wl-state' }, d.name + ' is ' + plan.state.replace(/-/g, ' ') + ' now.'), planView(plan));
     drawExtras(m);
     gate();
@@ -130,7 +131,8 @@ export async function openLifecycle(d, verb, onDone) {
     if (verb === 'delete') parts.push(tick('Also move the folders Dozable made for it to the Bin', 'binFolders',
       d.folders.length ? 'Your own folders are never moved — the plan lists which go and which stay' : 'It has no folder'));
     if (plan.archive) parts.push(tick(verb === 'archive' ? 'Archive without the run’s evidence' : 'Finish without an archive', 'noArchive', 'No copy of the run’s messages, conversations, screens and usage is kept'));
-    if (o.needsActsAsYou) parts.push(tick('Yes, ' + m.name + ' acts as me: unfenced, no proxy, no placeholders, no guard', 'actsAsYou'));
+    if (o.needsActsAsYou) parts.push(tick('Yes, ' + o.actsAsYouNames.join(' and ') + (o.actsAsYouNames.length === 1 ? ' acts' : ' act')
+      + ' as me: unfenced, no proxy, no placeholders, no guard', 'actsAsYou'));
     if (plan.confirm === 'typed') {
       const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'data-wl-typed': '', placeholder: plan.confirmName });
       input.value = o.typed;

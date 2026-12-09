@@ -316,10 +316,13 @@ extension HostCore {
             if verb.confirm == .typed, w.confirmRequired == true, w.confirm != n {
                 throw HostError(.invalid, "type the name \(n) to \(verb.rawValue) it — the name typed is not its name")
             }
-            // An unfenced manager woken from a browser acts as the person: confirmed, as a start is.
-            if verb == .wake, w.confirmRequired == true, w.unfencedConfirmed != true, let m = rec.manager, m.actsAsYou,
-               plan.rows.contains(where: { $0.name == m.name && $0.changes }) {
-                throw HostError(.invalidPhase, "\(m.name) acts as you — confirm it")
+            // An unfenced agent woken from a browser acts as the person: confirmed, as a start is — the manager, and any
+            // other agent the wake starts unfenced (the Admin template's `admin`).
+            if verb == .wake, w.confirmRequired == true, w.unfencedConfirmed != true {
+                let unfenced = WorkspaceLifecycle.wakesActingAsYou(plan, manager: rec.manager)
+                if !unfenced.isEmpty {
+                    throw HostError(.invalidPhase, "\(unfenced.joined(separator: ", ")) \(unfenced.count == 1 ? "acts" : "act") as you — confirm it")
+                }
             }
             lifecycleWorkspaces.insert(n)
         } catch {

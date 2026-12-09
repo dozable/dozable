@@ -186,9 +186,10 @@ enum WebWorkspaceNewPlan {
 struct WorkspaceTemplatesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "templates", abstract: "The workspace templates doz carries, or one of them.",
         discussion: """
-        Each template is a whole team: its agents, where each runs (fenced on this Mac or in a Sandbox — never unfenced), \
-        the room and the network. With ID, the template and (--files) its space file and description. Make one with doz \
-        workspace new [NAME] --template ID [--manager BOT] [--folder DIR].
+        Each template is a whole team: its agents, where each runs (fenced on this Mac, in a Sandbox, or — admin only — \
+        unfenced: it acts as you, with your files, Keychain and network and no fence, and is confirmed with --yes at every \
+        up), the room and the network. With ID, the template and (--files) its space file and description. Make one with \
+        doz workspace new [NAME] --template ID [--manager BOT] [--folder DIR] [--yes].
         """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "A template's id (doz workspace templates lists them).") var id: String?
@@ -200,8 +201,11 @@ struct WorkspaceTemplatesCommand: ParsableCommand {
             if g.json { Out.json(all); return }
             if all.isEmpty { Out.stdout("This build carries none of the workspace templates.\n"); return }
             Out.stdout(Out.table([["ID", "TEMPLATE", "MANAGER", "AGENTS"]] + all.map {
-                [$0.id, $0.title, $0.needs.manager ? "your agent" : "—", $0.agents.filter { $0.where != "manager" }.map(\.name).joined(separator: ", ")]
-            }) + "\nMake one: doz workspace new [NAME] --template ID\n")
+                [$0.id, $0.title, $0.needs.manager ? "your agent" : "—",
+                 $0.agents.filter { $0.where != "manager" }.map { $0.actsAsYou ? "\($0.name) (\(WorkspaceTemplates.unfencedWords))" : $0.name }.joined(separator: ", ")]
+            }) + (all.contains { !$0.unfencedAgents.isEmpty }
+                  ? "\nAn agent that runs \(WorkspaceTemplates.unfencedWords) has \(WorkspaceTemplates.unfencedMeaning): it is confirmed (--yes) at every up.\n" : "")
+              + "\nMake one: doz workspace new [NAME] --template ID\n")
             return
         }
         let t: WorkspaceTemplate
@@ -209,10 +213,12 @@ struct WorkspaceTemplatesCommand: ParsableCommand {
         if g.json { Out.json(t); return }
         var s = "\(t.title) (\(t.id), version \(t.version)) — \(t.summary)\n"
         for a in t.agents {
-            let place = a.where == "manager" ? "your agent, where it runs" : a.where == "sandbox" ? "Sandbox" : "fenced on this Mac"
-            s += "  \(a.name): \(a.role) · \(place)" + (a.readOnly == true ? " · reads only" : "") + "\n"
+            s += "  \(a.name): \(a.role) · \(WorkspaceTemplates.placeWords(a))" + (a.readOnly == true ? " · reads only" : "") + "\n"
         }
         s += "  room: #NAME · \(t.room)\n  network: \(t.network)\n"
+        if !t.unfencedAgents.isEmpty {
+            s += "\n\(t.unfencedAgents.joined(separator: ", ")) acts as you — confirm it at every up: doz workspace new [NAME] --template \(t.id) --yes\n"
+        }
         if files, let dir = WorkspaceTemplates.directory() {
             for f in ["workspace.yaml", "DESCRIPTION.md"] {
                 s += "\n── \(f)\n" + ((try? String(contentsOf: dir.appendingPathComponent(t.id).appendingPathComponent(f), encoding: .utf8)) ?? "")

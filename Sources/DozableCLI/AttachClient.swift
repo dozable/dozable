@@ -719,7 +719,8 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         outputLock.withLock { menuConfirm = nil }
         drawMenu()
     case .confirm(let k):
-        menuAction(k == .end ? .end : .restart, store: store, sandbox: sandbox, session: m.session)
+        menuAction(k == .restart ? .restart : .end, store: store, sandbox: sandbox, session: m.session, thenLeave: k == .quit,
+                   thenForget: k == .quit && m.current.held)
     case .keep(let on):
         menuAction(on ? .keep : .unkeep, store: store, sandbox: sandbox, session: m.session)
     case .detach:
@@ -749,7 +750,13 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
 /// 824: the menu's restart, end or keep — exactly the HostOp of `doz sessions restart` / `end` / `keep` / `unkeep`, over
 /// its own connection, one at a time. A restart or an end that is done closes the menu (the next program's screen, or the
 /// not-running panel, takes over); a keep shows the list again with its new state; a refusal is the panel's note.
-private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String, session: String) {
+/// 828: the menu's quit — the program ended, then the terminal leaves (set by the attach loop: its detach).
+nonisolated(unsafe) private var menuQuitLeave: (@Sendable () -> Void)?
+nonisolated(unsafe) private var menuQuitting = false
+nonisolated(unsafe) private var menuForgot = false
+
+private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String, session: String, thenLeave: Bool = false,
+                        thenForget: Bool = false) {
     let doing: String
     switch step {
     case .restart, .fresh: doing = "restarting…"
@@ -795,6 +802,16 @@ private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String,
             }
             drawMenu()
         default:
+            if thenLeave, let leave = menuQuitLeave {
+                // 828: a held session's quit is an unhold — forgotten (its conversation carried back first), as doz unhold does.
+                if thenForget {
+                    var f = HostRequest(.sessionForget, name: sandbox)
+                    f.sessions = [session]
+                    _ = try? HostClient.request(f, store: store, autostart: false)
+                    menuForgot = true
+                }
+                menuQuitting = true; leave(); return
+            }   // 828: quit — ended, now back to the shell
             closeMenu()
             if follow {
                 socketLock.withLock { restartFollow = .done }
@@ -1387,10 +1404,16 @@ enum AttachClient {
                 // 594 (W17): the shortest command that reattaches from here.
                 let again = attachedSession.map { reattachCommand(sandbox: sandbox, session: $0.session, defaultSession: $0.defaultSession) }
                     ?? "doz attach \(sandbox)\(session.map { " \($0)" } ?? "")"
-                say(panelShowing() ? "detached (\(again))" : "detached — the session keeps running (\(again))")
+                if menuQuitting {
+                    let s = attachedSession?.session ?? session ?? "the session"
+                    say(menuForgot ? "quit and released the hold session \(s) (unhold) — back to your shell" : "ended \(s) — back to your shell")
+                }
+                else { say(panelShowing() ? "detached (\(again))" : "detached — the session keeps running (\(again))") }
             }
             endAttach(.detached)
         }
+        // 828: the menu's quit ends the program, then leaves the same way (from the menu's own thread).
+        menuQuitLeave = { detachNow([]) }
 
         // Keyboard → host, for the whole life of the client. Dropped while disconnected or held.
         // 617: stoppable (poll + the self-pipe) — a returning attach must not leave it waiting for a key.

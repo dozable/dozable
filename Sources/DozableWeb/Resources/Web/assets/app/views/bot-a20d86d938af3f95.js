@@ -25,7 +25,7 @@ import { chatRooms, includeInRoom } from '../components/bot-invite-d83566a2e461b
 import { isolationChip } from '../components/iso-chip-d2c5a0a835f9f951.js';
 import { workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { programName } from '../components/ws-panel-be217565505aeb5f.js';
-import { openNewWorkspace } from './new-workspace-c11a11f75641f7d4.js';
+import { openNewWorkspace } from './new-workspace-420eb1156bedae4f.js';
 
 /// The key, as a person reads it: who keeps it and its fingerprint shortened (3f9a…c2) — the whole one in `title`.
 export function keyWords(keeper, fp) {

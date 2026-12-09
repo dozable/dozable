@@ -6,7 +6,7 @@
 import { api } from '../core/api-496fd9f39af2a514.js';
 import { isRemote } from '../core/session-d1ca323148740b13.js';
 import { state } from '../core/state-f551ebce9066b2c8.js';
-import { requestFrom } from '../core/ws-new-8d4b9044162db48b.js';
+import { requestFrom } from '../core/ws-new-fdc71c32f0a5f960.js';
 
 const KEY = 'doz.wsnew';
 const PLAN_WAIT_MS = 300;

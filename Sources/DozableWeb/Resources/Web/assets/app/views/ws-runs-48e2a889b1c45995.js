@@ -11,7 +11,7 @@ import { api } from '../core/api-496fd9f39af2a514.js';
 import { full } from '../core/format-b2e68384da8d2f36.js';
 import { actOrThrow, waitForOp } from '../core/operations-9a6064547bc5ad66.js';
 import { isRemote } from '../core/session-d1ca323148740b13.js';
-import { sizeWords } from '../core/ws-lifecycle-88cf439c69606368.js';
+import { sizeWords } from '../core/ws-lifecycle-081e55f14b6c3f47.js';
 import { btn } from '../components/button-030d384b64f8d75d.js';
 import { callout } from '../components/callout-a906e34ef11cba9d.js';
 import { cmdLine } from '../components/cmd-line-a5ed11036d5d5e13.js';

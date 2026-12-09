@@ -24,10 +24,10 @@ import { paintWorkspaceCounts } from '../components/nav-698dbe224e7a431c.js';
 import { driverChip, managerChip, workspacePill } from '../components/ws-marks-d5ea1fd9ab813391.js';
 import { renderNavWorkspaces } from '../components/ws-nav-c3f3d5a6e0afc1a6.js';
 import { forgetThumbs, spaceThumb } from '../components/space-picture-5ecb4144e507fbd4.js';
-import { transitional } from '../components/ws-lifecycle-b52e04543bec6254.js';
-import { wsNext } from '../components/ws-next-5bcb4751dc6eec32.js';
-import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-c11a11f75641f7d4.js';
-import { WORKSPACE_DEFINITION } from '../core/ws-new-8d4b9044162db48b.js';
+import { transitional } from '../components/ws-lifecycle-9fad23626cf9f2ba.js';
+import { wsNext } from '../components/ws-next-a747a90b68ad8ddb.js';
+import { newWorkspaceRefusal, openNewWorkspace } from './new-workspace-420eb1156bedae4f.js';
+import { WORKSPACE_DEFINITION } from '../core/ws-new-fdc71c32f0a5f960.js';
 
 const LAST_ROWS = 12;
 let doneOpen = false;

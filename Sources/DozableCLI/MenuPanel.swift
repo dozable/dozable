@@ -20,9 +20,13 @@ enum MenuPanel {
         var folder: String? = nil
         var kept = false
         var fenced: Bool? = nil
+        /// 828: `doz hold` made it — its quit is an unhold (ended and forgotten).
+        var held = false
 
-        init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil) {
+        init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil,
+             held: Bool = false) {
             self.name = name; self.program = program; self.agent = agent; self.folder = folder; self.kept = kept; self.fenced = fenced
+            self.held = held
         }
 
         /// A live session's row, as the list shows it (the folder with `~`).
@@ -34,10 +38,11 @@ enum MenuPanel {
             folder = r.folder.map { DisplayPath.tilde($0) }
             kept = r.keep != nil
             fenced = r.fenced
+            held = r.hold != nil
         }
     }
 
-    enum Confirm: Equatable { case restart, end }
+    enum Confirm: Equatable { case restart, end, quit }
 
     /// Everything the panel says about one moment.
     struct Model: Equatable {
@@ -141,6 +146,8 @@ enum MenuPanel {
                               : ("w", "watch", "read only: your keys and size stop reaching \(name)"))
         out.append(("r", "restart", "stop \(program) and start it again" + (c.program == "Claude Code" ? " (the same conversation)" : "")))
         out.append(("e", "end", "stop it; it stays ended until you start it"))
+        out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell")
+                          : ("q", "quit", "end it and leave: back to your shell"))
         if m.canKeep {
             out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
                               : ("k", "keep running", "restart it whenever it exits, until you end it"))
@@ -295,6 +302,12 @@ enum MenuPanel {
                 head = Seg("End \(c.name)?", NotRunningPanel.error, bold: true)
                 lines = ["\(program) stops now and stays ended until you start it."]
                 if c.kept { lines.append("It is kept running, but an end you choose is never restarted.") }
+            case .quit:
+                head = Seg(c.held ? "Quit and release the hold session \(c.name)?" : "Quit \(c.name)?", NotRunningPanel.error, bold: true)
+                lines = c.held ? ["\(program) stops now, the hold session is released (unhold) and this terminal goes back to your shell.",
+                                  "doz hold starts it afresh next time."]
+                               : ["\(program) stops now and this terminal goes back to your shell.", "It stays ended until you start it."]
+                if c.kept { lines.append("It is kept running, but an end you choose is never restarted.") }
             case .restart:
                 head = Seg("Restart \(c.name)?", NotRunningPanel.warning, bold: true)
                 lines = claude ? ["\(program) is stopped and started again in this terminal,", "with the same conversation."]
@@ -304,10 +317,10 @@ enum MenuPanel {
             var out = [boxed([head])]
             for l in lines { for piece in NotRunningPanel.wrapped(l, inner) { out.append(boxed([Seg(piece)])) } }
             out.append(boxed([]))
-            out.append(boxed([Seg("y", strong, bold: true), Seg(kind == .end ? " end it" : " restart it", muted), Seg(" • ", muted),
+            out.append(boxed([Seg("y", strong, bold: true), Seg(kind == .end ? " end it" : kind == .quit ? " quit" : " restart it", muted), Seg(" • ", muted),
                               Seg("n", strong, bold: true), Seg(" cancel", muted), Seg(" • ", muted),
                               Seg("esc", strong, bold: true), Seg(" cancel", muted)]))
-            let sp = spans([kind == .end ? "y end it" : "y restart it", "n cancel", "esc cancel"])
+            let sp = spans([kind == .end ? "y end it" : kind == .quit ? "y quit" : "y restart it", "n cancel", "esc cancel"])
             let last = out.count - 1
             return (out, [Hit(row: last, cols: sp[0], action: .confirm(kind)), Hit(row: last, cols: sp[1], action: .cancel),
                           Hit(row: last, cols: sp[2], action: .cancel)])
@@ -500,6 +513,7 @@ enum MenuPanel {
             case "c": return m.watching ? .control : .none
             case "r": return .ask(.restart)
             case "e": return .ask(.end)
+            case "q": return .ask(.quit)
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
             case "t": return .themes
             case "d", "D": return .detach

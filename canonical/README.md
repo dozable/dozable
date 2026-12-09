@@ -14,7 +14,7 @@ model is a folder `workspace/NAME/` holding
 |---|---|
 | `app` | the canonical demo: a manager and four agents fix a flaky test — every major feature in one file |
 | `example-space`, `sandbox-team`, `clean-room` | the doz space reference's shared examples (space/3.1), byte for byte, renamed |
-| `solo`, `solo-sandbox`, `build-review`, `fix-it`, `video` | the workspace templates doz ships (`TEMPLATES` lists them, in the gallery's order) |
+| `admin`, `solo`, `solo-sandbox`, `build-review`, `fix-it`, `video` | the workspace templates doz ships (`TEMPLATES` lists them, in the gallery's order; `admin` is the one whose agent runs unfenced and acts as you) |
 
 Not here yet: the reference's `state-space` example and a space/3.2 (realms) example — this repository holds no copy of
 either. They join when the reference publishes them for Dozable.

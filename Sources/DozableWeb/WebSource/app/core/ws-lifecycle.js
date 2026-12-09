@@ -52,6 +52,13 @@ export function actionBody(plan, o) {
   return b;
 }
 
+/// The agents a wake starts that act as you (the daemon's `WorkspaceLifecycle.wakesActingAsYou`): the manager when it
+/// runs unfenced, and every other agent the wake starts unfenced — each needs the tick, never preselected.
+export function wakesActingAsYou(verb, plan, manager) {
+  if (verb !== 'wake' || !plan) return [];
+  return plan.rows.filter((r) => r.changes && (r.isolation === 'unfenced' || (!!manager && manager.actsAsYou && r.name === manager.name))).map((r) => r.name);
+}
+
 /// Whether the dialog's button may be pressed: nothing refused, the name typed exactly (`typed`), the unfenced tick given.
 export function canConfirm(plan, o) {
   if (!plan || plan.refusals.length) return false;

@@ -1,0 +1,10 @@
+{
+  "id": "admin",
+  "version": 1,
+  "title": "Admin",
+  "summary": "One agent with your full access. It runs unfenced and acts as you: your files, Keychain and network, with no fence.",
+  "needs": { "manager": false },
+  "agents": [ { "name": "admin", "role": "worker", "where": "unfenced" } ],
+  "room": "you and admin",
+  "network": "Yours: nothing filters it"
+}

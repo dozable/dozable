@@ -188,17 +188,24 @@ The plan also answers what the New workspace wizard draws (web.md, "The New work
 
 ### Workspace templates (`WorkspaceTemplates`, `WorkspaceTemplateMaker`)
 
-doz carries five workspace templates — `solo` (One agent), `solo-sandbox` (One agent in a Sandbox), `build-review` (Build &
+doz carries six workspace templates — `admin` (Admin: one agent with your full access, unfenced), `solo` (One agent), `solo-sandbox` (One agent in a Sandbox), `build-review` (Build &
 review), `fix-it` (Fix-it team, the canonical demo made generic), `video` (Remotion video) — in its resource bundle,
 `templates/ID/{template.json, workspace.yaml, DESCRIPTION.md}` beside `skills/` (`Sources/DozableKit/WorkspaceTemplates.swift`,
 found as the skills are; `ORDER` gives the gallery's order; read-only, replaced by the next install; the release's layout
 check names each). `template.json` is what the gallery reads (`id, version, title, summary, needs.manager, agents [{name,
-role, where, readOnly?}], room, network`); `workspace.yaml` is space/3.1 with four placeholders — `{{space}}`, `{{owner}}` (you
+role, where (`manager`, `sandbox`, `fenced`, `unfenced`), readOnly?}], room, network`); `workspace.yaml` is space/3.1 with four placeholders — `{{space}}`, `{{owner}}` (you
 as chat knows you: up checks it), `{{manager}}`, `{{folder}}` — rendered each as a JSON string — and `{{who}}`, the
 prefix of the template's own agents' names (chat names are global: two workspaces from one template must not share
 `builder`; `WorkspaceTemplates.who` — the workspace's name, a letter first, room left for `-reviewer` under 40) (`${…}` is a space file's own
-environment substitution, so the placeholders are not). No template runs an agent unfenced; one that needs a manager takes
-your bot (`external: {bot}`: space files refuse an owned manager).
+environment substitution, so the placeholders are not). Only `admin` (first, the owner's choice) runs an agent unfenced:
+its agent writes its own `where:` into the place `desk` (`isolation: unfenced`; never by inheritance) and has no network
+(nothing enforces one for an agent that acts as you). It is confirmed at EVERY up like any unfenced agent: the plan's
+`confirm` (`SpaceUp.plan` = `intent.unfenced`) — `WorkspaceTemplateMaker.make` refuses without `confirmed` (`--yes`, or
+the dashboard's `actsAsYou` from the tick "Yes, admin acts as me", never preselected) and the daemon's `workspace-up`
+(`HostCore+SpaceAct`) refuses a confirm set that is not exactly the plan's, or one from a caller rule 2 does not allow; a
+browser's wake of any agent it starts unfenced needs the same tick (`WorkspaceLifecycle.wakesActingAsYou`). Wherever a
+template is listed it says "unfenced · acts as you" (the CLI) or "Unfenced — acts as you" (the gallery's card and full
+view). One that needs a manager takes your bot (`external: {bot}`: space files refuse an owned manager).
 - **Generated from `canonical/`** (787): the one source is `canonical/workspace/ID/` (`ID.workspace.yaml`, `template.json`,
   `DESCRIPTION.md`, beside its `INSTRUCTIONS.md` and `README.md`) and `canonical/TEMPLATES` (→ `ORDER`); `make templates`
   (`Scripts/canonical-templates.sh`) writes the resource folder, which is committed; `make templates-check` (in `make test`)
