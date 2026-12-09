@@ -166,6 +166,74 @@ struct Hold: AsyncParsableCommand {
     }
 }
 
+/// 828: `doz unhold` — the held session `doz hold` (with the same words) would come back to: its program ended, and the
+/// session forgotten. Only a session hold made, in this folder (the same decision, `HoldDecision`).
+struct Unhold: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "End a session doz hold made in this folder (or --in DIR) and forget it: the program stops, and doz hold starts afresh next time.",
+        discussion: """
+            doz unhold ends the folder's own session (the one doz hold comes back to); doz unhold claude ends my-app-claude, \
+            doz unhold web my-app-web. It asks first (--yes does not). A session doz hold did not make is never touched: \
+            doz sessions end @mac NAME ends those. A conversation is carried back before the session is forgotten, as \
+            doz sessions @mac --forget does.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "The name given to doz hold (claude, web, …); none: the folder's own session.") var name: String?
+    @Option(name: [.customLong("in"), .customLong("folder")], help: "The folder (default: the one you are in).") var folder: String?
+    @Option(name: .long, help: "The session's name, outright.") var session: String?
+    @Flag(name: [.short, .long], help: "Do not ask.") var yes = false
+
+    func run() async throws {
+        let dir = HoldNaming.canonical(folder ?? FileManager.default.currentDirectoryPath)
+        let rows = try decode(try await query(HostRequest(.sessions, name: MacPlace.name), g), [SessionRow].self, g)
+        let facts = rows.map(HoldSessionFact.init)
+        let primary: String
+        let fallback: String?
+        do {
+            if let s = session { try MacPlace.validateSessionName(s); primary = s; fallback = nil }
+            else {
+                if let n = name { try MacPlace.validateSessionName(n) }
+                primary = try HoldNaming.folderName(dir, suffix: name)
+                fallback = HoldNaming.parentName(dir, suffix: name)
+            }
+        } catch { throw fail(HostError.from(error), g) }
+        let target: String
+        switch HoldDecision.decide(primary: primary, fallback: fallback, folder: dir, asked: nil, sessions: facts) {
+        case .attach(let s, _), .panel(let s): target = s
+        case .start:
+            throw fail(HostError(.notFound, "no session doz hold\(name.map { " \($0)" } ?? "") made in \(DisplayPath.tilde(dir)) — doz hold --list shows this folder's"), g)
+        case .refuse(let why):
+            throw fail(HostError(.conflict, why.replacingOccurrences(of: "doz hold does not join it", with: "doz unhold does not end it")), g)
+        }
+        let fact = facts.first { $0.name == target }
+        let what = (fact?.argv ?? []).joined(separator: " ")
+        try confirm(fact?.running == true
+                    ? "End and forget session \(target) (\(what))? Its program stops; what it is doing now is lost."
+                    : "Forget session \(target) (\(what), not running)?", yes: yes || g.json, g)
+        var ended: SessionEnded?
+        if fact?.running == true {
+            var r = HostRequest(.sessionEnd, name: MacPlace.name)
+            r.session = target
+            ended = try decode(try call(r, g), SessionEnded.self, g)
+        }
+        var f = HostRequest(.sessionForget, name: MacPlace.name)
+        f.sessions = [target]
+        let gone = try decode(try call(f, g), SessionsForgotten.self, g)
+        if g.json { Out.json(UnholdAnswer(session: target, ended: ended != nil, forgotten: gone.forgotten.contains(target))); return }
+        if ended != nil { Out.stdout("ended session \(target) on this Mac (\(SessionsEnd.howText(ended!.how)))\n") }
+        if gone.forgotten.contains(target) { Out.stdout("forgot session \(target) — doz hold\(name.map { " \($0)" } ?? "") here starts afresh\n") }
+        else { for k in gone.kept where k.name == target { Out.stdout("kept \(target): \(k.why)\n") } }
+        for n in gone.notices ?? [] { Out.stdout("  \(n)\n") }
+    }
+}
+
+/// `doz unhold --json`.
+struct UnholdAnswer: Codable, Equatable {
+    var session: String
+    var ended: Bool
+    var forgotten: Bool
+}
+
 /// `doz hold -d --json` / `--json`.
 struct HoldAnswer: Codable, Equatable {
     var session: String

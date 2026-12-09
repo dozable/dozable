@@ -362,6 +362,7 @@ doz hold claude -- --model opus   # the same, with words added to its command
 doz hold web -d --keep -- python3 -m http.server 8123   # a server in the background, restarted when it exits
 doz hold --in ~/src/site          # another folder
 doz hold --list                   # this folder's sessions: name, state, who made it, what it runs
+doz unhold claude                 # end my-app-claude and forget it (it asks first; --yes does not)
 ```
 
 - **What runs.** With nothing after it, `doz hold` runs your login shell (the start line says what decided that). A
@@ -384,7 +385,9 @@ doz hold --list                   # this folder's sessions: name, state, who mad
 - **Options.** `-d` starts it (or says it runs) and returns; `--watch` attaches read-only; `--keep` keeps it running
   (restarted when it exits or dies, never when it is quiet — as `doz run @mac --keep`); `--frame` / `--no-frame`
   decide the [frame](#the-frame-a-row-of-your-terminal-for-dozable) for this attach; `--json` with `-d` or `--list`.
-  Ctrl-] opens the menu, Ctrl-] twice detaches and the program keeps running.
+  Ctrl-] opens the menu, Ctrl-] twice detaches and the program keeps running. In the menu, **q** quits and releases
+  the hold session (unhold): its program ends, the session is forgotten, and the terminal goes back to your shell —
+  after one question. `doz unhold [NAME]` does the same from the shell, for a session `doz hold` made in this folder.
 
 ## In the browser
 
