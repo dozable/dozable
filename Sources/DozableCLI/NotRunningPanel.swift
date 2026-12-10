@@ -304,17 +304,23 @@ enum NotRunningPanel {
     /// cleared and never drawn on (the owner: "always keep the top row blank").
     static func frame(_ rows: [String], termRows: Int, previousTop: Int?, clear: Bool = false) -> (String, Int) {
         let top = termRows <= 1 ? 1 : max(2, termRows - rows.count + 1)      // row 1 stays blank (the owner), but in a one-row terminal
-        var out = "\u{1B}7\u{1B}[0m"
+        var out = syncBegin + "\u{1B}7\u{1B}[0m"
         if clear { out += "\u{1B}[H\u{1B}[2J" }
         if top > 1 { out += "\u{1B}[1;1H\u{1B}[2K" }
         if let old = previousTop, old < top {
             for r in old..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
         }
-        for (i, r) in rows.enumerated() where top + i <= termRows {
-            out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r
-        }
-        return (out + "\u{1B}[0m\u{1B}8", top)
+        for (i, r) in rows.enumerated() where top + i <= termRows { out += row(top + i, r) }
+        return (out + "\u{1B}[0m\u{1B}8" + syncEnd, top)
     }
+
+    /// 840: one row drawn OVER the old one, then the rest of the line erased (ESC[K after a reset) — never erased first:
+    /// an erase-then-write shows a blank row for a moment, and at 10 frames a second the wordmark flickered.
+    static func row(_ n: Int, _ text: String) -> String { "\u{1B}[\(n);1H" + text + "\u{1B}[0m\u{1B}[K" }
+
+    /// 840: synchronized output (DEC mode 2026) around each frame, so a terminal that supports it (Ghostty, iTerm2, kitty,
+    /// WezTerm, VS Code's) shows the frame whole; one that does not ignores the mode.
+    static let syncBegin = "\u{1B}[?2026h", syncEnd = "\u{1B}[?2026l"
 
     /// `s` in lines of at most `width` characters, broken at spaces (a word longer than the line is cut).
     static func wrapped(_ s: String, _ width: Int) -> [String] {

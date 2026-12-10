@@ -983,9 +983,10 @@ private func drawWordmarkRows() {
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, style: wordmarkStyleSetting,
                                     offerFresh: panelFreshOffered)
     guard rows.count > 3 else { return }
-    var out = "\u{1B}7\u{1B}[0m"
-    for i in 1...3 where top + i <= Int(size.rows) { out += "\u{1B}[\(top + i);1H\u{1B}[2K" + rows[i] }
-    UnixSocket.writeAll(STDOUT_FILENO, Data((out + "\u{1B}[0m\u{1B}8").utf8))
+    // 840: written over the old rows, as one synchronized frame (an erase first flickered at 10 frames a second).
+    var out = NotRunningPanel.syncBegin + "\u{1B}7\u{1B}[0m"
+    for i in 1...3 where top + i <= Int(size.rows) { out += NotRunningPanel.row(top + i, rows[i]) }
+    UnixSocket.writeAll(STDOUT_FILENO, Data((out + "\u{1B}[0m\u{1B}8" + NotRunningPanel.syncEnd).utf8))
 }
 private func currentPanel() -> NotRunning? { outputLock.withLock { panel } }
 

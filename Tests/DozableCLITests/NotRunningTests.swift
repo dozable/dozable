@@ -221,21 +221,27 @@ final class NotRunningTests: XCTestCase {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
         let n = state(record(keep: after))
-        var screen = Array(repeating: "", count: 24)
-        var row = 0
+        var cells = Array(repeating: [Character](), count: 24)
+        var screen: [String] { cells.map { String($0) } }
+        var row = 0, col = 0
         func apply(_ out: String) {
             var i = out.startIndex
             while i < out.endIndex {
-                // ESC 7 / ESC 8 (save, restore) end at once; a CSI ("ESC [ … letter") at its letter.
+                // ESC 7 / ESC 8 (save, restore) end at once; a CSI ("ESC [ … letter") at its letter. Characters overwrite
+                // from the cursor (840: rows are written over, then the rest of the line erased with ESC[K).
                 let next = out.index(after: i)
                 if out[i] == "\u{1B}", next < out.endIndex, out[next] == "7" || out[next] == "8" { i = out.index(after: next); continue }
                 if out[i] == "\u{1B}", let end = out[next...].firstIndex(where: { $0.isLetter }) {
                     let seq = String(out[out.index(after: i)...end])
-                    if seq.hasSuffix("H"), let r = Int(seq.dropFirst().split(separator: ";").first ?? "") { row = r - 1 }
-                    else if seq == "[2K" { screen[row] = "" }
-                    else if seq == "[2J" { screen = Array(repeating: "", count: 24) }
+                    if seq.hasSuffix("H"), let r = Int(seq.dropFirst().split(separator: ";").first ?? "") { row = r - 1; col = 0 }
+                    else if seq == "[2K" { cells[row] = [] }
+                    else if seq == "[K" { cells[row] = Array(cells[row].prefix(col)) }
+                    else if seq == "[2J" { cells = Array(repeating: [], count: 24) }
                     i = out.index(after: end)
-                } else { screen[row].append(out[i]); i = out.index(after: i) }
+                } else {
+                    if col < cells[row].count { cells[row][col] = out[i] } else { cells[row].append(out[i]) }
+                    col += 1; i = out.index(after: i)
+                }
             }
         }
         var top: Int?
@@ -388,5 +394,13 @@ final class NotRunningTests: XCTestCase {
         r.stay = true
         let back = try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r))
         XCTAssertEqual(back.stay, true)
+    }
+
+    /// 840: the panel's frames are synchronized and draw each row over the old one (erase-then-write flickered).
+    func testPanelFramesAreSynchronizedAndOverwriteRows() {
+        let (out, top) = NotRunningPanel.frame(["one", "two"], termRows: 10, previousTop: 9)
+        XCTAssertTrue(out.hasPrefix(NotRunningPanel.syncBegin) && out.hasSuffix(NotRunningPanel.syncEnd), out.debugDescription)
+        XCTAssertTrue(out.contains("\u{1B}[\(top);1Hone\u{1B}[0m\u{1B}[K"), out.debugDescription)
+        XCTAssertFalse(out.contains("\u{1B}[2Kone") || out.contains("\u{1B}[2Ktwo"), "a row is never erased before it is written")
     }
 }
