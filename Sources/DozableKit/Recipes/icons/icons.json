@@ -40,11 +40,11 @@
     },
     {
       "id": "claude-code", "kind": "product", "name": "Claude Code", "vendor": "anthropic",
-      "variants": { "mono": "claude-code.svg" },
-      "source": "Dozable's lettermark (DozableKit Lettermark)",
+      "variants": { "mono": "claude-code.svg", "color": "claude-code-color.svg" },
+      "source": "Dozable's lettermark (DozableKit Lettermark); colour: Dozable's own pixel figure, 14 by 9 cells on a dark tile",
       "terms": "https://www.anthropic.com/legal/trademark-guidelines",
-      "allowed": "lettermark", "checked": "2026-10-13",
-      "notes": "Anthropic's terms, as for its own mark.",
+      "allowed": "lettermark", "checked": "2026-12-11",
+      "notes": "Anthropic's terms, as for its own mark. The colour variant is Dozable's own small pixel drawing, used to name the product (owner's yes, 11 Dec); the lettermark stays the mono fallback.",
       "lettermark": { "text": "CC", "frame": "square" }
     },
     {
@@ -58,11 +58,11 @@
     },
     {
       "id": "antigravity", "kind": "product", "name": "Antigravity CLI", "vendor": "google",
-      "variants": { "mono": "antigravity.svg" },
-      "source": "Dozable's lettermark (DozableKit Lettermark)",
+      "variants": { "mono": "antigravity.svg", "color": "antigravity-color.svg" },
+      "source": "Dozable's lettermark (DozableKit Lettermark); colour: Dozable's own redrawing of the 12 by 11 cell A the CLI shows, on a dark tile",
       "terms": "https://partnermarketinghub.withgoogle.com/brands/google/trademarks-and-terms/trademark-guidelines-for-proper-usage/",
-      "allowed": "lettermark", "checked": "2026-10-13",
-      "notes": "Google's terms, as for its own mark.",
+      "allowed": "lettermark", "checked": "2026-12-11",
+      "notes": "Google's terms, as for its own mark. The colour variant is Dozable's own small pixel drawing, used to name the product (owner's yes, 11 Dec); the lettermark stays the mono fallback.",
       "lettermark": { "text": "A", "frame": "hex" }
     },
     {

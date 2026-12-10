@@ -34,7 +34,7 @@ final class AgentIconsTests: XCTestCase {
     func testTheFolderTheManifestAndThePackageAgree() throws {
         let onDisk = Set(try FileManager.default.contentsOfDirectory(atPath: AgentIconsTests.folder.path).filter { $0.hasSuffix(".svg") })
         XCTAssertEqual(onDisk, Set(AgentIcons.files.keys), "every SVG in Recipes/icons is compiled in (AgentIcons.files + Package.swift)")
-        let listed = Set(AgentIconsTests.manifest().map(\.variants.mono))
+        let listed = Set(AgentIconsTests.manifest().flatMap { [$0.variants.mono, $0.variants.color, $0.variants.colorDark].compactMap { $0 } })
         XCTAssertEqual(onDisk, listed, "every SVG is in icons.json, and every entry's file exists")
         let pkg = try String(contentsOf: AgentIconsTests.folder.appendingPathComponent("../../../../Package.swift").standardizedFileURL, encoding: .utf8)
         for f in onDisk.sorted() { XCTAssertTrue(pkg.contains("\"Recipes/icons/\(f)\""), "Package.swift embeds \(f)") }
@@ -55,6 +55,27 @@ final class AgentIconsTests: XCTestCase {
         ]
         for r in refused { XCTAssertThrowsError(try MonoSVG.check(r), r) }
         for e in AgentIcons.all { XCTAssertNoThrow(try MonoSVG.check(String(decoding: AgentIcons.files[e.variants.mono]!, as: UTF8.self)), e.id) }
+    }
+
+    func testAColourFileIsPlainShapesAndNothingThatRunsOrLoads() throws {
+        let head = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">"#
+        XCTAssertNil(ColourSVG.problem(head + ##"<rect width="18" height="18" rx="4" fill="#1f1f1e"/><g shape-rendering="crispEdges"><rect x="8" y="4" width="1" height="1" fill="rgb(243,154,46)"/></g></svg>"##))
+        let refused = [
+            head + "<script>x()</script></svg>",
+            head + #"<rect width="1" height="1" onload="x()"/></svg>"#,
+            head + #"<rect width="1" height="1" fill="url(https://x.example/a)"/></svg>"#,
+            head + #"<image href="https://x.example/a.png"/></svg>"#,
+            head + "<style>rect{fill:red}</style></svg>",
+            head + "<foreignObject><div/></foreignObject></svg>",
+            head + "<text>A</text></svg>",
+            #"<svg viewBox="0 0 18 18"><rect width="1" height="1"/></svg>"#,
+        ]
+        for r in refused { XCTAssertNotNil(ColourSVG.problem(r), r) }
+        let coloured = AgentIcons.all.filter { $0.variants.color != nil }.map(\.id).sorted()
+        XCTAssertEqual(coloured, ["antigravity", "claude-code"])
+        for e in AgentIcons.all { for f in [e.variants.color, e.variants.colorDark].compactMap({ $0 }) {
+            XCTAssertNil(ColourSVG.problem(String(decoding: AgentIcons.files[f]!, as: UTF8.self)), f)
+        } }
     }
 
     func testEveryRecipeResolvesToAMarkAndNothingIsEverBlank() {
