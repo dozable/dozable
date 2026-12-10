@@ -442,7 +442,8 @@ public actor MacSessions {
             return Opened(session: name, created: false, bypassed: records().sessions[name]?.bypassed == true, pid: info?.pid)
         }
         if loginPath == nil { loginPath = MacSessionsEnvironment.loginPath(host: hostEnvironment) }
-        var env = try MacSessionsEnvironment.build(host: hostEnvironment, path: loginPath!.path, extra: extra ?? [:], carried: carried ?? [:])
+        var env = try MacSessionsEnvironment.build(host: hostEnvironment, path: loginPath!.path, extra: extra ?? [:], carried: carried ?? [:],
+                                                   program: VendorAgents.adapter(argv: argv)?.environment ?? [:])
         guard Self.findProgram(argv[0], path: env["PATH"] ?? "") != nil else {
             throw HostError(.notFound, "no program \(argv[0]) on this Mac's PATH (\(DisplayPath.tilde(env["PATH"] ?? "")))")
         }

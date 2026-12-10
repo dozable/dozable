@@ -9,29 +9,55 @@ import Foundation
 //   · the answer verb (`session-answer`): an explicit command by an allowed caller answers the trust, bypass or
 //     security-notes screen that is SHOWING — the one exception to "Dozable never answers Claude's questions".
 extension HostCore {
-    /// Pre-trust `workdir` for a No-fence Claude Code agent about to start (`argv`), for `who`. A line for the person, or nil.
-    func macPreTrust(session s: String, workdir: String?, argv: [String]?, who: Acting) -> String? {
-        // No folder named: never the home folder by default — Claude asks.
-        guard let argv, MacPlace.isClaude(argv), let workdir else { return nil }
-        let env = mac.hostEnvironment
-        guard DozableSettings.load(environment: env).bool(SettingKey.agentPreTrust) else { return nil }
-        guard who.actsAsYou(agentsActAsYou: agentsActAsYou) else {
-            return "not pre-trusted for Claude: \(who.words) may not start an agent with No fence — Claude asks about the folder"
-        }
-        guard let file = ClaudeFolderTrust.configFile(env) else { return nil }
+    /// Pre-trust `workdir` for an agent about to start (`argv`), for `who` — the generic part (853): the setting
+    /// (`agent.pre_trust`, every vendor), rule 2's ceiling, the note and Done for you; HOW is the program's adapter's
+    /// (`VendorAgent.preTrust`: Claude Code writes its one `~/.claude.json` key, No fence only; Antigravity carries the
+    /// folder in that session's `--settings`, nothing written). `argv`: the argv to LAUNCH (the record keeps the person's);
+    /// `note`: a line for the person, or nil. `restart`: an argv-only trust is in Done for you only at its first start.
+    func macPreTrust(session s: String, workdir: String?, argv: [String]?, fenced: Bool = false, who: Acting,
+                     restart: Bool = false) -> (argv: [String]?, note: String?) {
+        // No folder named: never the home folder by default — the program asks.
+        guard let argv, let adapter = VendorAgents.adapter(argv: argv), let workdir else { return (argv, nil) }
         let folder = WorkspaceStore.resolved(workdir)
-        switch ClaudeFolderTrust.preTrust(folder: folder, file: file) {
-        case .alreadyTrusted:
-            return nil
-        case .written:
-            let act = "pre-trusted \(DisplayPath.tilde(folder)) for Claude, for \(who == .you ? "you" : who.words.replacingOccurrences(of: " for you", with: ""))"
-            note(MacPlace.name, "\(s): \(act)")
-            DoneForYou.append(store, DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
-                                                     act: act, subject: "@mac/" + s))
-            return act
+        let plan = adapter.preTrust(argv: argv, folder: folder, fenced: fenced)
+        if plan == .notNeeded { return (argv, nil) }
+        let name = adapter.shortName
+        let env = mac.hostEnvironment
+        guard DozableSettings.load(environment: env).bool(SettingKey.agentPreTrust) else { return (argv, nil) }
+        guard who.actsAsYou(agentsActAsYou: agentsActAsYou) else {
+            return (argv, "not pre-trusted for \(name): \(who.words) may not start an agent with No fence — \(name) asks about the folder")
+        }
+        let forWhom = who == .you ? "you" : who.words.replacingOccurrences(of: " for you", with: "")
+        switch plan {
+        case .notNeeded:
+            return (argv, nil)
         case .skipped(let why):
-            note(MacPlace.name, "\(s): not pre-trusted for Claude — \(why)")
-            return "not pre-trusted for Claude: \(why)"
+            note(MacPlace.name, "\(s): not pre-trusted for \(name) — \(why)")
+            return (argv, "not pre-trusted for \(name): \(why)")
+        case .argv(let trusted):
+            if trusted == argv { return (argv, nil) }
+            let act = "pre-trusted \(DisplayPath.tilde(folder)) for \(name), for \(forWhom) — for this session only, nothing written"
+            note(MacPlace.name, "\(s): \(act)")
+            if !restart {
+                DoneForYou.append(store, DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
+                                                         act: act, subject: "@mac/" + s))
+            }
+            return (trusted, restart ? nil : act)
+        case .file:
+            guard let file = ClaudeFolderTrust.configFile(env) else { return (argv, nil) }
+            switch ClaudeFolderTrust.preTrust(folder: folder, file: file) {
+            case .alreadyTrusted:
+                return (argv, nil)
+            case .written:
+                let act = "pre-trusted \(DisplayPath.tilde(folder)) for \(name), for \(forWhom)"
+                note(MacPlace.name, "\(s): \(act)")
+                DoneForYou.append(store, DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
+                                                         act: act, subject: "@mac/" + s))
+                return (argv, act)
+            case .skipped(let why):
+                note(MacPlace.name, "\(s): not pre-trusted for \(name) — \(why)")
+                return (argv, "not pre-trusted for \(name): \(why)")
+            }
         }
     }
 }
@@ -70,10 +96,13 @@ extension HostCore {
         guard !readOnly else { throw HostError(.unavailable, "session-answer needs the daemon") }
         let s = try macSession(r, "doz sessions answer @mac SESSION trust|bypass|continue")
         let answer = r.answer ?? ""
+        // 853: the program's adapter answers (Claude Code: trust, bypass, continue; Antigravity: trust); any other program
+        // is answered by no one.
+        let rec = mac.records().sessions[s]
+        let adapter = rec.flatMap { VendorAgents.adapter(argv: $0.argv) } ?? ClaudeCodeAgent()
         guard let live = await mac.liveScreen(s) else { throw await macNotRunning(s) }
-        let before = ClaudeScreenSignals.read(live.text)
-        let keys = try ClaudeAnswer.keys(answer, before)
-        let question = ClaudeAnswer.showing(before) ?? answer
+        let keys = try adapter.answerKeys(answer, screen: live.text, status: statuses[MacPlace.name]?[s])
+        let question = adapter.showing(screen: live.text, status: statuses[MacPlace.name]?[s]) ?? answer
         let key = MacPlace.name + "/" + s
         await feedSessions.gate.lock(key)
         let receipt: SessionInput.Receipt
@@ -88,11 +117,12 @@ extension HostCore {
         for _ in 0..<15 {
             try? await Task.sleep(for: .milliseconds(200))
             guard let l = await mac.liveScreen(s) else { break }
-            if (try? ClaudeAnswer.keys(answer, ClaudeScreenSignals.read(l.text))) == nil { cleared = true; break }
+            if (try? adapter.answerKeys(answer, screen: l.text, status: statuses[MacPlace.name]?[s])) == nil { cleared = true; break }
         }
         let who = acting(r)
         let folder = mac.records().sessions[s].map { DisplayPath.tilde($0.workdir) }
-        let act = "answered \(answer) to Claude in \(s)" + (answer == "trust" ? folder.map { " (trusted \($0) for Claude)" } ?? "" : "")
+        let who_ = adapter.shortName
+        let act = "answered \(answer) to \(who_) in \(s)" + (answer == "trust" ? folder.map { " (trusted \($0) for \(who_))" } ?? "" : "")
             + (who == .you ? "" : ", for \(who.words.replacingOccurrences(of: " for you", with: ""))")
         note(MacPlace.name, act + (cleared ? "" : " — its screen still shows the question"))
         DoneForYou.append(store, DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,

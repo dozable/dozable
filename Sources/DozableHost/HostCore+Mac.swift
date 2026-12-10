@@ -855,10 +855,13 @@ extension HostCore {
                 s.notice = rec?.fence == nil ? "\(name) already runs on this Mac UNFENCED — doz sessions end @mac \(name) first" : nil
                 return s
             }
-            let (o, f, notes, secretLines) = try await macOpenFenced(r, request: req, holder: holder, name: name, argv: r.argv, workdir: r.folder,
-                                                                     recordedArgv: nil, previous: mac.records().sessions[name]?.fence, size: size,
+            // 853: pre-trust its folder where its program's adapter does it in the argv (Antigravity), fenced too.
+            let trusted = macPreTrust(session: name, workdir: r.folder, argv: r.argv, fenced: true, who: who)
+            let (o, f, notes0, secretLines) = try await macOpenFenced(r, request: req, holder: holder, name: name, argv: trusted.argv, workdir: r.folder,
+                                                                     recordedArgv: trusted.argv == r.argv ? nil : r.argv, previous: mac.records().sessions[name]?.fence, size: size,
                                                                      extra: r.environment, secrets: r.secrets ?? [], botSecrets: botSecrets,
                                                                      managerStart: managerStart, startFolder: startFolder, keep: keepOnOpen)
+            let notes = notes0 + (o.created ? [trusted.note].compactMap { $0 } : [])
             if let p = mac.records().sessions[o.session]?.pid { keeperSeenPid[o.session] = p }
             note(MacPlace.name, "session \(o.session) opened on this Mac, fenced" + (f.keychain ? " (Keychain open)" : "")
                  + (o.bypassed ? " — its own argv bypasses permissions" : ""))
@@ -880,9 +883,10 @@ extension HostCore {
             if o.created { await markHold(o.session, given.hold) }
             return s
         }
-        // 792: pre-trust its folder for Claude (No fence), for whoever may start it so.
-        let preTrusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
-        let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(r.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
+        // 792: pre-trust its folder for Claude (No fence), for whoever may start it so; 853: every vendor, by its adapter.
+        let trusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
+        let preTrusted = trusted.note
+        let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(trusted.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
                                    size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen)
         if o.created {
             note(MacPlace.name, "session \(o.session) opened on this Mac (no isolation)" + (o.bypassed ? " — its own argv bypasses permissions" : "")
@@ -1310,9 +1314,13 @@ extension HostCore {
             if r.folder != nil { throw HostError(.invalid, "--folder goes with --conversation ID: which conversation does it resume there? (\(CommandName.current) sessions find-conversation @mac \(s))") }
             return nil
         }
-        guard MacPlace.isClaude(rec.argv) else { throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id") }
+        // 853: the program's adapter takes (or refuses) the id; Claude Code's checks below are its own.
+        guard let adapter = VendorAgents.adapter(argv: rec.argv), adapter is ClaudeCodeAgent || adapter.resumesChosen else {
+            throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id")
+        }
         guard r.fresh != true else { throw HostError(.invalid, "--conversation and --fresh contradict each other") }
-        guard let id = MacPlace.claudeSessionID(given) else { throw HostError(.invalid, "\(given.prefix(40)) is not a conversation id (\(CommandName.current) sessions find-conversation @mac \(s) lists them)") }
+        let id = try adapter.checkChosenConversation(given, folder: r.folder, session: s)
+        guard adapter is ClaudeCodeAgent else { return (id, nil) }
         let projects = macClaudeFolders(rec).projects
         var folder: String?
         if let f = r.folder {
@@ -1442,7 +1450,6 @@ extension HostCore {
         if let t = await macCarryBack(s) { notes.append(t) }
         // 683: a fenced session with its own (private) config folder resumes from THAT folder's conversations.
         let folders = macClaudeFolders(rec)
-        let claude = MacPlace.isClaude(rec.argv)
         // 798 (D-F13): a workspace's manager or worker is planned again (its allow-list, Read rules and START this build's);
         // any other session keeps its argv exactly.
         let relaunch = await dozableAgentRelaunch(s, rec: rec)
@@ -1456,11 +1463,18 @@ extension HostCore {
             if let n = t.note { notes.append(n); saidMissing.insert(ManagerLaunch.tokenFileVariable) }
         }
         if let rl = relaunch, !rl.fenced, let start = rl.start, let n = rewriteUnfencedStart(s, start) { notes.append(n) }
-        let (argv, how) = MacPlace.restartArgv(base, fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
-                                               transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
-                                               hasConversation: claude && MacPlace.claudeHasConversation(workdir: rec.workdir, projects: folders.projects))
+        // 853: how it continues its conversation is its program's adapter's (Claude Code's as before 853) — the program it
+        // restarts (`base`), as `MacPlace.restartArgv` asked.
+        let adapter = VendorAgents.adapter(argv: base)
+        let context = VendorRestartContext(fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
+                                           transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
+                                           hasConversation: { MacPlace.claudeHasConversation(workdir: rec.workdir, projects: folders.projects) },
+                                           folderShared: await macFolderShared(s, rec: rec))
+        let plan = adapter?.restartArgv(base, context) ?? VendorRestartPlan(argv: base, how: .none)
+        let (argv, how) = (plan.argv, plan.how)
+        if let n = plan.note { notes.append(n) }
         // claude --continue with no conversation in the folder exits at once — and the session with it: it starts fresh.
-        if claude, !fresh, how == .none {
+        if adapter is ClaudeCodeAgent, !fresh, how == .none {
             notes.append("no earlier conversation in \(DisplayPath.tilde(rec.workdir)) — claude starts a new one")
         }
         // Only the ones this reopen does not give again (a workspace agent's CHAT_URL and CHAT_TOKEN_FILE come back above).
@@ -1470,7 +1484,7 @@ extension HostCore {
         // The id the new program holds from its start (a resumed or re-opened id); else it learns its own.
         let carriedID: String?
         switch how {
-        case .resume(let id), .sessionID(let id): carriedID = id
+        case .resume(let id), .sessionID(let id): carriedID = adapter?.learnsConversationID == true ? id : nil
         case .continued, .none: carriedID = nil
         }
         let openSize = TermSize(cols: size.cols > 0 ? size.cols : 80, rows: size.rows > 0 ? size.rows : 24)
@@ -1481,14 +1495,17 @@ extension HostCore {
             // The same grants, this build's template, a new tag; the session's folder re-seeded.
             dropFenceWatch(s)
             for p in MacFenceStop.members(sentinel: f.sentinel, anti: f.antiSentinel, program: nil).pids { kill(p, SIGKILL) }
-            o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: argv, workdir: rec.workdir,
+            // 853: an argv-carried pre-trust (Antigravity) again — the record keeps `base`.
+            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, fenced: true, who: acting(r), restart: true)
+            o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: trusted.argv, workdir: rec.workdir,
                                         recordedArgv: base, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
                                         botSecrets: botSecrets, managerStart: managerStart ?? relaunch?.start,
                                         startFolder: managerStart != nil ? startFolder : (relaunch?.startFolder ?? startFolder)).0
         } else {
-            // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start.
-            if let p = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r)) { notes.append(p) }
-            o = try await mac.open(session: s, argv: Self.macPromptArgv(argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
+            // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start; 853: every vendor.
+            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r), restart: true)
+            if let p = trusted.note { notes.append(p) }
+            o = try await mac.open(session: s, argv: Self.macPromptArgv(trusted.argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
                                    holder: holder, recordedArgv: base, claudeSessionID: carriedID, carried: carried)
         }
         // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
@@ -1520,13 +1537,7 @@ extension HostCore {
             // 795 (D-F7): its Claude Code agents are reached by inbox in it — every restart (yours, the keeper's, a login's).
             notes += await holdClaudeInboxes(session: s)
         }
-        let what: String
-        switch how {
-        case .resume(let id): what = " — claude resumes its conversation \(id)"
-        case .sessionID(let id): what = " — claude opens its conversation \(id) again"
-        case .continued: what = " — claude continues the folder's newest conversation"
-        case .none: what = ""
-        }
+        let what = adapter?.restartWords(how) ?? ""
         note(MacPlace.name, "session \(s) on this Mac restarted" + what)
         var out = SessionRestarted(name: MacPlace.name, session: s, ended: ended, resumed: how != .none,
                                    command: argv.joined(separator: " "), notice: notes.isEmpty ? nil : notes.joined(separator: "; "))
@@ -1558,6 +1569,19 @@ extension HostCore {
         return nil
     }
 
+    /// 853: another RUNNING session of the same program's adapter works in `rec`'s folder — a per-folder continue (agy's
+    /// `-c`) could open that one's conversation.
+    func macFolderShared(_ s: String, rec: MacSessionRecord) async -> Bool {
+        guard let a = VendorAgents.adapter(argv: rec.argv), a.continuesByFolder else { return false }
+        let mine = a.id
+        let folder = HoldNaming.canonical(rec.workdir)
+        for (other, r) in mac.records().sessions where other != s && VendorAgents.adapter(argv: r.argv)?.id == mine
+            && HoldNaming.canonical(r.workdir) == folder {
+            if await mac.isRunning(other) { return true }
+        }
+        return false
+    }
+
     // MARK: 685 M1 — the conversation a Claude Code session holds
 
     /// Where session `rec`'s Claude Code keeps its conversations and which process holds which: a PRIVATE fenced
@@ -1574,7 +1598,7 @@ extension HostCore {
     /// restart or end. nil: not Claude Code, not running, or it says none.
     @discardableResult
     func macLearnClaudeID(_ s: String) async -> String? {
-        guard !readOnly, let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv),
+        guard !readOnly, let rec = mac.records().sessions[s], VendorAgents.adapter(argv: rec.argv)?.learnsConversationID == true,
               case .info(let line) = await mac.state(s), let pid = SessionInfo.parseList(line).first?.pid,
               let id = MacPlace.claudeHeldSessionID(sessions: macClaudeFolders(rec).sessions, pid: pid) else { return nil }
         macLearnedAt[s] = Date()
@@ -1645,7 +1669,7 @@ extension HostCore {
 
     /// Learn a Claude Code session's conversation `seconds` after it opened (it writes its record once it starts).
     func macScheduleLearn(_ s: String, after seconds: Double = 10) {
-        guard !readOnly, let rec = mac.records().sessions[s], MacPlace.isClaude(rec.argv) else { return }
+        guard !readOnly, let rec = mac.records().sessions[s], VendorAgents.adapter(argv: rec.argv)?.learnsConversationID == true else { return }
         // 794: a fenced inbox session is known to the chat server by its pid at once (its Claude Code records itself soon);
         // 808: and a No-fence bypassed one is named as such at once — not only once its conversation is learnt.
         Task { [weak self] in await self?.writeHeldInboxes() }

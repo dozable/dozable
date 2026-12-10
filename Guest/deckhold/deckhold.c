@@ -528,6 +528,8 @@ static void ps_report(const uint8_t *body, size_t len) {
         if (slot) { slot->v = v; slot->n = vn; slot->set = true; }    /* unknown keys ignored; the last one wins */
     }
     int st = state.set ? ps_lookup(state.v, state.n, ps_states, 7) : 0;
+    /* 853: `failed` (Antigravity's word for a turn that failed) is kept as `error`. */
+    if (!st && state.set && state.n == 6 && memcmp(state.v, "failed", 6) == 0) st = PS_ERROR;
     if (!st) { PS.discarded++; return; }                    /* no known state: ignored */
     if (id.set && !ps_id_ok(id.v, id.n)) { PS.discarded++; return; }   /* a bad id never falls back to the root */
     if (app.set && app.n > 32) { PS.discarded++; return; }

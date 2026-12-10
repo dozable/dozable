@@ -182,6 +182,8 @@ let package = Package(
                 .embedInCode("Recipes/icons/claude-code.svg"),
                 .embedInCode("Recipes/icons/codex.svg"),
                 .embedInCode("Recipes/icons/antigravity.svg"),
+                .embedInCode("Recipes/icons/antigravity-color.svg"),
+                .embedInCode("Recipes/icons/claude-code-color.svg"),
                 .embedInCode("Recipes/icons/gemini-cli.svg"),
                 .embedInCode("Recipes/icons/grok-build.svg"),
                 .embedInCode("Recipes/icons/pi.svg"),

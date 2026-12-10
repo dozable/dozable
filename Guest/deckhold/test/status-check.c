@@ -150,6 +150,11 @@ int main(int argc, char **argv) {
     reset(); report("state=working:APP=x"); check(root_is("status=state=working"), "a key outside [a-z] is skipped");
     reset(); report("state=working:app=a;b"); check(root_is("status=state=working"), "a value byte outside the set skips the pair");
     reset(); report("state=sleeping"); check(records() == 0, "an unknown state: ignored");
+    reset(); report("state=failed:app=antigravity"); check(root_is("status=state=error:app=antigravity"), "failed (Antigravity's word) is kept as error");
+    reset(); report("state=failedx"); check(records() == 0, "a longer word that starts with failed: ignored");
+    { char *e = b64("Trust this folder?"), body[96], want[128]; snprintf(body, sizeof body, "state=blocked:kind=permission:app=antigravity:msg=%s", e);
+      snprintf(want, sizeof want, "status=state=blocked:app=antigravity:kind=permission:msg=%s", e); reset(); report(body); free(e);
+      check(root_is(want), "Antigravity's trust question is kept as it reports it"); }
     reset(); report("app=x"); check(records() == 0, "no state: ignored");
     reset(); report("state=working:state=done"); check(root_is("status=state=done"), "a duplicate key: the last wins");
     reset(); report("state=working:color=red"); check(root_is("status=state=working"), "an unknown key is ignored");

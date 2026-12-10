@@ -574,6 +574,28 @@ asks for it itself — `claude --dangerously-skip-permissions`, `claude --permis
 **permissions bypassed**: once on `doz run`'s output, and in `doz sessions @mac` (and `"bypassed": true` in `--json`)
 for as long as it is listed. Fenced, the fence still holds; unfenced, such an agent can harm your Mac.
 
+The one exception is **`doz hold agy`** (Antigravity): it runs
+`agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'` — its approvals off and its own
+terminal sandbox off, because that sandbox blocks the network, builds and `.git`. It is marked **permissions bypassed**
+like any other. `doz hold agy --fenced` keeps the same command inside Dozable's fence.
+
+## Antigravity (agy) on this Mac
+
+`doz hold agy` holds Google's Antigravity CLI in a session of its own, in the folder you are in (`my-app-agy`):
+
+- **Its state** shows in the AGENT column (idle, working, done, blocked, error), and `doz sessions wait @mac my-app-agy
+  --until idle` waits for a turn to end. Each start shows **blocked: needs sign-in** for a moment, then idle.
+- **Its folder** is trusted for that session only (the setting `agent.pre_trust`, on by default): the folder is given
+  in the session's own settings — nothing is written to `~/.gemini`. With `doz config set agent.pre_trust false` agy
+  asks "Trust this folder?"; the session shows blocked, and `doz sessions answer @mac my-app-agy trust` answers it (only
+  while that question shows).
+- **A restart continues its conversation**: `doz sessions restart @mac my-app-agy` starts it with `-c`, agy's newest
+  conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
+  one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
+  other one's conversation.
+- **An attached terminal** never sees agy's status codes as stray text.
+- `doz guide agy` prints this in short.
+
 ## Sleep, logout, restart
 
 - **Sleep and closing the lid: kept.** Each session is held by its own small process (`deckhold-mac`), which simply

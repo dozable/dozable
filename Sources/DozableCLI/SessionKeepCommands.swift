@@ -70,7 +70,7 @@ struct SessionsStatus: AsyncParsableCommand {
 /// first-run security notes. Only that answer, only when you (or an allowed agent) say so; Dozable never answers by itself.
 struct SessionsAnswer: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "answer",
-        abstract: "Answer the question a Claude Code agent's screen shows: trust (its folder), bypass (accept bypass permissions) or continue (its security notes) — \(CommandName.current) sessions answer @mac SESSION trust.",
+        abstract: "Answer the question an agent's screen shows: for Claude Code trust (its folder), bypass (accept bypass permissions) or continue (its security notes); for Antigravity trust (its folder) — \(CommandName.current) sessions answer @mac SESSION trust.",
         discussion: """
             Only the question that is showing is answered; any other is refused and nothing is typed. Dozable never answers \
             Claude by itself — this is your command (or a trusted agent's, or a manager's with agent.health over that agent). \
@@ -89,7 +89,7 @@ struct SessionsAnswer: AsyncParsableCommand {
     }
 
     static func send(session: String?, agent: (workspace: String, name: String)?, answer: String, _ g: GlobalOptions) throws {
-        guard ClaudeAnswer.answers.contains(answer) else { throw fail(HostError(.usage, "\(answer): trust, bypass or continue"), g) }
+        guard VendorAgents.answers.contains(answer) else { throw fail(HostError(.usage, "\(answer): trust, bypass or continue"), g) }
         var extra: [String: Any] = ["answer": answer]
         if let agent, session == nil { extra["agent"] = agent.name; extra["workspace"] = agent.workspace }
         let relayed: JSONValue?
