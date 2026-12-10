@@ -59,7 +59,7 @@ dependencies of both targets.
   (`forIdentifier:` a fixed UUID per flavour — the dev app never shares the release app's). Navigation outside the
   dashboard's origin (`DashboardRouting.staysInWindow`: same scheme, host and port; `about:`) opens in the default
   browser (http, https, mailto only); a same-origin `window.open` (the chat window) gets a window of its own on the
-  same store. The window's frame is autosaved; Cmd-W, Cmd-Q, the Edit commands and Reload come from a small main menu.
+  same store. The window's frame is autosaved; Cmd-W, Cmd-Q (Quit Dashboard: closes the dashboard's windows, the app stays; 848), the Edit commands and Reload come from a small main menu.
   **Every way the app starts a dashboard says it is for the app** (W-F2: Open Dashboard, Open in Browser, a workspace's
   Open, Needs you ▸ Open, All Workspaces): `--for-app PID` (hidden; this process's pid, `SnapshotSource.appPid` — never
   from `--run-action`, whose process exits at once; a doz older than `minimumDozForAppWatch` 0.60.10 is never given it).

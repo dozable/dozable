@@ -63,8 +63,9 @@ The icon is drawn for a light and a dark menu bar, and follows when the menu bar
   copies never pile up as browser tabs. The first time, the app starts the dashboard if it is not running (without
   opening a browser tab) and signs the window in once with a one-use link from doz; the sign-in is then kept, so later
   opens just show the page. If the window cannot be signed in or the dashboard cannot be reached, the window says why.
-  Links that leave the dashboard open in your browser. The window remembers its size and place; Cmd-W closes it and
-  Cmd-Q quits the app. When you quit the app, a dashboard it started for its window stops once no page of it is open
+  Links that leave the dashboard open in your browser. The window remembers its size and place; Cmd-W closes it, and
+  Cmd-Q (Quit Dashboard) closes it with any chat windows it opened, leaving the app in the menu bar. To quit the app
+  itself, choose Quit Dozable Menu in its menu. When you quit the app, a dashboard it started for its window stops once no page of it is open
   (at once when none is); a dashboard you started yourself keeps running. Only one copy of the app runs at a time:
   opening it again brings the running one forward. It needs doz 0.60.10 or later; with an older doz,
   Open Dashboard opens your browser as before.

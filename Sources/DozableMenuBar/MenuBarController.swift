@@ -360,11 +360,13 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     }
 
     @objc func reloadDashboard(_ sender: Any?) { dashboard.reloadPage(sender) }
+    @objc func quitDashboard(_ sender: Any?) { dashboard.closeAll() }
 
     // MARK: quitting
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        DashboardMainMenu.install(name: flavour.name, reload: #selector(reloadDashboard(_:)), target: self)
+        DashboardMainMenu.install(name: flavour.name, reload: #selector(reloadDashboard(_:)),
+                                 quitDashboard: #selector(quitDashboard(_:)), target: self)
         // 791.B4: the menu comes back at login by default (once, unless the person chose; never the dev app).
         let source = self.source
         actionQueue.async {
