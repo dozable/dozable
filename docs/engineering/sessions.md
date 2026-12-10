@@ -915,7 +915,7 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     `doz try`'s returning attach too); the flags only on `doz attach`. Shown only when stdin AND stdout are terminals
     and the terminal has `TerminalFrame.minimumRows` (10); a SIGWINCH below that takes it away (`ESC 7 CSI r ESC 8`)
     and above it brings it back (`frameResized`).
-  - **The size**: the HELLO, every RESIZE and a panel's restart carry `rows − 1` (`TerminalFrame.sessionSize`,
+  - **The size**: the HELLO, every RESIZE and a panel's restart carry `rows − 1` (840: `rows − reserved`; `TerminalFrame.sessionSize`,
     `sessionSizeNow`). deckhold's own resnap after a resize (`RESNAP_DELAY_MS`) is a snapshot, which starts with
     `?1049l ESC c CSI H CSI 2J CSI 3J` — so every attach and every resize ends with the filter seeing a RIS.
   - **The row** (`TerminalFrame.line`, pure): " Dozable  SESSION · PLACE  ● control ╱╱╱  Ctrl-] menu " — the panel's
@@ -933,6 +933,31 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     words as its sample; ↑/↓ choose, Enter saves as `doz config set` does (`DozableSettings.writing` — this Mac's
     doz.toml; an env override is said in the note) and sets this attach's `frameTheme` (the next repaint draws it), Esc
     goes back. The frame's own row is under the panel, so the samples are the preview.
+  - **The neutral theme and two rows (840)** — owner: "a darker, neutral frame row (grays only with colour used
+    purposefully)", "our info right-aligned", "a two-line frame (when there is room) with the top row a line / border".
+    `neutral` is the DEFAULT (`ui.terminal_frame_theme`'s default and `TerminalFrame.theme(setting:)`'s fallback; a value
+    a person set is in doz.toml uncommented, so an explicit `plain` stays plain). Variation A, "Graphite"
+    (`TerminalFrame.Graphite`: every grey an exact xterm ramp step): a `#262626` bar whose words are right-aligned
+    (`neutralCells` — the same words and the same drop order as `tokens`, only the room on the left), a `─` border line
+    in `#444444` above it (`neutralBorder`). `TerminalFrame.reserved(theme:depth:rows:)` is the ONE rule for how many rows
+    the frame keeps: 2 for neutral from `twoLineRows` (20), 1 from `minimumRows` (10), 0 below; colour off is plain, one
+    row. `TerminalFrameFilter(rows:reserved:lines:)` keeps that many (`last` = `rows − reserved`; the region, the clamps
+    and both rows drawn), `resized(rows:reserved:)` changes the count, `restore(rows:reserved:)` clears both;
+    `sessionSize`/`oversize(…reserved:)` tell the session that much less. A theme picked in the chooser that changes the
+    count runs `frameResized` and sends a RESIZE. A press on either frame row is Dozable's (`FrameMouse.handle`'s
+    `firstFrameRow`). Colour only where it means something: amber (`#D98E1A`) for a watcher's ignored key (the flash)
+    and for a bigger session's note, the border segment above those cells `#825510` (it follows `frameFlash`, so the
+    same `flashSeconds`), red `#E03E5E` for a crash; 16 colours draw no bar (SGR 90 for the quiet parts, 33 the warning,
+    31 the crash). **The bar reaches the last column** for every bar theme (inverse, gradient, neutral): after the row,
+    `ESC[K` under the bar's background (never written into the column: no autowrap); the chooser's samples pass
+    `fill: false` (inside the box an erase would take the border). **256 colours**: `NotRunningPanel.index256` maps a
+    grey to the grey ramp (`232 + round((v − 8) / 10)`), the cube's own grey only when nearer (black 16, white 231);
+    every other colour is the cube's as before. **The frame stays while the not-running panel shows**: the panel is laid
+    out in `rows − reserved` (`panelRowsLocked`), and `drawPanel` draws the frame's rows after it inside the same
+    synchronized update (`TerminalFrameFilter.drawRows`), saying `■ ended — exit N` (grey) or `■ crashed — exit N` (red)
+    — `TerminalFrame.Ended`, from the notice's exit code; no hint, no note, no mouse mark. `dropPanel` gives the filter
+    the program's words back before the snapshot. The chooser lists neutral first and shows three chips per theme
+    (`TerminalFrame.chips`: in control, watching, a key ignored) and the legend line; none with colour off.
   - **The mouse (825)** — `ui.terminal_frame_mouse` (on|off, default on, env `DOZ_TERMINAL_FRAME_MOUSE`). Pure parts in
     `MouseReports.swift` (`MouseReportTests`): `MouseScanner` finds reports in the keyboard's bytes — SGR (`ESC [ <
     b;x;y M|m`), X10 (`ESC [ M` + 3 bytes), UTF-8 (?1005, by the program's modes) and urxvt (?1015, only then: a key's

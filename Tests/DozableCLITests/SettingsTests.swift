@@ -3,6 +3,7 @@ import Foundation
 import DozableKit
 import XCTest
 @testable import DozableHost
+@testable import DozableCLI
 
 /// 591 settings: the strict TOML subset, the closed schema, the generated file, precedence
 /// (flag > env > file > default, each with its source), validation, the atomic 0600 write, and the
@@ -545,5 +546,27 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(DozableSettings.fileURL(environment: ["HOME": "/h"])?.path, "/h/.config/doz/doz.toml")
         XCTAssertNil(DozableSettings.fileURL(environment: [:]))
         XCTAssertEqual(DozableSettings.load(environment: [:]).resolve("ui.theme").source, .default)
+    }
+
+    /// 840 (owner): neutral is the frame theme's default instead of plain — and a theme someone set keeps it: the file
+    /// holds only set values, so an explicit plain (or any other) stays, and the file's written form keeps it uncommented.
+    func testTheFrameThemeDefaultsToNeutralAndAnExplicitThemeStays() throws {
+        let d = try XCTUnwrap(DozableSettings.definition(SettingKey.terminalFrameTheme))
+        XCTAssertEqual(d.defaultValue, .string("neutral"))
+        guard case .choice(let c) = d.type else { return XCTFail("a choice") }
+        XCTAssertEqual(c, ["neutral", "plain", "inverse", "gradient", "segments", "badges", "rule"])
+        let unset = DozableSettings(text: "[ui]\nterminal_frame = \"on\"\n")
+        XCTAssertEqual(unset.string(SettingKey.terminalFrameTheme), "neutral")
+        XCTAssertEqual(unset.resolve(SettingKey.terminalFrameTheme).source, .default)
+        for t in ["plain", "inverse", "rule"] {
+            let set = DozableSettings(text: "[ui]\nterminal_frame_theme = \"\(t)\"\n")
+            XCTAssertEqual(set.string(SettingKey.terminalFrameTheme), t, "an explicit \(t) stays \(t)")
+            XCTAssertEqual(TerminalFrame.theme(setting: set.string(SettingKey.terminalFrameTheme)).rawValue, t)
+            XCTAssertTrue(DozableSettings.render(values: [SettingKey.terminalFrameTheme: .string(t)]).contains("\nterminal_frame_theme = \"\(t)\""),
+                          "written back as set, uncommented")
+        }
+        XCTAssertTrue(DozableSettings.render(values: [:]).contains("# terminal_frame_theme = \"neutral\""), "the default, commented")
+        XCTAssertEqual(TerminalFrame.theme(setting: unset.string(SettingKey.terminalFrameTheme)), .neutral)
+        XCTAssertEqual(DozableSettings(text: nil, environment: ["DOZ_TERMINAL_FRAME_THEME": "plain"]).string(SettingKey.terminalFrameTheme), "plain")
     }
 }

@@ -221,21 +221,27 @@ final class NotRunningTests: XCTestCase {
         let t0 = Date(timeIntervalSince1970: 1_000_000)
         let (after, _) = KeepPolicy.onExit(MacKeep(since: t0).startedNow(t0), pid: 50, code: 0, now: t0)
         let n = state(record(keep: after))
-        var screen = Array(repeating: "", count: 24)
-        var row = 0
+        var cells = Array(repeating: [Character](), count: 24)
+        var screen: [String] { cells.map { String($0) } }
+        var row = 0, col = 0
         func apply(_ out: String) {
             var i = out.startIndex
             while i < out.endIndex {
-                // ESC 7 / ESC 8 (save, restore) end at once; a CSI ("ESC [ … letter") at its letter.
+                // ESC 7 / ESC 8 (save, restore) end at once; a CSI ("ESC [ … letter") at its letter. Characters overwrite
+                // from the cursor (840: rows are written over, then the rest of the line erased with ESC[K).
                 let next = out.index(after: i)
                 if out[i] == "\u{1B}", next < out.endIndex, out[next] == "7" || out[next] == "8" { i = out.index(after: next); continue }
                 if out[i] == "\u{1B}", let end = out[next...].firstIndex(where: { $0.isLetter }) {
                     let seq = String(out[out.index(after: i)...end])
-                    if seq.hasSuffix("H"), let r = Int(seq.dropFirst().split(separator: ";").first ?? "") { row = r - 1 }
-                    else if seq == "[2K" { screen[row] = "" }
-                    else if seq == "[2J" { screen = Array(repeating: "", count: 24) }
+                    if seq.hasSuffix("H"), let r = Int(seq.dropFirst().split(separator: ";").first ?? "") { row = r - 1; col = 0 }
+                    else if seq == "[2K" { cells[row] = [] }
+                    else if seq == "[K" { cells[row] = Array(cells[row].prefix(col)) }
+                    else if seq == "[2J" { cells = Array(repeating: [], count: 24) }
                     i = out.index(after: end)
-                } else { screen[row].append(out[i]); i = out.index(after: i) }
+                } else {
+                    if col < cells[row].count { cells[row][col] = out[i] } else { cells[row].append(out[i]) }
+                    col += 1; i = out.index(after: i)
+                }
             }
         }
         var top: Int?
@@ -388,5 +394,45 @@ final class NotRunningTests: XCTestCase {
         r.stay = true
         let back = try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r))
         XCTAssertEqual(back.stay, true)
+    }
+
+    /// 840: the panel's frames are synchronized and draw each row over the old one (erase-then-write flickered).
+    func testPanelFramesAreSynchronizedAndOverwriteRows() {
+        let (out, top) = NotRunningPanel.frame(["one", "two"], termRows: 10, previousTop: 9)
+        XCTAssertTrue(out.hasPrefix(NotRunningPanel.syncBegin) && out.hasSuffix(NotRunningPanel.syncEnd), out.debugDescription)
+        XCTAssertTrue(out.contains("\u{1B}[\(top);1Hone\u{1B}[0m\u{1B}[K"), out.debugDescription)
+        XCTAssertFalse(out.contains("\u{1B}[2Kone") || out.contains("\u{1B}[2Ktwo"), "a row is never erased before it is written")
+    }
+
+    /// 840: the frame stays while the panel shows — the panel is laid out in the rows above it (the terminal's less the
+    /// frame's), never writes the frame's rows, and the frame says "ended" or "crashed" with the exit code.
+    func testThePanelLeavesRoomForTheFrame() {
+        for (termRows, reserved) in [(30, 2), (24, 2), (16, 1), (12, 1)] {
+            for code: Int32 in [0, 137] {
+                let n = state(record(), code: code)
+                let rows = NotRunningPanel.rows(n, note: nil, cols: 100, termRows: termRows - reserved, depth: .truecolor, version: "0.60.52")
+                XCTAssertLessThanOrEqual(rows.count, termRows - reserved - 1, "\(termRows): row 1 blank, the frame below")
+                let (out, top) = NotRunningPanel.frame(rows, termRows: termRows - reserved, previousTop: nil, clear: true)
+                XCTAssertGreaterThanOrEqual(top, 2)
+                for r in (termRows - reserved + 1)...termRows {
+                    XCTAssertFalse(out.contains("\u{1B}[\(r);1H"), "\(termRows) rows, the frame's row \(r) is not the panel's")
+                }
+                let frame = TerminalFrame.lines(session: "s", place: "@mac", mode: .control, cols: 100, rows: termRows, depth: .truecolor,
+                                                key: "Ctrl-]", theme: .neutral, ended: TerminalFrame.Ended(exitCode: n.exitCode.map(Int.init)))
+                XCTAssertEqual(frame.count, reserved)
+                XCTAssertTrue(Style.strip(frame.last ?? "").contains(code == 0 ? "■ ended — exit 0" : "■ crashed — exit 137"))
+                let drawn = String(decoding: TerminalFrameFilter.drawRows(frame.map { Array($0.utf8) }, rows: termRows), as: UTF8.self)
+                XCTAssertTrue(drawn.contains("\u{1B}[\(termRows);1H"), "the frame on the terminal's last row")
+                XCTAssertTrue(drawn.hasPrefix("\u{1B}7") && drawn.hasSuffix("\u{1B}8"), "the cursor kept")
+            }
+        }
+    }
+
+    /// 840: the panel's own colours on 256 colours are what they were (none is a grey; only greys moved to the ramp).
+    func testThePanelsPaletteIsUnchangedOn256Colours() {
+        typealias P = NotRunningPanel
+        let expected: [(P.RGB, Int)] = [(P.deep, 26), (P.bright, 105), (P.strong, 62), (P.frame, 68), (P.success, 36), (P.warning, 172),
+                                        (P.error, 167), (P.deciding, 105), (P.muted, 103)]
+        for (c, i) in expected { XCTAssertEqual(P.fg(c, .c256), "\u{1B}[38;5;\(i)m", "\(c)") }
     }
 }

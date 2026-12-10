@@ -91,7 +91,7 @@ private func emitSessionLocked(_ bytes: [UInt8]) {
     UnixSocket.writeAll(STDOUT_FILENO, Data(out))
     // 825: the program turned mouse reporting on or off — the frame's indicator follows.
     if frameMouseStateLocked() != mouseBefore, var f = frameFilter, panel == nil, !menuOpen {
-        f.line = frameLineLocked(cols: Int(terminalSize().cols))
+        f.lines = frameLinesLocked(terminalSize())
         let o = f.markDirty()
         frameFilter = f
         if !o.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(o)) }
@@ -152,31 +152,42 @@ private let watchHintInterval: TimeInterval = 3
 private func isWatching() -> Bool { socketLock.withLock { watching } }
 private func frameShowing() -> Bool { outputLock.withLock { frameFilter != nil } }
 
-/// The size this client gives the session: none while watching (0×0 — it never resizes it), one row fewer with the frame.
+/// 840: the rows the frame keeps now (0: no frame; 2: the neutral theme's border line above its info row).
+private func frameReserved() -> Int { outputLock.withLock { frameFilter?.reserved ?? 0 } }
+
+/// The size this client gives the session: none while watching (0×0 — it never resizes it), the frame's rows fewer.
 private func sessionSizeNow() -> TermSize {
     if isWatching() { return TermSize(cols: 0, rows: 0) }
-    return TerminalFrame.sessionSize(terminalSize(), frame: frameShowing())
+    return TerminalFrame.sessionSize(terminalSize(), reserved: frameReserved())
 }
 
-/// The frame's row for the terminal's width now. Under `outputLock`.
-private func frameLineLocked(cols: Int) -> [UInt8] {
+/// The frame's depth of colour.
+private func frameDepth() -> NotRunningPanel.Depth { NotRunningPanel.depth(colour: Terminal.current.colour) }
+
+/// 840: how many rows the frame keeps on a terminal this size with the theme now (0: none). Under `outputLock`.
+private func frameReservedFor(rows: Int) -> Int { TerminalFrame.reserved(theme: frameTheme, depth: frameDepth(), rows: rows) }
+
+/// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
+/// ended or crashed, with its exit code (840). Under `outputLock`.
+private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
-    let line = TerminalFrame.line(session: frameSession, place: framePlace, mode: mode, cols: cols,
-                                  depth: NotRunningPanel.depth(colour: Terminal.current.colour), key: frameKey,
-                                  oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, theme: frameTheme,
-                                  mouse: frameMouseStateLocked())
-    return Array(line.utf8)
+    let rows = max(Int(size.rows), TerminalFrame.minimumRows)
+    let lines = TerminalFrame.lines(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), rows: rows,
+                                    depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
+                                    theme: frameTheme, mouse: frameMouseStateLocked(),
+                                    ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) })
+    return lines.map { Array($0.utf8) }
 }
 /// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
-nonisolated(unsafe) private var frameTheme = TerminalFrame.Theme.plain
+nonisolated(unsafe) private var frameTheme = TerminalFrame.Theme.neutral
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
 private func refreshFrame() {
-    let cols = Int(terminalSize().cols)
+    let size = terminalSize()
     outputLock.withLock {
         guard var f = frameFilter, !outerRestored, panel == nil, !menuOpen else { return }
-        f.line = frameLineLocked(cols: cols)
+        f.lines = frameLinesLocked(size)
         let out = f.markDirty()
         frameFilter = f
         if !out.isEmpty { UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
@@ -184,7 +195,8 @@ private func refreshFrame() {
     }
 }
 
-/// The terminal changed size: the frame follows (or goes, under `TerminalFrame.minimumRows`, and comes back).
+/// The terminal changed size, or the theme changed: the frame follows (or goes, under `TerminalFrame.minimumRows`, and
+/// comes back) — one row, or two from `TerminalFrame.twoLineRows` with the neutral theme (840).
 private func frameResized() {
     guard frameWanted else { return }
     let size = terminalSize()
@@ -196,13 +208,18 @@ private func frameResized() {
             frameFilter = nil
             return
         }
-        var f = frameFilter ?? TerminalFrameFilter(rows: Int(size.rows))
-        f.line = frameLineLocked(cols: Int(size.cols))
+        let reserved = max(1, frameReservedFor(rows: Int(size.rows)))
+        var f = frameFilter ?? TerminalFrameFilter(rows: Int(size.rows), reserved: reserved)
         if panel != nil || menuOpen || heldOutput != nil {
             // Drawn when the program's screen comes back (its snapshot starts with a reset: the region and the frame).
-            f = TerminalFrameFilter(rows: Int(size.rows), line: f.line)
+            f = TerminalFrameFilter(rows: Int(size.rows), reserved: reserved, lines: frameLinesLocked(size))
+            if panel != nil, !menuOpen {
+                // 840: the not-running panel keeps the frame: the region set for its rows now (the panel is drawn again next).
+                UnixSocket.writeAll(STDOUT_FILENO, Data(("\u{1B}7" + String(decoding: f.regionBytes(), as: UTF8.self) + "\u{1B}8").utf8))
+            }
         } else {
-            UnixSocket.writeAll(STDOUT_FILENO, Data(f.resized(rows: Int(size.rows))))
+            f.lines = frameLinesLocked(size)
+            UnixSocket.writeAll(STDOUT_FILENO, Data(f.resized(rows: Int(size.rows), reserved: reserved)))
         }
         frameFilter = f
     }
@@ -281,7 +298,8 @@ private func watchKeyTyped(session: String) {
             return frameFlashGeneration
         }
         refreshFrame()
-        DispatchQueue.global().asyncAfter(deadline: .now() + watchHintInterval) {
+        // 840: the warning — its words and, on the two-line frame, the border segment above them — for the same 3 s.
+        DispatchQueue.global().asyncAfter(deadline: .now() + TerminalFrame.flashSeconds) {
             let current: Bool = outputLock.withLock {
                 guard frameFlashGeneration == gen else { return false }
                 frameFlash = nil
@@ -309,7 +327,7 @@ private func checkWatchedSize(store: DozableStore, sandbox: String, session: Str
 
 private func updateOversize() {
     let note: String? = outputLock.withLock {
-        TerminalFrame.oversize(session: watchedSize, terminal: terminalSize(), frame: frameFilter != nil)
+        TerminalFrame.oversize(session: watchedSize, terminal: terminalSize(), reserved: frameFilter?.reserved ?? 0)
     }
     let changed: Bool = outputLock.withLock { defer { frameOversize = note }; return frameOversize != note }
     if changed { refreshFrame() }
@@ -485,7 +503,9 @@ private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -
     }
     var rest: [UInt8] = []
     var open = false
-    for o in frameMouse.handle(items, frameRow: Int(terminalSize().rows)) {
+    let rows = Int(terminalSize().rows)
+    let reserved = outputLock.withLock { frameFilter?.reserved ?? 1 }
+    for o in frameMouse.handle(items, frameRow: rows, firstFrameRow: rows - reserved + 1) {
         switch o {
         case .forward(let b): rest += b
         case .openMenu: open = true
@@ -544,12 +564,21 @@ private func saveFrameTheme(_ t: TerminalFrame.Theme) {
     } catch {
         note = "frame theme: \(t.rawValue) for this attach — not saved: \(error.localizedDescription)"
     }
-    let cols = Int(terminalSize().cols)
-    let showing: Bool = outputLock.withLock {
+    let size = terminalSize()
+    let (showing, before): (Bool, Int) = outputLock.withLock {
+        let before = frameFilter?.reserved ?? 0
         frameTheme = t
         // The row is drawn with it when the program's screen comes back (the repaint draws the frame again).
-        if var f = frameFilter { f.line = frameLineLocked(cols: cols); frameFilter = f }
-        return frameFilter != nil
+        if var f = frameFilter { f.lines = frameLinesLocked(size); frameFilter = f }
+        return (frameFilter != nil, before)
+    }
+    // 840: neutral's border line takes a second row (and another theme gives it back): the region and the session's size
+    // follow at once.
+    if showing, before != outputLock.withLock({ frameReservedFor(rows: Int(size.rows)) }) {
+        frameResized()
+        let fd = currentSocket()
+        if fd >= 0, !isWatching() { UnixSocket.writeAll(fd, Data(ClientWire.resize(sessionSizeNow()))) }
+        updateOversize()
     }
     if !frameWanted || !showing { note += "; " + frameOffNote }
     outputLock.withLock { menuChooser = nil; menuNote = note }
@@ -944,7 +973,7 @@ private func animationTick() {
     guard rawMode, isatty(STDOUT_FILENO) != 0, panelShowing() else { return }
     let size = terminalSize()
     let depth = NotRunningPanel.depth(colour: Terminal.current.colour)
-    let animatable = (depth == .c256 || depth == .truecolor) && NotRunningPanel.showsWordmark(cols: Int(size.cols), termRows: Int(size.rows))
+    let animatable = (depth == .c256 || depth == .truecolor) && NotRunningPanel.showsWordmark(cols: Int(size.cols), termRows: panelRows(size))
     let now = Date()
     let mac: Watching.Mac = outputLock.withLock {
         if let w = watchedMac, now.timeIntervalSince(w.at) < 2 { return w.mac }
@@ -979,13 +1008,15 @@ private func drawWordmarkRows() {
     let t = animationTime()
     outputLock.lock(); defer { outputLock.unlock() }
     guard !outerRestored, let p = panel, p.dueAt == nil, !menuOpen, let top = panelTop else { return }   // never during a countdown
-    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
+    let termRows = panelRowsLocked(size)
+    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: termRows, depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from, animation: t, style: wordmarkStyleSetting,
                                     offerFresh: panelFreshOffered)
     guard rows.count > 3 else { return }
-    var out = "\u{1B}7\u{1B}[0m"
-    for i in 1...3 where top + i <= Int(size.rows) { out += "\u{1B}[\(top + i);1H\u{1B}[2K" + rows[i] }
-    UnixSocket.writeAll(STDOUT_FILENO, Data((out + "\u{1B}[0m\u{1B}8").utf8))
+    // 840: written over the old rows, as one synchronized frame (an erase first flickered at 10 frames a second).
+    var out = NotRunningPanel.syncBegin + "\u{1B}7\u{1B}[0m"
+    for i in 1...3 where top + i <= termRows { out += NotRunningPanel.row(top + i, rows[i]) }
+    UnixSocket.writeAll(STDOUT_FILENO, Data((out + "\u{1B}[0m\u{1B}8" + NotRunningPanel.syncEnd).utf8))
 }
 private func currentPanel() -> NotRunning? { outputLock.withLock { panel } }
 
@@ -1013,7 +1044,15 @@ private func setPanelNote(_ s: String?) {
 
 /// The program runs again (its snapshot is next): the panel goes, both screens cleared under the snapshot.
 private func dropPanel() {
-    let had: Bool = outputLock.withLock { defer { panel = nil; panelNote = nil; panelTop = nil; animationStart = nil }; return panel != nil }
+    let size = terminalSize()
+    let had: Bool = outputLock.withLock {
+        defer {
+            panel = nil; panelNote = nil; panelTop = nil; animationStart = nil
+            // 840: the frame said "ended" under the panel — the program's again from its snapshot (drawn by the filter).
+            if var f = frameFilter { f.lines = frameLinesLocked(size); frameFilter = f }
+        }
+        return panel != nil
+    }
     if had, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004l".utf8)) }   // 819: ours off
     if had { clearBothScreens() }
 }
@@ -1027,14 +1066,29 @@ private func drawPanel(clear: Bool = false) {
     guard !outerRestored, let p = panel, !menuOpen else { return }
     // The countdown's bar starts full when this terminal first draws it (each new due time is a new countdown).
     if p.dueAt != countdownSeen?.due { countdownSeen = p.dueAt.map { ($0, Date()) } }
-    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: Int(size.rows), depth: NotRunningPanel.depth(colour: Terminal.current.colour),
+    // 840: the frame stays under the panel, saying "ended" or "crashed" with its exit code — the panel has the rows above it.
+    let termRows = panelRowsLocked(size)
+    let rows = NotRunningPanel.rows(p, note: panelNote, cols: Int(size.cols), termRows: termRows, depth: NotRunningPanel.depth(colour: Terminal.current.colour),
                                     version: DozableCommand.version, countdownFrom: countdownSeen?.from,
                                     animation: animationStart.map { Date().timeIntervalSince($0) }, style: wordmarkStyleSetting,
                                     offerFresh: panelFreshOffered)
-    let (out, top) = NotRunningPanel.frame(rows, termRows: Int(size.rows), previousTop: clear ? nil : panelTop, clear: clear)
+    let (drawn, top) = NotRunningPanel.frame(rows, termRows: termRows, previousTop: clear ? nil : panelTop, clear: clear)
+    var out = drawn
     panelTop = top
+    if let f = frameFilter {
+        // Inside the panel's synchronized frame: the frame's rows drawn after the panel's, before the end of the update.
+        let frameRows = String(decoding: TerminalFrameFilter.drawRows(frameLinesLocked(size).suffix(f.reserved).map { $0 }, rows: Int(size.rows)),
+                               as: UTF8.self)
+        if out.hasSuffix(NotRunningPanel.syncEnd) { out = String(out.dropLast(NotRunningPanel.syncEnd.count)) + frameRows + NotRunningPanel.syncEnd }
+        else { out += frameRows }
+    }
     UnixSocket.writeAll(STDOUT_FILENO, Data(out.utf8))
 }
+
+/// 840: the rows the not-running panel may use — the terminal's, less the frame's (it stays below the panel). Under
+/// `outputLock`.
+private func panelRowsLocked(_ size: TermSize) -> Int { Int(size.rows) - (frameFilter?.reserved ?? 0) }
+private func panelRows(_ size: TermSize) -> Int { outputLock.withLock { panelRowsLocked(size) } }
 
 /// The countdown this terminal is drawing (its due time) and when it first drew it.
 nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
@@ -1085,7 +1139,7 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
     DispatchQueue.global().async {
         defer { outputLock.withLock { panelBusy = false } }
         for step in steps {
-            let r = PanelStep.request(step, sandbox: sandbox, session: session, size: TerminalFrame.sessionSize(terminalSize(), frame: frameShowing()))
+            let r = PanelStep.request(step, sandbox: sandbox, session: session, size: TerminalFrame.sessionSize(terminalSize(), reserved: frameReserved()))
             let m: HostMessage
             do { m = try HostClient.request(r, store: store, autostart: false) } catch {
                 setPanelNote("\(step.word) failed: \(error.localizedDescription)")
@@ -1150,7 +1204,7 @@ private func restoreTerminal() {
         // 825: the panel's mouse modes off first (the program's are then reset with the rest).
         let focusOff = menuMouseRestoreLocked() + (panel != nil ? "\u{1B}[?1004l" : "")
         // 823: the whole screen back and the frame's row cleared — after the modes (the alternate screen left first).
-        let frameOff = frameFilter != nil ? String(decoding: TerminalFrameFilter.restore(rows: Int(terminalSize().rows)), as: UTF8.self) : ""
+        let frameOff = frameFilter.map { String(decoding: TerminalFrameFilter.restore(rows: Int(terminalSize().rows), reserved: $0.reserved), as: UTF8.self) } ?? ""
         if isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data((focusOff + outerModes.restoreSequence + frameOff + (titlePushed ? "\u{1B}[23;0t" : "")).utf8)) }
     }
     outputLock.unlock()
@@ -1318,7 +1372,7 @@ enum AttachClient {
         let startSize = terminalSize()
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
         outputLock.withLock {
-            frameFilter = frameOn ? TerminalFrameFilter(rows: Int(startSize.rows)) : nil
+            frameFilter = frameOn ? TerminalFrameFilter(rows: Int(startSize.rows), reserved: max(1, frameReservedFor(rows: Int(startSize.rows)))) : nil
             frameSession = session ?? ""
             framePlace = MacPlace.isPlace(sandbox) ? MacPlace.name : sandbox
             attachPlace = sandbox
@@ -1498,15 +1552,23 @@ enum AttachClient {
 
         var first = true
         var announcedHeld = false
+        var announcedStopped = false
         var resolvedSession = session
         while true {
             if let e = takeEnd() { return e }
             let client: HostClient
-            do { client = try HostClient.connect(store: store, autostart: true) } catch {
+            // 840 (#741): a reconnect starts no daemon for an ended session, nor after `doz daemon stop` (ReconnectRule).
+            let rule = ReconnectRule.connect(first: first, sessionEnded: panelShowing())
+            do { client = try HostClient.connect(store: store, autostart: rule.autostart, respectStop: rule.respectStop) } catch {
                 if first { sayLast(error.localizedDescription); endAttach(.lost(DozableExit.dozableFailed)); return takeEnd() ?? .lost(DozableExit.dozableFailed) }
+                if !announcedStopped, !quiet, !panelShowing(), LoginStart.isHeld(store) {
+                    say(HostClient.stoppedOnPurpose + " — reattaching then")
+                    announcedStopped = true
+                }
                 sleep(1)
                 continue
             }
+            announcedStopped = false
             var req = HostRequest(.attach, name: sandbox)
             req.session = resolvedSession
             let watchingNow = isWatching()

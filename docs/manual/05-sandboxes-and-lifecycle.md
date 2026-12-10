@@ -276,6 +276,14 @@ doz events my-app        # only this sandbox
   command starts a new one. A daemon started over ssh always exits after 5 minutes idle.
 - **`doz daemon stop`** shows each sandbox as it hibernates, then a summary. Everything wakes on the
   next `wake`, `attach`, `up` or `exec`, sessions and all.
+- **A stop stays stopped until you start it.** After `doz daemon stop`, nothing starts the daemon by itself: not a
+  `doz attach` that was left open (it says the daemon was stopped and reattaches once a daemon runs again; one whose
+  session has ended never starts one), not the dashboard, not the login item. The next doz command you run starts it.
+  `doz daemon stop` also stops a daemon process of this store that is still starting or exiting, and names a daemon
+  that belongs to another store (`doz daemon stop --store PATH` stops that one).
+- **`doz daemon status`** only looks: it never starts the daemon, so it is the way to check that a stop worked. With
+  none running it says "no daemon is running" (and exits 0), and names a daemon that is still starting or stopping, or
+  that belongs to another store.
 - **If the daemon crashes**, the next command starts a new one. Sleeping sandboxes come back with their
   sessions; hibernated ones are untouched. Ones that were running are marked as having died with the
   daemon (`doz ls`), and their disk is checked at the next start.

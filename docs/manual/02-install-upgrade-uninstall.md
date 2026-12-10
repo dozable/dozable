@@ -166,7 +166,7 @@ doz daemon login-item off       # remove it (daemon.login_item = off)
 ```
 
 `doz daemon stop` keeps the daemon stopped until a doz command or your next login (the 15-minute look starts nothing
-meanwhile). `doz config set daemon.always_on off` removes the login item too: with nothing kept running there is
+meanwhile, and neither does a `doz attach` left open — whether `daemon.always_on` is on or off). `doz config set daemon.always_on off` removes the login item too: with nothing kept running there is
 nothing to start at login. A new install's `doz onboard` asks "Start Dozable when you log in?" (`--start-at-login on|off`
 answers it). Over ssh, a command that needs the daemon — the first one after an upgrade included — starts it in your
 desktop session through the login item (loading the item there first when it is written but not loaded), and

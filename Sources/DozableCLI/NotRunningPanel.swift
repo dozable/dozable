@@ -41,8 +41,7 @@ enum NotRunningPanel {
         case .none: return ""
         case .truecolor: return "\u{1B}[\(b)38;2;\(c.r);\(c.g);\(c.b)m"
         case .c256:
-            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
-            return "\u{1B}[\(b)38;5;\(16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b))m"
+            return "\u{1B}[\(b)38;5;\(index256(c))m"
         case .basic:
             let code: Int
             switch c {
@@ -51,6 +50,7 @@ enum NotRunningPanel {
             case error: code = 31
             case muted: code = 90
             case bright, strong: code = 94
+            case _ where c.r == c.g && c.g == c.b: code = c.r >= 0xE0 ? 97 : 90   // 840: a grey (the neutral theme's)
             default: code = 34   // deep, frame, deciding
             }
             return "\u{1B}[\(b)\(code)m"
@@ -62,8 +62,7 @@ enum NotRunningPanel {
         case .none: return ""
         case .truecolor: return "\u{1B}[48;2;\(c.r);\(c.g);\(c.b)m"
         case .c256:
-            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
-            return "\u{1B}[48;5;\(16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b))m"
+            return "\u{1B}[48;5;\(index256(c))m"
         case .basic:
             switch c {
             case success: return "\u{1B}[42m"
@@ -73,6 +72,20 @@ enum NotRunningPanel {
             }
         }
     }
+    /// The nearest of the 256 colours: the 6×6×6 cube, and for a grey (r = g = b) the grey ramp, 232 + round((v − 8) / 10)
+    /// (840: on the cube `#262626` fell to black and `#444444` to `#5f5f5f`), unless the cube's own grey is nearer
+    /// (black and white stay 16 and 231).
+    static func index256(_ c: RGB) -> Int {
+        func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
+        let cube = 16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b)
+        guard c.r == c.g, c.g == c.b else { return cube }
+        let v = c.r
+        let ramp = min(255, max(232, 232 + Int((Double(v - 8) / 10).rounded())))
+        let rampValue = 8 + 10 * (ramp - 232)
+        let cubeValue = [0, 95, 135, 175, 215, 255][q(v)]
+        return abs(cubeValue - v) < abs(rampValue - v) ? cube : ramp
+    }
+
     static func paint(_ c: RGB, _ s: String, _ d: Depth, bold: Bool = false) -> String {
         d == .none || s.isEmpty ? s : fg(c, d, bold: bold) + s + "\u{1B}[0m"
     }
@@ -304,17 +317,23 @@ enum NotRunningPanel {
     /// cleared and never drawn on (the owner: "always keep the top row blank").
     static func frame(_ rows: [String], termRows: Int, previousTop: Int?, clear: Bool = false) -> (String, Int) {
         let top = termRows <= 1 ? 1 : max(2, termRows - rows.count + 1)      // row 1 stays blank (the owner), but in a one-row terminal
-        var out = "\u{1B}7\u{1B}[0m"
+        var out = syncBegin + "\u{1B}7\u{1B}[0m"
         if clear { out += "\u{1B}[H\u{1B}[2J" }
         if top > 1 { out += "\u{1B}[1;1H\u{1B}[2K" }
         if let old = previousTop, old < top {
             for r in old..<top { out += "\u{1B}[\(r);1H\u{1B}[2K" }
         }
-        for (i, r) in rows.enumerated() where top + i <= termRows {
-            out += "\u{1B}[\(top + i);1H\u{1B}[2K" + r
-        }
-        return (out + "\u{1B}[0m\u{1B}8", top)
+        for (i, r) in rows.enumerated() where top + i <= termRows { out += row(top + i, r) }
+        return (out + "\u{1B}[0m\u{1B}8" + syncEnd, top)
     }
+
+    /// 840: one row drawn OVER the old one, then the rest of the line erased (ESC[K after a reset) — never erased first:
+    /// an erase-then-write shows a blank row for a moment, and at 10 frames a second the wordmark flickered.
+    static func row(_ n: Int, _ text: String) -> String { "\u{1B}[\(n);1H" + text + "\u{1B}[0m\u{1B}[K" }
+
+    /// 840: synchronized output (DEC mode 2026) around each frame, so a terminal that supports it (Ghostty, iTerm2, kitty,
+    /// WezTerm, VS Code's) shows the frame whole; one that does not ignores the mode.
+    static let syncBegin = "\u{1B}[?2026h", syncEnd = "\u{1B}[?2026l"
 
     /// `s` in lines of at most `width` characters, broken at spaces (a word longer than the line is cut).
     static func wrapped(_ s: String, _ width: Int) -> [String] {

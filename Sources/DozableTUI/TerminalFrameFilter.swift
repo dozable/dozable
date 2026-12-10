@@ -3,6 +3,8 @@
 // program is told it has one row fewer. This is the pure half: a filter over the program's bytes (as they come from the
 // daemon, before they reach the terminal) that keeps the program out of that row and draws the row again whenever the
 // program's own bytes wiped it. `AttachClient` owns the terminal, the timing and the cursor-position fallback.
+// 840: the frame may be TWO rows (the neutral theme's border line above its info row, on a terminal of 20 rows or more):
+// `reserved` rows at the bottom, the program told `rows − reserved`. Below, "rows − 1" reads "rows − reserved".
 //
 // The rules (each pinned by `TerminalFrameTests`):
 //   · The scroll region (DECSTBM) is the top `rows − 1` rows. A program's own `CSI t;b r` keeps its top and has its
@@ -34,10 +36,20 @@
 import Foundation
 
 public struct TerminalFrameFilter: Sendable {
-    /// The person's terminal's rows (the frame is the last one; the program has `rows − 1`).
+    /// The person's terminal's rows (the frame is the last `reserved`; the program has `rows − reserved`).
     public private(set) var rows: Int
-    /// The frame's row as bytes, already fitted to the width and painted (no newline). Set it, then `markDirty()`.
-    public var line: [UInt8]
+    /// 840: how many rows the frame keeps at the bottom (1, or 2 for a border line above the info row).
+    public private(set) var reserved: Int
+    /// The frame's rows as bytes, top to bottom, each already fitted to the width and painted (no newline). Set them,
+    /// then `markDirty()`. A missing row is drawn blank.
+    public var lines: [[UInt8]]
+    /// The frame's bottom row (its info row). Setting it keeps any row above.
+    public var line: [UInt8] {
+        get { lines.last ?? [] }
+        set { if lines.isEmpty { lines = [newValue] } else { lines[lines.count - 1] = newValue } }
+    }
+    /// The program's last row.
+    public var last: Int { rows - reserved }
     /// The frame needs drawing, the cursor is not known and DECSC/DECRC is the program's: the client asks the terminal
     /// (DSR 6).
     public var needsCursor: Bool { dirty && cursor == nil && programSaved && !saveRestoreFallback }
@@ -79,9 +91,16 @@ public struct TerminalFrameFilter: Sendable {
     static let maximumSequence = 256
 
     public init(rows: Int, line: [UInt8] = []) {
-        self.rows = max(2, rows)
-        self.line = line
-        regionBottom = max(1, self.rows - 1)
+        self.init(rows: rows, reserved: 1, lines: [line])
+    }
+
+    /// 840: a frame of `reserved` rows (1 or 2), `lines` top to bottom.
+    public init(rows: Int, reserved: Int, lines: [[UInt8]] = []) {
+        let r = max(1, min(2, reserved))
+        self.reserved = r
+        self.rows = max(r + 1, rows)
+        self.lines = lines
+        regionBottom = max(1, self.rows - r)
     }
 
     // MARK: the client's calls
@@ -120,8 +139,9 @@ public struct TerminalFrameFilter: Sendable {
 
     /// The terminal is now `rows` high: the region set again (DECSTBM homes the cursor, so its position is known) and the
     /// frame drawn at the new last row.
-    public mutating func resized(rows newRows: Int) -> [UInt8] {
-        rows = max(2, newRows)
+    public mutating func resized(rows newRows: Int, reserved newReserved: Int? = nil) -> [UInt8] {
+        if let n = newReserved { reserved = max(1, min(2, n)) }
+        rows = max(reserved + 1, newRows)
         var out = regionBytes()
         resetRegion()
         cursor = Cursor(row: 1, col: 1)
@@ -140,12 +160,36 @@ public struct TerminalFrameFilter: Sendable {
 
     /// The bytes that give the terminal its whole screen back and clear the frame's row, for every way out — the
     /// cursor stays where the program left it (DECSC/DECRC: the program is gone from this terminal by then).
-    public static func restore(rows: Int) -> [UInt8] {
-        Array("\u{1B}7\u{1B}[r\u{1B}[\(max(1, rows));1H\u{1B}[2K\u{1B}8".utf8)
+    public static func restore(rows: Int, reserved: Int = 1) -> [UInt8] {
+        let top = max(1, rows - max(1, reserved) + 1)
+        let clears = (top...max(top, rows)).map { "\u{1B}[\($0);1H\u{1B}[2K" }.joined()
+        return Array(("\u{1B}7\u{1B}[r" + clears + "\u{1B}8").utf8)
     }
 
-    /// The scroll region this filter keeps: the top `rows − 1` rows.
-    public func regionBytes() -> [UInt8] { Array("\u{1B}[1;\(rows - 1)r".utf8) }
+    /// 840: the bytes that draw the frame's rows at the bottom of a `rows`-high terminal, cursor and attributes saved and
+    /// restored around them (DECSC/DECRC) — for a frame drawn while the program's bytes are not flowing (the not-running
+    /// panel shows).
+    public static func drawRows(_ lines: [[UInt8]], rows: Int) -> [UInt8] {
+        var out = Array("\u{1B}7".utf8)
+        for (i, l) in lines.enumerated() {
+            out += Array("\u{1B}[\(rows - lines.count + 1 + i);1H\u{1B}[2K\u{1B}[0m".utf8) + l + Array("\u{1B}[0m".utf8)
+        }
+        return out + Array("\u{1B}8".utf8)
+    }
+
+    /// The frame's rows' bytes: each drawn from column 1 of its row, erased first.
+    private func frameBytes() -> [UInt8] {
+        var out: [UInt8] = []
+        for i in 0..<reserved {
+            let l = i < reserved - lines.count ? [] : lines[i - (reserved - lines.count)]
+            out += Array("\u{1B}[\(rows - reserved + 1 + i);1H\u{1B}[2K\u{1B}[0m".utf8) + l
+            if i < reserved - 1 { out += Array("\u{1B}[0m".utf8) }
+        }
+        return out
+    }
+
+    /// The scroll region this filter keeps: the top `rows − reserved` rows.
+    public func regionBytes() -> [UInt8] { Array("\u{1B}[1;\(last)r".utf8) }
 
     // MARK: the parser
 
@@ -303,7 +347,7 @@ public struct TerminalFrameFilter: Sendable {
         case UInt8(ascii: "r") where plain:
             // DECSTBM: the program's top kept, its bottom never past the program's last row.
             let top = p(0, 1)
-            let bottom = min(p(1, rows - 1), rows - 1)
+            let bottom = min(p(1, last), last)
             out += Array("\u{1B}[\(top);\(bottom)r".utf8)
             if top < bottom {
                 regionTop = top
@@ -316,16 +360,16 @@ public struct TerminalFrameFilter: Sendable {
             if originMode {
                 out += seq
                 cursor = Cursor(row: min(regionTop + r - 1, regionBottom), col: c)
-            } else if r > rows - 1 {
-                out += Array("\u{1B}[\(rows - 1);\(c)\(String(UnicodeScalar(final)))".utf8)
-                cursor = Cursor(row: rows - 1, col: c)
+            } else if r > last {
+                out += Array("\u{1B}[\(last);\(c)\(String(UnicodeScalar(final)))".utf8)
+                cursor = Cursor(row: last, col: c)
             } else {
                 out += seq
                 cursor = Cursor(row: r, col: c)
             }
         case UInt8(ascii: "d") where plain:
             // VPA: the row only (the column is not known).
-            if !originMode, p(0, 1) > rows - 1 { out += Array("\u{1B}[\(rows - 1)d".utf8) } else { out += seq }
+            if !originMode, p(0, 1) > last { out += Array("\u{1B}[\(last)d".utf8) } else { out += seq }
             cursor = nil
         case UInt8(ascii: "J") where (prefix == nil || prefix == UInt8(ascii: "?")) && inter.isEmpty && !malformed:
             out += seq
@@ -409,7 +453,7 @@ public struct TerminalFrameFilter: Sendable {
 
     private mutating func resetRegion() {
         regionTop = 1
-        regionBottom = rows - 1
+        regionBottom = last
     }
 
     private mutating func resetAll() {
@@ -432,8 +476,7 @@ public struct TerminalFrameFilter: Sendable {
         if insertMode { s += "\u{1B}[4l" }
         if shiftedOut { s += "\u{0F}" }
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
-        s += "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m"
-        var out = Array(s.utf8) + line
+        var out = Array(s.utf8) + frameBytes()
         s = "\u{1B}[0m"
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(" + String(UnicodeScalar(g0)) }
         if shiftedOut { s += "\u{0E}" }
@@ -455,8 +498,7 @@ public struct TerminalFrameFilter: Sendable {
         if insertMode { s += "\u{1B}[4l" }
         if shiftedOut { s += "\u{0F}" }
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
-        s += "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m"
-        var out = Array(s.utf8) + line
+        var out = Array(s.utf8) + frameBytes()
         s = "\u{1B}[0m"
         if insertMode { s += "\u{1B}[4h" }
         s += "\u{1B}8"

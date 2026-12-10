@@ -151,7 +151,10 @@ struct FrameMouse: Sendable {
     /// Swallowing the reports of a press on the frame's row until its release.
     private(set) var swallowing = false
 
-    mutating func handle(_ items: [MouseScanner.Item], frameRow: Int) -> [Out] {
+    /// `firstFrameRow`: the frame's top row when it is more than one (840: the neutral theme's border line) — a press on
+    /// any of its rows is Dozable's.
+    mutating func handle(_ items: [MouseScanner.Item], frameRow: Int, firstFrameRow: Int? = nil) -> [Out] {
+        let frameRows = min(firstFrameRow ?? frameRow, frameRow)...frameRow
         var out: [Out] = []
         for item in items {
             switch item {
@@ -162,7 +165,7 @@ struct FrameMouse: Sendable {
                     if r.released || (!r.motion && !r.wheel && r.button == 3) { swallowing = false }
                     continue
                 }
-                if r.row == frameRow, !r.motion, !r.released {
+                if frameRows.contains(r.row), !r.motion, !r.released {
                     // A press (or the wheel) on the frame's row: Dozable's. A wheel has no release.
                     if !r.wheel { swallowing = true }
                     if r.leftPress { out.append(.openMenu) }

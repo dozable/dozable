@@ -670,20 +670,39 @@ struct DaemonAbsentStatus: Encodable {
     var loginItem: LoginItemStatus
     /// 695: the Claude login keep-alive, from the store (its record): with no daemon, nothing runs it.
     var keepalive: KeepaliveStatus
+    /// 840 (#742): a daemon holds the store's lock but did not answer (its pid; 0: none recorded) — starting, or stopping.
+    var stopping: Int32?
+    /// 840 (#741): launched daemons of this store that do not hold its lock (starting, or exiting) — `doz daemon stop` stops them.
+    var unlocked: [Int32]?
+    /// 840 (#741): launched daemons of OTHER stores (another `--store`, `DOZ_STORE` or `store.path`), with their store.
+    var otherStores: [OtherStoreDaemon]?
 
-    init(_ store: DozableStore) {
+    struct OtherStoreDaemon: Encodable { var pid: Int32; var store: String }
+
+    init(_ store: DozableStore, daemons: [DaemonProcess] = []) {
         let settings = DozableSettings.load()
         self.store = store.root.path
         held = LoginStart.heldAt(store) != nil
         alwaysOn = settings.bool(SettingKey.alwaysOn)
         loginItem = DaemonLoginItem.status(store: store, settings: settings)
         keepalive = KeepaliveStatus.fromStore(store, settings: settings)
+        let (mine, others) = DaemonProcesses.split(daemons, store: store)
+        if !mine.isEmpty { unlocked = mine.map(\.pid) }
+        if !others.isEmpty { otherStores = others.map { OtherStoreDaemon(pid: $0.pid, store: $0.store) } }
     }
 
     var text: String {
         var s = "no daemon is running (nothing is running)"
         if held { s += " — held by doz daemon stop: it stays stopped until a doz command" + (loginItem.installed || loginItem.appStartsThisStore ? " or your next login" : "") }
-        return s + "\n" + loginItem.line + "\n" + "Claude login " + keepalive.line() + "\n"
+        s += "\n"
+        if let p = stopping {
+            s += "a daemon holds this store but does not answer" + (p > 0 ? " (pid \(p))" : "") + " — it is starting or stopping; look again in a moment\n"
+        }
+        if let u = unlocked {
+            s += "a daemon process of this store is up without holding it (pid \(u.map(String.init).joined(separator: ", "))) — starting or exiting; \(CommandName.current) daemon stop stops it\n"
+        }
+        for o in otherStores ?? [] { s += DaemonProcesses.otherStoreLine(DaemonProcess(pid: o.pid, store: o.store), verb: "status") + "\n" }
+        return s + loginItem.line + "\n" + "Claude login " + keepalive.line() + "\n"
     }
 }
 
@@ -751,27 +770,74 @@ struct HostStop: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     func run() async throws {
         let store = g.dozableStore
+        // 840 (#741): the hold FIRST, whatever daemon.always_on says — `doz daemon stop` is the person's last word. A client
+        // that loses its daemon during this stop (an attach's reconnect) then starts none (`ReconnectRule`), and neither does
+        // the login item's look (694 decision 7); the next command a person runs starts one and lets go of it.
+        LoginStart.hold(store)
+        let others = DaemonProcesses.split(DaemonProcesses.all(), store: store).others
+        let otherLines = others.map { DaemonProcesses.otherStoreLine($0, verb: "stop") + "\n" }.joined()
         guard store.hostIsRunning() else {
-            if g.json { Out.json(["stopped": false]) } else { Out.stdout("no daemon is running\n") }
+            // 840 (#741): no daemon holds the store's lock — but a launched one may be up without it (starting before it
+            // takes the lock, or exiting after it let go): found by its argv, and stopped.
+            let unlocked = Self.stopUnlocked(store)
+            if g.json {
+                Out.json(StopAnswerNone(stopped: !unlocked.isEmpty, stoppedUnlocked: unlocked.isEmpty ? nil : unlocked,
+                                        otherStores: others.isEmpty ? nil : others.map { .init(pid: $0.pid, store: $0.store) }))
+                return
+            }
+            let said = unlocked.isEmpty ? "no daemon is running\n"
+                : "stopped a daemon of this store that did not hold it yet (pid \(unlocked.map(String.init).joined(separator: ", ")))\n"
+            Out.stdout(said + otherLines)
             return
         }
-        let outcome = try stopHostShowingProgress(store, g)
-        // 694 (decision 7): stopped while always on — held, so the login item's 15-minute look does not start it again.
-        let held = Self.holdIfAlwaysOn(store)
+        var outcome: HostStopOutcome
+        do { outcome = try stopHostShowingProgress(store, g) } catch {
+            if store.hostIsRunning() { LoginStart.release(store) }       // still running: nothing is held
+            throw error
+        }
+        // 840 (#741): a daemon that took the store as this one let go (a client of an older doz that still autostarts, or a
+        // command run meanwhile) is stopped too — at most twice more, each said.
+        var successors: [Int32] = []
+        for _ in 0..<2 {
+            guard store.hostIsRunning(), let pid = store.hostPID(), case .done = outcome else { break }
+            LoginStart.hold(store)
+            successors.append(pid)
+            if case .done(let r)? = try? stopHostShowingProgress(store, g) { outcome = .done(r) } else { break }
+        }
+        let alwaysOn = DozableSettings.load().bool(SettingKey.alwaysOn)
+        let held = Self.holdLine(store, alwaysOn: alwaysOn)
+        let after = successors.isEmpty ? "" : "a new daemon was started while it stopped (pid \(successors.map(String.init).joined(separator: ", "))) — stopped it too\n"
         switch outcome {
         case .done(let r):
-            if g.json { Out.json(r) } else { Out.stdout(HostStopView.summary(r) + "\n" + (held.map { $0 + "\n" } ?? "")) }
+            if g.json { Out.json(r) } else { Out.stdout(HostStopView.summary(r) + "\n" + after + (held.map { $0 + "\n" } ?? "") + otherLines) }
         case .older:
-            if g.json { Out.json(["stopped": true]) } else { Out.stdout("daemon stopped — every sandbox that was running is hibernated\n" + (held.map { $0 + "\n" } ?? "")) }
+            if g.json { Out.json(["stopped": true]) } else { Out.stdout("daemon stopped — every sandbox that was running is hibernated\n" + after + (held.map { $0 + "\n" } ?? "") + otherLines) }
         case .exited(let seen):
             throw fail(HostError(.failed, HostStopView.seen(seen)), g)
         }
     }
 
-    /// The hold, when `daemon.always_on` is on (the line that says so; nil: not held).
-    static func holdIfAlwaysOn(_ store: DozableStore) -> String? {
-        guard DozableSettings.load().bool(SettingKey.alwaysOn), !store.hostIsRunning() else { return nil }
-        LoginStart.hold(store)
+    /// 840: `stop --json` when no daemon held the store.
+    struct StopAnswerNone: Encodable {
+        struct Other: Encodable { var pid: Int32; var store: String }
+        var stopped: Bool
+        /// Launched daemons of this store that did not hold its lock, stopped.
+        var stoppedUnlocked: [Int32]?
+        /// Daemons of other stores (not stopped: `doz daemon stop --store S`).
+        var otherStores: [Other]?
+    }
+
+    /// 840 (#741): this store's launched daemons that do not hold its lock, stopped (their pids). Only while none holds it.
+    static func stopUnlocked(_ store: DozableStore, all: [DaemonProcess] = DaemonProcesses.all()) -> [Int32] {
+        guard !store.hostIsRunning() else { return [] }
+        let mine = DaemonProcesses.split(all, store: store).mine
+        return mine.isEmpty ? [] : DaemonProcesses.stopUnlocked(mine)
+    }
+
+    /// The line that says the stop holds — said while `daemon.always_on` is on (with it off the daemon was never going to
+    /// come back by itself; the hold is written all the same). nil: not said.
+    static func holdLine(_ store: DozableStore, alwaysOn: Bool) -> String? {
+        guard alwaysOn, !store.hostIsRunning() else { return nil }
         let li = DaemonLoginItem.status(store: store)
         return "it stays stopped until a doz command" + (li.installed || li.appStartsThisStore ? " or your next login" : " starts it")
     }
@@ -793,6 +859,7 @@ enum HostStopOutcome {
 func stopHostShowingProgress(_ store: DozableStore, _ g: GlobalOptions) throws -> HostStopOutcome {
     let progress = Progress(g, immediate: true)
     let seen = LockedEvents()
+    let stopping = store.hostPID()
     let m: HostMessage
     do {
         m = try HostClient.request(HostRequest(.hostStop), store: store, autostart: false) { e in
@@ -809,7 +876,11 @@ func stopHostShowingProgress(_ store: DozableStore, _ g: GlobalOptions) throws -
     progress.finish()
     guard m.ok == true else { throw fail(m.error ?? HostError(.failed, "the daemon gave no reason"), g) }
     let deadline = Date().addingTimeInterval(30)
-    while store.hostIsRunning() && Date() < deadline { usleep(50_000) }
+    // 840: until it lets go — or another daemon has taken the store from it (its pid in the file), which the caller sees.
+    while store.hostIsRunning() && Date() < deadline {
+        if let now = store.hostPID(), let old = stopping, now != old { break }
+        usleep(50_000)
+    }
     if let v = m.result, let r = try? v.decode(HostStopResult.self) { return .done(r) }
     return .older
 }
@@ -862,14 +933,22 @@ struct HostStatusCommand: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     func run() async throws {
         let store = g.dozableStore
-        guard store.hostIsRunning() else {
-            // 694: still the store, the hold, always on and the login item (read only: launchd's print, the plist).
-            let a = DaemonAbsentStatus(store)
-            if g.json { Out.json(a) } else { Out.stdout(a.text) }
-            return
+        // 840 (#742): it only ever LOOKS — every request here is `autostart: false`, and a daemon that holds the lock but
+        // does not answer (stopping: its socket goes first) is reported as such, never an error and never started.
+        var unanswered: Int32?
+        if store.hostIsRunning() {
+            if let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false) {
+                guard m.ok == true else { throw fail(m.error ?? HostError(.failed, "the daemon gave no reason"), g) }
+                let s = withLoginItem(try decode(m.result ?? .null, HostStatus.self, g), store)
+                if g.json { Out.json(s) } else { Out.stdout(describe(s)) }
+                return
+            }
+            unanswered = store.hostPID() ?? 0
         }
-        let st = withLoginItem(try decode(try call(HostRequest(.ping), g, autostart: false), HostStatus.self, g), store)
-        if g.json { Out.json(st) } else { Out.stdout(describe(st)) }
+        // 694: still the store, the hold, always on and the login item (read only: launchd's print, the plist).
+        var a = DaemonAbsentStatus(store, daemons: DaemonProcesses.all())
+        a.stopping = unanswered
+        if g.json { Out.json(a) } else { Out.stdout(a.text) }
     }
 }
 
