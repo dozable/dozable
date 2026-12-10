@@ -142,6 +142,11 @@ func cliHostSuite(binary: String) async {
         cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
         return
     }
+    // 853: `CLI_HOST_ONLY=agy` runs the Antigravity rows alone (AG1–AG6).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "agy" {
+        cliHostAgyRows(t, root: root, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
@@ -472,6 +477,8 @@ func cliHostSuite(binary: String) async {
     // S1–S10 (791e): services — held by the daemon, kept, a person's stop and a deploy window, managed elsewhere, the tailnet.
     cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
     cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
+    // AG1–AG6 (853): Antigravity (agy) held on this Mac — a fake agy.
+    cliHostAgyRows(t, root: root, started: { started.insert($0) })
     // SC1–SC8 (791f): schedules — typed when idle, collapsed while it works, quiet hours, kept by the store, a fake claude.
     cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
 
@@ -671,7 +678,7 @@ private func cliHostKeepaliveRows(_ t: CLIHarness, root: URL, run: (String, [Str
 }
 
 /// `realpath(3)` (`/tmp` is `/private/tmp`).
-private func realPath(_ p: String) -> String {
+func realPath(_ p: String) -> String {
     guard let r = realpath(p, nil) else { return p }
     defer { free(r) }
     return String(cString: r)
