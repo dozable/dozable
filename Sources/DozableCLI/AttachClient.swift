@@ -165,7 +165,9 @@ private func sessionSizeNow() -> TermSize {
 private func frameDepth() -> NotRunningPanel.Depth { NotRunningPanel.depth(colour: Terminal.current.colour) }
 
 /// 840: how many rows the frame keeps on a terminal this size with the theme now (0: none). Under `outputLock`.
-private func frameReservedFor(rows: Int) -> Int { TerminalFrame.reserved(theme: frameTheme, depth: frameDepth(), rows: rows) }
+private func frameReservedFor(rows: Int) -> Int {
+    TerminalFrame.reserved(theme: frameTheme, depth: frameDepth(), rows: rows, border: frameBorder)
+}
 
 /// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
 /// ended or crashed, with its exit code (840). Under `outputLock`.
@@ -175,11 +177,18 @@ private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let lines = TerminalFrame.lines(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), rows: rows,
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
                                     theme: frameTheme, mouse: frameMouseStateLocked(),
-                                    ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) })
+                                    ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder)
     return lines.map { Array($0.utf8) }
 }
 /// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
 nonisolated(unsafe) private var frameTheme = TerminalFrame.Theme.neutral
+/// 843: `ui.terminal_frame_border` — the border row above the info row (every theme, from 20 rows); the chooser's `b` and
+/// Enter change it for this attach at once. Under `outputLock`.
+nonisolated(unsafe) private var frameBorder = true
+/// 843: the terminal's size at the last SIGWINCH acted on (`WinchSizes`).
+nonisolated(unsafe) private var winchSizes = WinchSizes()
+/// 843: the border as the open chooser shows it (`b` toggles it; Enter saves it, Esc forgets it). Under `outputLock`.
+nonisolated(unsafe) private var menuBorder = true
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
@@ -218,7 +227,11 @@ private func frameResized() {
                 UnixSocket.writeAll(STDOUT_FILENO, Data(("\u{1B}7" + String(decoding: f.regionBytes(), as: UTF8.self) + "\u{1B}8").utf8))
             }
         } else {
-            f.lines = frameLinesLocked(size)
+            let lines = frameLinesLocked(size)
+            // 843: a SIGWINCH that changes nothing — the same rows, the same frame (a terminal sends one on a focus or
+            // layout change) — writes nothing: no region reset, no redraw.
+            if frameFilter != nil, f.rows == Int(size.rows), f.reserved == reserved, f.lines == lines { return }
+            f.lines = lines
             UnixSocket.writeAll(STDOUT_FILENO, Data(f.resized(rows: Int(size.rows), reserved: reserved)))
         }
         frameFilter = f
@@ -440,7 +453,8 @@ private func menuModelLocked() -> MenuPanel.Model {
     return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
-                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace)
+                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace,
+                           border: menuChooser != nil ? menuBorder : frameBorder)
 }
 /// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
 nonisolated(unsafe) private var menuChooser: Int?
@@ -548,26 +562,32 @@ private func menuMouse(_ r: MouseReport, store: DozableStore, sandbox: String) -
 private let frameOffNote = "the frame is off: doz attach --frame, or doz config set ui.terminal_frame on"
 
 /// 825: save the chosen frame theme as `doz config set ui.terminal_frame_theme THEME` does (this Mac's doz.toml), use it for
-/// this attach's frame at once, and say so — and when the environment overrides the file, that too.
+/// this attach's frame at once, and say so — and when the environment overrides the file, that too. 843: the border
+/// (`ui.terminal_frame_border`) as the chooser shows it is saved with it, the same way.
 private func saveFrameTheme(_ t: TerminalFrame.Theme) {
+    let border = outputLock.withLock { menuBorder }
+    let what = "frame theme: \(t.rawValue), border \(border ? "on" : "off")"
     var note: String
     do {
         let now = try DozableSettings.load().writing(SettingKey.terminalFrameTheme, .string(t.rawValue))
-        let r = now.resolve(SettingKey.terminalFrameTheme)
-        note = "frame theme: \(t.rawValue) — saved"
-        if r.source == .env {
-            let env = DozableSettings.definition(SettingKey.terminalFrameTheme)?.environment ?? "DOZ_TERMINAL_FRAME_THEME"
-            note += "; $\(env) overrides it in new attaches (it is \(r.value.plain))"
+            .writing(SettingKey.terminalFrameBorder, .string(border ? "on" : "off"))
+        note = what + " — saved"
+        for key in [SettingKey.terminalFrameTheme, SettingKey.terminalFrameBorder] {
+            let r = now.resolve(key)
+            if r.source == .env, let env = DozableSettings.definition(key)?.environment {
+                note += "; $\(env) overrides it in new attaches (it is \(r.value.plain))"
+            }
         }
     } catch let e as SettingsError {
-        note = "frame theme: \(t.rawValue) for this attach — not saved: \(e.message)"
+        note = what + " for this attach — not saved: \(e.message)"
     } catch {
-        note = "frame theme: \(t.rawValue) for this attach — not saved: \(error.localizedDescription)"
+        note = what + " for this attach — not saved: \(error.localizedDescription)"
     }
     let size = terminalSize()
     let (showing, before): (Bool, Int) = outputLock.withLock {
         let before = frameFilter?.reserved ?? 0
         frameTheme = t
+        frameBorder = border
         // The row is drawn with it when the program's screen comes back (the repaint draws the frame again).
         if var f = frameFilter { f.lines = frameLinesLocked(size); frameFilter = f }
         return (frameFilter != nil, before)
@@ -760,6 +780,7 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         let off = !frameShowing()
         outputLock.withLock {
             menuChooser = TerminalFrame.Theme.allCases.firstIndex(of: frameTheme) ?? 0
+            menuBorder = frameBorder
             menuConfirm = nil
             menuNote = off ? frameOffNote : nil
         }
@@ -769,6 +790,9 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         drawMenu()                                     // the samples are the live preview (the frame's row is under the panel)
     case .saveTheme(let t):
         saveFrameTheme(t)
+    case .toggleBorder:
+        outputLock.withLock { menuBorder.toggle() }
+        drawMenu()                                     // the samples show it (saved with Enter)
     case .closeThemes:
         outputLock.withLock { menuChooser = nil; menuNote = nil }
         drawMenu()
@@ -1367,9 +1391,13 @@ enum AttachClient {
         frameKey = detachKey.map(describeKey)
         let settings = DozableSettings.load()
         frameWanted = TerminalFrame.wanted(flag: frame, setting: settings.string(SettingKey.terminalFrame))
-        outputLock.withLock { frameTheme = TerminalFrame.theme(setting: settings.string(SettingKey.terminalFrameTheme)) }
+        outputLock.withLock {
+            frameTheme = TerminalFrame.theme(setting: settings.string(SettingKey.terminalFrameTheme))
+            frameBorder = settings.string(SettingKey.terminalFrameBorder) != "off"
+        }
         frameMouseOn = settings.string(SettingKey.terminalFrameMouse) != "off"
         let startSize = terminalSize()
+        winchSizes = WinchSizes(startSize)
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
         outputLock.withLock {
             frameFilter = frameOn ? TerminalFrameFilter(rows: Int(startSize.rows), reserved: max(1, frameReservedFor(rows: Int(startSize.rows)))) : nil
@@ -1385,6 +1413,9 @@ enum AttachClient {
         signal(SIGWINCH, SIG_IGN)
         let winch = DispatchSource.makeSignalSource(signal: SIGWINCH, queue: .global())
         winch.setEventHandler {
+            // 843: a SIGWINCH whose size did not change is nothing to do — no frame, panel or menu redrawn (the panel's
+            // redraws clear the whole screen; a terminal that signals on focus or layout changes made them flicker).
+            guard winchSizes.changed(terminalSize()) else { return }
             frameResized()                                   // 823: the frame follows the terminal (before the size is sent)
             let fd = currentSocket()
             // 823: a watcher never sizes the session; with the frame, the session gets one row fewer.

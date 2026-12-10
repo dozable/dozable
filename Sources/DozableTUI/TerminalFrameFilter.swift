@@ -171,19 +171,26 @@ public struct TerminalFrameFilter: Sendable {
     /// panel shows).
     public static func drawRows(_ lines: [[UInt8]], rows: Int) -> [UInt8] {
         var out = Array("\u{1B}7".utf8)
-        for (i, l) in lines.enumerated() {
-            out += Array("\u{1B}[\(rows - lines.count + 1 + i);1H\u{1B}[2K\u{1B}[0m".utf8) + l + Array("\u{1B}[0m".utf8)
-        }
+        for (i, l) in lines.enumerated() { out += row(rows - lines.count + 1 + i, l) }
         return out + Array("\u{1B}8".utf8)
     }
 
-    /// The frame's rows' bytes: each drawn from column 1 of its row, erased first.
+    /// 843: one frame row drawn OVER the old one from column 1, then the rest of the line erased — never erased first
+    /// (an erase-then-write shows a blank row for a moment: each redraw of the frame flickered in a real terminal, the
+    /// owner's "flickers wildly"; 840 made the not-running panel's rows the same). A row that fills itself to the edge
+    /// (a bar theme's `ESC[K` under its colour) is not erased again.
+    static let rowEnd = Array("\u{1B}[0m\u{1B}[K".utf8)
+    static func row(_ n: Int, _ line: [UInt8]) -> [UInt8] {
+        let filled = line.count >= 6 && Array(line.suffix(7)) == Array("\u{1B}[K\u{1B}[0m".utf8)
+        return Array("\u{1B}[\(n);1H\u{1B}[0m".utf8) + line + (filled ? Array("\u{1B}[0m".utf8) : rowEnd)
+    }
+
+    /// The frame's rows' bytes: each drawn over the old one from column 1 of its row (`row`).
     private func frameBytes() -> [UInt8] {
         var out: [UInt8] = []
         for i in 0..<reserved {
             let l = i < reserved - lines.count ? [] : lines[i - (reserved - lines.count)]
-            out += Array("\u{1B}[\(rows - reserved + 1 + i);1H\u{1B}[2K\u{1B}[0m".utf8) + l
-            if i < reserved - 1 { out += Array("\u{1B}[0m".utf8) }
+            out += Self.row(rows - reserved + 1 + i, l)
         }
         return out
     }

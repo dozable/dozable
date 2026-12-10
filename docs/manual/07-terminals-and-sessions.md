@@ -306,9 +306,9 @@ to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from
 
 The frame has seven themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
 session's own words, three colour chips before each — in control, watching, a key ignored — and saves the one you
-pick). Only neutral has the line above; the others are one row:
+pick):
 
-- **neutral** (the default): dark greys on a bar the width of the terminal, the words at the right, a line above;
+- **neutral** (the default): dark greys on a bar the width of the terminal, the words at the right;
   with 16 colours there is no bar (the quiet parts in grey, the warning yellow, a crash red);
 - **plain**: coloured words on your terminal's own background
   (` Dozable  claude · @mac  ● control  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] menu`);
@@ -324,6 +324,13 @@ Each says the same words and shortens the same way on a narrow terminal: "Dozabl
 the mouse mark, and after that the end is cut with "…". With colour off (`NO_COLOR`, or a terminal without colour)
 every theme is plain, one row. `doz config set ui.terminal_frame_theme gradient` sets one by hand; a theme you set
 stays yours (neutral is the new default, but a `plain` you set earlier is still plain).
+
+**The line above.** Every theme draws the thin line above its row, in its own colours — grey for neutral, a dark
+blue for plain, badges and rule, and the bar's own colour for inverse, gradient and segments (amber while you watch,
+like the bar) — and the part above a warning lights up in every theme. It needs 20 rows, as above. `ui.terminal_frame_border`
+turns it off (`doz config set ui.terminal_frame_border off`, or `DOZ_TERMINAL_FRAME_BORDER=off`): then every theme,
+neutral too, is one row and the program gets that row back. In the theme chooser, **b** turns it on or off — the
+samples show it at once — and Enter saves it with the theme.
 
 **Clicking the frame.** When the program you are attached to uses the mouse itself (Claude Code, an editor, `tmux`
 with its mouse on), a click on the frame's row opens the Ctrl-] menu — the program never sees that click — and while
