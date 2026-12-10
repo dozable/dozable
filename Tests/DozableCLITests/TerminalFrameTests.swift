@@ -14,10 +14,10 @@ final class TerminalFrameTests: XCTestCase {
     private func b(_ s: String) -> [UInt8] { Array(s.utf8) }
     private func str(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
     /// The bytes a DECSC/DECRC draw writes (the cursor not known, the program's slot free).
-    private func saving(rows: Int = 24) -> String { "\u{1B}7\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}8" }
+    private func saving(rows: Int = 24) -> String { "\u{1B}7\u{1B}[\(rows);1H\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}8" }
     /// The bytes a draw at (row, col) writes with no state to step around, then the SGR replayed.
     private func drawn(rows: Int = 24, at row: Int, _ col: Int, sgr: String = "") -> String {
-        "\u{1B}[\(rows);1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[\(row);\(col)H" + sgr
+        "\u{1B}[\(rows);1H\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[\(row);\(col)H" + sgr
     }
 
     // MARK: ordinary output passes byte for byte
@@ -243,7 +243,7 @@ final class TerminalFrameTests: XCTestCase {
         var h = filter()
         for i in 1...100 { _ = h.feed(b("\u{1B}[\(30 + i % 8)m")) }
         let out = str(h.feed(b("\u{1B}[H\u{1B}[2J")))
-        let replay = out.components(separatedBy: "[FRAME]\u{1B}[0m\u{1B}[1;1H").last ?? ""
+        let replay = out.components(separatedBy: "[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[1;1H").last ?? ""
         XCTAssertEqual(replay.components(separatedBy: "\u{1B}[").count - 1, TerminalFrameFilter.maximumSGR)
         // The XTMODKEYS form (`CSI > … m`) is not SGR.
         var k = filter()
@@ -271,7 +271,7 @@ final class TerminalFrameTests: XCTestCase {
     func testTheLineDrawingSetAndShiftOutAreSteppedAround() {
         var f = filter()
         let out = str(f.feed(b("\u{1B}(0\u{0E}\u{1B}[H\u{1B}[2J")))
-        XCTAssertTrue(out.hasSuffix("\u{1B}[2J\u{0F}\u{1B}(B\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}(0\u{0E}\u{1B}[1;1H"), out.debugDescription)
+        XCTAssertTrue(out.hasSuffix("\u{1B}[2J\u{0F}\u{1B}(B\u{1B}[24;1H\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}(0\u{0E}\u{1B}[1;1H"), out.debugDescription)
     }
 
     func testOriginAndInsertModeAreSteppedAround() {
@@ -281,7 +281,7 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(str(f.feed(b("\u{1B}[30;3H"))), "\u{1B}[30;3H")
         XCTAssertEqual(f.cursor, TerminalFrameFilter.Cursor(row: 20, col: 3))
         let out = str(f.feed(b("\u{1B}[2;3H\u{1B}[2J")))
-        XCTAssertEqual(out, "\u{1B}[2;3H\u{1B}[2J\u{1B}[?6l\u{1B}[4l\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[4h\u{1B}[?6h\u{1B}[2;3H")
+        XCTAssertEqual(out, "\u{1B}[2;3H\u{1B}[2J\u{1B}[?6l\u{1B}[4l\u{1B}[24;1H\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[4h\u{1B}[?6h\u{1B}[2;3H")
         // A reported position in origin mode is the region's too.
         _ = f.feed(b("x\u{1B}[2J"), draw: false)
         XCTAssertTrue(str(f.draw(atReportedRow: 3, col: 1)).hasSuffix("\u{1B}[?6h\u{1B}[3;1H"))
@@ -308,14 +308,14 @@ final class TerminalFrameTests: XCTestCase {
         var f = filter()
         _ = f.feed(b("\u{1B}[2;2H"))
         f.line = Array("[NEW]".utf8)
-        XCTAssertEqual(str(f.markDirty()), "\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[NEW]\u{1B}[0m\u{1B}[2;2H")
+        XCTAssertEqual(str(f.markDirty()), "\u{1B}[24;1H\u{1B}[0m[NEW]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[2;2H")
         _ = f.feed(b("abc"))
-        XCTAssertEqual(str(f.markDirty()), "\u{1B}7\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[NEW]\u{1B}[0m\u{1B}8", "not known: DECSC/DECRC")
+        XCTAssertEqual(str(f.markDirty()), "\u{1B}7\u{1B}[24;1H\u{1B}[0m[NEW]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}8", "not known: DECSC/DECRC")
         // Half a sequence held: nothing drawn into the middle of it.
         var g = filter()
         _ = g.feed(b("\u{1B}[2;2H\u{1B}["))
         XCTAssertEqual(g.markDirty(), [])
-        XCTAssertEqual(str(g.feed(b("H"))), "\u{1B}[H" + "\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[1;1H")
+        XCTAssertEqual(str(g.feed(b("H"))), "\u{1B}[H" + "\u{1B}[24;1H\u{1B}[0m[FRAME]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[1;1H")
     }
 
     func testOddSequencesPassAndNeverWedgeTheFilter() {
@@ -552,8 +552,14 @@ final class TerminalFrameTests: XCTestCase {
             XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 19), 1, "one line from 10 to 19")
             XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 10), 1)
             XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 9), 0, "no frame below 10")
-            for t in F.Theme.allCases where t != .neutral {
-                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 40), 1, "the border line is neutral's only: \(t)")
+            // 843: the border row is every theme's (on by default), with the same thresholds; off, every theme is one row.
+            for t in F.Theme.allCases {
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 40), 2, "\(t)")
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 20), 2, "\(t)")
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 19), 1, "\(t)")
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 9), 0, "\(t)")
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 40, border: false), 1, "border off: \(t)")
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 9, border: false), 0, "border off: \(t)")
             }
         }
         XCTAssertEqual(F.reserved(theme: .neutral, depth: .none, rows: 40), 1, "colour off: every theme is plain, one row")
@@ -582,7 +588,7 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(str(f.feed(b("\u{1B}[3;30r"))), "\u{1B}[3;22r")
         XCTAssertEqual(str(f.feed(b("\u{1B}[30d"))), "\u{1B}[22d")
         XCTAssertEqual(str(f.feed(b("\u{1B}[2;2H\u{1B}[2J"))),
-                       "\u{1B}[2;2H\u{1B}[2J\u{1B}[23;1H\u{1B}[2K\u{1B}[0m[BORDER]\u{1B}[0m\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[INFO]\u{1B}[0m\u{1B}[2;2H")
+                       "\u{1B}[2;2H\u{1B}[2J\u{1B}[23;1H\u{1B}[0m[BORDER]\u{1B}[0m\u{1B}[K\u{1B}[24;1H\u{1B}[0m[INFO]\u{1B}[0m\u{1B}[K\u{1B}[0m\u{1B}[2;2H")
         // Setting the info row keeps the border line.
         f.line = b("[NEW]")
         XCTAssertEqual(f.lines, [b("[BORDER]"), b("[NEW]")])
@@ -593,7 +599,7 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertTrue(str(f.resized(rows: 30, reserved: 2)).hasPrefix("\u{1B}[1;28r"))
         XCTAssertEqual(str(TerminalFrameFilter.restore(rows: 30, reserved: 2)), "\u{1B}7\u{1B}[r\u{1B}[29;1H\u{1B}[2K\u{1B}[30;1H\u{1B}[2K\u{1B}8")
         XCTAssertEqual(str(TerminalFrameFilter.drawRows([b("A"), b("B")], rows: 30)),
-                       "\u{1B}7\u{1B}[29;1H\u{1B}[2K\u{1B}[0mA\u{1B}[0m\u{1B}[30;1H\u{1B}[2K\u{1B}[0mB\u{1B}[0m\u{1B}8")
+                       "\u{1B}7\u{1B}[29;1H\u{1B}[0mA\u{1B}[0m\u{1B}[K\u{1B}[30;1H\u{1B}[0mB\u{1B}[0m\u{1B}[K\u{1B}8")
         // One row, as before.
         XCTAssertEqual(TerminalFrameFilter(rows: 24, line: line).lines, [line])
     }
@@ -801,6 +807,125 @@ final class TerminalFrameTests: XCTestCase {
         // 16 colours: a grey is bright black (white stays bright white).
         XCTAssertEqual(P.fg(G.line, .basic), "\u{1B}[90m")
         XCTAssertEqual(P.fg(.white, .basic), "\u{1B}[97m")
+    }
+
+    // MARK: 843 — the border row for every theme; the frame drawn without flicker
+
+    private func lines(_ t: TerminalFrame.Theme, _ mode: TerminalFrame.Mode = .control, rows: Int = 30, depth: NotRunningPanel.Depth = .truecolor,
+                       flash: String? = nil, oversize: String? = nil, border: Bool = true) -> [String] {
+        TerminalFrame.lines(session: "docs-site", place: "@mac", mode: mode, cols: 100, rows: rows, depth: depth, key: "Ctrl-]",
+                            oversize: oversize, flash: flash, theme: t, mouse: .on, border: border)
+    }
+
+    /// Every theme gets the border row when it is on: `─` the width of the row, in the theme's own colours, quiet; the
+    /// segment above a warning lit; reset after itself; the same row as the info row's width. Off: one row, every theme.
+    func testEveryThemeHasTheBorderRowInItsOwnColours() {
+        typealias P = NotRunningPanel
+        for t in TerminalFrame.Theme.allCases {
+            for depth in [P.Depth.basic, .c256, .truecolor] {
+                for mode in [TerminalFrame.Mode.control, .watch] {
+                    let l = lines(t, mode, depth: depth)
+                    let label = "\(t) \(depth) \(mode)"
+                    XCTAssertEqual(l.count, 2, label)
+                    XCTAssertEqual(Style.strip(l[0]), String(repeating: "─", count: 99), label)
+                    XCTAssertTrue(l[0].hasSuffix("─\u{1B}[0m"), "reset after itself: \(label)")
+                    XCTAssertFalse(l[0].contains("\u{1B}[4"), "no background: a quiet line: \(label)")
+                    XCTAssertEqual(l[1], TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: 100, depth: depth, key: "Ctrl-]",
+                                                            theme: t, mouse: .on), "the info row as before: \(label)")
+                    XCTAssertEqual(lines(t, mode, depth: depth, border: false).count, 1, "off: one row: \(label)")
+                    XCTAssertEqual(lines(t, mode, rows: 16, depth: depth).count, 1, "under 20 rows: one row: \(label)")
+                }
+            }
+            XCTAssertEqual(lines(t, depth: .none).count, 1, "colour off: one row, plain: \(t)")
+        }
+        // The theme's own colours (truecolor).
+        let quietBlue = P.fg(P.RGB.mix(P.frame, .black, 0.4), .truecolor)
+        for t in [TerminalFrame.Theme.plain, .badges, .rule] { XCTAssertTrue(lines(t)[0].hasPrefix("\u{1B}[0m" + quietBlue + "─"), "\(t)") }
+        XCTAssertTrue(lines(.inverse)[0].contains(P.fg(P.strong, .truecolor) + "─"), "inverse: the bar's blue")
+        XCTAssertTrue(lines(.inverse, .watch)[0].contains(P.fg(P.RGB.amberDark, .truecolor) + "─"), "inverse watching: amber, like its bar")
+        XCTAssertTrue(lines(.segments)[0].contains(P.fg(P.deep, .truecolor) + "─"), "segments: its deep blue")
+        let g = lines(.gradient)[0]
+        XCTAssertTrue(g.hasPrefix("\u{1B}[0m" + P.fg(P.deep, .truecolor)) && g.contains(P.fg(P.bright, .truecolor)), "gradient: shading like its bar")
+        XCTAssertTrue(lines(.neutral)[0].contains("\u{1B}[38;2;68;68;68m─"), "neutral: as shipped (#444444)")
+        // 16 colours: blue; yellow for an amber bar; bright black for neutral.
+        XCTAssertTrue(lines(.plain, depth: .basic)[0].hasPrefix("\u{1B}[0m\u{1B}[34m─"))
+        XCTAssertTrue(lines(.inverse, .watch, depth: .basic)[0].hasPrefix("\u{1B}[0m\u{1B}[33m─"))
+        XCTAssertTrue(lines(.neutral, depth: .basic)[0].hasPrefix("\u{1B}[0m\u{1B}[90m─"))
+    }
+
+    /// The segment above a warning lights up in every theme — exactly above the warning's columns — and only then.
+    func testTheWarningSegmentLightsInEveryTheme() {
+        typealias P = NotRunningPanel
+        func columns(_ border: String, lit: (String) -> Bool) -> [Int] {
+            var out: [Int] = [], current = "", col = 0
+            var i = border.startIndex
+            while i < border.endIndex {
+                if border[i] == "\u{1B}", let m = border[i...].firstIndex(of: "m") {
+                    let sgr = String(border[i...m]); if sgr != "\u{1B}[0m" { current = sgr }
+                    i = border.index(after: m); continue
+                }
+                if border[i] == "─" { if lit(current) { out.append(col) }; col += 1 }
+                i = border.index(after: i)
+            }
+            return out
+        }
+        for t in TerminalFrame.Theme.allCases {
+            let bar = t == .inverse || t == .gradient || t == .segments
+            let warnSGR = P.fg(bar ? P.warning : TerminalFrame.Graphite.warningLine, .truecolor)
+            let flash = lines(t, .watch, flash: readOnly)
+            let info = Style.strip(flash[1])
+            let start = info.distance(from: info.startIndex, to: info.range(of: readOnly)!.lowerBound)
+            XCTAssertEqual(columns(flash[0]) { $0 == warnSGR }, Array(start..<(start + readOnly.count)), "\(t): above the warning only")
+            XCTAssertEqual(columns(lines(t, .watch)[0]) { $0 == warnSGR }, [], "\(t): no warning, nothing lit")
+            let big = "200×60 session > 100×30 terminal"
+            XCTAssertFalse(columns(lines(t, .watch, oversize: big)[0]) { $0 == warnSGR }.isEmpty, "\(t): a bigger session lights it")
+            // 16 colours: the segment yellow (bold over an amber bar).
+            let basic = lines(t, .watch, depth: .basic, flash: readOnly)[0]
+            XCTAssertTrue(basic.contains(bar ? "\u{1B}[1;33m─" : "\u{1B}[33m─"), "\(t) 16 colours")
+        }
+    }
+
+    /// The frame's rows are drawn OVER the old ones and the rest of the line erased after — never erased first (an
+    /// erase-then-write blinks: each redraw flickered in a real terminal). A bar row that fills itself is not erased again.
+    func testTheFrameIsDrawnOverItselfNeverErasedFirst() {
+        var f = TerminalFrameFilter(rows: 30, reserved: 2, lines: [b("[B]"), b("[I]")])
+        _ = f.feed(b("\u{1B}[2;2H"))
+        let out = str(f.markDirty())
+        XCTAssertFalse(out.contains("\u{1B}[2K"), out.debugDescription)
+        XCTAssertTrue(out.contains("\u{1B}[29;1H\u{1B}[0m[B]\u{1B}[0m\u{1B}[K"), out.debugDescription)
+        let bar = TerminalFrame.line(session: "s", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", theme: .neutral)
+        let row = str(TerminalFrameFilter.row(30, b(bar)))
+        XCTAssertTrue(row.hasSuffix("\u{1B}[K\u{1B}[0m\u{1B}[0m"), "the bar's own fill kept: no default-colour erase after it")
+        XCTAssertFalse(str(TerminalFrameFilter.drawRows([b("A"), b("B")], rows: 30)).contains("\u{1B}[2K"))
+        for t in TerminalFrame.Theme.allCases {
+            for l in lines(t) {
+                let r = str(TerminalFrameFilter.row(30, b(l)))
+                XCTAssertTrue(r.hasSuffix("\u{1B}[K\u{1B}[0m\u{1B}[0m") || r.hasSuffix("\u{1B}[0m\u{1B}[K"), "\(t): the rest of the line erased after")
+            }
+        }
+    }
+
+    /// A SIGWINCH is acted on only when the size changed: a terminal that signals with the same size (a focus or layout
+    /// change) gets no redraw, no region reset and no panel clear.
+    func testASigwinchWithTheSameSizeIsNothingToDo() {
+        var w = WinchSizes(TermSize(cols: 100, rows: 30))
+        XCTAssertFalse(w.changed(TermSize(cols: 100, rows: 30)), "the same size: nothing")
+        XCTAssertFalse(w.changed(TermSize(cols: 100, rows: 30)))
+        XCTAssertTrue(w.changed(TermSize(cols: 100, rows: 29)), "a row fewer: a resize")
+        XCTAssertFalse(w.changed(TermSize(cols: 100, rows: 29)))
+        XCTAssertTrue(w.changed(TermSize(cols: 120, rows: 29)))
+        var fresh = WinchSizes()
+        XCTAssertTrue(fresh.changed(TermSize(cols: 80, rows: 24)), "the first one, with no size known, is acted on")
+    }
+
+    func testTheBorderSettingIsInTheSchema() throws {
+        let d = try XCTUnwrap(DozableSettings.definition(SettingKey.terminalFrameBorder))
+        XCTAssertEqual(d.defaultValue, .string("on"), "on by default: neutral as shipped")
+        XCTAssertEqual(d.environment, "DOZ_TERMINAL_FRAME_BORDER")
+        guard case .choice(let c) = d.type else { return XCTFail("a choice") }
+        XCTAssertEqual(c, ["on", "off"])
+        XCTAssertEqual(DozableSettings(text: "[ui]\nterminal_frame_border = \"off\"\n").string(SettingKey.terminalFrameBorder), "off")
+        XCTAssertEqual(DozableSettings(text: nil).string(SettingKey.terminalFrameBorder), "on")
     }
 
     // MARK: the daemon refuses a watcher's keys and sizes

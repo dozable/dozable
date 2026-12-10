@@ -288,7 +288,7 @@ final class MenuPanelTests: XCTestCase {
                     }
                     XCTAssertTrue(p.contains { $0.contains("▸ gradient") }, "the chosen row")
                     XCTAssertTrue(p.contains { $0.contains("inverse") && $0.contains("✓") }, "the one set now")
-                    XCTAssertTrue(p.contains { $0.contains("↑↓ choose • enter save • esc back") })
+                    XCTAssertTrue(p.contains { $0.contains("↑↓ choose • b border • enter save • esc back") })
                 }
             }
         }
@@ -323,5 +323,40 @@ final class MenuPanelTests: XCTestCase {
         // Colour off: no chips, no legend (every theme is plain there).
         let off = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30, depth: .none)))
         XCTAssertFalse(off.contains { $0.contains("██ ██ ██") || $0.contains("chips:") })
+    }
+
+    /// 843: `b` in the chooser toggles the border row (saved with the theme on Enter): the help line says so, the title
+    /// says which, and with it on each sample has its border row above it (when the panel has the rows).
+    func testTheChooserTogglesTheBorder() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 0
+        XCTAssertEqual(MenuPanel.action(.char("b"), m), .toggleBorder)
+        XCTAssertEqual(MenuPanel.action(.char("B"), m), .toggleBorder)
+        XCTAssertEqual(MenuPanel.action(.char("b"), model(0)), .none, "only in the chooser")
+        let themes = TerminalFrame.Theme.allCases.count
+        // A border row: inside the box, nothing but the line (the rule theme's own sample has words in it).
+        func sampleBorders(_ rows: [String]) -> Int {
+            plain(rows).filter { r in r.hasPrefix("│") && r.contains("───") && r.allSatisfy { $0 == "│" || $0 == " " || $0 == "─" } }.count
+        }
+        m.border = true
+        let on = try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .truecolor))
+        XCTAssertTrue(plain(on).contains { $0.contains("Frame theme · border on") })
+        XCTAssertEqual(sampleBorders(on), themes, "a border row above each sample")
+        m.border = false
+        let off = try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .truecolor))
+        XCTAssertTrue(plain(off).contains { $0.contains("Frame theme · border off") })
+        XCTAssertEqual(sampleBorders(off), 0)
+        XCTAssertEqual(on.count - off.count, themes)
+        // Short of rows: the samples without their border rows rather than no panel.
+        m.border = true
+        let short = try XCTUnwrap(MenuPanel.rows(m, cols: 80, termRows: 20, depth: .truecolor))
+        XCTAssertTrue(plain(short).contains { $0.contains("b border") })
+        for r in on + short { XCTAssertLessThanOrEqual(Style.visibleWidth(r), 99) }
+        // The help line's "b border" is a click target.
+        let layout = try XCTUnwrap(MenuPanel.layout(m, cols: 100, termRows: 40, depth: .truecolor))
+        XCTAssertTrue(layout.hits.contains { $0.action == .toggleBorder })
+        // Colour off: no border rows (every theme is plain, one row).
+        XCTAssertEqual(sampleBorders(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .none))), 0)
     }
 }

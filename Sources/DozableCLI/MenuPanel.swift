@@ -68,6 +68,8 @@ enum MenuPanel {
         /// The frame theme set now (marked in the chooser), and the frame's own words for its samples.
         var theme: TerminalFrame.Theme = .neutral
         var framePlace = ""
+        /// 843: the border row as the chooser shows it now (`b` toggles it; Enter saves it with the theme).
+        var border = true
 
         var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
         var here: Int? { sessions.firstIndex { $0.name == session } }
@@ -328,8 +330,9 @@ enum MenuPanel {
         /// 825: one row per theme — the marker, its name (✓ the one set now) and a sample of that theme's real row with this
         /// session's words, inside the box. 840: before each sample, the theme's three colour chips (in control, watching, a key
         /// ignored — `TerminalFrame.chips`) and, under the list, the line that says so; with colour off no chips (every theme is
-        /// plain there).
-        func chooserRows(_ at: Int) -> ([String], [Hit]) {
+        /// plain there). 843: with the border on (`m.border`, toggled by `b`), each sample has its border row above it — when the
+        /// panel has the rows (`borderRows`); the title says which.
+        func chooserRows(_ at: Int, borderRows: Bool) -> ([String], [Hit]) {
             var hits: [Hit] = []
             let themes = TerminalFrame.Theme.allCases
             let nameW = (themes.map(\.rawValue.count).max() ?? 0) + 1
@@ -337,7 +340,7 @@ enum MenuPanel {
             let chipsW = chipsShown ? 9 : 0                    // "██ ██ ██ "
             let lead = 2 + nameW + 2 + chipsW                  // "▸ " name "✓ " chips
             let sampleCols = inner - lead + 1                  // a row is at most cols − 1 wide
-            var out = [boxed([Seg("Frame theme", muted)])]
+            var out = [boxed([Seg("Frame theme", muted), Seg(" · border " + (m.border ? "on" : "off"), muted)])]
             for (i, t) in themes.enumerated() {
                 let picked = i == at
                 var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true),
@@ -352,20 +355,29 @@ enum MenuPanel {
                                          depth: d, key: m.key, theme: t, fill: false)
                     : ""
                 let sw = Style.visibleWidth(sample)
+                if m.border, borderRows, sampleCols >= 2, d != .none {
+                    let line = TerminalFrame.borderLine(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control,
+                                                        cols: sampleCols, depth: d, key: m.key, theme: t)
+                    hits.append(Hit(row: out.count, cols: nil, action: .saveTheme(t)))
+                    out.append(NotRunningPanel.paint(frame, "│", d) + " " + String(repeating: " ", count: lead) + line
+                        + String(repeating: " ", count: max(0, inner - lead - Style.visibleWidth(line))) + " " + NotRunningPanel.paint(frame, "│", d))
+                }
                 hits.append(Hit(row: out.count, cols: nil, action: .saveTheme(t)))
                 out.append(NotRunningPanel.paint(frame, "│", d) + " " + prefix.painted + sample
                     + String(repeating: " ", count: max(0, inner - prefix.width - sw)) + " " + NotRunningPanel.paint(frame, "│", d))
             }
             out.append(boxed(chipsShown ? [Seg(TerminalFrame.chipsLegend, muted)] : []))
-            out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
+            out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("b", strong, bold: true),
+                              Seg(" border", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
                               Seg(" save", muted), Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
-            let sp = spans(["↑↓ choose", "enter save", "esc back"])
+            let sp = spans(["↑↓ choose", "b border", "enter save", "esc back"])
             let all = TerminalFrame.Theme.allCases
-            hits.append(Hit(row: out.count - 1, cols: sp[1], action: all.indices.contains(at) ? .saveTheme(all[at]) : .none))
-            hits.append(Hit(row: out.count - 1, cols: sp[2], action: .closeThemes))
+            hits.append(Hit(row: out.count - 1, cols: sp[1], action: .toggleBorder))
+            hits.append(Hit(row: out.count - 1, cols: sp[2], action: all.indices.contains(at) ? .saveTheme(all[at]) : .none))
+            hits.append(Hit(row: out.count - 1, cols: sp[3], action: .closeThemes))
             return (out, hits)
         }
-        func build(header: Bool, explain: Bool, listMax: Int) -> Layout {
+        func build(header: Bool, explain: Bool, listMax: Int, borderRows: Bool = true) -> Layout {
             var out: [String] = []
             var hits: [Hit] = []
             func add(_ part: ([String], [Hit])) {
@@ -377,7 +389,7 @@ enum MenuPanel {
             out.append(stateLine())
             out.append(boxed([]))
             if let at = m.chooser {
-                add(chooserRows(at))
+                add(chooserRows(at, borderRows: borderRows))
             } else if let k = m.confirm {
                 add(confirm(k))
             } else {
@@ -395,14 +407,17 @@ enum MenuPanel {
         let canHeader = cols >= headerMinCols && termRows >= headerMinRows
         let canExplain = cols >= explainMinCols && termRows >= explainMinRows
         let listSizes = [max(1, m.sessions.count), 5, 4, 3, 2, 1].filter { $0 <= max(1, m.sessions.count) }
-        for h in canHeader ? [true, false] : [false] {
-            for e in canExplain ? [true, false] : [false] {
-                for l in listSizes {
-                    var p = build(header: h, explain: e, listMax: l)
-                    guard p.rows.count <= budget else { continue }
-                    // Never shorter than it was drawn (blank rows inside the frame, above its bottom border).
-                    while p.rows.count < min(atLeast, budget) { p.rows.insert(boxed([]), at: p.rows.count - 1) }
-                    return p
+        // 843: the chooser's samples with their border rows when the panel has the rows (then without the wordmark first).
+        for b in m.chooser != nil && m.border ? [true, false] : [false] {
+            for h in canHeader ? [true, false] : [false] {
+                for e in canExplain ? [true, false] : [false] {
+                    for l in listSizes {
+                        var p = build(header: h, explain: e, listMax: l, borderRows: b)
+                        guard p.rows.count <= budget else { continue }
+                        // Never shorter than it was drawn (blank rows inside the frame, above its bottom border).
+                        while p.rows.count < min(atLeast, budget) { p.rows.insert(boxed([]), at: p.rows.count - 1) }
+                        return p
+                    }
                 }
             }
         }
@@ -482,6 +497,8 @@ enum MenuPanel {
         case none, move(Int), switchTo(Int), next, previous, watch, control, ask(Confirm), confirm(Confirm), cancel,
              /// 825: the frame theme chooser — open it, choose a theme (its index), save the chosen one, back without saving.
              themes, chooseTheme(Int), saveTheme(TerminalFrame.Theme), closeThemes,
+             /// 843: the chooser's `b` — the border row on or off (saved with the theme).
+             toggleBorder,
              keep(Bool), detach, close
     }
 
@@ -495,6 +512,7 @@ enum MenuPanel {
             case .down: return at + 1 < all.count ? .chooseTheme(at + 1) : .none
             case .enter: return all.indices.contains(at) ? .saveTheme(all[at]) : .none
             case .escape: return .closeThemes
+            case .char("b"), .char("B"): return .toggleBorder
             default: return .none
             }
         }

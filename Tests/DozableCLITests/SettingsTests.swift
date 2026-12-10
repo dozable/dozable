@@ -569,4 +569,17 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(TerminalFrame.theme(setting: unset.string(SettingKey.terminalFrameTheme)), .neutral)
         XCTAssertEqual(DozableSettings(text: nil, environment: ["DOZ_TERMINAL_FRAME_THEME": "plain"]).string(SettingKey.terminalFrameTheme), "plain")
     }
+
+    /// 843: the border row's setting — on by default (neutral as shipped), off writable and kept, the env over the file.
+    func testTheFrameBorderSetting() throws {
+        let d = try XCTUnwrap(DozableSettings.definition(SettingKey.terminalFrameBorder))
+        XCTAssertEqual(d.defaultValue, .string("on"))
+        XCTAssertEqual(DozableSettings(text: nil).string(SettingKey.terminalFrameBorder), "on")
+        let off = DozableSettings(text: "[ui]\nterminal_frame_border = \"off\"\n")
+        XCTAssertEqual(off.string(SettingKey.terminalFrameBorder), "off")
+        XCTAssertEqual(DozableSettings(text: "[ui]\nterminal_frame_border = \"off\"\n", environment: ["DOZ_TERMINAL_FRAME_BORDER": "on"])
+            .string(SettingKey.terminalFrameBorder), "on", "the environment over the file")
+        XCTAssertTrue(DozableSettings.render(values: [SettingKey.terminalFrameBorder: .string("off")]).contains("\nterminal_frame_border = \"off\""))
+        XCTAssertTrue(DozableSettings.render(values: [:]).contains("# terminal_frame_border = \"on\""))
+    }
 }

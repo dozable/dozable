@@ -33,11 +33,12 @@ enum TerminalFrame {
     /// 840: how long a watcher's ignored key shows its warning (the words, and the border segment above them).
     static let flashSeconds: TimeInterval = 3
 
-    /// 840: how many rows the frame keeps at the bottom of a `rows`-high terminal: none under `minimumRows`, two for the
-    /// neutral theme from `twoLineRows` (with colour: with colour off every theme is plain, one row), else one.
-    static func reserved(theme: Theme, depth: NotRunningPanel.Depth, rows: Int) -> Int {
+    /// 840, 843: how many rows the frame keeps at the bottom of a `rows`-high terminal: none under `minimumRows`; two from
+    /// `twoLineRows` when the border row is on (`ui.terminal_frame_border`, every theme — with colour: with colour off every
+    /// theme is plain, one row); else one.
+    static func reserved(theme: Theme, depth: NotRunningPanel.Depth, rows: Int, border: Bool = true) -> Int {
         guard rows >= minimumRows else { return 0 }
-        return depth != .none && theme == .neutral && rows >= twoLineRows ? 2 : 1
+        return border && depth != .none && rows >= twoLineRows ? 2 : 1
     }
 
     /// Whether this attach reserves the row: asked for (`--frame` / `--no-frame` over the setting), and only on a terminal
@@ -498,19 +499,73 @@ extension TerminalFrame {
         return out + "\u{1B}[0m"
     }
 
-    /// 840: the frame's rows for a `rows`-high terminal, top to bottom — as many as `reserved` says: the neutral theme's
-    /// border line and info row from `twoLineRows`, else the one row of the theme; none under `minimumRows`.
+    /// 840, 843: the frame's rows for a `rows`-high terminal, top to bottom — as many as `reserved` says: the theme's border
+    /// row and its info row from `twoLineRows` (with `border` on), else the info row alone; none under `minimumRows`.
     static func lines(session: String, place: String, mode: Mode, cols: Int, rows: Int, depth: NotRunningPanel.Depth, key: String?,
                       oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
-                      ended: Ended? = nil) -> [String] {
-        let n = reserved(theme: theme, depth: depth, rows: rows)
+                      ended: Ended? = nil, border: Bool = true) -> [String] {
+        let n = reserved(theme: theme, depth: depth, rows: rows, border: border)
         guard n > 0 else { return [] }
         let info = line(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
                         theme: theme, mouse: mouse, ended: ended)
         guard n == 2 else { return [info] }
-        let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
-                                 mouse: mouse, ended: ended)
-        return [neutralBorder(cells, cols: cols, depth), info]
+        return [borderLine(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize,
+                           flash: flash, theme: theme, mouse: mouse, ended: ended)]
+            + [info]
+    }
+
+    /// 843: the border row above a theme's info row, in the theme's own colours and kept quiet: `─` the width of the row
+    /// (`cols − 1`). neutral: `#444444` (840). plain, badges, rule: the panel's frame blue, darkened. inverse, gradient,
+    /// segments: the bar's own colour (gradient: its shading, column by column; segments: its deep blue), amber while
+    /// watching like the bar. The segment above a warning — a watcher's ignored key, a bigger session — lights up as in
+    /// neutral. 16 colours: blue (bright black for neutral, yellow for an amber bar), the warning's segment yellow.
+    static func borderLine(session: String, place: String, mode: Mode, cols: Int, depth d: NotRunningPanel.Depth, key: String?,
+                           oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                           ended: Ended? = nil) -> String {
+        typealias P = NotRunningPanel
+        let width = max(1, cols - 1)
+        guard d != .none else { return String(repeating: "─", count: width) }
+        if theme == .neutral {
+            let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                                     mouse: mouse, ended: ended)
+            return neutralBorder(cells, cols: cols, d)
+        }
+        // Which columns are the warning: the same layout every theme paints (`tokens`).
+        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                          rule: theme == .rule, mouse: mouse, ended: ended)
+        let warning = ended == nil && (flash != nil || (mode == .watch && oversize != nil))
+        var warn: [Bool] = []
+        for t in toks {
+            let w = ended == nil && (t.kind == .note || (t.kind == .mode && flash != nil) || (t.kind == .cut && warning))
+            warn += Array(repeating: w, count: t.text.count)
+        }
+        let amber = ended == nil && (mode == .watch || flash != nil)
+        let bar = theme == .inverse || theme == .gradient || theme == .segments
+        let quietBlue = P.RGB.mix(P.frame, .black, 0.4)
+        let n = max(1, width - 1)
+        func colour(_ i: Int) -> P.RGB {
+            switch theme {
+            case .inverse: return amber ? P.RGB.amberDark : P.strong
+            case .gradient: return amber ? P.RGB.mix(P.RGB.amberDark, P.RGB.amberLight, Double(i) / Double(n))
+                                         : P.RGB.mix(P.deep, P.bright, Double(i) / Double(n))
+            case .segments: return amber ? P.RGB.amberDark : P.deep
+            default: return quietBlue
+            }
+        }
+        var out = "\u{1B}[0m"
+        var last: String?
+        for i in 0..<width {
+            let w = i < warn.count && warn[i]
+            let sgr: String
+            if d == .basic {
+                sgr = w ? (bar && amber ? "\u{1B}[1;33m" : "\u{1B}[33m") : (bar && amber ? "\u{1B}[33m" : "\u{1B}[34m")
+            } else {
+                sgr = P.fg(w ? (bar ? P.warning : Graphite.warningLine) : colour(i), d)
+            }
+            if sgr != last { out += (last == nil ? "" : "\u{1B}[0m") + sgr; last = sgr }
+            out += "─"
+        }
+        return out + "\u{1B}[0m"
     }
 
     /// 840: the chooser's three colour chips for a theme — in control, watching, a key ignored — each two cells: its bar or
@@ -530,4 +585,16 @@ extension TerminalFrame {
     }
     /// The words under the chips.
     static let chipsLegend = "chips: in control · watching · a key ignored"
+}
+
+/// 843: a SIGWINCH is acted on only when the terminal's size changed since the last one acted on (a terminal may signal on a
+/// focus or layout change with the same size; each redraw then flickered). Pure (`TerminalFrameTests`).
+struct WinchSizes: Sendable {
+    private var last: TermSize?
+    init(_ start: TermSize? = nil) { last = start }
+    /// True (and remembered) when `size` differs from the last one acted on.
+    mutating func changed(_ size: TermSize) -> Bool {
+        defer { last = size }
+        return size != last
+    }
 }

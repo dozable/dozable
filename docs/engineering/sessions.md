@@ -958,6 +958,21 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     — `TerminalFrame.Ended`, from the notice's exit code; no hint, no note, no mouse mark. `dropPanel` gives the filter
     the program's words back before the snapshot. The chooser lists neutral first and shows three chips per theme
     (`TerminalFrame.chips`: in control, watching, a key ignored) and the legend line; none with colour off.
+  - **The border row for every theme (843)** — owner: "make the 2nd (top) border row an option for all themes".
+    `ui.terminal_frame_border` (on|off, default on, env `DOZ_TERMINAL_FRAME_BORDER`): `TerminalFrame.reserved(…border:)`
+    gives EVERY theme two rows from `twoLineRows` when on, one when off (neutral included). `TerminalFrame.borderLine` draws
+    it in the theme's own colours, quiet: neutral `#444444` (840); plain, badges, rule the frame blue darkened
+    (`mix(frame, black, 0.4)`); inverse the bar's blue, gradient its shading column by column, segments its deep blue —
+    amberDark while watching, like their bars. The warning's columns come from `tokens` (the layout every theme paints):
+    lit `#825510` (P.warning over an amber bar). 16 colours: 34 (33 over an amber bar, 90 for neutral), the segment 33.
+    The chooser's `b` toggles `menuBorder` (the samples get their border rows above them when the panel has the rows —
+    `MenuPanel.layout` tries with them first); Enter writes both settings (`saveFrameTheme`), Esc forgets it.
+  - **No flicker on a redraw (843)** — the owner saw `doz hold -- bash` "flicker wildly" (0.60.54). The frame's rows are
+    written OVER the old ones and the line's rest erased after (`TerminalFrameFilter.row`: `CUP ESC[0m` line `ESC[0m ESC[K`,
+    or nothing more after a bar's own fill) — never `ESC[2K` first, which blanks the row for a moment at every redraw
+    (the rule 840 gave the panel's rows). And a SIGWINCH whose size did not change is ignored whole (`WinchSizes`): no
+    frame redraw, no region reset, no panel clear (four whole-screen clears per signal while the panel shows) — some
+    terminals signal on focus or layout changes.
   - **The mouse (825)** — `ui.terminal_frame_mouse` (on|off, default on, env `DOZ_TERMINAL_FRAME_MOUSE`). Pure parts in
     `MouseReports.swift` (`MouseReportTests`): `MouseScanner` finds reports in the keyboard's bytes — SGR (`ESC [ <
     b;x;y M|m`), X10 (`ESC [ M` + 3 bytes), UTF-8 (?1005, by the program's modes) and urxvt (?1015, only then: a key's
