@@ -587,6 +587,61 @@ extension TerminalFrame {
     static let chipsLegend = "chips: in control · watching · a key ignored"
 }
 
+// MARK: 850 — a notice as a toast on the frame (a copy to the Mac clipboard, a file opened on the Mac, …)
+
+extension TerminalFrame {
+    /// How long a toast stays once it is in, and its slide in from the right edge (frames × interval).
+    static let toastSeconds: TimeInterval = 3
+    static let toastFrames = 6
+    static let toastFrameInterval: TimeInterval = 0.03
+    /// The toast's colour (owner: "orange would be a better contrasting colour for the blues / purples we have"): an
+    /// orange apart from the warning's amber, every theme alike; its words white and bold.
+    static let toastOrange = NotRunningPanel.RGB(r: 0xF0, g: 0x76, b: 0x1C)
+
+    /// The toast's columns in a `cols`-wide row: the block " TEXT " at the right end — while it slides in (`shown` of its
+    /// characters, from its left), only that much of it, still against the right end. Cut with "…" when the row is narrow.
+    static func toastSpan(_ text: String, cols: Int, shown: Int? = nil) -> (start: Int, text: String) {
+        let width = max(1, cols - 1)
+        var block = " " + text + " "
+        if block.count > width { block = String(block.prefix(max(1, width - 2))) + "… " }
+        let k = min(block.count, max(0, shown ?? block.count))
+        return (width - k, String(block.prefix(k)))
+    }
+
+    /// The toast drawn ON TOP of a frame row already drawn (no "doz:" — the frame says whose it is): the cursor to its
+    /// column (CHA), the block in orange to the terminal's edge, the colours reset. Whatever the row says to its left stays.
+    static func toastOverlay(_ text: String, cols: Int, depth d: NotRunningPanel.Depth, shown: Int? = nil) -> String {
+        typealias P = NotRunningPanel
+        let span = toastSpan(text, cols: cols, shown: shown)
+        guard !span.text.isEmpty else { return "" }
+        let at = "\u{1B}[\(span.start + 1)G"
+        switch d {
+        case .none: return at + span.text
+        // To the terminal's edge in its colour (`ESC[K` under it): the frame then erases nothing after it.
+        case .basic: return "\u{1B}[0m" + at + "\u{1B}[1;30;43m" + span.text + "\u{1B}[K\u{1B}[0m"
+        default: return "\u{1B}[0m" + at + "\u{1B}[1m" + P.bg(toastOrange, d) + P.fg(.white, d) + span.text + "\u{1B}[K\u{1B}[0m"
+        }
+    }
+
+    /// The border row's segment above the toast, on top of the border already drawn: `─` in orange.
+    static func toastBorderOverlay(_ text: String, cols: Int, depth d: NotRunningPanel.Depth, shown: Int? = nil) -> String {
+        let span = toastSpan(text, cols: cols, shown: shown)
+        guard d != .none, !span.text.isEmpty else { return "" }
+        let colour = d == .basic ? "\u{1B}[33m" : NotRunningPanel.fg(toastOrange, d)
+        return "\u{1B}[0m\u{1B}[\(span.start + 1)G" + colour + String(repeating: "─", count: span.text.count) + "\u{1B}[0m"
+    }
+
+    /// The frame's rows (`lines`, top to bottom) with the toast on top: on the info row, and its segment of the border row
+    /// when there is one.
+    static func withToast(_ lines: [String], _ text: String, cols: Int, depth: NotRunningPanel.Depth, shown: Int? = nil) -> [String] {
+        guard let info = lines.last else { return lines }
+        var out = lines
+        out[out.count - 1] = info + toastOverlay(text, cols: cols, depth: depth, shown: shown)
+        if out.count == 2 { out[0] += toastBorderOverlay(text, cols: cols, depth: depth, shown: shown) }
+        return out
+    }
+}
+
 /// 843: a SIGWINCH is acted on only when the terminal's size changed since the last one acted on (a terminal may signal on a
 /// focus or layout change with the same size; each redraw then flickered). Pure (`TerminalFrameTests`).
 struct WinchSizes: Sendable {

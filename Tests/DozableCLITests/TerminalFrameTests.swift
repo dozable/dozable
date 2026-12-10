@@ -957,4 +957,59 @@ final class TerminalFrameTests: XCTestCase {
         r.watch = true
         XCTAssertEqual(try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r)).watch, true)
     }
+    // MARK: 850 — a notice as a toast on top of the frame
+
+    private func visible(_ s: String) -> String {
+        s.replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+    }
+
+    func testAToastIsDrawnOnTopOfTheRowAtItsRightEndWithoutDoz() {
+        for theme in TerminalFrame.Theme.allCases {
+            for depth in [NotRunningPanel.Depth.truecolor, .c256, .basic, .none] {
+                let rows = TerminalFrame.lines(session: "proj", place: "@mac", mode: .control, cols: 80, rows: 30, depth: depth,
+                                               key: "Ctrl-]", theme: theme)
+                let with = TerminalFrame.withToast(rows, "@mac copied 18 chars", cols: 80, depth: depth)
+                XCTAssertEqual(with.count, rows.count)
+                XCTAssertTrue(with.last!.hasPrefix(rows.last!), "\(theme) \(depth): the row first, untouched — its left part stays")
+                let overlay = String(with.last!.dropFirst(rows.last!.count))
+                XCTAssertTrue(overlay.contains("\u{1B}[\(80 - 1 - 22 + 1)G"), "\(theme) \(depth): to the toast's column: \(overlay.debugDescription)")
+                XCTAssertEqual(visible(overlay), " @mac copied 18 chars ")
+                XCTAssertFalse(visible(with.last!).contains("doz:"))
+                if depth != .none {
+                    XCTAssertTrue(overlay.hasSuffix("\u{1B}[K\u{1B}[0m"), "\(theme) \(depth): its colour to the edge, then reset")
+                }
+            }
+        }
+    }
+
+    func testAToastIsOrangeAgainstTheBluesInEveryTheme() {
+        typealias P = NotRunningPanel
+        let o = TerminalFrame.toastOverlay("x", cols: 40, depth: .truecolor)
+        XCTAssertTrue(o.contains(P.bg(TerminalFrame.toastOrange, .truecolor)) && o.contains(P.fg(.white, .truecolor)))
+        XCTAssertNotEqual(TerminalFrame.toastOrange, P.warning, "not the warning's amber")
+        XCTAssertTrue(TerminalFrame.toastOverlay("x", cols: 40, depth: .basic).contains("\u{1B}[1;30;43m"))
+    }
+
+    func testAToastSlidesInFromTheRightAndIsCutWhenTheRowIsNarrow() {
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40, shown: 3).start, 36, "its first characters against the right end")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40, shown: 3).text, " co")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40).text, " copied ")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40).start, 31)
+        let narrow = TerminalFrame.toastSpan(String(repeating: "a", count: 50), cols: 20)
+        XCTAssertEqual(narrow.start, 0)
+        XCTAssertEqual(narrow.text.count, 19)
+        XCTAssertTrue(narrow.text.hasSuffix("… "))
+        XCTAssertEqual(TerminalFrame.toastOverlay("copied", cols: 40, depth: .truecolor, shown: 0), "")
+    }
+
+    func testTheTwoLineFrameLightsTheBorderAboveTheToast() {
+        let rows = TerminalFrame.lines(session: "proj", place: "@mac", mode: .control, cols: 40, rows: 30, depth: .truecolor,
+                                       key: "Ctrl-]", theme: .neutral)
+        XCTAssertEqual(rows.count, 2)
+        let with = TerminalFrame.withToast(rows, "copied", cols: 40, depth: .truecolor)
+        XCTAssertTrue(with[0].hasPrefix(rows[0]))
+        let seg = String(with[0].dropFirst(rows[0].count))
+        XCTAssertEqual(visible(seg), String(repeating: "─", count: 8))
+        XCTAssertTrue(seg.contains("\u{1B}[32G") && seg.contains(NotRunningPanel.fg(TerminalFrame.toastOrange, .truecolor)))
+    }
 }

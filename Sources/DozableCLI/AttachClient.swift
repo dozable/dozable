@@ -146,6 +146,9 @@ nonisolated(unsafe) private var lastWatchNotice = Date.distantPast
 /// A short message the frame shows in place of the mode for 3 s (a watcher's key). Under `outputLock`.
 nonisolated(unsafe) private var frameFlash: String?
 nonisolated(unsafe) private var frameFlashGeneration = 0
+/// 850: a notice shown as a toast on the frame (`shown`: how much of it is in while it slides in; nil: all). Under `outputLock`.
+nonisolated(unsafe) private var frameToast: (text: String, shown: Int?)?
+nonisolated(unsafe) private var frameToastGeneration = 0
 /// A watcher's key is answered at most this often.
 private let watchHintInterval: TimeInterval = 3
 
@@ -178,6 +181,10 @@ private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
                                     theme: frameTheme, mouse: frameMouseStateLocked(),
                                     ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder)
+    // 850: a notice shows as a toast on top of the frame's row (its left part stays), while the program runs.
+    if let toast = frameToast, panel == nil {
+        return TerminalFrame.withToast(lines, toast.text, cols: Int(size.cols), depth: frameDepth(), shown: toast.shown).map { Array($0.utf8) }
+    }
     return lines.map { Array($0.utf8) }
 }
 /// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
@@ -1184,13 +1191,15 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
 }
 
 /// 599 (594.B1/B2): what the host did for this session — shown every time: over the bottom row for 3 s
-/// (then a repaint), or as a line on stderr when this is not a terminal.
+/// (then a repaint), or as a line on stderr when this is not a terminal. 850: with the frame showing, as an orange toast on
+/// top of the frame's row (its left part stays), sliding in from the right, gone after 3 s; with the frame off, the bottom row.
 private func showNotice(_ n: BridgeNotice) {
     // At the Ctrl-] menu: shown once it closes (never lost, never over the menu).
     let held: Bool = outputLock.withLock { if menuOpen { pendingNotices.append(n) }; return menuOpen }
     if held { return }
+    if n.kind != "watching", showToast(n.text) { return }
     socketLock.lock(); overlayGeneration += 1; let mine = overlayGeneration; socketLock.unlock()
-    guard drawBottomLine("doz: " + n.text) else {
+    guard drawBottomLine(n.text) else {
         FileHandle.standardError.write(Data("[doz] \(n.text)\n".utf8))
         return
     }
@@ -1198,6 +1207,40 @@ private func showNotice(_ n: BridgeNotice) {
         socketLock.lock(); let current = overlayGeneration == mine; socketLock.unlock()
         if current { requestRepaint() }
     }
+}
+
+/// 850: the notice as a toast on the frame — false when there is no frame to show it on (or the not-running panel shows).
+private func showToast(_ text: String) -> Bool {
+    let size = terminalSize()
+    let full = TerminalFrame.toastSpan(text, cols: Int(size.cols)).text.count
+    let gen: Int? = outputLock.withLock {
+        guard frameFilter != nil, panel == nil, !outerRestored else { return nil }
+        frameToastGeneration += 1
+        frameToast = (text, max(1, full / TerminalFrame.toastFrames))
+        return frameToastGeneration
+    }
+    guard let gen else { return false }
+    refreshFrame()
+    // It slides in from the right edge, a few columns a frame; then it stays, then the frame's own row comes back.
+    for step in 2...TerminalFrame.toastFrames {
+        DispatchQueue.global().asyncAfter(deadline: .now() + TerminalFrame.toastFrameInterval * Double(step - 1)) {
+            let current: Bool = outputLock.withLock {
+                guard frameToastGeneration == gen, frameToast != nil else { return false }
+                frameToast?.shown = step == TerminalFrame.toastFrames ? nil : full * step / TerminalFrame.toastFrames
+                return true
+            }
+            if current { refreshFrame() }
+        }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + TerminalFrame.toastSeconds) {
+        let current: Bool = outputLock.withLock {
+            guard frameToastGeneration == gen else { return false }
+            frameToast = nil
+            return true
+        }
+        if current { refreshFrame() }
+    }
+    return true
 }
 
 /// 617 (owner: attaching briefly flashed an earlier program's screen): the session's SNAPSHOT leaves the alternate

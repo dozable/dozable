@@ -342,8 +342,9 @@ mouse reporting on for the program — only for its own panel while it is open, 
 it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, indicator included.
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
-or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while
-they show and the Ctrl-] menu's panel ends on it. While the not-running panel shows, the frame stays below it and says
+or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices show on the frame for three
+seconds: an orange block that slides in over the row's right end, the rest of the row still showing (on the two-line
+frame the border above it turns orange too). The Ctrl-] menu's panel ends on the row. While the not-running panel shows, the frame stays below it and says
 so — `■ ended — exit 0` in grey, or `■ crashed — exit 137` in red — so the bottom of your terminal always tells you
 what the session is doing. When you leave,
 your terminal gets its whole screen back and the row is cleared. If a program draws oddly with it on, `--no-frame`
@@ -522,8 +523,8 @@ Limits:
 ## The clipboard
 
 When a program in a session copies — Claude Code's copy, a yank in vim or tmux — the text goes onto
-**your Mac's clipboard**, and you're told every time: `my-app copied 42 chars` over the bottom row of
-`doz attach` for three seconds (then the screen is redrawn), or a message in the corner of the
+**your Mac's clipboard**, and you're told every time: `my-app copied 42 chars` on the frame of
+`doz attach` for three seconds (with the frame off, over the bottom row, then the screen is redrawn), or a message in the corner of the
 dashboard. When the output isn't a terminal (`doz run … > file`), the notice is a line on stderr.
 
 ![The clipboard notice in the dashboard](images/clipboard-toast.png)
