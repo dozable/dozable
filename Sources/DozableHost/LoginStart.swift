@@ -105,6 +105,15 @@ public enum LoginStart {
     /// Any start of a daemon lets go of the hold.
     public static func release(_ store: DozableStore) { unlink(store.heldFile.path) }
 
+    /// 840 (#741): whether `doz daemon stop` holds the store now — the marker is newer than this boot and was written in
+    /// this login (the job's rule (a)). A client that LOST its daemon (a reconnect) starts none while it holds
+    /// (`HostClient.connect(respectStop:)`); a person's command starts one and lets go of it.
+    public static func isHeld(_ store: DozableStore, environment env: [String: String] = ProcessInfo.processInfo.environment,
+                              asid: Int32? = LoginGeneration.asid()) -> Bool {
+        guard let h = heldAt(store) else { return false }
+        return h > bootTime(environment: env) && LoginGeneration.differs(heldLogin(store), from: asid) != true
+    }
+
     // MARK: the boot time
 
     /// This boot's time (`kern.boottime`); in a test run, `DOZ_TEST_BOOT_TIME` (seconds since 1970) stands in for it.

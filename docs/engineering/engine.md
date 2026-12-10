@@ -34,6 +34,7 @@ A bare file name is in `Sources/DozableKit/`.
 | `Sources/DozableHost/IdleDecision.swift`, `StableExecutable.swift`, `ExecutableIdentity.swift` | 693: what an idle daemon does at each look (pure); the path a new daemon is started from (a keg's `opt` link); which program file the daemon runs and how it changed |
 | `Sources/DozableHost/HostClient.swift`, `UnixSocket.swift` | the detached-child launcher, the client, socket plumbing, `ClientWire` (SandboxLab's attach wire) |
 | `Sources/DozableHost/DaemonLoginItem.swift`, `LoginStart.swift`, `Launchctl.swift`; `Sources/DozableCLI/LoginItemCommands.swift` | 694: the daemon's login item — the plist, the install rule and its sync, status; the job `daemon start --login-item`, the held marker, `DaemonStarter` (a locked client kickstarts the item); launchctl and the LaunchAgents folder behind their seams; `doz daemon login-item`, the once-notice |
+| `Sources/DozableHost/DaemonProcesses.swift` | 840: the launched daemon processes of this user by their argv — what `doz daemon stop` and `status` add when the store's lock says no daemon (see "The hold") |
 | `Sources/DozableHost/DozableStore.swift`, `Metrics.swift` | the CLI store's files, `SandboxConfig` (`doz.json`), images → specs; the metrics DB (SandboxLab's schema) |
 | `Sources/DozableCLI/` | the commands (ArgumentParser), the attach client, `doctor`; `UICommand.swift` (`doz ui`, `ui link`); `HelpExitCodes.swift` (`doz help exit-codes`, taken by `DozableEntry` before ArgumentParser, which owns `help`) |
 | `Sources/DozableHost/ExitCodes.swift` | THE exit-code contract: the table (exit → name → meaning → error codes), `exit(for:)`, `ErrorAnswer` (`{"error":{"code","message","exit"}}`), `PartialAnswer` |
@@ -183,9 +184,21 @@ A bare file name is in `Sources/DozableKit/`.
     it is asked to stop, then (d); (c) always on off and nothing kept → nothing; (d) `HostLauncher.spawn` from the stable
     path, wait ≤ 90 s for the socket. One line in `login-item.log` per action (the app's job has no StandardOutPath, so doz
     writes its own); always exit 0; ≤ 300 ms when nothing is to do. `LoginStartTests`.
-  - **The hold** (decision 7): `doz daemon stop` while `daemon.always_on` is on writes `daemon.held`; the job starts nothing
-    until the next boot, or until any daemon starts (`HostServer.run` and `DaemonStarter.start` remove it). The answer
-    says "it stays stopped until a doz command or your next login".
+  - **The hold** (decision 7; 840: always, and FIRST): every `doz daemon stop` writes `daemon.held` before it asks the
+    daemon to stop, whatever `daemon.always_on` says; the job starts nothing until the next boot, or until any daemon
+    starts (`HostServer.run` and `DaemonStarter.start` remove it). The answer says "it stays stopped until a doz command
+    or your next login" while always on is on (with it off the line is not said; the marker is written all the same).
+    840 (#741): a client that LOST its daemon respects it too (`LoginStart.isHeld`, `HostClient.connect(respectStop:)`):
+    `doz attach`'s reconnect loop (`ReconnectRule`) starts no daemon while a stop holds, and never one for a session that
+    has ended (818's panel — nothing it shows needs a daemon); its FIRST connection is the person's command and starts
+    one as before. A stop whose daemon was replaced as it let go (an older doz's client still autostarts) stops the
+    successor too, at most twice, and says so; `stopHostShowingProgress` stops waiting once another pid holds the store.
+    With no lock held, stop looks in the process table (`DaemonProcesses`: this user's `daemon start --foreground
+    --launched --store S` argv only) — this store's (starting before it takes the lock, exiting after it let go) are sent
+    SIGTERM, another store's are named with `doz daemon stop --store S`. `doz daemon status` only looks (`autostart:
+    false` throughout; a daemon that holds the lock but does not answer is reported as starting or stopping, never an
+    error) and names the same processes (`unlocked`, `otherStores`, `stopping` in `--json`); it exits 0 either way, as
+    every status command does. `DaemonStopStatusTests`.
   - **What "locked" means** (790c F8): `HostSessionKind.lockedReason` takes the session's attributes as a first look
     only — a tool shell with no tty in the live desktop login (how agents drive doz) carries no graphic-access bit —
     and decides by the login (`LoginGeneration`: Aqua plus the user lookup) and the keychain's own unlock state

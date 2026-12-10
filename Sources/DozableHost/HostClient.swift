@@ -120,6 +120,18 @@ public enum HostLauncher {
     }
 }
 
+/// 840 (#741) — when a client that keeps reconnecting (`doz attach`'s loop) may start a daemon. Its FIRST connection is
+/// the person's command: it starts one, as every command does, and lets go of a stop's hold. A RECONNECT (the daemon went
+/// away under it) never starts one for a session that has ended (the client only shows that it ended — 818's panel —, and
+/// nothing it shows needs a daemon), and otherwise only while no `doz daemon stop` holds the store: a crash is recovered as
+/// before, a stop is respected. (The dashboard's reads never start one either — 594 W18.)
+public enum ReconnectRule {
+    public static func connect(first: Bool, sessionEnded: Bool) -> (autostart: Bool, respectStop: Bool) {
+        if first { return (true, false) }
+        return (!sessionEnded, true)
+    }
+}
+
 /// One connection to the host.
 public final class HostClient {
     public let store: DozableStore
@@ -134,11 +146,14 @@ public final class HostClient {
 
     deinit { close(fd) }
 
-    /// Connect to the store's host, starting one when `autostart` and none answers.
-    public static func connect(store: DozableStore, autostart: Bool, waitSeconds: Double = 90) throws -> HostClient {
+    /// Connect to the store's host, starting one when `autostart` and none answers. 840 (#741): `respectStop` — a client
+    /// that LOST its daemon (a reconnect, never a person's command) starts none while `doz daemon stop` holds the store
+    /// (`LoginStart.isHeld`): it is told so (`stoppedOnPurpose`) and waits for a daemon someone starts.
+    public static func connect(store: DozableStore, autostart: Bool, respectStop: Bool = false, waitSeconds: Double = 90) throws -> HostClient {
         guard store.socketPathFits else { throw HostError(.unavailable, UnixSocket.Failure.pathTooLong(store.socket.path).localizedDescription) }
         if let fd = connectAny(store) { return HostClient(store: store, fd: fd) }
         guard autostart else { throw HostError(.unavailable, "no daemon is running for \(store.root.path)") }
+        if respectStop, LoginStart.isHeld(store) { throw HostError(.unavailable, stoppedOnPurpose) }
         // 694: the held marker goes; from a locked session (ssh) a loaded login item is kickstarted instead (the daemon then
         // starts in the desktop session and can read the login keychain).
         let pid: pid_t
@@ -165,6 +180,11 @@ public final class HostClient {
             usleep(30_000)
         }
         throw HostError(.unavailable, "the daemon did not answer within \(Int(waitSeconds)) s — \(lastLogLines(store))")
+    }
+
+    /// 840: what a reconnecting client is told while `doz daemon stop` holds the store.
+    public static var stoppedOnPurpose: String {
+        "the daemon was stopped (\(CommandName.current) daemon stop) — it stays stopped until a \(CommandName.current) command starts it"
     }
 
     /// The daemon's socket — or (the temporary host→daemon migration only) an older build's daemon's, which keeps serving

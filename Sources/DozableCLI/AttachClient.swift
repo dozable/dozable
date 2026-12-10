@@ -1498,15 +1498,23 @@ enum AttachClient {
 
         var first = true
         var announcedHeld = false
+        var announcedStopped = false
         var resolvedSession = session
         while true {
             if let e = takeEnd() { return e }
             let client: HostClient
-            do { client = try HostClient.connect(store: store, autostart: true) } catch {
+            // 840 (#741): a reconnect starts no daemon for an ended session, nor after `doz daemon stop` (ReconnectRule).
+            let rule = ReconnectRule.connect(first: first, sessionEnded: panelShowing())
+            do { client = try HostClient.connect(store: store, autostart: rule.autostart, respectStop: rule.respectStop) } catch {
                 if first { sayLast(error.localizedDescription); endAttach(.lost(DozableExit.dozableFailed)); return takeEnd() ?? .lost(DozableExit.dozableFailed) }
+                if !announcedStopped, !quiet, !panelShowing(), LoginStart.isHeld(store) {
+                    say(HostClient.stoppedOnPurpose + " — reattaching then")
+                    announcedStopped = true
+                }
                 sleep(1)
                 continue
             }
+            announcedStopped = false
             var req = HostRequest(.attach, name: sandbox)
             req.session = resolvedSession
             let watchingNow = isWatching()
