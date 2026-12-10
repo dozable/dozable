@@ -587,6 +587,116 @@ extension TerminalFrame {
     static let chipsLegend = "chips: in control · watching · a key ignored"
 }
 
+// MARK: 848 — a notice as a toast on the frame (a copy to the Mac clipboard, a file opened on the Mac, …)
+
+extension TerminalFrame {
+    /// How long a toast stays once it is in, and its slide in from the right edge (frames × interval).
+    static let toastSeconds: TimeInterval = 3
+    static let toastFrames = 6
+    static let toastFrameInterval: TimeInterval = 0.03
+
+    /// A toast's look in a theme: a block in a colour that stands out from that theme's row. The bar themes (inverse,
+    /// gradient) are blue bars, so their toast is white with the bar's blue words; every other theme's is Dozable's blue
+    /// with white words. `bar`: the row's own background under the rest of the row (nil: the terminal's).
+    static func toastLook(_ t: Theme, mode: Mode, column i: Int, width: Int) -> (toast: Cell, bar: NotRunningPanel.RGB?) {
+        typealias P = NotRunningPanel
+        let amber = mode == .watch
+        let n = Double(max(1, width - 1))
+        switch t {
+        case .inverse:
+            return (Cell(bg: .white, fg: amber ? P.RGB.amberHatch : P.strong, bold: true), amber ? P.warning : P.strong)
+        case .gradient:
+            let bar = amber ? P.RGB.mix(P.RGB.amberDark, P.RGB.amberLight, Double(i) / n) : P.RGB.mix(P.deep, P.bright, Double(i) / n)
+            return (Cell(bg: .white, fg: amber ? P.RGB.amberHatch : P.deep, bold: true), bar)
+        case .neutral:
+            return (Cell(bg: P.strong, fg: .white, bold: true), Graphite.bar)
+        case .plain, .badges, .rule, .segments:
+            return (Cell(bg: P.strong, fg: .white, bold: true), nil)
+        }
+    }
+
+    /// The colour the border segment above a toast takes (the rest of the border is the theme's own).
+    static func toastBorderColour(_ t: Theme) -> NotRunningPanel.RGB {
+        t == .inverse || t == .gradient ? .white : NotRunningPanel.strong
+    }
+
+    /// The toast's columns in a `cols`-wide row: the block " TEXT " at the right end — while it slides in (`shown` of its
+    /// characters, from its left), only that much of it, still against the right end. Cut with "…" when the row is narrow.
+    static func toastSpan(_ text: String, cols: Int, shown: Int? = nil) -> (start: Int, text: String) {
+        let width = max(1, cols - 1)
+        var block = " " + text + " "
+        if block.count > width { block = String(block.prefix(max(1, width - 2))) + "… " }
+        let k = min(block.count, max(0, shown ?? block.count))
+        return (width - k, String(block.prefix(k)))
+    }
+
+    /// The frame's info row while a notice shows (no "doz:" — the frame says whose it is): the theme's row with the rest of
+    /// it empty and the toast at its right end. `shown`: how much of the toast is in, while it slides in. Colour off: the
+    /// words at the right on their own.
+    static func toastLine(_ text: String, theme: Theme, mode: Mode, cols: Int, depth d: NotRunningPanel.Depth, shown: Int? = nil,
+                          fill: Bool = true) -> String {
+        let width = max(1, cols - 1)
+        let span = toastSpan(text, cols: cols, shown: shown)
+        guard d != .none else { return String(repeating: " ", count: span.start) + span.text }
+        let t = theme
+        if d == .basic {
+            // 16 colours: a bar theme's row blue (amber watching) with a white toast; every other theme's a blue toast.
+            let bar = t == .inverse || t == .gradient
+            let rowBG = bar ? (mode == .watch ? "\u{1B}[43m" : "\u{1B}[44m") : ""
+            return "\u{1B}[0m" + rowBG + String(repeating: " ", count: span.start)
+                + (bar ? "\u{1B}[0;1;30;47m" : "\u{1B}[0;1;97;44m") + span.text
+                + (fill && bar ? "\u{1B}[0m" + rowBG + "\u{1B}[K" : "") + "\u{1B}[0m"
+        }
+        let rule = t == .rule
+        var cells: [(Character, Cell)] = []
+        let chars = Array(span.text)
+        for i in 0..<width {
+            let look = toastLook(t, mode: mode, column: i, width: width)
+            if i >= span.start, i - span.start < chars.count {
+                cells.append((chars[i - span.start], look.toast))
+            } else if rule {
+                cells.append((i == 0 || i == span.start - 1 ? " " : "─", Cell(bg: nil, fg: NotRunningPanel.frame)))
+            } else {
+                cells.append((" ", Cell(bg: look.bar, fg: nil)))
+            }
+        }
+        let edge = fill ? toastLook(t, mode: mode, column: width - 1, width: width).bar : nil
+        return paintCells(cells, d, fill: edge)
+    }
+
+    /// The frame's rows while a notice shows, top to bottom: as many as `reserved` says, the border's segment above the
+    /// toast in the toast's colour.
+    static func toastLines(_ text: String, theme: Theme, mode: Mode, cols: Int, rows: Int, depth d: NotRunningPanel.Depth,
+                           shown: Int? = nil, border: Bool = true) -> [String] {
+        let n = reserved(theme: theme, depth: d, rows: rows, border: border)
+        guard n > 0 else { return [] }
+        let info = toastLine(text, theme: theme, mode: mode, cols: cols, depth: d, shown: shown)
+        guard n == 2 else { return [info] }
+        let width = max(1, cols - 1)
+        let span = toastSpan(text, cols: cols, shown: shown)
+        typealias P = NotRunningPanel
+        var out = "\u{1B}[0m"
+        var last: String?
+        for i in 0..<width {
+            let lit = i >= span.start && i - span.start < span.text.count
+            let colour: P.RGB
+            if lit { colour = toastBorderColour(theme) }
+            else {
+                switch theme {
+                case .neutral: colour = Graphite.line
+                case .inverse, .gradient, .segments:
+                    colour = toastLook(theme, mode: mode, column: i, width: width).bar ?? P.deep
+                default: colour = P.RGB.mix(P.frame, .black, 0.4)
+                }
+            }
+            let sgr = d == .basic ? (lit ? "\u{1B}[1;34m" : theme == .neutral ? "\u{1B}[90m" : "\u{1B}[34m") : P.fg(colour, d)
+            if sgr != last { out += (last == nil ? "" : "\u{1B}[0m") + sgr; last = sgr }
+            out += "─"
+        }
+        return [out + "\u{1B}[0m", info]
+    }
+}
+
 /// 843: a SIGWINCH is acted on only when the terminal's size changed since the last one acted on (a terminal may signal on a
 /// focus or layout change with the same size; each redraw then flickered). Pure (`TerminalFrameTests`).
 struct WinchSizes: Sendable {

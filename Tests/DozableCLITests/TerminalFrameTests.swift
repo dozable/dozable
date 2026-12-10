@@ -957,4 +957,56 @@ final class TerminalFrameTests: XCTestCase {
         r.watch = true
         XCTAssertEqual(try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r)).watch, true)
     }
+    // MARK: 848 — a notice as a toast on the frame
+
+    private func visible(_ s: String) -> String {
+        s.replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+    }
+
+    func testAToastSaysTheNoticeAloneAtTheRowsRightEndInEveryThemeAndDepth() {
+        for theme in TerminalFrame.Theme.allCases {
+            for depth in [NotRunningPanel.Depth.truecolor, .c256, .basic, .none] {
+                for mode in [TerminalFrame.Mode.control, .watch] {
+                    let row = TerminalFrame.toastLine("@mac copied 18 chars", theme: theme, mode: mode, cols: 60, depth: depth)
+                    let words = visible(row)
+                    XCTAssertFalse(words.contains("doz:"), "\(theme) \(depth): no prefix")
+                    XCTAssertTrue(words.hasSuffix(" @mac copied 18 chars" + (depth == .none ? " " : " ")), "\(theme) \(depth): \(words.debugDescription)")
+                    XCTAssertEqual(words.count, 59, "\(theme) \(depth) \(mode): cols − 1, the last column never written")
+                    if depth != .none { XCTAssertTrue(row.hasSuffix("\u{1B}[0m"), "\(theme) \(depth): reset after itself") }
+                }
+            }
+        }
+    }
+
+    func testAToastStandsOutFromItsThemesRow() {
+        typealias P = NotRunningPanel
+        // A bar theme's row is blue: its toast is white; every other theme's toast is Dozable's blue.
+        let inverse = TerminalFrame.toastLine("x", theme: .inverse, mode: .control, cols: 40, depth: .truecolor)
+        XCTAssertTrue(inverse.contains(P.bg(.white, .truecolor)) && inverse.contains(P.bg(P.strong, .truecolor)))
+        let neutral = TerminalFrame.toastLine("x", theme: .neutral, mode: .control, cols: 40, depth: .truecolor)
+        XCTAssertTrue(neutral.contains(P.bg(P.strong, .truecolor)) && neutral.contains(P.bg(TerminalFrame.Graphite.bar, .truecolor)))
+        let plain = TerminalFrame.toastLine("x", theme: .plain, mode: .control, cols: 40, depth: .truecolor)
+        XCTAssertTrue(plain.contains(P.bg(P.strong, .truecolor)))
+        XCTAssertTrue(TerminalFrame.toastLine("x", theme: .inverse, mode: .control, cols: 40, depth: .basic).contains("\u{1B}[0;1;30;47m"))
+    }
+
+    func testAToastSlidesInFromTheRightAndIsCutWhenTheRowIsNarrow() {
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40, shown: 3).start, 36, "its first characters against the right end")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40, shown: 3).text, " co")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40).text, " copied ")
+        XCTAssertEqual(TerminalFrame.toastSpan("copied", cols: 40).start, 31)
+        let narrow = TerminalFrame.toastSpan(String(repeating: "a", count: 50), cols: 20)
+        XCTAssertEqual(narrow.start, 0)
+        XCTAssertEqual(narrow.text.count, 19)
+        XCTAssertTrue(narrow.text.hasSuffix("… "))
+    }
+
+    func testTheTwoLineFrameLightsTheBorderAboveTheToast() {
+        let lines = TerminalFrame.toastLines("copied", theme: .neutral, mode: .control, cols: 40, rows: 30, depth: .truecolor)
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(visible(lines[0]), String(repeating: "─", count: 39))
+        XCTAssertTrue(lines[0].contains(NotRunningPanel.fg(NotRunningPanel.strong, .truecolor)))
+        XCTAssertEqual(TerminalFrame.toastLines("copied", theme: .neutral, mode: .control, cols: 40, rows: 30, depth: .truecolor,
+                                                border: false).count, 1)
+    }
 }

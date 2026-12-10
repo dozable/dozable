@@ -36,7 +36,7 @@ func cliClipboardSuite(binary: String) async {
         c.type("printf '\\033]52;c;%s\\a' \"$(printf 'hello from the sandbox' | base64)\"; echo COPIED-$((1+1))\r")
         check(c.wait(15) { $0.text.contains("COPIED-2") }, "the session copied (COPIED-2)")
         check(c.wait(5) { _ in pasteboard() == "hello from the sandbox" }, "the Mac clipboard has the text (\(pasteboard()?.debugDescription ?? "nothing"))")
-        check(c.wait(5) { $0.text.contains("doz: cb copied 22 chars") }, "the notice: \"cb copied 22 chars\"")
+        check(c.wait(5) { $0.text.contains("cb copied 22 chars") }, "the notice: \"cb copied 22 chars\"")
         check(c.text.contains("\(esc)7\(esc)[30;1H"), "…drawn over the bottom row (row 30), the cursor saved and restored")
         check(!c.text.contains("\(esc)]52;"), "the OSC 52 itself never reached the outer terminal")
         let afterNotice = c.bytes.count

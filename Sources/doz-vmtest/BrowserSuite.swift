@@ -52,7 +52,7 @@ func cliBrowserSuite(binary: String) async {
         // 609 (owner): the shim prints nothing a person sees — the notice says it; the screen stays the program's.
         check(!c.text.contains("Asking your Mac"), "the session shows nothing of the shim (no line written behind the program)")
         check(c.wait(5) { _ in log().contains("open https://example.com/docs?x=1\n") }, "the Mac opened it (the opener seam: \(log().suffix(120).debugDescription))")
-        check(c.wait(5) { $0.text.contains("doz: bb opened https://example.com/docs in your browser") }, "the notice: \"bb opened https://example.com/docs in your browser\"")
+        check(c.wait(5) { $0.text.contains("bb opened https://example.com/docs in your browser") }, "the notice: \"bb opened https://example.com/docs in your browser\"")
         check(!c.text.contains("\(esc)]6340"), "the marker never reached the outer terminal")
 
         // 2. A sign-in: a fake OAuth callback server in the guest; the Mac's browser (the seam) follows the redirect.
@@ -60,7 +60,7 @@ func cliBrowserSuite(binary: String) async {
         c.type("nc -l -p \(port) -e /tmp/cb.sh /tmp/got.txt & sleep 0.5; "
                + "xdg-open 'https://auth.example.test/oauth/authorize?client_id=doz&redirect_uri=http%3A%2F%2Flocalhost%3A\(port)%2Fcallback&state=st-123'; echo SIGNIN-$((2+2))\r")
         check(c.wait(15) { $0.text.contains("SIGNIN-4") }, "the sign-in URL was handed over (SIGNIN-4)")
-        check(c.wait(5) { $0.text.contains("doz: bb opened https://auth.example.test/oauth/authorize · sign-in callback localhost:\(port)") },
+        check(c.wait(5) { $0.text.contains("bb opened https://auth.example.test/oauth/authorize · sign-in callback localhost:\(port)") },
               "the notice says the callback is forwarded")
         check(hostLog(t).contains("bb opened https://auth.example.test/oauth/authorize · sign-in callback localhost:\(port) forwarded (10 min)"), "…as the daemon log does")
         check(c.wait(15) { _ in log().contains("callback \(port) HTTP/1.0 200 OK") && log().contains("signed in to the sandbox") },
@@ -106,7 +106,7 @@ func cliBrowserSuite(binary: String) async {
         c.type("xdg-open 'https://auth.example.test/x?redirect_uri=http://127.0.0.1:\(port3)/cb'; echo BUSY-$((5+5))\r")
         check(c.wait(15) { $0.text.contains("BUSY-10") } && c.wait(5) { _ in hostLog(t).contains("localhost:\(port3) is in use on this Mac — the sign-in cannot return") },
               "a taken Mac port is said")
-        check(c.text.contains("doz: bb opened https://auth.example.test/x · localhost:\(port3) is in use"), "…in the notice too")
+        check(c.text.contains("bb opened https://auth.example.test/x · localhost:\(port3) is in use"), "…in the notice too")
         close(squatter)
 
         // 6. The rate limit: at most 3 in 10 s.
