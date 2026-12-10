@@ -6,7 +6,7 @@ import DozableHost
 // the OUTER terminal, and the attach client never turned it off. The client now follows the modes the
 // session's bytes set in the outer terminal (`TerminalModes.feed`) and, on every way out — detach, the
 // session ending, a lost host, SIGINT/SIGTERM/SIGHUP, an error — writes `restoreSequence` before its
-// last line: mouse, focus events, bracketed paste, synchronized output off; the alternate screen left
+// last line: mouse, focus events, bracketed paste off (synchronized output only when left on); the alternate screen left
 // (only when the session entered it: leaving it otherwise would restore a stale cursor); the cursor
 // shown; cursor keys and keypad normal; the kitty keyboard stack popped; the SGR reset.
 
@@ -260,9 +260,13 @@ struct TerminalModes: Sendable, Equatable {
     /// What puts the outer terminal back as the shell expects it.
     var restoreSequence: String {
         var s = ""
-        // Mouse reporting, every encoding; focus events; bracketed paste; synchronized output.
+        // Mouse reporting, every encoding; focus events; bracketed paste.
         s += "\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l\u{1B}[?1005l\u{1B}[?1006l\u{1B}[?1015l"
-        s += "\u{1B}[?1004l\u{1B}[?2004l\u{1B}[?2026l"
+        s += "\u{1B}[?1004l\u{1B}[?2004l"
+        // Synchronized output — only when the session left it ON (cut mid-frame). 851: a lone end of it, never begun,
+        // stalls JetBrains' terminal (JediTerm): it shows nothing more until a key is pressed, and then prints the
+        // shell's next escape as text (`[?2004l` at the prompt).
+        if dec.contains(2026) { s += "\u{1B}[?2026l" }
         // The keyboard, BEFORE the alternate screen is left: a terminal keeps a kitty stack per screen
         // (the session pushed on the alternate one). Every entry it pushed; its flags; modifyOtherKeys.
         if kittyPushed > 0 { s += "\u{1B}[<\(kittyPushed)u" }
