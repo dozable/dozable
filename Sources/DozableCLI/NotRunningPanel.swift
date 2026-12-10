@@ -41,8 +41,7 @@ enum NotRunningPanel {
         case .none: return ""
         case .truecolor: return "\u{1B}[\(b)38;2;\(c.r);\(c.g);\(c.b)m"
         case .c256:
-            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
-            return "\u{1B}[\(b)38;5;\(16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b))m"
+            return "\u{1B}[\(b)38;5;\(index256(c))m"
         case .basic:
             let code: Int
             switch c {
@@ -51,6 +50,7 @@ enum NotRunningPanel {
             case error: code = 31
             case muted: code = 90
             case bright, strong: code = 94
+            case _ where c.r == c.g && c.g == c.b: code = c.r >= 0xE0 ? 97 : 90   // 840: a grey (the neutral theme's)
             default: code = 34   // deep, frame, deciding
             }
             return "\u{1B}[\(b)\(code)m"
@@ -62,8 +62,7 @@ enum NotRunningPanel {
         case .none: return ""
         case .truecolor: return "\u{1B}[48;2;\(c.r);\(c.g);\(c.b)m"
         case .c256:
-            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
-            return "\u{1B}[48;5;\(16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b))m"
+            return "\u{1B}[48;5;\(index256(c))m"
         case .basic:
             switch c {
             case success: return "\u{1B}[42m"
@@ -73,6 +72,20 @@ enum NotRunningPanel {
             }
         }
     }
+    /// The nearest of the 256 colours: the 6×6×6 cube, and for a grey (r = g = b) the grey ramp, 232 + round((v − 8) / 10)
+    /// (840: on the cube `#262626` fell to black and `#444444` to `#5f5f5f`), unless the cube's own grey is nearer
+    /// (black and white stay 16 and 231).
+    static func index256(_ c: RGB) -> Int {
+        func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
+        let cube = 16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b)
+        guard c.r == c.g, c.g == c.b else { return cube }
+        let v = c.r
+        let ramp = min(255, max(232, 232 + Int((Double(v - 8) / 10).rounded())))
+        let rampValue = 8 + 10 * (ramp - 232)
+        let cubeValue = [0, 95, 135, 175, 215, 255][q(v)]
+        return abs(cubeValue - v) < abs(rampValue - v) ? cube : ramp
+    }
+
     static func paint(_ c: RGB, _ s: String, _ d: Depth, bold: Bool = false) -> String {
         d == .none || s.isEmpty ? s : fg(c, d, bold: bold) + s + "\u{1B}[0m"
     }
