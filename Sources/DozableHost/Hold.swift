@@ -93,12 +93,14 @@ public enum HoldConfigs {
         public var argv: [String]
     }
 
-    public static let builtIn: [Config] = [
-        Config(name: "claude", argv: ["claude"]),
-        Config(name: "codex", argv: ["codex"]),
-    ]
+    /// 853: one per vendor adapter (`VendorAgents`), by its first hold name; its other names (agy's `antigravity`) are
+    /// found by `lookup` too.
+    public static let builtIn: [Config] = VendorAgents.all.map { Config(name: $0.holdNames[0], argv: $0.defaultArgv) }
 
-    public static func lookup(_ name: String) -> Config? { builtIn.first { $0.name == name } }
+    public static func lookup(_ name: String) -> Config? {
+        if let c = builtIn.first(where: { $0.name == name }) { return c }
+        return VendorAgents.adapter(holdName: name).map { Config(name: $0.holdNames[0], argv: $0.defaultArgv) }
+    }
     public static var names: [String] { builtIn.map(\.name) }
 }
 

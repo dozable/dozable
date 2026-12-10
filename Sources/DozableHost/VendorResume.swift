@@ -43,7 +43,9 @@ public enum IdleVerdict: Equatable, Sendable {
 
 public enum VendorResume {
     /// The vendors `--from` names, and the program each makes the agent run.
-    public static let programs: [String: String] = ["claude": "claude-code"]
+    /// 853: derived from the vendor adapters that can be continued by exact id (`VendorAgent.resumesByExactID`).
+    public static let programs: [String: String] = Dictionary(uniqueKeysWithValues:
+        VendorAgents.all.filter(\.resumesByExactID).map { ($0.vendor, $0.id) })
 
     /// `VENDOR:ID` split and checked (pure). `claude:self` is resolved by the CLI before it is sent.
     public static func parse(_ from: String) throws -> (vendor: String, id: String) {
@@ -61,6 +63,7 @@ public enum VendorResume {
 
     /// Why `vendor` cannot be continued here (nil: it can). Each names the vendor's own limit; nothing is ever moved with a loss.
     public static func refusal(vendor: String) -> String? {
+        if VendorAgents.adapter(vendor: vendor)?.resumesByExactID == true { return nil }
         switch vendor {
         case "claude": return nil
         case "codex":

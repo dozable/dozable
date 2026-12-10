@@ -180,7 +180,8 @@ Gemini CLI — supported · key: Google AI (Gemini API) (you have google) · try
 
 ### Antigravity CLI
 
-Unpublished for now (see above).
+Unpublished for now (see above). On your Mac itself, `doz hold agy` runs it today (`doz search antigravity` says so;
+`doz guide agy`; [Sessions on this Mac](34-sessions-on-this-mac.md#antigravity-agy-on-this-mac)).
 
 Google's terminal agent, installed from Google's own release (checked against its published SHA-512), on Debian-based
 bases (not Alpine yet). It uses a **Gemini API key** (`doz account add google --provider google`); Dozable never offers the

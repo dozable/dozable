@@ -61,7 +61,7 @@ One row per area; each area's doc starts with the full table of its files.
   program cannot trap a signal ignored on entry (576: the screensaver's `m` menu). `GuestCommand.serve`
   builds argv; deckhold additionally resets every signal to default before exec. Utility execs
   (`exec(["sh","-c",…])`) may use a shell — never a session.
-- **A session on this Mac (`@mac`) is never a sandbox and never bypasses permissions by default.** No code path
+- **A session on this Mac (`@mac`) is never a sandbox and never bypasses permissions by default** (one exception, the owner's ruling: the built-in `doz hold agy`, its own flag, marked; every program-specific capability goes through its vendor adapter, `VendorAgents` — sessions.md, "Vendor adapters"). No code path
   treats `@mac` as a sandbox (no `Managed`, no `Sandbox` — `HostCore.perform` routes it first); a proxy and placeholders
   exist ONLY inside the fence (`MacFence`), per session, served by the daemon on a socket its holder owns; nothing a
   fenced program can write is later executed or loaded by anything unfenced except the project's own files (per-session

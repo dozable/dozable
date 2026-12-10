@@ -224,4 +224,30 @@ final class SessionBridgeTests: XCTestCase {
         XCTAssertThrowsError(try DozableProject.parse("version: 1\nname: p\nimage: lab\nclipboard: maybe\n"))
         XCTAssertTrue(DozableProject(name: "p", image: "lab").render().contains("# clipboard: write"))
     }
+
+    // MARK: 853 — OSC 7501 for a program whose adapter asks it (Antigravity)
+
+    func testStatusReportsPassThroughByDefault() {
+        var s = SessionBridgeScanner()
+        let input = bytes("a\u{1B}]7501;state=idle:app=antigravity\u{07}b")
+        XCTAssertEqual(s.feed(input).out, input, "off by default: every other session's viewers get it as written")
+    }
+
+    func testStatusReportsAreRemovedAtEveryCutAndOtherOSCsKept() {
+        let whole = bytes("ab\u{1B}]7501;?\u{1B}\\cd\u{1B}]7501;state=working:app=antigravity:msg=\(b64("Hi"))\u{07}ef\u{1B}]0;title\u{07}gh\u{1B}]7501;state=done\u{1B}\\ij")
+        let want = bytes("abcdef\u{1B}]0;title\u{07}ghij")
+        for cut in 0...whole.count {
+            var s = SessionBridgeScanner(dropStatus: true)
+            let first = s.feed(whole[..<cut]), second = s.feed(whole[cut...])
+            XCTAssertEqual(first.out + second.out, want, "cut at \(cut)")
+            XCTAssertTrue(first.events.isEmpty && second.events.isEmpty)
+        }
+    }
+
+    func testATooLongStatusReportIsDroppedSilently() {
+        var s = SessionBridgeScanner(dropStatus: true)
+        let r = s.feed(bytes("x\u{1B}]7501;" + String(repeating: "a", count: 5000) + "\u{07}y"))
+        XCTAssertEqual(r.out, bytes("xy"))
+        XCTAssertTrue(r.events.isEmpty)
+    }
 }

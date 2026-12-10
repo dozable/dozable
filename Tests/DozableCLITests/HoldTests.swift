@@ -65,7 +65,7 @@ final class HoldTests: XCTestCase {
     }
 
     func testTheConfigsAndTheCommand() throws {
-        XCTAssertEqual(HoldConfigs.names, ["claude", "codex"])
+        XCTAssertEqual(HoldConfigs.names, ["claude", "codex", "agy"])
         XCTAssertNil(HoldConfigs.lookup("web"))
         let c = try HoldCommand.resolve(name: "claude", extra: ["--model", "opus"], folder: "/x", environment: [:])
         XCTAssertEqual(c.argv, ["claude", "--model", "opus"], "words after -- are appended")

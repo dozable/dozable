@@ -12,6 +12,12 @@ final class ProgramStatusTests: XCTestCase {
                                         title: "Bash", ageSeconds: 12))
     }
 
+    /// 853: Antigravity's `failed` is `error` (an older deckhold passes the word on as it came).
+    func test_failedIsError() {
+        XCTAssertEqual(ProgramStatus(fields: ["status": "state=failed:app=antigravity"])?.state, .error)
+        XCTAssertNil(ProgramStatus(fields: ["status": "state=failedx"]))
+    }
+
     func test_noRecordOrAnUnknownStateIsNone() {
         XCTAssertNil(ProgramStatus(fields: [:]))
         XCTAssertNil(ProgramStatus(fields: ["status": ""]))

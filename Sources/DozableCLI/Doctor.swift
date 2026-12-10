@@ -57,11 +57,11 @@ struct Doctor: AsyncParsableCommand {
     static func preTrustCheck(on: Bool, file: String?) -> DoctorCheck {
         guard on else {
             return DoctorCheck(check: "folder pre-trust", status: .ok,
-                               detail: "off — a No-fence Claude agent in a new folder waits at Claude's question (doz worker answer W NAME trust answers it)")
+                               detail: "off — a No-fence Claude agent or an agy in a new folder waits at its question (doz sessions answer @mac S trust, doz worker answer W NAME trust)")
         }
         guard let file else { return DoctorCheck(check: "folder pre-trust", status: .ok, detail: "on — not looked at in a test run") }
         return DoctorCheck(check: "folder pre-trust", status: .ok,
-                           detail: "on — before a No-fence Claude agent starts, its folder is marked trusted in \(DisplayPath.tilde(file)) (agent.pre_trust)")
+                           detail: "on — before a No-fence Claude agent starts, its folder is marked trusted in \(DisplayPath.tilde(file)); an agy's, in its own session settings only (agent.pre_trust)")
     }
 
     /// 792 (U-F2): the menu bar app row — warn when an installed copy is older than this doz's; nil when none is installed.

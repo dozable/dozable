@@ -343,6 +343,48 @@ Enter on "Yes, proceed"; bypass: down then Enter on "Yes, I accept"; continue: E
 typed. Typed under the feeds' per-session gate, then looked at for up to 3 s (`cleared`). Classified `agent.health` on
 the place (a trusted agent holds everything; a manager over its helpers); recorded in Done for you. Never automatic.
 `ClaudeFolderTrustTests.testOnlyTheShowingQuestionIsAnswered`, `ActionClassTests`, `make test-cli-host` CW10–CW11.
+### Vendor adapters: one seam per agent program (853)
+
+`Sources/DozableHost/VendorAgents.swift`; `VendorAgentsTests`, `make test-cli-host` AG1–AG6 (a FAKE agy). Every generic
+capability of a held agent asks the adapter of the program its argv runs (`VendorAgents.adapter(argv:)`, by the
+program's last path part, also after `env NAME=VALUE …`) — never `isClaude` inline. A program with no adapter is held
+exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAgent` (`VendorAgents.all`).
+
+| Capability (protocol member) | Where it is asked | Claude Code | Codex | Antigravity (`agy`) |
+|---|---|---|---|---|
+| `holdNames`, `defaultArgv` | `HoldConfigs.builtIn` (derived), `HoldConfigs.lookup` | `claude` | `codex` | `agy`, `antigravity`, `google/antigravity` → `agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'` |
+| `environment` (a person's `-e` wins) | `MacSessionsEnvironment.build(program:)` | — | — | `AGY_CLI_OSC7501=on` |
+| `restartArgv` | `macReopen` | `MacPlace.restartArgv`, unchanged | as it was | see below |
+| `learnsConversationID` | `macLearnClaudeID`, `macScheduleLearn` | yes | no | no |
+| `checkChosenConversation`, `resumesChosen` | `macChosenConversation` | as before | refused | a UUID, `--folder` refused |
+| `preTrust` | `HostCore.macPreTrust` | `.file` (No fence only) | — | `.argv` (fenced too) |
+| `answers`, `answerKeys`, `showing` | `macAnswer`, the CLI's check | trust, bypass, continue | none | trust |
+| `stripsStatusForViewers` | `HostServer.pump` → `SessionBridgeScanner(dropStatus:)` | no | no | yes |
+| `capabilityRows` | `MacFence.capabilities` (`MacCapabilityShape.vendor`) | — | — | Agent sandbox: off |
+| `resumesByExactID` | `VendorResume.programs` / `refusal` | yes | no | no |
+| `guide` | `doz guide NAME` (no sandbox of that name), `doz search` | | | |
+
+- **Claude Code's adapter delegates** to the functions that were Claude's (`MacPlace.restartArgv`, `ClaudeFolderTrust`,
+  `ClaudeAnswer`); `VendorAgentsTests.testClaudesRestartIsMacPlacesExactly` and every Claude suite guard it.
+- **Pre-trust is generic** (`macPreTrust`): the setting `agent.pre_trust` (every vendor, default on), rule 2's ceiling,
+  the note and Done for you are HostCore's; HOW is the adapter's. Antigravity's: the folder (real path) is merged into the
+  ONE `--settings` JSON of the LAUNCHED argv's `trustedWorkspaces` (added when there is none; never a second flag; a
+  `--settings` that is not inline JSON, or given twice, is not pre-trusted, said) — the record keeps the person's argv,
+  a restart merges it again; nothing is written anywhere (never `~/.gemini`). Off: agy stops at "Trust this folder?"
+  (`blocked:kind=permission`), and `doz sessions answer @mac S trust` types Enter only when agy's status AND its screen
+  both ask it.
+- **agy's restart** (`AntigravityAgent.restartArgv`, pure): every conversation choice taken out (`-c`/`--continue`,
+  `--conversation`/`-r`/`--resume` and `=` forms), then ONE put back where the first was: a chosen id →
+  `--conversation ID`; else the argv's own `--conversation ID`; else `-c`, which continues the newest conversation OF THE
+  FOLDER agy starts in (probed on agy 1.5.28). Another RUNNING agy session in the same folder (`macFolderShared`,
+  `continuesByFolder`) → fresh, said: `-c` could open the other's conversation. Continuing drops a starting `-i PROMPT`
+  (827's rule). agy's id is never learnt: no open file holds it, and its hooks would mean writing into the project.
+- **agy's status**: it reports OSC 7501 (`app=antigravity`; a `blocked:kind=auth` "Sign in required" for about 1.5 s at
+  every start); `failed` is kept as `error` (deckhold and `ProgramStatus`). Its reports are removed from what a viewer
+  gets (deckhold has read them); every other program's pass through as before.
+- **The bypass exception**: `doz hold agy` runs agy with `--dangerously-skip-permissions` by the owner's ruling —
+  marked like any bypass flag (`MacPlace.bypassesPermissions`).
+
 ### Continuing a conversation started elsewhere (`doz agent new NAME --from VENDOR:ID`, 791n)
 
 An agent made (or bound) from a conversation a program already holds — a Claude Code started by hand in a terminal —
@@ -1092,7 +1134,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   records by the spec (a report REPLACES its record; clear by id and below, or all; RIS clears; ≤ 256, LRU; a
   malformed pair skipped, a report over a limit / bad base64 / control characters discarded whole). The bytes are
   NOT changed: the emulator and every viewer get them as written (`SessionBridgeScanner` does not own 7501 —
-  `SessionStatusTests` cuts it at every offset). OSC 133 `A` deliberately does NOT end working/blocked: Claude
+  `SessionStatusTests` cuts it at every offset) — except for a program whose vendor adapter asks it (Antigravity: its
+  reports are removed for viewers, `SessionBridgeScanner(dropStatus:)`, "Vendor adapters" above). OSC 133 `A` deliberately does NOT end working/blocked: Claude
   Code writes it at its own turn start and reports only on change. Codex does not report (nothing shown).
   Grok Build ≥ 1.0.52 reports too (`app=grok-build`; its `ui.notifications.program_status = "auto"` default, nothing set):
   it sends the query only where it already asks the terminal for its version — deckhold's `TERM=xterm-256color` with no

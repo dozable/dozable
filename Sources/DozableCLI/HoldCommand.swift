@@ -11,7 +11,7 @@ struct Hold: AsyncParsableCommand {
         abstract: "Hold a program in a Dozable session in this folder (or --in DIR): it keeps running when your terminal closes, and the same command brings you back to it.",
         discussion: """
             doz hold runs your login shell; doz hold claude runs Claude Code (doz hold claude -- --model opus adds its \
-            words); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
+            words); doz hold agy runs Antigravity with its permissions bypassed and its own terminal sandbox off (marked); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
             session is named after the folder (my-app, my-app-claude; --session S names it outright) and runs on this Mac \
             with no isolation unless --fenced or the setting hold.fence says so. Run the same command again — from this \
             terminal or another — and you are back in it: a running one is attached (a different command given now is \
@@ -21,7 +21,7 @@ struct Hold: AsyncParsableCommand {
             --list shows this folder's sessions.
             """)
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "A program doz hold knows (claude, codex), or a name of your own for the command after --.") var name: String?
+    @Argument(help: "A program doz hold knows (claude, codex, agy), or a name of your own for the command after --.") var name: String?
     @Option(name: [.customLong("in"), .customLong("folder")], help: "The folder it works in (default: the one you are in).") var folder: String?
     @Option(name: .long, help: "The session's name, outright (default: the folder's, with -NAME).") var session: String?
     @Flag(name: .long, help: "Run it fenced: held to its folder, its own temp and caches, your Keychain, secrets and other folders closed (setting hold.fence).") var fenced = false
@@ -59,6 +59,8 @@ struct Hold: AsyncParsableCommand {
         let rows = try decode(try await query(HostRequest(.sessions, name: MacPlace.name), g), [SessionRow].self, g)
         let facts = rows.map(HoldSessionFact.init)
         if list { return printList(facts, dir) }
+        // A known program's other name (antigravity, google/antigravity) is its first one (agy): one session per program.
+        let name = self.name.map { HoldConfigs.lookup($0)?.name ?? $0 }
 
         // What runs is needed only to START one: `doz hold web` comes back to my-app-web with no `-- CMD`.
         var asked: HoldDefault.Resolved?
@@ -189,6 +191,7 @@ struct Unhold: AsyncParsableCommand {
         let dir = HoldNaming.canonical(folder ?? FileManager.default.currentDirectoryPath)
         let rows = try decode(try await query(HostRequest(.sessions, name: MacPlace.name), g), [SessionRow].self, g)
         let facts = rows.map(HoldSessionFact.init)
+        let name = self.name.map { HoldConfigs.lookup($0)?.name ?? $0 }
         let primary: String
         let fallback: String?
         do {

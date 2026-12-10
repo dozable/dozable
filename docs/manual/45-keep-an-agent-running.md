@@ -172,7 +172,9 @@ for the agent.
   whoever starts it may start it that way — you, an agent that runs as you, or a trusted agent. Each pre-trust is in
   Done for you ("pre-trusted ~/work/x for Claude, for gm"). `doz config set agent.pre_trust false` turns it off: then
   such an agent waits at Claude's question (it reaches you, or its manager in the Agents feed), and
-  `doz worker answer W NAME trust` (or `doz sessions answer @mac NAME trust`) answers it.
+  `doz worker answer W NAME trust` (or `doz sessions answer @mac NAME trust`) answers it. Antigravity (`doz hold agy`)
+  is pre-trusted too, by the same setting, for that session only: its folder is given in its own session settings and
+  nothing is written.
 - **Answering Claude yourself, or by an agent.** `doz sessions answer @mac NAME trust|bypass|continue` and
   `doz worker answer W NAME trust|bypass|continue` answer only the question the agent's screen shows: its folder,
   bypass permissions, or its first-run security notes ("Press Enter to continue"). Any other answer is refused and

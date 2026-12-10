@@ -7,7 +7,8 @@ import Foundation
 //
 // · A MONO file is one `<path>` drawn in `currentColor` (stroked, or filled) under a viewBox — no colour, no script, no
 //   reference, no text (`MonoSVG.check`, byte-exact shape). The page and a website colour it with CSS.
-// · `variants` has room for `color` and `color-dark` (the schema accepts them; nothing draws them yet).
+// · `variants` has room for `color` and `color-dark` (the schema accepts them; nothing in Dozable draws them yet). A colour
+//   file is checked by `ColourSVG` (plain shapes, nothing that runs, loads or links). Claude Code and Antigravity have one.
 // · `allowed`: `official` (the maker's own mark, used as its brand terms allow, only made monochrome) | `lettermark`
 //   (a neutral mark Dozable draws — `Lettermark`, deterministic; the file must be exactly what it draws). Each entry
 //   records where its mark came from, the brand terms it was checked against, and when.
@@ -88,6 +89,8 @@ public enum AgentIcons {
         "google.svg": PackageResources.google_svg, "xai.svg": PackageResources.xai_svg,
         "claude-code.svg": PackageResources.claude_code_svg, "codex.svg": PackageResources.codex_svg,
         "antigravity.svg": PackageResources.antigravity_svg, "gemini-cli.svg": PackageResources.gemini_cli_svg,
+        "claude-code-color.svg": PackageResources.claude_code_color_svg,
+        "antigravity-color.svg": PackageResources.antigravity_color_svg,
         "grok-build.svg": PackageResources.grok_build_svg, "pi.svg": PackageResources.pi_svg,
         "fabric.svg": PackageResources.fabric_svg,
         "openclaw.svg": PackageResources.openclaw_svg,
@@ -163,6 +166,9 @@ public enum AgentIcons {
                 guard files[f] != nil else { throw bad(i.id, "\(f) is not compiled in") }
             }
             _ = try MonoSVG.check(String(decoding: files[i.variants.mono]!, as: UTF8.self))
+            for f in [i.variants.color, i.variants.colorDark].compactMap({ $0 }) {
+                if let why = ColourSVG.problem(String(decoding: files[f]!, as: UTF8.self)) { throw bad(i.id, "\(f): \(why)") }
+            }
         }
         let used = Set(icons.flatMap { [$0.variants.mono, $0.variants.color, $0.variants.colorDark].compactMap { $0 } })
         if let stray = Set(files.keys).subtracting(used).sorted().first { throw SandboxError.invalidSpec("icons: \(stray) is in no entry") }
@@ -327,5 +333,32 @@ public enum Lettermark {
         var s = String(format: "%.2f", (v * 100).rounded() / 100)
         while s.contains(".") && (s.hasSuffix("0") || s.hasSuffix(".")) { s.removeLast() }
         return s == "-0" ? "0" : s
+    }
+}
+
+/// A COLOUR file (`color`, `color-dark`): a small drawing of plain shapes — a viewBox, then only `rect`, `circle`,
+/// `path`, `polygon` and `g` with literal fills — and nothing that runs, loads or links: no script, style, handler,
+/// `href`, `url(`, image or foreign object. A page may put it in the DOM as it is, so this is the whole safety check.
+public enum ColourSVG {
+    static let allowedElements: Set<String> = ["svg", "g", "rect", "circle", "path", "polygon"]
+
+    /// Why `svg` is not a safe colour mark (nil: it is).
+    public static func problem(_ svg: String) -> String? {
+        let s = svg.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.hasPrefix("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\""), s.hasSuffix("</svg>") else {
+            return "a colour file is one <svg xmlns=… viewBox=…> element"
+        }
+        let lower = s.lowercased()
+        for banned in ["href", "url(", "<!", "<?", "javascript:", "@import", "<style", "<script", "<image", "<foreignobject"] where lower.contains(banned) {
+            return "a colour file has no \(banned)"
+        }
+        if lower.range(of: #"\son[a-z]+\s*="#, options: .regularExpression) != nil { return "a colour file has no event handler" }
+        var rest = lower[...]
+        while let lt = rest.firstIndex(of: "<") {
+            rest = rest[rest.index(after: lt)...]
+            let tag = String((rest.hasPrefix("/") ? rest.dropFirst() : rest).prefix { $0.isLetter })
+            guard allowedElements.contains(tag) else { return "a colour file has no <\(tag.isEmpty ? "?" : tag)> element" }
+        }
+        return nil
     }
 }

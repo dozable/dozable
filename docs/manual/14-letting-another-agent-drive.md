@@ -155,6 +155,19 @@ and `doz point revert` resets the sandbox.
 You can watch it all in the dashboard (`doz ui`): the sandbox appears under **Sandboxes**, and
 **All sessions** shows the agent working, read-only.
 
+### Antigravity (agy) on your Mac
+
+The same works with Google's Antigravity CLI held on your Mac instead of a sandbox:
+
+```sh
+doz hold agy --in ~/code/my-app -d                  # agy in my-app-agy, its folder trusted for that session
+doz sessions send @mac my-app-agy --text "Make npm test pass" --enter
+doz sessions wait @mac my-app-agy --until idle      # its turn is over
+doz sessions answer @mac my-app-agy trust           # only if it asks "Trust this folder?" (agent.pre_trust off)
+```
+
+It runs with its permissions bypassed and its own terminal sandbox off (marked); `--fenced` holds it in Dozable's fence.
+
 ## Guardrails
 
 - **Keep permission changes and deletion for yourself.** The briefing asks for that; you can make it a

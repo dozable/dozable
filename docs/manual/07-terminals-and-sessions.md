@@ -380,6 +380,7 @@ is now.
 doz hold                          # your login shell, in a session named after this folder (my-app)
 doz hold claude                   # Claude Code, in the session my-app-claude
 doz hold claude -- --model opus   # the same, with words added to its command
+doz hold agy                      # Antigravity (agy), in my-app-agy: permissions bypassed, its own sandbox off (marked)
 doz hold web -d --keep -- python3 -m http.server 8123   # a server in the background, restarted when it exits
 doz hold --in ~/src/site          # another folder
 doz hold --list                   # this folder's sessions: name, state, who made it, what it runs
@@ -387,7 +388,7 @@ doz unhold claude                 # end my-app-claude and forget it (it asks fir
 ```
 
 - **What runs.** With nothing after it, `doz hold` runs your login shell (the start line says what decided that). A
-  NAME it knows — `claude`, `codex` — runs that program, and words after `--` are added to it. Any other NAME needs
+  NAME it knows — `claude`, `codex`, `agy` (also `antigravity`) — runs that program, and words after `--` are added to it. Any other NAME needs
   its command after `--` (`doz hold test -- make test`); `doz hold -- CMD` runs a command in the folder's own session.
 - **The session's name** is the folder's, made a name like the dashboard's (lower-case, other characters as `-`;
   a long one shortened with a short hash), plus `-NAME` when you give one: `my-app`, `my-app-claude`. `--session S`
