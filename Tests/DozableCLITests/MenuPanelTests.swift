@@ -255,10 +255,10 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertTrue(p0.contains { $0.contains("t   frame theme") })
         XCTAssertTrue(plain(MenuPanel.rows(m, cols: 80, termRows: 24)).contains { $0.contains("t frame theme") })
 
-        m.chooser = 2
+        m.chooser = 3                                       // 840: neutral first — gradient is the fourth
         m.theme = .inverse
-        XCTAssertEqual(MenuPanel.action(.up, m), .chooseTheme(1))
-        XCTAssertEqual(MenuPanel.action(.down, m), .chooseTheme(3))
+        XCTAssertEqual(MenuPanel.action(.up, m), .chooseTheme(2))
+        XCTAssertEqual(MenuPanel.action(.down, m), .chooseTheme(4))
         XCTAssertEqual(MenuPanel.action(.enter, m), .saveTheme(.gradient))
         XCTAssertEqual(MenuPanel.action(.escape, m), .closeThemes)
         XCTAssertEqual(MenuPanel.action(.char("d"), m), .none, "only the chooser's keys")
@@ -295,5 +295,33 @@ final class MenuPanelTests: XCTestCase {
         // The samples ARE the themes' rows: the gradient's row carries its backgrounds.
         let colour = try XCTUnwrap(MenuPanel.rows(m, cols: 120, termRows: 40, depth: .truecolor))
         XCTAssertTrue(colour.contains { $0.contains(NotRunningPanel.bg(NotRunningPanel.deep, .truecolor)) })
+        XCTAssertFalse(colour.contains { $0.contains("\u{1B}[K") }, "a sample never erases the box's right border")
+    }
+
+    /// 840: before each sample, three colour chips — in control, watching, a key ignored — and a legend under the list;
+    /// neutral listed first; no chips with colour off.
+    func testTheChooserShowsEachThemesChips() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 0
+        let rows = try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30, depth: .truecolor))
+        let p = plain(rows)
+        let listed = p.filter { l in TerminalFrame.Theme.allCases.contains { t in l.dropFirst(2).drop { $0 == "▸" || $0 == " " }.hasPrefix(t.rawValue + " ") } }
+        XCTAssertEqual(listed.count, TerminalFrame.Theme.allCases.count)
+        XCTAssertTrue(listed.first?.contains("▸ neutral") == true, "neutral first: \(listed.first ?? "")")
+        for l in listed { XCTAssertTrue(l.contains("██ ██ ██ "), "three chips: \(l)") }
+        XCTAssertTrue(p.contains { $0.contains(TerminalFrame.chipsLegend) }, "the legend")
+        XCTAssertEqual(TerminalFrame.chipsLegend, "chips: in control · watching · a key ignored")
+        // The chips are each theme's colours: neutral's grey, grey, then the warning.
+        typealias P = NotRunningPanel
+        typealias G = TerminalFrame.Graphite
+        let neutralRow = try XCTUnwrap(rows.first { Style.strip($0).contains("neutral") && Style.strip($0).contains("██") })
+        for c in [G.line, G.bar, G.warning] { XCTAssertTrue(neutralRow.contains(P.fg(c, .truecolor) + "█"), "\(c)") }
+        XCTAssertEqual(TerminalFrame.chips(.neutral).map { [$0.0, $0.1] }, [[G.line, G.bar], [G.line, G.bar], [G.bar, G.warning]])
+        XCTAssertEqual(TerminalFrame.chips(.inverse).map { [$0.0, $0.1] }, [[P.strong, P.strong], [P.warning, P.warning], [P.warning, P.warning]])
+        for t in TerminalFrame.Theme.allCases { XCTAssertEqual(TerminalFrame.chips(t).count, 3, "\(t)") }
+        // Colour off: no chips, no legend (every theme is plain there).
+        let off = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30, depth: .none)))
+        XCTAssertFalse(off.contains { $0.contains("██ ██ ██") || $0.contains("chips:") })
     }
 }

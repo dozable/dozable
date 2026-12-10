@@ -364,9 +364,11 @@ final class TerminalFrameTests: XCTestCase {
     func testEveryFrameThemeSaysTheSameWordsAndFits() {
         typealias P = NotRunningPanel
         XCTAssertEqual(TerminalFrame.theme(setting: "gradient"), .gradient)
-        XCTAssertEqual(TerminalFrame.theme(setting: nil), .plain)
-        XCTAssertEqual(TerminalFrame.theme(setting: "bogus"), .plain)
-        XCTAssertEqual(TerminalFrame.Theme.allCases.map(\.rawValue), ["plain", "inverse", "gradient", "segments", "badges", "rule"])
+        // 840: neutral is the default (unset or unknown), and listed first.
+        XCTAssertEqual(TerminalFrame.theme(setting: nil), .neutral)
+        XCTAssertEqual(TerminalFrame.theme(setting: "bogus"), .neutral)
+        XCTAssertEqual(TerminalFrame.theme(setting: "plain"), .plain, "a theme set stays set")
+        XCTAssertEqual(TerminalFrame.Theme.allCases.map(\.rawValue), ["neutral", "plain", "inverse", "gradient", "segments", "badges", "rule"])
         /// The words, without the joints: spaces, the hatch and the rule.
         func words(_ s: String) -> [String] {
             Style.strip(s).split(whereSeparator: { $0 == " " || $0 == "╱" || $0 == "─" }).map(String.init)
@@ -395,6 +397,11 @@ final class TerminalFrameTests: XCTestCase {
                             // The rule's joints are wider: the same words, in the same order, maybe one step further down.
                             let w = words(row)
                             XCTAssertTrue(w.allSatisfy(words(plain).contains) || words(plain).allSatisfy(w.contains), "\(label): \(Style.strip(row))")
+                        } else if theme == .neutral {
+                            // 840: neutral joins its parts with two spaces where the others put " · " (the mockup).
+                            // A cut row then shows one more character of the cut word.
+                            let n = Style.strip(plain).hasSuffix("…") ? 1 : 0
+                            XCTAssertEqual(words(row).filter { $0 != "·" }.dropLast(n), words(plain).filter { $0 != "·" }.dropLast(n), label)
                         } else if theme != .rule {
                             XCTAssertEqual(words(row), words(plain), label)
                         }
@@ -415,6 +422,13 @@ final class TerminalFrameTests: XCTestCase {
                             XCTAssertTrue(row.contains(P.bg(amber ? P.warning : P.success, depth)), "the mode's badge: \(label)")
                         case .plain, .rule:
                             XCTAssertFalse(row.contains("\u{1B}[48;") || row.contains("\u{1B}[4"), "no background: \(label)")
+                        case .neutral:
+                            if depth == .basic {
+                                XCTAssertFalse(row.contains("\u{1B}[4"), "16 colours: no bar: \(label)")
+                            } else {
+                                XCTAssertTrue(row.contains(P.bg(TerminalFrame.Graphite.bar, depth)), "the bar: \(label)")
+                                XCTAssertTrue(row.hasSuffix(P.bg(TerminalFrame.Graphite.bar, depth) + "\u{1B}[K\u{1B}[0m"), "to the last column: \(label)")
+                            }
                         default: break
                         }
                     }
@@ -518,6 +532,275 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(d.environment, "DOZ_TERMINAL_FRAME")
         guard case .choice(let c) = d.type else { return XCTFail("a choice") }
         XCTAssertEqual(c, ["off", "on"])
+    }
+
+    // MARK: 840 — the neutral theme (Graphite): two lines, right-aligned, colour only where it means something
+
+    private func neutral(_ mode: TerminalFrame.Mode = .control, cols: Int = 100, rows: Int = 30, depth: NotRunningPanel.Depth = .truecolor,
+                         oversize: String? = nil, flash: String? = nil, mouse: TerminalFrame.MouseState? = .on,
+                         ended: TerminalFrame.Ended? = nil) -> [String] {
+        TerminalFrame.lines(session: "docs-site", place: "@mac", mode: mode, cols: cols, rows: rows, depth: depth, key: "Ctrl-]",
+                            oversize: oversize, flash: flash, theme: .neutral, mouse: mouse, ended: ended)
+    }
+    private let readOnly = "read-only — Ctrl-] c to take control"
+
+    func testNeutralIsTwoLinesFromTwentyRowsOneFromTenAndNoneBelow() {
+        typealias F = TerminalFrame
+        for depth in [NotRunningPanel.Depth.basic, .c256, .truecolor] {
+            XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 40), 2)
+            XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 20), 2, "two lines from 20 rows")
+            XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 19), 1, "one line from 10 to 19")
+            XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 10), 1)
+            XCTAssertEqual(F.reserved(theme: .neutral, depth: depth, rows: 9), 0, "no frame below 10")
+            for t in F.Theme.allCases where t != .neutral {
+                XCTAssertEqual(F.reserved(theme: t, depth: depth, rows: 40), 1, "the border line is neutral's only: \(t)")
+            }
+        }
+        XCTAssertEqual(F.reserved(theme: .neutral, depth: .none, rows: 40), 1, "colour off: every theme is plain, one row")
+        XCTAssertEqual(neutral(rows: 30).count, 2)
+        XCTAssertEqual(neutral(rows: 16).count, 1)
+        XCTAssertEqual(neutral(rows: 9).count, 0)
+        XCTAssertEqual(Style.strip(neutral(rows: 24)[0]), String(repeating: "─", count: 99), "the border line: ─, cols − 1")
+        XCTAssertEqual(neutral(rows: 16)[0], neutral(rows: 24)[1], "the one line is the info row")
+        // The session is told the frame's rows fewer.
+        XCTAssertEqual(F.sessionSize(TermSize(cols: 100, rows: 30), reserved: 2), TermSize(cols: 100, rows: 28))
+        XCTAssertEqual(F.sessionSize(TermSize(cols: 100, rows: 16), reserved: 1), TermSize(cols: 100, rows: 15))
+        XCTAssertEqual(F.sessionSize(TermSize(cols: 100, rows: 9), reserved: 0), TermSize(cols: 100, rows: 9))
+        XCTAssertNotNil(F.oversize(session: TermSize(cols: 100, rows: 29), terminal: TermSize(cols: 100, rows: 30), reserved: 2))
+        XCTAssertNil(F.oversize(session: TermSize(cols: 100, rows: 28), terminal: TermSize(cols: 100, rows: 30), reserved: 2))
+    }
+
+    /// The filter keeps two rows: the region is the top `rows − 2`, a cursor address past it is clamped, both rows are drawn
+    /// (the border line, then the info row), a resize can change the count, and every way out clears both.
+    func testTheFilterReservesTwoRows() {
+        var f = TerminalFrameFilter(rows: 24, reserved: 2, lines: [b("[BORDER]"), b("[INFO]")])
+        XCTAssertEqual(f.reserved, 2)
+        XCTAssertEqual(f.last, 22)
+        XCTAssertEqual(str(f.regionBytes()), "\u{1B}[1;22r")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[40;1H"))), "\u{1B}[22;1H", "clamped to the program's last row")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[r"))), "\u{1B}[1;22r")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[3;30r"))), "\u{1B}[3;22r")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[30d"))), "\u{1B}[22d")
+        XCTAssertEqual(str(f.feed(b("\u{1B}[2;2H\u{1B}[2J"))),
+                       "\u{1B}[2;2H\u{1B}[2J\u{1B}[23;1H\u{1B}[2K\u{1B}[0m[BORDER]\u{1B}[0m\u{1B}[24;1H\u{1B}[2K\u{1B}[0m[INFO]\u{1B}[0m\u{1B}[2;2H")
+        // Setting the info row keeps the border line.
+        f.line = b("[NEW]")
+        XCTAssertEqual(f.lines, [b("[BORDER]"), b("[NEW]")])
+        // Two lines to one (a resize under 20 rows, or another theme): the region follows.
+        XCTAssertTrue(str(f.resized(rows: 16, reserved: 1)).hasPrefix("\u{1B}[1;15r"))
+        XCTAssertEqual(f.reserved, 1)
+        XCTAssertEqual(str(f.feed(b("\u{1B}[40;1H"))), "\u{1B}[15;1H")
+        XCTAssertTrue(str(f.resized(rows: 30, reserved: 2)).hasPrefix("\u{1B}[1;28r"))
+        XCTAssertEqual(str(TerminalFrameFilter.restore(rows: 30, reserved: 2)), "\u{1B}7\u{1B}[r\u{1B}[29;1H\u{1B}[2K\u{1B}[30;1H\u{1B}[2K\u{1B}8")
+        XCTAssertEqual(str(TerminalFrameFilter.drawRows([b("A"), b("B")], rows: 30)),
+                       "\u{1B}7\u{1B}[29;1H\u{1B}[2K\u{1B}[0mA\u{1B}[0m\u{1B}[30;1H\u{1B}[2K\u{1B}[0mB\u{1B}[0m\u{1B}8")
+        // One row, as before.
+        XCTAssertEqual(TerminalFrameFilter(rows: 24, line: line).lines, [line])
+    }
+
+    func testNeutralInfoIsRightAlignedAndDropsInTheSameOrder() {
+        func info(_ cols: Int, _ mode: TerminalFrame.Mode = .control, flash: String? = nil, mouse: TerminalFrame.MouseState? = .on) -> String {
+            String(TerminalFrame.neutralCells(session: "docs-site", place: "@mac", mode: mode, cols: cols, key: "Ctrl-]", flash: flash, mouse: mouse).map(\.0))
+        }
+        let full = info(100)
+        XCTAssertEqual(full.count, 99, "cols − 1")
+        XCTAssertTrue(full.hasSuffix("Dozable  docs-site · @mac  ● control  Ctrl-] menu ◉ "), full)
+        XCTAssertTrue(full.hasPrefix("    "), "the room is on the left")
+        XCTAssertTrue(info(100, .watch).hasSuffix("Dozable  docs-site · @mac  ◌ watching — read-only  Ctrl-] c control ◉ "))
+        // The steps as the row narrows: "Dozable", then the key hint, then the mouse mark, then the cut — never back.
+        func stage(_ s: String) -> Int {
+            if s.hasSuffix("…") { return 4 }
+            if s.contains("Dozable") { return 0 }
+            if s.contains("menu") { return 1 }
+            if s.contains("◉") { return 2 }
+            return 3
+        }
+        var seen = 0
+        var stages: Set<Int> = []
+        for cols in stride(from: 100, through: 8, by: -1) {
+            let s = info(cols)
+            XCTAssertEqual(s.count, cols - 1, "\(cols): \(s)")
+            XCTAssertGreaterThanOrEqual(stage(s), seen, "\(cols): \(s)")
+            seen = stage(s)
+            stages.insert(seen)
+        }
+        XCTAssertEqual(stages, [0, 1, 2, 3, 4], "every step is taken")
+        // The same words as every other theme at every width (only the room moves).
+        for cols in [20, 36, 44, 56, 72, 100] {
+            let plain = Style.strip(TerminalFrame.line(session: "docs-site", place: "@mac", mode: .control, cols: cols, depth: .none, key: "Ctrl-]"))
+            let words = { (s: String) in s.split(whereSeparator: { $0 == " " || $0 == "╱" }).map(String.init) }
+            XCTAssertEqual(words(info(cols, mouse: nil)), words(plain), "\(cols)")
+        }
+        // The warning keeps its place by the session's name until the cut.
+        XCTAssertTrue(info(72, .watch, flash: readOnly).contains("docs-site · @mac  " + readOnly), info(72, .watch, flash: readOnly))
+    }
+
+    /// Colour only where it means something: the bar and line in grey, amber for an ignored key and a bigger session, the
+    /// border segment above the warning in dark amber, red for a crash — at every depth.
+    func testNeutralColoursAtEachDepth() {
+        typealias P = NotRunningPanel
+        typealias G = TerminalFrame.Graphite
+        let amberish = [P.fg(G.warning, .truecolor), P.fg(G.warningLine, .truecolor), P.fg(G.crash, .truecolor)]
+        // truecolor: exact greys, the bar to the last column.
+        let control = neutral()
+        XCTAssertTrue(control[0].contains("\u{1B}[38;2;68;68;68m─"), "the border line #444444")
+        XCTAssertTrue(control[1].contains("\u{1B}[48;2;38;38;38m"), "the bar #262626")
+        XCTAssertTrue(control[1].hasSuffix("\u{1B}[48;2;38;38;38m\u{1B}[K\u{1B}[0m"), "ESC[K under the bar's colour")
+        XCTAssertTrue(control[1].contains(P.fg(G.who, .truecolor) + "docs-site"))
+        XCTAssertTrue(control[1].contains(P.fg(G.mark, .truecolor) + "Dozable"))
+        for row in control + neutral(.watch) {
+            for c in amberish { XCTAssertFalse(row.contains(c), "in control and watching: grey only") }
+            XCTAssertFalse(row.contains(P.fg(P.success, .truecolor)) || row.contains(P.fg(P.strong, .truecolor)), "no blue, no green")
+        }
+        let flash = neutral(.watch, flash: readOnly)
+        XCTAssertTrue(flash[1].contains(P.fg(G.warning, .truecolor) + readOnly), "the ignored key: amber")
+        XCTAssertTrue(flash[1].contains("\u{1B}[1m"), "bold")
+        XCTAssertTrue(flash[0].contains("\u{1B}[38;2;130;85;16m"), "the border segment above it: #825510")
+        let bigger = neutral(.watch, oversize: "200×60 session > 100×30 terminal")
+        XCTAssertTrue(bigger[1].contains(P.fg(G.warning, .truecolor) + "200×60 session > 100×30 terminal"), "a bigger session: amber")
+        XCTAssertTrue(bigger[0].contains(P.fg(G.warningLine, .truecolor)))
+        let crashed = neutral(ended: .crashed(137))
+        XCTAssertTrue(crashed[1].contains(P.fg(G.crash, .truecolor) + "■ crashed — exit 137"), "a crash: red")
+        XCTAssertFalse(crashed[0].contains(P.fg(G.warningLine, .truecolor)))
+        XCTAssertTrue(neutral(ended: .ended(0))[1].contains(P.fg(G.mode, .truecolor) + "■ ended — exit 0"), "ended: grey")
+        // 256 colours: the grey ramp, so the bar and the line are exactly what truecolor draws.
+        let c256 = neutral(depth: .c256)
+        XCTAssertTrue(c256[1].contains("\u{1B}[48;5;235m"), "#262626 is 235")
+        XCTAssertTrue(c256[0].contains("\u{1B}[38;5;238m─"), "#444444 is 238")
+        XCTAssertTrue(c256[1].hasSuffix("\u{1B}[48;5;235m\u{1B}[K\u{1B}[0m"))
+        // 16 colours: no bar; the quiet parts bright black, the warning yellow, the crash red.
+        let basic = neutral(depth: .basic)
+        XCTAssertFalse(basic.joined().contains("\u{1B}[4"), "no background")
+        XCTAssertFalse(basic[1].contains("\u{1B}[K"), "no bar to fill")
+        XCTAssertTrue(basic[0].hasPrefix("\u{1B}[0m\u{1B}[90m─"), "the line in SGR 90")
+        XCTAssertTrue(basic[1].contains("\u{1B}[90mDozable"))
+        XCTAssertFalse(basic.joined().contains("33m") || basic.joined().contains("31m"))
+        let basicFlash = neutral(.watch, depth: .basic, flash: readOnly)
+        XCTAssertTrue(basicFlash[1].contains("\u{1B}[1;33m" + readOnly))
+        XCTAssertTrue(basicFlash[0].contains("\u{1B}[33m─"))
+        XCTAssertTrue(neutral(depth: .basic, ended: .crashed(1))[1].contains("\u{1B}[1;31m■ crashed — exit 1"))
+        // No colour at all: as today — the plain row, one line, no escape.
+        let none = neutral(depth: .none)
+        XCTAssertEqual(none.count, 1)
+        XCTAssertFalse(none[0].contains("\u{1B}"))
+        XCTAssertEqual(none[0], TerminalFrame.line(session: "docs-site", place: "@mac", mode: .control, cols: 100, depth: .none, key: "Ctrl-]", mouse: .on))
+    }
+
+    /// The border segment above the warning lights for as long as the warning shows (the same 3 s): exactly above its words,
+    /// and gone with it.
+    func testTheWarningBorderSegmentFollowsTheWarning() {
+        XCTAssertEqual(TerminalFrame.flashSeconds, 3)
+        let cells = TerminalFrame.neutralCells(session: "docs-site", place: "@mac", mode: .watch, cols: 100, key: "Ctrl-]", flash: readOnly)
+        let warned = cells.indices.filter { cells[$0].1.warns }
+        XCTAssertEqual(warned.count, readOnly.count)
+        let border = TerminalFrame.neutralBorder(cells, cols: 100, .basic)
+        // Column by column: the segment yellow, the rest bright black.
+        var colours: [String] = []
+        var current = ""
+        var i = border.startIndex
+        while i < border.endIndex {
+            if border[i] == "\u{1B}", let m = border[i...].firstIndex(of: "m") { current = String(border[i...m]); i = border.index(after: m); continue }
+            if border[i] == "─" { colours.append(current) }
+            i = border.index(after: i)
+        }
+        XCTAssertEqual(colours.count, 99)
+        for (c, colour) in colours.enumerated() {
+            XCTAssertEqual(colour, warned.contains(c) ? "\u{1B}[33m" : "\u{1B}[90m", "column \(c)")
+        }
+        // The warning over (the flash cleared after 3 s): the line is grey again.
+        let after = neutral(.watch, depth: .truecolor)
+        XCTAssertFalse(after[0].contains(NotRunningPanel.fg(TerminalFrame.Graphite.warningLine, .truecolor)))
+    }
+
+    /// While the not-running panel shows, the frame stays and says the program ended or crashed, with its exit code — in
+    /// every theme; no hint and no mouse mark (there is no program to give keys or clicks to).
+    func testTheFrameStaysSayingEndedOrCrashed() {
+        XCTAssertEqual(TerminalFrame.Ended(exitCode: 0), .ended(0))
+        XCTAssertEqual(TerminalFrame.Ended(exitCode: 137), .crashed(137))
+        XCTAssertEqual(TerminalFrame.Ended(exitCode: nil), .ended(nil))
+        XCTAssertEqual(TerminalFrame.Ended.ended(0).words, "■ ended — exit 0")
+        XCTAssertEqual(TerminalFrame.Ended.crashed(137).words, "■ crashed — exit 137")
+        XCTAssertEqual(TerminalFrame.Ended.ended(nil).words, "■ ended")
+        for theme in TerminalFrame.Theme.allCases {
+            for depth in [NotRunningPanel.Depth.none, .basic, .c256, .truecolor] {
+                for e in [TerminalFrame.Ended.ended(0), .crashed(137)] {
+                    for mode in [TerminalFrame.Mode.control, .watch] {
+                        let row = Style.strip(TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: 100, depth: depth, key: "Ctrl-]",
+                                                                 oversize: "200×60 session > 100×30 terminal", theme: theme, mouse: .on, ended: e))
+                        let label = "\(theme) \(depth) \(e) \(mode)"
+                        XCTAssertTrue(row.contains(e.words), "\(label): \(row)")
+                        XCTAssertFalse(row.contains("menu") || row.contains("c control") || row.contains("◉") || row.contains("session >"), label)
+                        XCTAssertLessThanOrEqual(row.count, 99, label)
+                    }
+                }
+            }
+        }
+        let red = TerminalFrame.line(session: "s", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", ended: .crashed(2))
+        XCTAssertTrue(red.contains(NotRunningPanel.fg(NotRunningPanel.error, .truecolor, bold: true) + "■ crashed"), "plain: the crash in red")
+    }
+
+    /// The bar reaches the last column — `ESC[K` under the bar's background — for every bar theme (inverse, gradient,
+    /// neutral), never for the others, never inside the chooser (`fill: false`) and never with colour off.
+    func testTheBarReachesTheLastColumn() {
+        typealias P = NotRunningPanel
+        for depth in [P.Depth.basic, .c256, .truecolor] {
+            for theme in TerminalFrame.Theme.allCases {
+                for mode in [TerminalFrame.Mode.control, .watch] {
+                    func row(fill: Bool = true) -> String {
+                        TerminalFrame.line(session: "docs-site", place: "@mac", mode: mode, cols: 80, depth: depth, key: "Ctrl-]", theme: theme, fill: fill)
+                    }
+                    let label = "\(theme) \(depth) \(mode)"
+                    let bar: Bool = theme == .inverse || theme == .gradient || (theme == .neutral && depth != .basic)
+                    XCTAssertEqual(row().hasSuffix("\u{1B}[K\u{1B}[0m"), bar, label)
+                    if bar {
+                        let k = row().range(of: "\u{1B}[K", options: .backwards)!
+                        let before = row()[..<k.lowerBound]
+                        XCTAssertTrue(before.hasSuffix(depth == .truecolor ? "m" : "m") && before.contains("\u{1B}[0m\u{1B}[4"), "a background set before it: \(label)")
+                    }
+                    XCTAssertFalse(row(fill: false).contains("\u{1B}[K"), "no fill inside the chooser: \(label)")
+                    XCTAssertEqual(Style.visibleWidth(row()), Style.visibleWidth(row(fill: false)), "the fill writes no character: \(label)")
+                }
+            }
+        }
+        let inverse = TerminalFrame.line(session: "s", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", theme: .inverse)
+        XCTAssertTrue(inverse.hasSuffix(P.bg(P.strong, .truecolor) + "\u{1B}[K\u{1B}[0m"), "inverse: its blue")
+        let gradient = TerminalFrame.line(session: "s", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", theme: .gradient)
+        XCTAssertTrue(gradient.hasSuffix(P.bg(P.bright, .truecolor) + "\u{1B}[K\u{1B}[0m"), "gradient: its last, brightest colour")
+        XCTAssertFalse(TerminalFrame.line(session: "s", place: "@mac", mode: .control, cols: 80, depth: .none, key: "Ctrl-]", theme: .neutral)
+            .contains("\u{1B}"))
+    }
+
+    /// 256 colours: a grey goes to the grey ramp (232 + round((v − 8) / 10)), not the cube — unless the cube's own grey is
+    /// nearer (black and white). Every other colour is the cube's, as before.
+    func testGreysUseTheGreyRampOn256Colours() {
+        typealias P = NotRunningPanel
+        typealias G = TerminalFrame.Graphite
+        func idx(_ v: Int) -> Int { P.index256(P.RGB(r: v, g: v, b: v)) }
+        XCTAssertEqual(idx(0x26), 235, "#262626 — the cube made it 16, black: the bar disappeared")
+        XCTAssertEqual(idx(0x44), 238, "#444444 — the cube made it 59 (#5f5f5f)")
+        for (rgb, i) in [(G.bar, 235), (G.line, 238), (G.mark, 242), (G.who, 252), (G.place, 245), (G.dot, 240), (G.mode, 248), (G.key, 250), (G.hint, 244)] {
+            XCTAssertEqual(P.index256(rgb), i, "\(rgb)")
+            XCTAssertEqual(8 + 10 * (i - 232), rgb.r, "an exact ramp step")
+        }
+        XCTAssertEqual(idx(0x08), 232)
+        XCTAssertEqual(idx(0xEE), 255)
+        XCTAssertEqual(idx(0), 16, "black stays the cube's")
+        XCTAssertEqual(idx(255), 231, "white stays the cube's")
+        XCTAssertEqual(idx(0x5F), 59, "the cube's own grey, exact")
+        XCTAssertEqual(P.fg(G.bar, .c256), "\u{1B}[38;5;235m")
+        XCTAssertEqual(P.bg(G.bar, .c256), "\u{1B}[48;5;235m")
+        // Every colour the other themes use maps as it did (the cube).
+        func cube(_ c: P.RGB) -> Int {
+            func q(_ v: Int) -> Int { v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40 }
+            return 16 + 36 * q(c.r) + 6 * q(c.g) + q(c.b)
+        }
+        for c in [P.deep, P.bright, P.strong, P.frame, P.success, P.warning, P.error, P.deciding, P.muted, .white, .black, .amberHatch,
+                  P.RGB.amberDark, P.RGB.amberLight] {
+            XCTAssertEqual(P.index256(c), cube(c), "unchanged: \(c)")
+        }
+        // 16 colours: a grey is bright black (white stays bright white).
+        XCTAssertEqual(P.fg(G.line, .basic), "\u{1B}[90m")
+        XCTAssertEqual(P.fg(.white, .basic), "\u{1B}[97m")
     }
 
     // MARK: the daemon refuses a watcher's keys and sizes

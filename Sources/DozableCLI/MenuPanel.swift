@@ -66,7 +66,7 @@ enum MenuPanel {
         /// 825: the frame theme chooser (nil: not open) — the chosen theme's index in `TerminalFrame.Theme.allCases`.
         var chooser: Int? = nil
         /// The frame theme set now (marked in the chooser), and the frame's own words for its samples.
-        var theme: TerminalFrame.Theme = .plain
+        var theme: TerminalFrame.Theme = .neutral
         var framePlace = ""
 
         var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
@@ -326,29 +326,37 @@ enum MenuPanel {
                           Hit(row: last, cols: sp[2], action: .cancel)])
         }
         /// 825: one row per theme — the marker, its name (✓ the one set now) and a sample of that theme's real row with this
-        /// session's words, inside the box.
+        /// session's words, inside the box. 840: before each sample, the theme's three colour chips (in control, watching, a key
+        /// ignored — `TerminalFrame.chips`) and, under the list, the line that says so; with colour off no chips (every theme is
+        /// plain there).
         func chooserRows(_ at: Int) -> ([String], [Hit]) {
             var hits: [Hit] = []
             let themes = TerminalFrame.Theme.allCases
             let nameW = (themes.map(\.rawValue.count).max() ?? 0) + 1
-            let lead = 2 + nameW + 2                          // "▸ " name "✓ "
+            let chipsShown = d != .none
+            let chipsW = chipsShown ? 9 : 0                    // "██ ██ ██ "
+            let lead = 2 + nameW + 2 + chipsW                  // "▸ " name "✓ " chips
             let sampleCols = inner - lead + 1                  // a row is at most cols − 1 wide
             var out = [boxed([Seg("Frame theme", muted)])]
             for (i, t) in themes.enumerated() {
                 let picked = i == at
-                let prefix = render([Seg(picked ? "▸ " : "  ", strong, bold: true),
-                                     Seg(t.rawValue.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
-                                     Seg(t == m.theme ? "✓ " : "  ", NotRunningPanel.success, bold: true)], lead, d)
+                var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true),
+                            Seg(t.rawValue.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
+                            Seg(t == m.theme ? "✓ " : "  ", NotRunningPanel.success, bold: true)]
+                if chipsShown {
+                    for (a, b) in TerminalFrame.chips(t) { segs += [Seg("█", a), Seg("█", b), Seg(" ")] }
+                }
+                let prefix = render(segs, lead, d)
                 let sample = sampleCols >= 2
                     ? TerminalFrame.line(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control, cols: sampleCols,
-                                         depth: d, key: m.key, theme: t)
+                                         depth: d, key: m.key, theme: t, fill: false)
                     : ""
                 let sw = Style.visibleWidth(sample)
                 hits.append(Hit(row: out.count, cols: nil, action: .saveTheme(t)))
                 out.append(NotRunningPanel.paint(frame, "│", d) + " " + prefix.painted + sample
                     + String(repeating: " ", count: max(0, inner - prefix.width - sw)) + " " + NotRunningPanel.paint(frame, "│", d))
             }
-            out.append(boxed([]))
+            out.append(boxed(chipsShown ? [Seg(TerminalFrame.chipsLegend, muted)] : []))
             out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
                               Seg(" save", muted), Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
             let sp = spans(["↑↓ choose", "enter save", "esc back"])

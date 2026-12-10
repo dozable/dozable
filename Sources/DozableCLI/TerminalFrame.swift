@@ -27,6 +27,18 @@ enum TerminalFrame {
 
     /// The fewest rows a terminal needs for the frame (fewer: the program gets them all).
     static let minimumRows = 10
+    /// 840: the fewest rows for the neutral theme's two-line frame (its border line above the info row); from
+    /// `minimumRows` to one fewer than this it is the info row alone.
+    static let twoLineRows = 20
+    /// 840: how long a watcher's ignored key shows its warning (the words, and the border segment above them).
+    static let flashSeconds: TimeInterval = 3
+
+    /// 840: how many rows the frame keeps at the bottom of a `rows`-high terminal: none under `minimumRows`, two for the
+    /// neutral theme from `twoLineRows` (with colour: with colour off every theme is plain, one row), else one.
+    static func reserved(theme: Theme, depth: NotRunningPanel.Depth, rows: Int) -> Int {
+        guard rows >= minimumRows else { return 0 }
+        return depth != .none && theme == .neutral && rows >= twoLineRows ? 2 : 1
+    }
 
     /// Whether this attach reserves the row: asked for (`--frame` / `--no-frame` over the setting), and only on a terminal
     /// (stdin and stdout) with at least `minimumRows` rows.
@@ -36,8 +48,10 @@ enum TerminalFrame {
     }
 
     /// The size the session is told: one row fewer while the frame shows.
-    static func sessionSize(_ terminal: TermSize, frame: Bool) -> TermSize {
-        frame ? TermSize(cols: terminal.cols, rows: terminal.rows &- 1) : terminal
+    static func sessionSize(_ terminal: TermSize, frame: Bool) -> TermSize { sessionSize(terminal, reserved: frame ? 1 : 0) }
+    /// 840: the size the session is told: the frame's `reserved` rows fewer.
+    static func sessionSize(_ terminal: TermSize, reserved: Int) -> TermSize {
+        TermSize(cols: terminal.cols, rows: terminal.rows &- UInt16(max(0, min(2, reserved))))
     }
 
     /// The words of the mode, as the frame, the menu and the attach line say them.
@@ -45,8 +59,11 @@ enum TerminalFrame {
 
     /// "the session is 200×60, larger than this terminal" — a watcher's session it cannot show whole (never scaled).
     static func oversize(session: TermSize?, terminal: TermSize, frame: Bool) -> String? {
+        oversize(session: session, terminal: terminal, reserved: frame ? 1 : 0)
+    }
+    static func oversize(session: TermSize?, terminal: TermSize, reserved: Int) -> String? {
         guard let s = session, s.cols > 0, s.rows > 0 else { return nil }
-        let room = sessionSize(terminal, frame: frame)
+        let room = sessionSize(terminal, reserved: reserved)
         guard s.cols > room.cols || s.rows > room.rows else { return nil }
         return "\(s.cols)×\(s.rows) session > \(terminal.cols)×\(terminal.rows) terminal"
     }
@@ -60,6 +77,9 @@ enum TerminalFrame {
     /// `ui.terminal_frame_theme`: how the row is drawn. Every theme says the same words, steps down in the same order, is at
     /// most `cols − 1` columns and resets the colours after itself; with colour off every theme is `plain`.
     enum Theme: String, CaseIterable, Equatable, Sendable {
+        /// 840 (the default): dark greys, the info at the right, a border line above it when there is room; colour only
+        /// for a key ignored while watching, a session bigger than this terminal, and a crash.
+        case neutral
         /// Coloured words on the terminal's own background.
         case plain
         /// A solid bar: Dozable's blue in control, amber while watching; white words, the hatch darker.
@@ -76,6 +96,7 @@ enum TerminalFrame {
         /// One line for the chooser and the manual.
         var words: String {
             switch self {
+            case .neutral: "dark greys, the info at the right; colour only for a warning or a crash"
             case .plain: "coloured words on your terminal's background"
             case .inverse: "a solid bar: blue in control, amber watching"
             case .gradient: "a bar shading from deep to bright blue"
@@ -86,8 +107,22 @@ enum TerminalFrame {
         }
     }
 
-    /// `ui.terminal_frame_theme` (an unknown value: plain).
-    static func theme(setting: String?) -> Theme { setting.flatMap(Theme.init(rawValue:)) ?? .plain }
+    /// `ui.terminal_frame_theme` (unset or an unknown value: neutral, the default).
+    static func theme(setting: String?) -> Theme { setting.flatMap(Theme.init(rawValue:)) ?? .neutral }
+
+    /// 840: the session's program is not running (the not-running panel shows) — the frame stays and says so, with the
+    /// exit code: "■ ended — exit 0", or "■ crashed — exit 137" (any other code).
+    enum Ended: Equatable, Sendable {
+        case ended(Int?), crashed(Int)
+        init(exitCode: Int?) { self = exitCode.map { $0 == 0 ? .ended(0) : .crashed($0) } ?? .ended(nil) }
+        var crashed: Bool { if case .crashed = self { return true }; return false }
+        var words: String {
+            switch self {
+            case .ended(let c): "■ ended" + (c.map { " — exit \($0)" } ?? "")
+            case .crashed(let c): "■ crashed — exit \(c)"
+            }
+        }
+    }
 
     /// What each piece of the row is (its colour depends on the theme).
     enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff }
@@ -103,11 +138,13 @@ enum TerminalFrame {
     /// The row's pieces, in order — the layout every theme shares. `rule`: the rule theme's own joints (a line between
     /// the words instead of spaces and the hatch); the words and the order they go as the row narrows are the same.
     static func tokens(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
-                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil) -> [Tok] {
+                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil, ended: Ended? = nil) -> [Tok] {
         let width = max(1, cols - 1)
-        let modeText = flash ?? modeWords(mode)
-        let note = mode == .watch ? oversize : nil
-        let hintText = hint(mode, key: key)
+        // 840: ended or crashed says so in place of the mode; no hint, no note, no mouse mark (no program to click).
+        let modeText = ended?.words ?? flash ?? modeWords(mode)
+        let note = ended == nil && mode == .watch ? oversize : nil
+        let hintText = ended == nil ? hint(mode, key: key) : nil
+        let mouse = ended == nil ? mouse : nil
         let sep: [Tok] = rule ? [Tok(text: " ", kind: .gap), Tok(text: "─", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: "  ", kind: .gap)]
         let dot: [Tok] = [Tok(text: " · ", kind: .dot)]
         let markT = Tok(text: "Dozable", kind: .mark), whoT = Tok(text: "\(session) · \(place)", kind: .who)
@@ -168,15 +205,27 @@ enum TerminalFrame {
     /// · SESSION · PLACE ╱╱  Ctrl-] c control ". The fullest form that fits: the hatch goes first, then "Dozable" and the session, then
     /// the key hint, then the end is cut with "…". `depth` `.none`: the same words, no escape (every theme is plain). `flash`:
     /// a short message in place of the mode (a watcher's key — "read-only"), in the warning colour. `theme`: how it is drawn.
+    /// `fill`: a bar theme's last column filled with its colour (`ESC[K` under the bar's background — the bar meets the
+    /// terminal's edge without writing that column); false where the row is drawn inside something (the chooser's
+    /// samples). `ended`: the program is not running (840).
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
-                     oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil) -> String {
+                     oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                     ended: Ended? = nil, fill: Bool = true) -> String {
         typealias P = NotRunningPanel
         let t = depth == .none ? .plain : theme
+        if t == .neutral {
+            let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                                     mouse: mouse, ended: ended)
+            return neutralInfo(cells, depth, fill: fill)
+        }
         let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
-                          mouse: mouse)
-        let amber = mode == .watch || flash != nil
-        let modeColour = flash != nil ? P.warning : mode == .control ? P.success : P.warning
-        let cutColour = (mode == .watch && oversize != nil) || flash != nil ? P.warning : (mode == .control ? P.success : P.warning)
+                          mouse: mouse, ended: ended)
+        let crashed = ended?.crashed == true
+        let amber = ended == nil && (mode == .watch || flash != nil)
+        let modeColour = crashed ? P.error : ended != nil ? P.muted : flash != nil ? P.warning : mode == .control ? P.success : P.warning
+        let cutColour = crashed ? P.error : ended != nil ? P.muted
+            : (mode == .watch && oversize != nil) || flash != nil ? P.warning : (mode == .control ? P.success : P.warning)
+        let modeBG = crashed ? P.error : ended != nil ? P.muted : amber ? P.warning : P.success
         let width = max(1, cols - 1)
 
         // The token painters: plain and rule paint words; the bar themes paint each cell.
@@ -194,7 +243,7 @@ enum TerminalFrame {
             }
         }
         switch t {
-        case .plain, .rule:
+        case .neutral, .plain, .rule:
             return toks.map(plainPaint).joined()
         case .badges:
             if toks.first?.kind == .cut { return toks.map(plainPaint).joined() }
@@ -207,7 +256,7 @@ enum TerminalFrame {
                 for (j, ch) in x.text.enumerated() {
                     switch owners[i][j] {
                     case .mark: cells.append((ch, Cell(bg: P.strong, fg: .white, bold: true)))
-                    case .mode: cells.append((ch, Cell(bg: amber ? P.warning : P.success, fg: .white, bold: true)))
+                    case .mode: cells.append((ch, Cell(bg: modeBG, fg: .white, bold: true)))
                     default:
                         flush()
                         out += x.kind == .gap || x.kind == .dot ? String(ch) : plainPaint(Tok(text: String(ch), kind: x.kind))
@@ -234,7 +283,7 @@ enum TerminalFrame {
                     switch so[i] {
                     case .mark?, .hint?: c = Cell(bg: P.deep, fg: .white, bold: so[i] == .mark)
                     case .who?: c = Cell(bg: P.strong, fg: .white)
-                    case .mode?: c = Cell(bg: amber ? P.warning : P.success, fg: .white, bold: true)
+                    case .mode?: c = Cell(bg: modeBG, fg: .white, bold: true)
                     case .note?: c = Cell(bg: P.warning, fg: .white)
                     default:
                         c = Cell(bg: nil, fg: k == .hatch || k == .mouseOff ? P.muted : k == .mouseOn ? P.bright : nil, bold: k == .mouseOn)
@@ -250,7 +299,9 @@ enum TerminalFrame {
                 }
                 cells.append((ch, c))
             }
-            return paintCells(cells, depth)
+            // 840: a bar's last column, by ESC[K under its colour (segments is blocks on the terminal's own background).
+            let edge = fill && t != .segments ? cells.last?.1.bg : nil
+            return paintCells(cells, depth, fill: edge)
         }
     }
 
@@ -264,7 +315,7 @@ enum TerminalFrame {
     }
 
     /// Cells painted, an SGR only where the look changes, reset at the end.
-    static func paintCells(_ cells: [(Character, Cell)], _ d: NotRunningPanel.Depth) -> String {
+    static func paintCells(_ cells: [(Character, Cell)], _ d: NotRunningPanel.Depth, fill: NotRunningPanel.RGB? = nil) -> String {
         typealias P = NotRunningPanel
         var out = "\u{1B}[0m"
         var last: Cell?
@@ -279,6 +330,7 @@ enum TerminalFrame {
             }
             out.append(ch)
         }
+        if let f = fill, d != .none { out += "\u{1B}[0m" + P.bg(f, d) + "\u{1B}[K" }
         return out + "\u{1B}[0m"
     }
 
@@ -314,4 +366,168 @@ enum TerminalFrame {
         // The size first: a narrow terminal cuts the end of the line, never the size.
         (oversize.map { $0 + " · " } ?? "") + "watching \(session) — read-only" + (key.map { " · \($0) c to take control" } ?? "")
     }
+}
+
+// MARK: 840 — the neutral theme (variation A, "Graphite"): dark greys, the info right-aligned, a border line above it
+
+extension TerminalFrame {
+    /// The neutral theme's colours (owner, 10 Dec: "a darker, neutral frame row (grays only with colour used purposefully)").
+    /// Every grey is an exact step of the xterm grey ramp (232–255), so 256 colours shows exactly these.
+    enum Graphite {
+        typealias RGB = NotRunningPanel.RGB
+        static let bar = RGB(r: 0x26, g: 0x26, b: 0x26)        // the info row's background (and its last column, by ESC[K)
+        static let line = RGB(r: 0x44, g: 0x44, b: 0x44)       // the border line ─
+        static let mark = RGB(r: 0x6C, g: 0x6C, b: 0x6C)       // "Dozable"
+        static let who = RGB(r: 0xD0, g: 0xD0, b: 0xD0)        // the session's name
+        static let place = RGB(r: 0x8A, g: 0x8A, b: 0x8A)      // where it runs (@mac, a sandbox)
+        static let dot = RGB(r: 0x58, g: 0x58, b: 0x58)        // the · between them
+        static let mode = RGB(r: 0xA8, g: 0xA8, b: 0xA8)       // ● control, ◌ watching — read-only, ■ ended — exit 0
+        static let key = RGB(r: 0xBC, g: 0xBC, b: 0xBC)        // the key (Ctrl-]); the mouse's ◉
+        static let hint = RGB(r: 0x80, g: 0x80, b: 0x80)       // the hint's words (menu, c control)
+        static let mouseOff = RGB(r: 0x58, g: 0x58, b: 0x58)   // the mouse's ○
+        /// The colours that mean something: a key ignored while watching and a bigger session (amber), the border segment
+        /// above that warning (a dark amber), a crash (red).
+        static let warning = NotRunningPanel.warning           // #D98E1A
+        static let warningLine = RGB(r: 0x82, g: 0x55, b: 0x10)
+        static let crash = NotRunningPanel.error               // #E03E5E
+    }
+
+    /// What each character of the neutral info row is.
+    enum NeutralKind: Equatable, Sendable {
+        case fill, gap, mark, who, dot, place, mode, ended, crash, flash, note, key, hint, mouseOn, mouseOff, cut, cutWarn
+        /// The warning's own cells: the border segment above them lights up.
+        var warns: Bool { self == .flash || self == .note || self == .cutWarn }
+    }
+
+    /// The neutral info row's characters, `cols − 1` wide, right-aligned: the same words as every theme, dropped in the same
+    /// order as the row narrows ("Dozable" first, then the key hint, then the mouse mark; then the end is cut with "…").
+    /// Watching a bigger session, the size comes first. Ended or crashed: that in place of the mode, no hint, no mark.
+    static func neutralCells(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
+                             flash: String? = nil, mouse: MouseState? = nil, ended: Ended? = nil) -> [(Character, NeutralKind)] {
+        typealias T = (text: String, kind: NeutralKind)
+        let width = max(1, cols - 1)
+        let modeT: T = ended.map { ($0.words, $0.crashed ? .crash : .ended) } ?? (flash.map { ($0, .flash) } ?? (modeWords(mode), .mode))
+        let note = ended == nil && mode == .watch ? oversize : nil
+        let hintText = ended == nil ? hint(mode, key: key) : nil
+        let sep: [T] = [("  ", .gap)]
+        let who: [T] = [(session, .who), (" · ", .dot), (place, .place)]
+        let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who, [(n, .note)] + sep + [modeT]] }
+            ?? [[("Dozable", .mark)] + sep + who + sep + [modeT], who + sep + [modeT]]
+        let indicator: [T] = ended == nil ? (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
+        let keyParts: [T] = hintText.flatMap { h in key.map { k in [(k, .key), (String(h.dropFirst(k.count)), .hint)] } } ?? []
+        func w(_ ts: [T]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
+        func build(_ left: [T], hint h: Bool, indicator ind: Bool) -> [T]? {
+            let right = left + (h && !keyParts.isEmpty ? sep + keyParts : []) + (ind ? indicator : []) + [(" ", .gap)]
+            let gap = width - w(right)
+            return gap < 1 ? nil : [(String(repeating: " ", count: gap), .fill)] + right
+        }
+        var toks: [T]?
+        outer: for ind in indicator.isEmpty ? [false] : [true, false] {
+            for left in lefts { if let r = build(left, hint: true, indicator: ind) { toks = r; break outer } }
+            if let last = lefts.last, let r = build(last, hint: false, indicator: ind) { toks = r; break }
+        }
+        if toks == nil {
+            let plain = " " + (lefts.last?.map(\.text).joined() ?? "")
+            let cut = plain.count > width ? String(plain.prefix(max(0, width - 1))) + "…" : plain
+            toks = [(cut, note != nil || (flash != nil && ended == nil) ? .cutWarn : ended?.crashed == true ? .crash : .cut)]
+        }
+        return (toks ?? []).flatMap { t in t.text.map { ($0, t.kind) } }
+    }
+
+    /// One neutral character's look: its colour, bold, and its SGR with 16 colours (no bar there: the quiet parts bright
+    /// black, the warning yellow, the crash red, the rest the terminal's own colour).
+    static func neutralStyle(_ k: NeutralKind) -> (fg: NotRunningPanel.RGB?, bold: Bool, basic: String) {
+        typealias G = Graphite
+        switch k {
+        case .fill, .gap: return (nil, false, "")
+        case .mark: return (G.mark, false, "90")
+        case .who: return (G.who, false, "")
+        case .dot: return (G.dot, false, "90")
+        case .place: return (G.place, false, "90")
+        case .mode, .ended, .cut: return (G.mode, false, "")
+        case .crash: return (G.crash, true, "1;31")
+        case .flash, .cutWarn: return (G.warning, true, "1;33")
+        case .note: return (G.warning, false, "33")
+        case .key: return (G.key, false, "1")
+        case .hint: return (G.hint, false, "90")
+        case .mouseOn: return (G.key, true, "1")
+        case .mouseOff: return (G.mouseOff, false, "90")
+        }
+    }
+
+    /// The neutral info row painted: on the `#262626` bar (to the last column with `fill`, by ESC[K under the bar's colour);
+    /// with 16 colours no bar. Reset at the end.
+    static func neutralInfo(_ cells: [(Character, NeutralKind)], _ d: NotRunningPanel.Depth, fill: Bool = true) -> String {
+        typealias P = NotRunningPanel
+        guard d != .none else { return String(cells.map(\.0)) }
+        var out = "\u{1B}[0m"
+        var last: NeutralKind?
+        for (ch, k) in cells {
+            let s = neutralStyle(k)
+            let prev = last.map(neutralStyle)
+            if last == nil || prev!.fg != s.fg || prev!.bold != s.bold || prev!.basic != s.basic {
+                if d == .basic {
+                    out += "\u{1B}[0m" + (s.basic.isEmpty ? "" : "\u{1B}[\(s.basic)m")
+                } else {
+                    out += "\u{1B}[0m" + (s.bold ? "\u{1B}[1m" : "") + P.bg(Graphite.bar, d) + (s.fg.map { P.fg($0, d) } ?? "")
+                }
+                last = k
+            }
+            out.append(ch)
+        }
+        if fill, d != .basic { out += "\u{1B}[0m" + P.bg(Graphite.bar, d) + "\u{1B}[K" }
+        return out + "\u{1B}[0m"
+    }
+
+    /// The border line above the info row: `cols − 1` of `─` in `#444444`, the segment above a warning in the dark amber
+    /// (16 colours: bright black, the segment yellow).
+    static func neutralBorder(_ cells: [(Character, NeutralKind)], cols: Int, _ d: NotRunningPanel.Depth) -> String {
+        typealias P = NotRunningPanel
+        let width = max(1, cols - 1)
+        guard d != .none else { return String(repeating: "─", count: width) }
+        var out = "\u{1B}[0m"
+        var lastWarn: Bool?
+        for i in 0..<width {
+            let warn = i < cells.count && cells[i].1.warns
+            if warn != lastWarn {
+                out += d == .basic ? (warn ? "\u{1B}[33m" : "\u{1B}[90m") : P.fg(warn ? Graphite.warningLine : Graphite.line, d)
+                lastWarn = warn
+            }
+            out += "─"
+        }
+        return out + "\u{1B}[0m"
+    }
+
+    /// 840: the frame's rows for a `rows`-high terminal, top to bottom — as many as `reserved` says: the neutral theme's
+    /// border line and info row from `twoLineRows`, else the one row of the theme; none under `minimumRows`.
+    static func lines(session: String, place: String, mode: Mode, cols: Int, rows: Int, depth: NotRunningPanel.Depth, key: String?,
+                      oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                      ended: Ended? = nil) -> [String] {
+        let n = reserved(theme: theme, depth: depth, rows: rows)
+        guard n > 0 else { return [] }
+        let info = line(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
+                        theme: theme, mouse: mouse, ended: ended)
+        guard n == 2 else { return [info] }
+        let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                                 mouse: mouse, ended: ended)
+        return [neutralBorder(cells, cols: cols, depth), info]
+    }
+
+    /// 840: the chooser's three colour chips for a theme — in control, watching, a key ignored — each two cells: its bar or
+    /// block (for a theme without one, the colour of its mode words) and its accent.
+    static func chips(_ t: Theme) -> [(NotRunningPanel.RGB, NotRunningPanel.RGB)] {
+        typealias P = NotRunningPanel
+        typealias G = Graphite
+        let amberDark = P.RGB.amberDark, amberLight = P.RGB.amberLight
+        switch t {
+        case .neutral: return [(G.line, G.bar), (G.line, G.bar), (G.bar, G.warning)]
+        case .plain, .badges: return [(P.strong, P.success), (P.strong, P.warning), (P.strong, P.warning)]
+        case .inverse: return [(P.strong, P.strong), (P.warning, P.warning), (P.warning, P.warning)]
+        case .gradient: return [(P.deep, P.bright), (amberDark, amberLight), (amberDark, amberLight)]
+        case .segments: return [(P.deep, P.success), (P.deep, P.warning), (P.strong, P.warning)]
+        case .rule: return [(P.frame, P.success), (P.frame, P.warning), (P.frame, P.warning)]
+        }
+    }
+    /// The words under the chips.
+    static let chipsLegend = "chips: in control · watching · a key ignored"
 }
