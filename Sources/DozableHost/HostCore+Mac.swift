@@ -1450,8 +1450,6 @@ extension HostCore {
         if let t = await macCarryBack(s) { notes.append(t) }
         // 683: a fenced session with its own (private) config folder resumes from THAT folder's conversations.
         let folders = macClaudeFolders(rec)
-        // 853: how it continues its conversation is its program's adapter's (Claude Code's as before 853).
-        let adapter = VendorAgents.adapter(argv: rec.argv)
         // 798 (D-F13): a workspace's manager or worker is planned again (its allow-list, Read rules and START this build's);
         // any other session keeps its argv exactly.
         let relaunch = await dozableAgentRelaunch(s, rec: rec)
@@ -1465,6 +1463,9 @@ extension HostCore {
             if let n = t.note { notes.append(n); saidMissing.insert(ManagerLaunch.tokenFileVariable) }
         }
         if let rl = relaunch, !rl.fenced, let start = rl.start, let n = rewriteUnfencedStart(s, start) { notes.append(n) }
+        // 853: how it continues its conversation is its program's adapter's (Claude Code's as before 853) — the program it
+        // restarts (`base`), as `MacPlace.restartArgv` asked.
+        let adapter = VendorAgents.adapter(argv: base)
         let context = VendorRestartContext(fresh: fresh, knownID: knownID ?? rec.claudeSessionID,
                                            transcriptExists: { MacPlace.claudeTranscriptExists(id: $0, workdir: rec.workdir, projects: folders.projects) },
                                            hasConversation: { MacPlace.claudeHasConversation(workdir: rec.workdir, projects: folders.projects) },
