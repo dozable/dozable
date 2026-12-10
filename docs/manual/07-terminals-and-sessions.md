@@ -286,23 +286,32 @@ bigger than this terminal (60×20)"), and what is past your terminal's edge is n
 
 ### The frame: a row of your terminal for Dozable
 
-With `ui.terminal_frame` on — the default — the bottom row of your terminal is Dozable's while you are attached, and
-the program is told the terminal is one row shorter (`doz attach --no-frame` leaves it off for one attach,
-`doz config set ui.terminal_frame off` or `DOZ_TERMINAL_FRAME=off` for good):
+With `ui.terminal_frame` on — the default — the bottom of your terminal is Dozable's while you are attached, and
+the program is told the terminal is that much shorter (`doz attach --no-frame` leaves it off for one attach,
+`doz config set ui.terminal_frame off` or `DOZ_TERMINAL_FRAME=off` for good). With the default theme, **neutral**, it
+is two rows — a thin line, then a dark grey bar with Dozable's words at its right:
 
 ```
- Dozable  claude · @mac  ● control  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] menu
- Dozable  claude · @mac  ◌ watching — read-only  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] c control
+───────────────────────────────────────────────────────────────────────────────────────────────────
+                                  Dozable  claude · @mac  ● control  Ctrl-] menu ◉
 ```
 
-It names the session and where it runs, the mode, and the key that opens the menu, in the colours of the panel a
-session shows when its program is not running. It is drawn only on a terminal (input and output) with at least ten
-rows — fewer, and the program gets every row back until the terminal grows again. `--no-frame` leaves it off for one
-attach. It applies to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
-The row has six themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
-session's own words and saves the one you pick):
+It names the session and where it runs, the mode, and the key that opens the menu. The neutral frame is grey, and
+colour appears only where it means something: amber when you press a key while watching (it was ignored — and the
+line above the warning lights up too, for the same 3 seconds) and when the session you watch is bigger than your
+terminal, red when the program crashed. The line needs a terminal of at least 20 rows; from 10 to 19 rows the frame
+is the bar alone, and with fewer than ten rows there is no frame — the program gets every row back until the terminal
+grows again. It is drawn only on a terminal (input and output). `--no-frame` leaves it off for one attach. It applies
+to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from the next attach.
 
-- **plain** (the default): coloured words on your terminal's own background, as above;
+The frame has seven themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
+session's own words, three colour chips before each — in control, watching, a key ignored — and saves the one you
+pick). Only neutral has the line above; the others are one row:
+
+- **neutral** (the default): dark greys on a bar the width of the terminal, the words at the right, a line above;
+  with 16 colours there is no bar (the quiet parts in grey, the warning yellow, a crash red);
+- **plain**: coloured words on your terminal's own background
+  (` Dozable  claude · @mac  ● control  ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  Ctrl-] menu`);
 - **inverse**: a solid bar the width of the terminal, blue while you are in control and amber while you are watching;
 - **gradient**: a bar that shades from deep to bright blue (amber, darker to lighter, while watching);
 - **segments**: a block of colour for each part — Dozable, the session, the mode and the key — with the hatch between
@@ -311,8 +320,10 @@ session's own words and saves the one you pick):
 - **rule**: a line like the Ctrl-] panel's border, with the words set into it
   (`── Dozable ─ claude · @mac ─ ● control ──────── Ctrl-] menu ──`).
 
-Each says the same words and shortens the same way on a narrow terminal; with colour off every theme is plain.
-`doz config set ui.terminal_frame_theme gradient` sets one by hand.
+Each says the same words and shortens the same way on a narrow terminal: "Dozable" goes first, then the key, then
+the mouse mark, and after that the end is cut with "…". With colour off (`NO_COLOR`, or a terminal without colour)
+every theme is plain, one row. `doz config set ui.terminal_frame_theme gradient` sets one by hand; a theme you set
+stays yours (neutral is the new default, but a `plain` you set earlier is still plain).
 
 **Clicking the frame.** When the program you are attached to uses the mouse itself (Claude Code, an editor, `tmux`
 with its mouse on), a click on the frame's row opens the Ctrl-] menu — the program never sees that click — and while
@@ -325,7 +336,9 @@ it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, i
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices use the same row while
-they show, the Ctrl-] menu's panel ends on it, and the not-running panel takes the whole screen; the frame comes back with the program. When you leave,
+they show and the Ctrl-] menu's panel ends on it. While the not-running panel shows, the frame stays below it and says
+so — `■ ended — exit 0` in grey, or `■ crashed — exit 137` in red — so the bottom of your terminal always tells you
+what the session is doing. When you leave,
 your terminal gets its whole screen back and the row is cleared. If a program draws oddly with it on, `--no-frame`
 (or `doz config set ui.terminal_frame off`) gives it every row again.
 
