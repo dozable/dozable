@@ -8,13 +8,24 @@ final class TerminalModesTests: XCTestCase {
 
     func testEverythingOffIsAlwaysSaidAndTheSGRResetIsLast() {
         let s = TerminalModes().restoreSequence
-        for m in ["?1000l", "?1002l", "?1003l", "?1005l", "?1006l", "?1015l", "?1004l", "?2004l", "?2026l", "?25h", "?1l"] {
+        for m in ["?1000l", "?1002l", "?1003l", "?1005l", "?1006l", "?1015l", "?1004l", "?2004l", "?25h", "?1l"] {
             XCTAssertTrue(s.contains("\(esc)[\(m)"), m)
         }
         XCTAssertTrue(s.contains("\(esc)>"), "keypad normal")
         XCTAssertTrue(s.hasSuffix("\(esc)[0m"))
         XCTAssertFalse(s.contains("1049l"), "the alternate screen is left only when the session entered it")
         XCTAssertFalse(s.contains("u"), "no kitty pop when nothing was pushed")
+        XCTAssertFalse(s.contains("2026"), "no end of synchronized output that never began")
+    }
+
+    /// 851: JetBrains' terminal stalls on an end of synchronized output that never began (nothing shown until a key, then
+    /// the shell's next escape printed as text) — the end is sent only for a session cut mid-frame.
+    func testSynchronizedOutputIsEndedOnlyWhenTheSessionLeftItOn() {
+        var m = TerminalModes()
+        m.feed(Array("\(esc)[?2026hframe\(esc)[?2026l\(esc)[?2026hnext".utf8))
+        XCTAssertTrue(m.restoreSequence.contains("\(esc)[?2026l"), "cut mid-frame: ended")
+        m.feed(Array("\(esc)[?2026l".utf8))
+        XCTAssertFalse(m.restoreSequence.contains("2026"), "a frame that ended: nothing to end")
     }
 
     func testTheModesAClaudeCodeSessionSetsAreUndone() {

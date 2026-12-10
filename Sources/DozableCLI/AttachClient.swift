@@ -705,8 +705,9 @@ private func eraseMenuForEnd() {
         menuDrawGeneration += 1
         menuOpenGeneration += 1
         menuLayout = nil; menuPanelTop = nil
-        let mouse = menuMouseRestoreLocked()                // 825: the program's mouse modes back
-        if !mouse.isEmpty, !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data(mouse.utf8)) }
+        // 851: the program's mouse modes are NOT put back on the way out (the terminal's restore follows at once and turns
+        // every mode off): turning its any-motion reporting on for a moment let a mouse move reach the shell as text.
+        menuMouseForced = false
         guard !outerRestored, let top = menuTop else { return }
         menuTop = nil
         UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}7\u{1B}[\(top);1H\u{1B}[J\u{1B}8".utf8))

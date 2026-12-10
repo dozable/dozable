@@ -103,7 +103,7 @@ private func checkRestored(_ c: PTYClient, marker: String, lastLine: String?, _ 
         return
     }
     let tail = String(out[restore.lowerBound...])
-    let need = ["?1006l", "?1004l", "?2004l", "?2026l", "?1049l", "?25h", "?1l", "[<1u", "[0m"].map { esc + ($0.hasPrefix("[") ? "" : "[") + $0 }
+    let need = ["?1006l", "?1004l", "?2004l", "?2026l" /* the program left it on (modesOn) */, "?1049l", "?25h", "?1l", "[<1u", "[0m"].map { esc + ($0.hasPrefix("[") ? "" : "[") + $0 }
     let missing = need.filter { !tail.contains($0) } + (tail.contains("\(esc)>") ? [] : ["ESC >"])
     check(missing.isEmpty, "\(what): mouse, focus, paste, sync off; alt screen left; cursor shown; keys normal; kitty popped; SGR reset"
           + (missing.isEmpty ? "" : " — missing \(missing.map(\.debugDescription))"))
