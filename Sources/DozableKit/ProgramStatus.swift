@@ -68,7 +68,8 @@ public struct ProgramStatus: Codable, Equatable, Sendable {
             guard let eq = pair.firstIndex(of: "=") else { continue }
             pairs[String(pair[..<eq])] = String(pair[pair.index(after: eq)...])
         }
-        guard let s = pairs["state"].flatMap(State.init(rawValue:)) else { return nil }
+        // 853: `failed` (Antigravity's word) is `error` — a newer deckhold already reports it so; an older one passes it on.
+        guard let s = pairs["state"].flatMap({ $0 == "failed" ? .error : State(rawValue: $0) }) else { return nil }
         state = s
         app = pairs["app"].flatMap { a in
             (1...32).contains(a.utf8.count) && a.utf8.allSatisfy { Self.isNameByte($0) } ? a : nil
