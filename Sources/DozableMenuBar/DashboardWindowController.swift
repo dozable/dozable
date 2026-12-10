@@ -399,11 +399,12 @@ final class DashboardWindowController: NSObject, WKNavigationDelegate, WKUIDeleg
     }
 }
 
-/// The app's main menu while a window is open: Close (⌘W), Quit (⌘Q), the Edit commands a page's fields need (⌘C, ⌘V,
-/// …), Reload (⌘R) and Minimize (⌘M).
+/// The app's main menu while a window is open: Close (⌘W), Quit Dashboard (⌘Q: closes the dashboard's windows, the menu
+/// bar app stays — 848), Quit the menu app (no key), the Edit commands a page's fields need (⌘C, ⌘V, …), Reload (⌘R) and
+/// Minimize (⌘M).
 @MainActor
 enum DashboardMainMenu {
-    static func install(name: String, reload: Selector, target: AnyObject) {
+    static func install(name: String, reload: Selector, quitDashboard: Selector, target: AnyObject) {
         let main = NSMenu()
         func sub(_ title: String, _ items: [NSMenuItem]) {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -417,8 +418,10 @@ enum DashboardMainMenu {
             x.keyEquivalentModifierMask = mods
             return x
         }
+        let quit = i("Quit Dashboard", quitDashboard, "q")
+        quit.target = target
         sub(name, [i("Hide \(name)", #selector(NSApplication.hide(_:)), "h"), .separator(),
-                   i("Quit \(name) Menu", #selector(NSApplication.terminate(_:)), "q")])
+                   quit, i("Quit \(name) Menu", #selector(NSApplication.terminate(_:)), "")])
         sub("File", [i("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         sub("Edit", [i("Undo", Selector(("undo:")), "z"), i("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(),
                      i("Cut", #selector(NSText.cut(_:)), "x"), i("Copy", #selector(NSText.copy(_:)), "c"),
@@ -432,6 +435,13 @@ enum DashboardMainMenu {
 }
 
 extension DashboardWindowController {
+    /// 848: ⌘Q in the dashboard closes its windows — the chat windows it opened, then its own (which unloads the page
+    /// and hides the app from the Dock again) — and leaves the menu bar app running.
+    func closeAll() {
+        for p in popups { p.close() }
+        window?.close()
+    }
+
     @objc func reloadPage(_ sender: Any?) {
         guard let wv = webView, wv.url?.scheme != "about" else { return }
         wv.reload()
