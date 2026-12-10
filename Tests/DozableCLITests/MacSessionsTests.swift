@@ -345,6 +345,18 @@ final class MacSessionsEnvironmentTests: XCTestCase {
         XCTAssertEqual(e["PATH"], "/usr/bin:/bin", "never the daemon's PATH")
     }
 
+    /// 853: what a program's adapter sets (agy's AGY_CLI_OSC7501=on) — and a person's -e wins over it.
+    func testTheProgramsOwnVariablesAndThePersonWins() throws {
+        let host = ["HOME": "/Users/x", "AGY_CLI_OSC7501": "off"]
+        let agy = VendorAgents.adapter(argv: ["agy", "--dangerously-skip-permissions"])!.environment
+        XCTAssertEqual(try MacSessionsEnvironment.build(host: host, path: "/p", program: agy)["AGY_CLI_OSC7501"], "on",
+                       "set for agy; the daemon's own value never passes")
+        XCTAssertEqual(try MacSessionsEnvironment.build(host: host, path: "/p", extra: ["AGY_CLI_OSC7501": "off"], program: agy)["AGY_CLI_OSC7501"], "off")
+        XCTAssertNil(try MacSessionsEnvironment.build(host: host, path: "/p",
+                                                      program: VendorAgents.adapter(argv: ["claude"])!.environment)["AGY_CLI_OSC7501"])
+        XCTAssertNil(try MacSessionsEnvironment.build(host: host, path: "/p", program: ["CLAUDECODE": "1"])["CLAUDECODE"], "never a refused name")
+    }
+
     func testThePersonsVariables_butNeverTheMarkers() throws {
         let e = try MacSessionsEnvironment.build(host: host, path: "/p", extra: ["PATH": "/mine", "DEVELOPER_DIR": "/x", "FOO": "bar"])
         XCTAssertEqual(e["PATH"], "/mine", "-e PATH=… is the person's to give")

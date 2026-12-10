@@ -239,6 +239,11 @@ struct SearchOptions: ParsableArguments {
         } else {
             for h in result.hits { Out.stdout(searchLine(h, local: searchLocal(h.entry, accounts: accounts, images: images), base: q.base) + "\n") }
         }
+        // 853: a program Dozable holds on this Mac by that name (doz search antigravity): how, whatever the sandbox recipe says.
+        if !g.json, q.terms.count == 1, let a = VendorAgents.adapter(holdName: q.terms[0]) ?? VendorAgents.adapter(id: q.terms[0].lowercased()),
+           !result.hits.contains(where: { $0.entry.id == a.id && $0.outcome == "supported" }) {
+            Out.stdout("on this Mac: doz hold \(a.holdNames[0]) — \(a.title) in a session of its own (doz guide \(a.holdNames[0]))\n")
+        }
         guard !everything else { return }
         switch result.verdict {
         case "supported": return

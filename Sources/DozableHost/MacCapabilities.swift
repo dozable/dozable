@@ -41,6 +41,8 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public var personHome: String? = nil
     public var history: String? = nil
     public var claude = false
+    /// 853: its program's vendor adapter (`VendorAgent.id`), for the rows only that vendor has.
+    public var vendor: String? = nil
     public var account: String? = nil
     public var bridges = MacFenceBridges(openURL: false, openFiles: false, clipboard: false)
     /// 683 M4: its profile (`agent`, `xcode`, `simulator`), GitHub as the person (`read` | `push`; nil: off), the SSH agent.
@@ -63,6 +65,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public init(session: String, record r: MacSessionRecord, home: String?) {
         self.init(session: session, workdir: r.workdir, fenced: r.fence != nil)
         claude = MacPlace.isClaude(r.argv)
+        vendor = VendorAgents.adapter(argv: r.argv)?.id
         guard let f = r.fence else { return }
         keychain = f.keychain
         readable = f.readable
@@ -96,6 +99,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
                                settings: DozableSettings, accounts: AccountsFile, home: String) -> MacCapabilityShape {
         var s = MacCapabilityShape(session: session, workdir: workdir, fenced: fenced)
         s.claude = MacPlace.isClaude(argv)
+        s.vendor = VendorAgents.adapter(argv: argv)?.id
         guard fenced, let q else { return s }
         s.keychain = q.keychain == true
         s.readable = q.read ?? []
@@ -128,6 +132,11 @@ extension MacFence {
     /// "What this session can do" — the ONE source of the capability list: `doz sessions @mac --json`'s `capabilities`,
     /// `--capabilities`, `doz run @mac --dry-run` and the dashboard all show this.
     public static func capabilities(_ s: MacCapabilityShape) -> [MacCapability] {
+        // 853: then the rows only its program's vendor has (Antigravity: its own terminal sandbox).
+        baseCapabilities(s) + (VendorAgents.adapter(id: s.vendor)?.capabilityRows(fenced: s.fenced) ?? [])
+    }
+
+    static func baseCapabilities(_ s: MacCapabilityShape) -> [MacCapability] {
         func c(_ id: String, _ name: String, _ state: String, _ sentence: String, live: Bool = false, link: String? = nil) -> MacCapability {
             MacCapability(id: id, name: name, state: state, sentence: sentence, editable: live ? "live" : "restart", link: link)
         }

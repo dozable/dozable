@@ -44,7 +44,9 @@ public struct SessionBridgeScanner: Sendable {
     public static let maximumURLBytes = 2048
     static let maximumOpenBody = maximumURLBytes + 16
 
-    private enum Kind: Sendable { case copy, open }
+    /// 853: `status` — a program-status report (OSC 7501), removed whole for a program whose adapter asks it
+    /// (`VendorAgent.stripsStatusForViewers`: Antigravity's) — deckhold has already read it.
+    private enum Kind: Sendable { case copy, open, status }
     private enum State: Sendable {
         case ground
         /// Held: ESC, ESC ], ESC ] 5 … — maybe the start of one of ours.
@@ -59,12 +61,17 @@ public struct SessionBridgeScanner: Sendable {
 
     private static let copyPrefix = Array("\u{1B}]52;".utf8)
     private static let openPrefix = Array("\u{1B}]6340;".utf8)
+    private static let statusPrefix = Array("\u{1B}]7501;".utf8)
+    /// deckhold's own limit on one report (its whole sequence).
+    static let maximumStatusBody = 4096
 
     private var state: State = .ground
     private var held: [UInt8] = []
     private var body: [UInt8] = []
+    /// Remove OSC 7501 too (off by default: every other session's viewers get it as written).
+    private let dropStatus: Bool
 
-    public init() {}
+    public init(dropStatus: Bool = false) { self.dropStatus = dropStatus }
 
     /// A snapshot (or a new connection) starts clean: anything held is dropped.
     public mutating func reset() {
@@ -89,7 +96,9 @@ public struct SessionBridgeScanner: Sendable {
             held.append(b)
             if held == Self.copyPrefix { state = .body(.copy); body = []; held = []; return }
             if held == Self.openPrefix { state = .body(.open); body = []; held = []; return }
-            if Self.copyPrefix.starts(with: held) || Self.openPrefix.starts(with: held) { return }
+            if dropStatus, held == Self.statusPrefix { state = .body(.status); body = []; held = []; return }
+            if Self.copyPrefix.starts(with: held) || Self.openPrefix.starts(with: held)
+                || (dropStatus && Self.statusPrefix.starts(with: held)) { return }
             // Not ours: everything held goes through — except a trailing ESC, which may start one.
             if b == 0x1B {
                 out += held.dropLast()
@@ -106,7 +115,7 @@ public struct SessionBridgeScanner: Sendable {
             case 0x18, 0x1A: state = .ground; body = []                    // CAN / SUB abort a string
             default:
                 body.append(b)
-                let limit = k == .copy ? Self.maximumCopyEncoded : Self.maximumOpenBody
+                let limit = k == .copy ? Self.maximumCopyEncoded : k == .status ? Self.maximumStatusBody : Self.maximumOpenBody
                 if body.count > limit { state = .discard(k, body.count); body = [] }
             }
         case .bodyEsc(let k):
@@ -133,6 +142,7 @@ public struct SessionBridgeScanner: Sendable {
 
     private mutating func discarded(_ k: Kind, _ n: Int, _ events: inout [BridgeEvent]) {
         state = .ground
+        if k == .status { return }      // a report too long: dropped, as deckhold drops it — nothing to say
         events.append(k == .copy ? .copyTooLarge(encodedBytes: n) : .openTooLong)
     }
 
@@ -141,6 +151,8 @@ public struct SessionBridgeScanner: Sendable {
         let text = String(decoding: body, as: UTF8.self)
         body = []
         switch k {
+        case .status:
+            return
         case .copy:
             // `<selection>;<data>` — the selection (c, p, s, 0–7 or empty) is not ours to honour: the Mac has one.
             guard let semi = text.firstIndex(of: ";") else { return }

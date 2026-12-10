@@ -1105,7 +1105,7 @@ public struct DozableSettings: Sendable {
                   applies: .nextSession),
             // 792: pre-trust (owner, 2026-11-30). On by default.
             .init("agent", "pre_trust", .bool, .bool(true),
-                  "Pre-trust: before a Claude Code agent with No fence starts in a folder, mark that folder trusted for Claude in your ~/.claude.json (only that folder's trust, nothing else of the file), when whoever starts it may start it so — you, an agent that runs as you, or a trusted agent. Each is recorded in Done for you. Off: Dozable never writes ~/.claude.json; such an agent waits at Claude's question for you (or an answer: doz worker answer). Fenced agents and sandboxes are never asked. Applies at the next agent start.",
+                  "Pre-trust: before an agent starts in a folder on this Mac, trust that folder for it, when whoever starts it may — you, an agent that runs as you, or a trusted agent. Claude Code (No fence): that folder's trust in your ~/.claude.json, nothing else of the file. Antigravity: the folder in that session's own settings, nothing written. Each is in Done for you. Off: such an agent waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude agents and sandboxes are never asked. Applies at the next agent start.",
                   env: "DOZ_AGENT_PRE_TRUST", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
