@@ -146,7 +146,7 @@ nonisolated(unsafe) private var lastWatchNotice = Date.distantPast
 /// A short message the frame shows in place of the mode for 3 s (a watcher's key). Under `outputLock`.
 nonisolated(unsafe) private var frameFlash: String?
 nonisolated(unsafe) private var frameFlashGeneration = 0
-/// 848: a notice shown as a toast on the frame (`shown`: how much of it is in while it slides in; nil: all). Under `outputLock`.
+/// 850: a notice shown as a toast on the frame (`shown`: how much of it is in while it slides in; nil: all). Under `outputLock`.
 nonisolated(unsafe) private var frameToast: (text: String, shown: Int?)?
 nonisolated(unsafe) private var frameToastGeneration = 0
 /// A watcher's key is answered at most this often.
@@ -177,15 +177,14 @@ private func frameReservedFor(rows: Int) -> Int {
 private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let rows = max(Int(size.rows), TerminalFrame.minimumRows)
-    // 848: a notice shows as a toast on the frame, in the theme's style, while the program runs.
-    if let toast = frameToast, panel == nil {
-        return TerminalFrame.toastLines(toast.text, theme: frameTheme, mode: mode, cols: Int(size.cols), rows: rows,
-                                        depth: frameDepth(), shown: toast.shown, border: frameBorder).map { Array($0.utf8) }
-    }
     let lines = TerminalFrame.lines(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), rows: rows,
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
                                     theme: frameTheme, mouse: frameMouseStateLocked(),
                                     ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder)
+    // 850: a notice shows as a toast on top of the frame's row (its left part stays), while the program runs.
+    if let toast = frameToast, panel == nil {
+        return TerminalFrame.withToast(lines, toast.text, cols: Int(size.cols), depth: frameDepth(), shown: toast.shown).map { Array($0.utf8) }
+    }
     return lines.map { Array($0.utf8) }
 }
 /// `ui.terminal_frame_theme`: how the row is drawn (the menu's `t` changes it for this attach at once). Under `outputLock`.
@@ -1192,8 +1191,8 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
 }
 
 /// 599 (594.B1/B2): what the host did for this session — shown every time: over the bottom row for 3 s
-/// (then a repaint), or as a line on stderr when this is not a terminal. 848: with the frame showing, as a toast on the
-/// frame in its theme's style — sliding in from the right, then gone after 3 s; with the frame off, the bottom row.
+/// (then a repaint), or as a line on stderr when this is not a terminal. 850: with the frame showing, as an orange toast on
+/// top of the frame's row (its left part stays), sliding in from the right, gone after 3 s; with the frame off, the bottom row.
 private func showNotice(_ n: BridgeNotice) {
     // At the Ctrl-] menu: shown once it closes (never lost, never over the menu).
     let held: Bool = outputLock.withLock { if menuOpen { pendingNotices.append(n) }; return menuOpen }
@@ -1210,7 +1209,7 @@ private func showNotice(_ n: BridgeNotice) {
     }
 }
 
-/// 848: the notice as a toast on the frame — false when there is no frame to show it on (or the not-running panel shows).
+/// 850: the notice as a toast on the frame — false when there is no frame to show it on (or the not-running panel shows).
 private func showToast(_ text: String) -> Bool {
     let size = terminalSize()
     let full = TerminalFrame.toastSpan(text, cols: Int(size.cols)).text.count

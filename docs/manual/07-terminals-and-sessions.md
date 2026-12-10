@@ -343,8 +343,8 @@ it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, i
 
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices show on the frame for three
-seconds, in the theme's style: a block in a colour that stands out from the row, sliding in at its right end (on the
-two-line frame the border above it lights up too). The Ctrl-] menu's panel ends on the row. While the not-running panel shows, the frame stays below it and says
+seconds: an orange block that slides in over the row's right end, the rest of the row still showing (on the two-line
+frame the border above it turns orange too). The Ctrl-] menu's panel ends on the row. While the not-running panel shows, the frame stays below it and says
 so — `■ ended — exit 0` in grey, or `■ crashed — exit 137` in red — so the bottom of your terminal always tells you
 what the session is doing. When you leave,
 your terminal gets its whole screen back and the row is cleared. If a program draws oddly with it on, `--no-frame`
