@@ -15,6 +15,7 @@ import DozableHost
 //  AG3. an attached terminal gets the program's text AND its OSC 7501 reports as written (a terminal host shows them)
 //  AG1 also: full screen (altScreenMode always) in the one --settings; the record keeps the person's command.
 //  AG4. agent.pre_trust false: blocked on "Trust this folder?"; answer bypass refused; answer trust types Enter; idle
+//  AG7. agent.agy_full_screen false: no altScreenMode in the launch (inline)
 //  AG5. restart adds -c; with a second agy running in the same folder it restarts fresh, said
 //  AG6. --fenced keeps the same command (and the folder trusted)
 let fakeAgy = #"""
@@ -127,6 +128,18 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(r.code == 0 && t.waitFor(5) { !read("ag4", "answers.log").isEmpty }, "AG4 answer trust: typed (\(r.code) \(r.err.prefix(160)))")
     check(t.waitFor(10) { row(s4)?.status?.state == .idle }, "AG4 …and it starts (\(row(s4)?.status?.label ?? "-"))")
     t.run(["config", "unset", "agent.pre_trust"])
+
+    // AG7: agent.agy_full_screen false: inline — no altScreenMode at all, the rest of the one --settings as before.
+    t.run(["config", "set", "agent.agy_full_screen", "false"])
+    r = hold("ag7")
+    let s7 = "ag7-agy"
+    check(r.code == 0 && t.waitFor(10) { row(s7)?.status?.state == .idle }, "AG7 agent.agy_full_screen false: started, idle (\(r.code) \(row(s7)?.status?.label ?? "-"))")
+    let seven = starts("ag7").last ?? []
+    check(!seven.isEmpty && !seven.contains { $0.contains("altScreenMode") }, "AG7 …no altScreenMode in the launch (\(seven))")
+    check(seven.count > 2 && seven[2].hasPrefix(sandboxOff.replacingOccurrences(of: #""altScreenMode":"always","#, with: "")) && seven.filter { $0 == "--settings" }.count == 1,
+          "AG7 …its sandbox off and its folder trusted in the one --settings (\(seven))")
+    t.run(["config", "unset", "agent.agy_full_screen"])
+    t.run(["sessions", "end", "@mac", s7, "--yes"], timeout: 30)
 
     // AG5
     r = t.run(["sessions", "restart", "@mac", s1, "--yes", "-d"], timeout: 60)
