@@ -16,6 +16,17 @@ extension HostCore {
     /// `note`: a line for the person, or nil. `restart`: an argv-only trust is in Done for you only at its first start.
     func macPreTrust(session s: String, workdir: String?, argv: [String]?, fenced: Bool = false, who: Acting,
                      restart: Bool = false) -> (argv: [String]?, note: String?) {
+        var r = macPreTrustOnly(session: s, workdir: workdir, argv: argv, fenced: fenced, who: who, restart: restart)
+        // 857: the vendor's own launch setting (agy full screen) — merged at LAUNCH, with pre-trust on or off; the record keeps the person's argv.
+        if let a = r.argv, let adapter = VendorAgents.adapter(argv: a),
+           DozableSettings.load(environment: mac.hostEnvironment).bool(SettingKey.agentAgyFullScreen) {
+            r.argv = adapter.launchArgv(a)
+        }
+        return r
+    }
+
+    private func macPreTrustOnly(session s: String, workdir: String?, argv: [String]?, fenced: Bool, who: Acting,
+                                 restart: Bool) -> (argv: [String]?, note: String?) {
         // No folder named: never the home folder by default — the program asks.
         guard let argv, let adapter = VendorAgents.adapter(argv: argv), let workdir else { return (argv, nil) }
         let folder = WorkspaceStore.resolved(workdir)

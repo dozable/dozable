@@ -611,6 +611,11 @@
 # (boolean; env DOZ_AGENT_PRE_TRUST; applies to sessions opened from now on)
 # pre_trust = true
 
+# Start Antigravity (agy) full screen, so the mouse works in it. You select text by holding Shift
+# or Option. Off: it starts inline, without the mouse. Applies at the next agent start.
+# (boolean; env DOZ_AGENT_AGY_FULL_SCREEN; applies to sessions opened from now on)
+# agy_full_screen = true
+
 # Conversation history in sandboxes. keep: Dozable asks each agent to keep its conversations — an
 # agent that deletes old ones by itself (Claude Code after 30 days) is told not to, by a key in
 # its own settings file, set only where you have not set one. agent-default: each agent follows

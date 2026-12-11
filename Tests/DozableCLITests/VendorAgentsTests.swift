@@ -24,8 +24,6 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertNil(VendorResume.refusal(vendor: "claude"))
         XCTAssertNotNil(VendorResume.refusal(vendor: "antigravity"))
         XCTAssertEqual(VendorAgents.answers, ["trust", "bypass", "continue"])
-        XCTAssertTrue(agy.stripsStatusForViewers)
-        XCTAssertFalse(ClaudeCodeAgent().stripsStatusForViewers)
     }
 
     func testAgyRestartContinuesTheFoldersConversation() {
@@ -92,6 +90,34 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertEqual(trusted(["agy"]).map { _ in true }, true)
         if case .argv = agy.preTrust(argv: base, folder: "/w/p", fenced: true) {} else { XCTFail("fenced too: nothing is written") }
         XCTAssertEqual(CodexAgent().preTrust(argv: ["codex"], folder: "/w", fenced: false), .notNeeded)
+    }
+
+    func testAgyLaunchesFullScreenInTheOneSettingsJSON() throws {
+        let full = agy.launchArgv(base)
+        XCTAssertEqual(full, ["agy", "--dangerously-skip-permissions", "--settings", #"{"altScreenMode":"always","enableTerminalSandbox":false}"#])
+        XCTAssertEqual(full.filter { $0 == "--settings" }.count, 1, "never two --settings")
+        XCTAssertEqual(agy.launchArgv(full), full, "already there: unchanged")
+        // With pre-trust on: both in the one JSON, in either order.
+        guard case .argv(let t) = agy.preTrust(argv: base, folder: "/w/p", fenced: false) else { return XCTFail("trust") }
+        let both = agy.launchArgv(t)
+        XCTAssertEqual(both, ["agy", "--dangerously-skip-permissions", "--settings",
+                              #"{"altScreenMode":"always","enableTerminalSandbox":false,"trustedWorkspaces":["/w/p"]}"#])
+        XCTAssertEqual(both.filter { $0 == "--settings" }.count, 1)
+        // No --settings of its own: one is added; the = form is merged in place.
+        XCTAssertEqual(agy.launchArgv(["agy"]), ["agy", "--settings", #"{"altScreenMode":"always"}"#])
+        XCTAssertEqual(agy.launchArgv(["agy", #"--settings={"enableTerminalSandbox":false}"#]),
+                       ["agy", #"--settings={"altScreenMode":"always","enableTerminalSandbox":false}"#])
+        // A person's own value is kept.
+        let own = ["agy", "--settings", #"{"altScreenMode":"never"}"#]
+        XCTAssertEqual(agy.launchArgv(own), own)
+        // A file or two --settings: left as they are.
+        XCTAssertEqual(agy.launchArgv(["agy", "--settings", "/a/file.json"]), ["agy", "--settings", "/a/file.json"])
+        XCTAssertEqual(agy.launchArgv(["agy", "--settings", "{}", "--settings", "{}"]), ["agy", "--settings", "{}", "--settings", "{}"])
+        // The setting: on by default.
+        XCTAssertEqual(SettingKey.agentAgyFullScreen, "agent.agy_full_screen")
+        let d = try XCTUnwrap(DozableSettings.schema.first { $0.key == SettingKey.agentAgyFullScreen })
+        XCTAssertEqual(d.defaultValue, .bool(true))
+        XCTAssertTrue(d.editableInUI)
     }
 
     func testAgyIsAnsweredOnlyWhenItsStatusAndScreenBothAsk() throws {

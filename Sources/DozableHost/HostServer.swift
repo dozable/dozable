@@ -1252,10 +1252,8 @@ public final class HostServer: @unchecked Sendable {
     private static func pump(_ first: SessionConnection, to conn: HostConnection, state: AttachState, core: HostCore,
                              sandbox: String, session: String, stay: Bool = false) async {
         // 599 (594.B1/B2): the bridges' sequences are read here, once for every kind of viewer, and removed.
-        // 853: a program whose adapter asks it (Antigravity) has its OSC 7501 reports removed too — deckhold read them.
-        let dropStatus = sandbox == MacPlace.name
-            && (core.mac.records().sessions[session].flatMap { VendorAgents.adapter(argv: $0.argv) }?.stripsStatusForViewers ?? false)
-        var scanner = SessionBridgeScanner(dropStatus: dropStatus)
+        // 857: an agent's OSC 7501 status reports pass through as written (a terminal host shows them, e.g. a tab title).
+        var scanner = SessionBridgeScanner()
         // 599d: this terminal hears the notices that come from elsewhere (the GitHub login, the SSH agent).
         core.bridgeState.addViewer(sandbox, conn)
         defer { core.bridgeState.removeViewer(sandbox, conn) }
