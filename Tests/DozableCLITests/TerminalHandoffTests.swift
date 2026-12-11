@@ -354,4 +354,33 @@ final class TerminalHandoffTests: XCTestCase {
         _ = try AttachHandoff.sendRestart(end) { sent.append($0); return HostMessage.success(.null) }
         XCTAssertNil(sent[0].terminalHandoff, "only a restart")
     }
+
+    // MARK: the re-attach hint
+
+    func testConnectCarriesTheReattachHintInItsEnvironment() throws {
+        let env = TerminalHandoffRunner.reattachEnvironment(
+            ["PATH": "/usr/bin", "DOZ_STORE": "/s/store", "XDG_CONFIG_HOME": "/s/config", "SECRET": "x",
+             "AGENT_HOST_REATTACH": "/evil"],
+            executable: "/opt/homebrew/opt/doz/libexec/doz/doz")
+        XCTAssertEqual(env["AGENT_HOST_REATTACH"], "/opt/homebrew/opt/doz/libexec/doz/doz")
+        XCTAssertEqual(env["AGENT_HOST_REATTACH_ENV"], "DOZ_STORE=/s/store\nXDG_CONFIG_HOME=/s/config")
+        XCTAssertEqual(env["SECRET"], "x", "the program's environment is otherwise the terminal's, as before")
+        // Only absolute values; nothing when neither is set.
+        let bare = TerminalHandoffRunner.reattachEnvironment(["DOZ_STORE": "relative", "XDG_CONFIG_HOME": "/a\nB=c"], executable: "/d/doz")
+        XCTAssertEqual(bare["AGENT_HOST_REATTACH"], "/d/doz")
+        XCTAssertNil(bare["AGENT_HOST_REATTACH_ENV"])
+        // No absolute program: no hint at all (and never one passed through from the terminal).
+        let none = TerminalHandoffRunner.reattachEnvironment(["AGENT_HOST_REATTACH": "/evil", "AGENT_HOST_REATTACH_ENV": "X=/y"], executable: "doz")
+        XCTAssertNil(none["AGENT_HOST_REATTACH"])
+        XCTAssertNil(none["AGENT_HOST_REATTACH_ENV"])
+        // The real connect: the handoff program sees it; prepare does not.
+        let log = root.appendingPathComponent("env").path
+        let exe = try script("e", """
+            printf '%s|%s\\n' "$AGENT_HOST_REATTACH" "${AGENT_HOST_REATTACH_ENV:-}" >> '\(log)'
+            printf '{"v":1,"label":"L","env":{}}'
+            """)
+        _ = TerminalHandoffRunner.connect(exe, session: "s", pid: 42, environment: ["DOZ_STORE": "/st"], executable: "/d/doz")
+        _ = TerminalHandoffRunner.prepare(exe, session: "s", program: "claude", folder: "/w", args: [], environment: ["DOZ_STORE": "/st"])
+        XCTAssertEqual(try String(contentsOfFile: log, encoding: .utf8), "/d/doz|DOZ_STORE=/st\n|\n")
+    }
 }

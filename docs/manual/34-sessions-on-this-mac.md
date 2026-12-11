@@ -626,6 +626,8 @@ sets `AGENT_HOST_HANDOFF` in its terminals, and then `doz hold claude` (or `agy`
 - tells the app which program it is, and says `[doz] connected to <the app>`;
 - reconnects it each time you come back to it from one of that app's terminals (`doz hold claude` again, or
   `doz attach @mac SESSION`) — it then reaches the app you attached from. Detaching changes nothing;
+- tells the app how to attach to it again (this `doz`, and the store it uses), so an app that restores its terminals
+  can re-attach the session in the same tab after the app restarts — as one more viewer, never taking it from another;
 - restarts it into the terminal's app with **Ctrl-] r** (or the panel's r) — a session started without the handoff is
   told so at attach.
 

@@ -122,9 +122,32 @@ enum TerminalHandoffRunner {
         run(exe, ["prepare", "--session", session, "--program", program, "--folder", folder, "--"] + args, environment: environment)
     }
 
-    /// After a start, and at an attach: the app told which process it is (`connect`).
-    static func connect(_ exe: String, session: String, pid: Int, environment: [String: String] = ProcessInfo.processInfo.environment) -> Outcome {
-        run(exe, ["connect", "--session", session, "--pid", String(pid)], environment: environment)
+    /// After a start, and at an attach: the app told which process it is (`connect`) — and, in its environment, how to
+    /// attach to it again (`reattachEnvironment`), which an app that does not know the variables ignores.
+    static func connect(_ exe: String, session: String, pid: Int, environment: [String: String] = ProcessInfo.processInfo.environment,
+                        executable: String = StableExecutable.path()) -> Outcome {
+        run(exe, ["connect", "--session", session, "--pid", String(pid)],
+            environment: reattachEnvironment(environment, executable: executable))
+    }
+
+    /// The re-attach hint (`connect` only): `AGENT_HOST_REATTACH` = this doz's own absolute program (its stable path, so an
+    /// upgrade keeps it), `AGENT_HOST_REATTACH_ENV` = the store and settings it runs with, one `NAME=VALUE` a line — only
+    /// `DOZ_STORE` and `XDG_CONFIG_HOME`, only absolute paths. The app runs `<program> attach @mac <session>` itself (it
+    /// builds the arguments); nothing else of doz's environment is handed on.
+    static let reattachVariable = "AGENT_HOST_REATTACH"
+    static let reattachEnvironmentVariable = "AGENT_HOST_REATTACH_ENV"
+    static func reattachEnvironment(_ environment: [String: String], executable: String) -> [String: String] {
+        var env = environment
+        env[reattachVariable] = nil
+        env[reattachEnvironmentVariable] = nil
+        guard executable.hasPrefix("/"), !TerminalHandoff.hasControl(executable) else { return env }
+        env[reattachVariable] = executable
+        let lines = ["DOZ_STORE", "XDG_CONFIG_HOME"].compactMap { n -> String? in
+            guard let v = environment[n], v.hasPrefix("/"), !TerminalHandoff.hasControl(v), v.utf8.count <= 1024 else { return nil }
+            return n + "=" + v
+        }
+        if !lines.isEmpty { env[reattachEnvironmentVariable] = lines.joined(separator: "\n") }
+        return env
     }
 
     /// The programs a handoff is asked for — the agents the convention knows (others start as before).

@@ -196,6 +196,13 @@ convention lets such an app hand the program what it needs, and register it, wit
   an older daemon's "version" retried without), then connects the new pid. An attach from such a terminal connects the
   running program there and carries the answer, and the daemon rewrites the file (`macAttachHandoff`): the program's
   `deck`-style tool reads the file and follows the terminal it was last attached from. Forgetting removes it.
+- **The re-attach hint** (`TerminalHandoffRunner.reattachEnvironment`, `connect` only): in the handoff program's
+  environment, `AGENT_HOST_REATTACH` = this doz's absolute program (`StableExecutable.path()`, so an upgrade keeps it)
+  and `AGENT_HOST_REATTACH_ENV` = `DOZ_STORE` / `XDG_CONFIG_HOME` as `NAME=VALUE` lines (absolute values only; a doz
+  that runs with another store or settings, e.g. a dev copy, is re-attached to the same one). Variables, not
+  arguments, so an app's handoff program that predates them is unchanged. The app may then, after it restarts, run
+  `<program> attach @mac <session>` in the tab the session was attached in — the arguments are its own, never ours. An
+  attach adds a viewer (deckhold serves several at once); it never takes the session from another.
 - **Trust is the app's, not ours.** `connect` only tells the app a pid; the app checks the caller (a terminal of its own),
   the process and its start time itself. A session started without a handoff is said at attach ("Ctrl-] r restarts it
   connected"). Detaching changes nothing.
