@@ -5,6 +5,11 @@ import DozableHost
 
 /// Everything the UI can show and do, as typed calls. The server knows nothing else: it has no path
 /// to a VM, a keychain or a file except through these calls (tests substitute a fake).
+extension DozableWebData {
+    /// 859: a data source that keeps no attention (a test's fake) takes a look and does nothing.
+    public func sessionLooked(place: String, session: String) async throws {}
+}
+
 public protocol DozableWebData: Sendable {
     var storePath: String { get }
     /// 714: the release installed now at this dashboard's stable path (the update notice compares with it).
@@ -42,6 +47,8 @@ public protocol DozableWebData: Sendable {
     /// through the host when one runs, else in-process: it never starts one).
     func terminalLayout(_ name: String) async throws -> WebTerminalLayout?
     func setTerminalLayout(_ name: String, _ layout: TerminalLayout) async throws -> WebTerminalLayout?
+    /// 859: a person looked at a session (its tab shown in a focused window).
+    func sessionLooked(place: String, session: String) async throws
     /// 593: the kept boots (the host's `boot-log`; in-process when no host runs), and one rendered.
     func bootLogs(_ name: String) async throws -> WebBootList
     func bootLog(_ name: String, number: Int) async throws -> WebBootLog
@@ -583,7 +590,17 @@ public final class HostWebData: DozableWebData, @unchecked Sendable {
         host.versionNote = WebVersionNote.make(ui: version, host: host.running ? host.version : nil, installed: host.installedVersion)
         var o = WebOverview(host: host, sandboxes: rows, source: fromHost ? "host" : "store")
         o.onboarded = OnboardingRecord.read(store) != nil
+        // 859: from the daemon's memory (none without one).
+        if fromHost { o.attention = try? await query(HostRequest(.attention)).0.decode(AttentionSummary.self) }
         return o
+    }
+
+    /// 859: a person looked at `session` of `place` (its tab shown in a focused window): its "your turn" is over.
+    public func sessionLooked(place: String, session: String) async throws {
+        guard store.hostIsRunning() else { return }                   // nothing to say it to; looking starts no daemon
+        var r = HostRequest(.sessionLooked, name: place)
+        r.session = session
+        _ = try await query(r)
     }
 
     public func sandbox(_ name: String) async throws -> WebSandboxDetail {

@@ -209,6 +209,17 @@
       <span class="ag-chip ag-done"><span class="ag-mark"></span>done</span>
       <span class="ag-chip ag-error"><span class="ag-mark"></span>error</span>
     </div>
+    <div class="sg-row" title="859: what it needs from a person (the daemon's attention) — paintChip, components/agent-status.js; waiting pulses (still under reduced motion), your turn is soft">
+      <span class="ag-chip ag-working" data-sg-attention="working"><span class="ag-mark"></span><span class="ag-word">working</span></span>
+      <span class="ag-chip ag-wait" data-sg-attention="waiting"><span class="ag-mark"></span><span class="ag-word">waiting on you</span></span>
+      <span class="ag-chip ag-turn" data-sg-attention="your-turn"><span class="ag-mark"></span><span class="ag-word">your turn</span></span>
+      <span class="ag-chip ag-error" data-sg-attention="your-turn-error"><span class="ag-mark"></span><span class="ag-word">stopped with an error</span></span>
+      <span class="ag-chip ag-idle" data-sg-attention="idle"><span class="ag-mark"></span><span class="ag-word">idle</span></span>
+      <span class="ag-chip ag-wait" data-sg-attention="waiting-tight"><span class="ag-mark"></span><span class="ag-word">waiting</span></span>
+    </div>
+    <div class="sg-row" title="859: the sidebar's line, hidden at zero — a click opens the session that has waited longest; its ⋯ the desktop notifications (components/attention.js)">
+      <div class="nav-waiting" data-sg-waitline style="width: 240px"><button type="button" class="nav-waiting-go"><span class="nw-mark" aria-hidden="true"></span><span class="nw-words">2 waiting on you</span></button><span class="nav-waiting-more"><button type="button" class="btn quiet icon-only sm" aria-label="Notifications for sessions waiting on you"><i data-i="ellipsis-vertical"></i></button></span></div>
+    </div>
   </div></div>
 </section>
 
@@ -375,6 +386,15 @@
   <div class="pair"><div class="scheme"><div class="settings set-rows">
     <div class="setting is-bool"><div class="setting-main"><div class="setting-name"><span class="set-label"><span class="set-cat">This UI: </span><strong class="set-title">Confirm shutdown</strong></span><span class="tag src src-default">default</span><code class="set-key">ui.confirm_shutdown</code></div></div>
       <div class="setting-control"><input type="checkbox" id="sg-sc-bool" checked></div><label class="set-desc" for="sg-sc-bool">Shut Down asks first.</label><div class="muted setting-meta">default <code>true</code> · applies at once (the UI re-reads it)</div></div>
+  </div></div></div>
+
+  <h3>Boolean — desktop notifications (the browser asks first)</h3>
+  <p class="sg-when">859: <code>ui.desktop_notifications</code> (<code>desktopNotificationsControl</code>): turning it on asks the browser from that click, and only a yes saves it. Over plain http on the LAN a browser has no notifications: the box is disabled and says so.</p>
+  <div class="pair"><div class="scheme"><div class="settings set-rows">
+    <div class="setting is-bool" data-sg-desktop-notifications><div class="setting-main"><div class="setting-name"><span class="set-label"><span class="set-cat">This UI: </span><strong class="set-title">Desktop notifications</strong></span><span class="tag src src-default">default</span><code class="set-key">ui.desktop_notifications</code></div></div>
+      <div class="setting-control"><span class="set-inline"><input type="checkbox" id="sg-sc-notify"></span></div><label class="set-desc" for="sg-sc-notify">The dashboard shows a desktop notification when a session starts waiting on you while its tab is hidden. Your browser asks once, when you turn this on.</label><div class="muted setting-meta">default <code>false</code> · applies at once (the UI re-reads it)</div></div>
+    <div class="setting is-bool"><div class="setting-main"><div class="setting-name"><span class="set-label"><span class="set-cat">This UI: </span><strong class="set-title">Desktop notifications</strong></span><span class="tag src src-default">default</span><code class="set-key">ui.desktop_notifications</code></div></div>
+      <div class="setting-control"><span class="set-inline"><input type="checkbox" id="sg-sc-notify-off" disabled><span class="set-unavailable">not available on this connection</span></span></div><label class="set-desc" for="sg-sc-notify-off">The dashboard shows a desktop notification when a session starts waiting on you while its tab is hidden. Your browser asks once, when you turn this on.</label><div class="muted setting-meta">default <code>false</code> · applies at once (the UI re-reads it)</div></div>
   </div></div></div>
 
   <h3>A host folder — Choose…</h3>

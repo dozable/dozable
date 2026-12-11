@@ -22,6 +22,9 @@ export function splitArgs(s) {
   return out;
 }
 export const utf8 = new TextEncoder();
+/// 859: what components/attention.js puts in front of the tab's title ("(2) waiting · ") — stripped before the title is
+/// read or set again, so it never doubles.
+export const ATTENTION_PREFIX = /^\(\d+\) waiting · /;
 export function quietly(fn, fallback) { try { return fn(); } catch (_) { return fallback; } }
 
 // ── the frame protocol, page side: only our frames (by window), only an opaque origin, only these

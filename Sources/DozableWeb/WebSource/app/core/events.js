@@ -7,6 +7,7 @@ import { refresh, route } from './router.js';
 import { setLive, signedOut } from './session.js';
 import { picturesStale } from './space-pictures.js';
 import { state } from './state.js';
+import { ATTENTION_PREFIX } from './util.js';
 // Calls up the layers (provided by app.js — core/hooks.js):
 const chatNavCheck = upcall('chatNavCheck'), hostChanged = upcall('hostChanged'), refreshMacPicker = upcall('refreshMacPicker'), reattachTerminals = upcall('reattachTerminals'),
   refreshNav = upcall('refreshNav'), renderActivity = upcall('renderActivity'), renderOps = upcall('renderOps'),
@@ -83,10 +84,11 @@ export function connect() {
     if (location.hash === d.hash) route(); else location.hash = d.hash;
     window.focus();
     // The CLI brings the browser forward; this tab cannot raise itself, so its title says where to look for a while.
-    const was = document.title;
+    // 859: never with the attention prefix — components/attention.js puts it back after any change of the title.
+    const was = document.title.replace(ATTENTION_PREFIX, '');
     if (!was.startsWith('▶ ')) {
       document.title = '▶ Quick try — ' + was;
-      setTimeout(() => { if (document.title.startsWith('▶ Quick try')) document.title = was; }, 10000);
+      setTimeout(() => { if (document.title.replace(ATTENTION_PREFIX, '').startsWith('▶ Quick try')) document.title = was; }, 10000);
     }
   });
   es.addEventListener('op', (ev) => { try { trackOp(JSON.parse(ev.data)); } catch (_) { /* */ } });

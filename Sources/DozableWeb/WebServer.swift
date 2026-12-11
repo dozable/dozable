@@ -866,6 +866,7 @@ public final class DozableWebServer: @unchecked Sendable {
         guard let s = serveState, ctx.principal.isRemote, let route, !md.method.isSafe else { return }
         if case .sessionRenew = route { return }
         if case .sessionBootstrap = route { return }                     // admissions are their own lines
+        if case .sessionLooked = route { return }                        // 859: a look changes nothing anyone keeps
         var action: String?, sandbox: String?
         if case .actions = route, let d = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] {
             action = (d["action"] as? String).flatMap { WebRoute.isActionWord($0) ? $0 : nil }
@@ -1037,7 +1038,16 @@ public final class DozableWebServer: @unchecked Sendable {
                   (1...60).contains(name.count) else { throw WebAction.Invalid("the body is {name} (1–60 characters)") }
             return json(try await serveRename(id, to: name, ctx: ctx, asker: device))
         case .overview:
-            return json(try await data.overview())
+            var o = try await data.overview()
+            // 859: another computer hears of this Mac's sessions only as serve.mac_sessions allows.
+            if !WebGridsRequest.macAllowed(ctx.principal, settings.macSessions) { o.attention = o.attention?.only { !MacPlace.isPlace($0) } }
+            return json(o)
+        case .sessionLooked:
+            try Self.requireJSONBody(md)
+            let l = try WebSessionLooked.decode(body)
+            if MacPlace.isPlace(l.place), !WebGridsRequest.macAllowed(ctx.principal, settings.macSessions) { throw WebRejection.macSession }
+            try await data.sessionLooked(place: l.place, session: l.session)
+            return json(["ok": true])
         case .sandbox(let name):
             return json(try await data.sandbox(name))
         case .sandboxSessions(let name):

@@ -67,6 +67,8 @@ public enum WebRoute: Equatable, Sendable {
     case sessionScreen(String, String)  // GET  /api/v1/sandboxes/{name}/sessions/{session}/screen
     case terminalLayout(String)         // GET  /api/v1/sandboxes/{name}/layout
     case terminalLayoutSet(String)      // POST /api/v1/sandboxes/{name}/layout  ({split, focusedPane, panes})
+    /// 859: a session's tab shown in a focused window — its "your turn" is over.
+    case sessionLooked                  // POST /api/v1/looked  ({place, session})
     // 593 — the Boot log (WebBootLogs.swift): the kept boots, and one of them rendered (read-only).
     case bootLogs(String)               // GET  /api/v1/sandboxes/{name}/boots
     case bootLog(String, Int)           // GET  /api/v1/sandboxes/{name}/boots/{n}   (1 = the latest; 1–99)
@@ -312,6 +314,7 @@ public enum WebRoute: Equatable, Sendable {
         case (.post, 2) where rest == ["dotfiles", "resolve"]: return .dotfilesResolve
         case (.post, 1) where rest[0] == "signup": return .signup
         case (.post, 2) where rest == ["updates", "check"]: return .updatesCheck
+        case (.post, 1) where rest[0] == "looked": return .sessionLooked
         case (.post, 2) where rest == ["ui", "restart"]: return .uiRestart
         case (.post, 2) where rest == ["serve", "share"]: return .serveShare
         case (.post, 4) where rest[0] == "serve" && rest[1] == "devices" && isDeviceID(rest[2]) && rest[3] == "revoke": return .serveRevoke(rest[2])

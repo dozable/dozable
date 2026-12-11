@@ -18,6 +18,7 @@ import { settingMatrix } from '../components/setting-matrix.js';
 import { mark } from '../dom/icons.js';
 import { bytes, plural } from '../core/format.js';
 import { actOrThrow } from '../core/operations.js';
+import { askNotifications, DESKTOP_NOTIFICATIONS, notificationsAvailable } from '../components/attention.js';
 
 const SETTING_SECTIONS = {
   ui: 'This UI', daemon: 'The daemon', store: 'The store', defaults: 'New sandboxes', agent: 'The agent', sandbox: 'Inside every sandbox',
@@ -343,6 +344,7 @@ function settingControl(r, inputId) {
   if (!r.editable) return h('code', { class: 'setting-value', title: r.note || '' }, shownValue(r.value, r.type));
   if (r.key === 'ui.density') return densityControl(r);
   if (r.key === 'ui.notifications') return notificationsControl(r);
+  if (r.key === DESKTOP_NOTIFICATIONS) return desktopNotificationsControl(r, inputId);
   let input;
   if (r.type === 'bool') {
     // 669: a checkbox before the description (VS Code's), the description its label.
@@ -376,6 +378,31 @@ function settingControl(r, inputId) {
     input.addEventListener('change', () => changeSetting(r.key, input.value.trim()));
   }
   return input;
+}
+/// 859: ui.desktop_notifications — the browser is asked only from this click (turning it on), and only a yes saves it.
+/// Over plain http on the LAN the page is not a secure context and a browser has no notifications: the row says so.
+function desktopNotificationsControl(r, inputId) {
+  const input = h('input', { type: 'checkbox', id: inputId || null, 'aria-label': r.key, 'data-desktop-notifications': '' });
+  input.checked = r.value === true;
+  if (!notificationsAvailable()) {
+    input.disabled = true;
+    return h('span', { class: 'set-inline' }, input, h('span', { class: 'set-unavailable', 'data-notifications-unavailable': '' }, 'not available on this connection'));
+  }
+  const p = window.Notification.permission;
+  const allow = r.value === true && p === 'default'
+    ? btn('Allow in this browser', () => { askNotifications().then(() => refresh(false), () => {}); }, { small: true, quiet: true, icon: 'bell' }) : null;
+  const blocked = p === 'denied' ? h('span', { class: 'set-unavailable' }, 'this browser blocks them for this page') : null;
+  input.addEventListener('change', () => {
+    if (!input.checked) { changeSetting(r.key, false); return; }
+    // Asked from the click itself (a browser needs the gesture), before anything else awaits.
+    askNotifications().then((answer) => {
+      if (answer === 'granted') { changeSetting(r.key, true); return; }
+      input.checked = false;
+      settingFailed(r.key, answer === 'unavailable' ? 'Desktop notifications are not available on this connection.'
+        : 'This browser did not allow notifications from this page: allow them in its site settings, then turn this on again.');
+    });
+  });
+  return h('span', { class: 'set-inline' }, input, allow, blocked);
 }
 /// 597 (P4) → 669 (owner: VS Code's "Type Checking Mode"): the default permissions of new sandboxes as a MATRIX — the shared
 /// permissions down, Locked · Standard · Open across (Custom too when the value is one), a tick where the preset includes
