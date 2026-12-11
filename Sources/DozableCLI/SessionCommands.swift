@@ -76,7 +76,7 @@ struct Sessions: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "The sandbox's terminal sessions: list them (the default), end one, restart one, type into one, or read its screen.",
         subcommands: [SessionsList.self, SessionsEnd.self, SessionsRestart.self, SessionsSend.self, SessionsScreen.self, SessionsWait.self,
-                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self, SessionsFindConversation.self, SessionsAnswer.self],
+                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self, SessionsFindConversation.self, SessionsAnswer.self, SessionsRef.self],
         defaultSubcommand: SessionsList.self)
 }
 
