@@ -12,7 +12,7 @@ import DozableHost
 //  AG1. doz hold agy: bypassed (marked), its sandbox off, its folder trusted in the ONE --settings for that session (the
 //       record keeps the command), AGY_CLI_OSC7501=on, the agent-sandbox capability; never blocked on its folder
 //  AG2. a turn: wait --until done, then --until idle; `failed` is error
-//  AG3. an attached terminal never sees OSC 7501 (it sees the program's text)
+//  AG3. an attached terminal gets the program's text AND its OSC 7501 reports as written (a terminal host shows them)
 //  AG4. agent.pre_trust false: blocked on "Trust this folder?"; answer bypass refused; answer trust types Enter; idle
 //  AG5. restart adds -c; with a second agy running in the same folder it restarts fresh, said
 //  AG6. --fenced keeps the same command (and the folder trusted)
@@ -105,7 +105,7 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         t.run(["sessions", "send", "@mac", s1, "--text", "viewer", "--enter"], timeout: 30)
         check(c.wait(15) { $0.text.contains("reply: viewer") }, "AG3 an attached terminal sees its text")
         Thread.sleep(forTimeInterval: 1.5)
-        check(!c.text.contains("7501"), "AG3 …and no OSC 7501")
+        check(c.text.contains("\u{1B}]7501;state="), "AG3 …and its OSC 7501 reports, as written")
         c.type(byte: 0x1D); c.type(byte: 0x1D)
         _ = c.exited(within: 5)
         c.close()

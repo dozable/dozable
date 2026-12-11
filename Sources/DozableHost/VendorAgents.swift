@@ -70,8 +70,6 @@ public protocol VendorAgent: Sendable {
     var defaultArgv: [String] { get }
     /// Variables set for its program; a person's `-e` (and a moved conversation's own) wins.
     var environment: [String: String] { get }
-    /// Its program-status escapes (OSC 7501) are taken out of what a viewer gets.
-    var stripsStatusForViewers: Bool { get }
     /// Dozable learns the conversation it holds (Claude's `<sessions>/<pid>.json`).
     var learnsConversationID: Bool { get }
     /// A conversation can be continued by its exact id (`--from VENDOR:ID`).
@@ -102,7 +100,6 @@ public protocol VendorAgent: Sendable {
 
 extension VendorAgent {
     public var environment: [String: String] { [:] }
-    public var stripsStatusForViewers: Bool { false }
     public var learnsConversationID: Bool { false }
     public var resumesByExactID: Bool { false }
     public var answers: [String] { [] }
@@ -256,7 +253,6 @@ public struct AntigravityAgent: VendorAgent {
     public var defaultArgv: [String] { ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false}"#] }
     /// agy reports OSC 7501 only to a terminal that answers its query; deckhold does, and this makes sure of it.
     public var environment: [String: String] { ["AGY_CLI_OSC7501": "on"] }
-    public var stripsStatusForViewers: Bool { true }
     public var answers: [String] { ["trust"] }
     public var resumesChosen: Bool { true }
     public var continuesByFolder: Bool { true }

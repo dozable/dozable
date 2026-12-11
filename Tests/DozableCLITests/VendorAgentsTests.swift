@@ -24,8 +24,6 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertNil(VendorResume.refusal(vendor: "claude"))
         XCTAssertNotNil(VendorResume.refusal(vendor: "antigravity"))
         XCTAssertEqual(VendorAgents.answers, ["trust", "bypass", "continue"])
-        XCTAssertTrue(agy.stripsStatusForViewers)
-        XCTAssertFalse(ClaudeCodeAgent().stripsStatusForViewers)
     }
 
     func testAgyRestartContinuesTheFoldersConversation() {

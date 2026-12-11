@@ -593,7 +593,7 @@ like any other. `doz hold agy --fenced` keeps the same command inside Dozable's 
   conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
   other one's conversation.
-- **An attached terminal** never sees agy's status codes as stray text.
+- **An attached terminal** gets agy's status reports as they are written, so a terminal that reads them (Deckosaurus does) can show what agy is doing, for example in its tab title. Other terminals ignore them.
 - `doz guide agy` prints this in short.
 
 ## Sleep, logout, restart
