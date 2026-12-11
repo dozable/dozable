@@ -395,9 +395,10 @@ never carries it alone):
 ```
 
 - **◆ waiting on you** (amber, bold): the agent asks for a permission, asks you a question, or needs a sign-in. The
-  session's name blinks for about ten seconds when it starts waiting, then stays lit; if you attach later you see it
-  lit and steady. The blink pauses while the menu, the panel or a notice shows, and never holds back the program's own
-  output. `doz config set ui.motion reduced` lights the name at once, with no blink.
+  words "◆ waiting on you" flash for about ten seconds when it starts waiting, then stay lit; if you attach later you
+  see them lit and steady. The session's name keeps its look. The flash pauses while the menu, the panel or a notice
+  shows, and never holds back the program's own output. `doz config set ui.motion reduced` lights them at once, with
+  no flash.
 - **◇ your turn** (a muted green): the agent finished and you have not looked yet. It goes as soon as you attach,
   type, or open the session in the dashboard — and then everywhere says idle at the same moment.
 - **◇ stopped with an error** (red, no blink): the agent stopped because of an error.

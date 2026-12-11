@@ -1255,13 +1255,15 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   parameter; the old `session:place:` signatures stay as wrappers): "◆ waiting on you" (amber, bold), "◇ your turn"
   (`Graphite.turn` #8DBA86), "◇ stopped with an error" (red) after the place, then "+N waiting" (amber); working and
   idle add nothing; ended says neither. Drop order: "Dozable", then "+N waiting", then the hint, then the mouse mark;
-  the attention word only with the cut. **The blink** (`AttentionBlink`, pure): the name's cells swap lit/unlit every
-  0.5 s for 10 s from `since`, then stay lit; a late attach is lit and steady; `ui.motion reduced` lit at once. Style
-  ONLY (`neutralStyle(.who, lit:)`, the bar themes' who cells): the characters and kinds are unchanged, so a hit test
-  on the name still finds it. The ONE timer redraw: `AttachClient.scheduleBlink`, a generation chain like the flash,
+  the attention word only with the cut. **The blink** (`AttentionBlink`, pure; owner: "the message itself should
+  flash"): the cells of "◆ waiting on you" swap lit (amber — the block on a bar theme) and off (the bar's plain look)
+  every 0.5 s for 10 s from `since`, then stay lit; a late attach is lit and steady; `ui.motion reduced` lit at once.
+  The session's name never changes. Style ONLY (`FrameWords.lit`, `neutralStyle(.waiting, lit:)`, the bar themes'
+  attention cells): the characters and kinds are unchanged, so a hit test still finds the name and the folder. The
+  Ctrl-] theme chooser's samples are still and show it lit. The ONE timer redraw: `AttachClient.scheduleBlink`, a generation chain like the flash,
   that draws a step only when `TerminalFrameFilter.drawsWithoutAsking` (between sequences, the cursor known or the save
   slot free) and nothing is over the row (menu, panel, toast, a held DSR) — a skipped step never asks the terminal (no
-  DSR) and never holds the program's output; after the window the name is lit for the next redraw anyway. A guarded
+  DSR) and never holds the program's output; after the window the word is lit for the next redraw anyway. A guarded
   test run may shorten it (`DOZ_TEST_ATTENTION_BLINK_SECONDS`).
 - **The terminal app** (`AttentionSignals`, pure): on entering waiting, once — the title's "● waiting · " (`ui.attention_title`,
   on; only while `ui.terminal_title` sets the title), one BEL (`ui.attention_bell`, off), OSC 9 "S on PLACE is waiting

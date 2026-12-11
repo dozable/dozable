@@ -155,11 +155,11 @@ private let watchHintInterval: TimeInterval = 3
 // MARK: 859 — what the agent needs from you (the daemon's `attention` notice), under `outputLock`
 
 /// The attached session's attention as the frame says it (nil: working, idle or none), since when it waits, how many other
-/// sessions wait on you, whether the name is lit now (the blink — style only), and the blink chain's number.
+/// sessions wait on you, whether the waiting word is lit now (the blink — style only), and the blink chain's number.
 nonisolated(unsafe) private var frameAttention: FrameAttention?
 nonisolated(unsafe) private var frameAttentionSince: Date?
 nonisolated(unsafe) private var frameOthers = 0
-nonisolated(unsafe) private var frameNameLit = false
+nonisolated(unsafe) private var frameWaitingLit = false
 nonisolated(unsafe) private var attentionBlinkGeneration = 0
 /// What reaches the terminal app on entering waiting (the settings, read once per attach).
 nonisolated(unsafe) private var attentionSignals = AttentionSignals()
@@ -170,7 +170,7 @@ private let attentionBlinkSeconds: TimeInterval = {
     return s
 }()
 
-/// The daemon said what the session needs from you (on attach and at each change): the frame's words, the name's blink
+/// The daemon said what the session needs from you (on attach and at each change): the frame's words, the waiting word's flash
 /// (10 s from when it began waiting, then lit; a late attach sees it lit), the title's prefix and — once, on entering
 /// waiting — the bell and the terminal's notification when turned on.
 private func attentionChanged(_ n: AttentionNotice) {
@@ -186,7 +186,7 @@ private func attentionChanged(_ n: AttentionNotice) {
         } else {
             frameAttentionSince = nil
         }
-        frameNameLit = now == .waiting && AttentionBlink.lit(since: frameAttentionSince ?? Date(), now: Date(), reduced: motionReduced,
+        frameWaitingLit = now == .waiting && AttentionBlink.lit(since: frameAttentionSince ?? Date(), now: Date(), reduced: motionReduced,
                                                               seconds: attentionBlinkSeconds)
         attentionBlinkGeneration += 1
         let signal = outerRestored ? "" : attentionSignals.entering(was: was, now: now, session: session, place: place,
@@ -199,10 +199,10 @@ private func attentionChanged(_ n: AttentionNotice) {
     scheduleBlink(gen)
 }
 
-/// `ui.motion reduced`: the name is lit at once, no blink.
+/// `ui.motion reduced`: the waiting word is lit at once, no flash.
 private var motionReduced: Bool { motionSetting == "reduced" }
 
-/// The blink's next step: the name's look swapped, drawn ONLY when that needs no question to the terminal
+/// The blink's next step: the waiting word's look swapped, drawn ONLY when that needs no question to the terminal
 /// (`TerminalFrameFilter.drawsWithoutAsking`) and nothing is over the row (the menu, the panel, a toast) — else the step is
 /// skipped (the program's output is never held for it). After the window it stays lit; the next redraw draws it so.
 private func scheduleBlink(_ gen: Int) {
@@ -215,13 +215,13 @@ private func scheduleBlink(_ gen: Int) {
         let goOn: Bool = outputLock.withLock {
             guard attentionBlinkGeneration == gen, frameAttention == .waiting, let since = frameAttentionSince else { return false }
             let lit = AttentionBlink.lit(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds)
-            guard lit != frameNameLit else { return true }
+            guard lit != frameWaitingLit else { return true }
             guard var f = frameFilter, !outerRestored, !menuOpen, panel == nil, frameToast == nil, heldOutput == nil, f.drawsWithoutAsking else {
                 // Skipped; once the window is over it is lit for the next redraw whatever happened.
-                if AttentionBlink.nextStep(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds) == nil { frameNameLit = true }
+                if AttentionBlink.nextStep(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds) == nil { frameWaitingLit = true }
                 return true
             }
-            frameNameLit = lit
+            frameWaitingLit = lit
             f.lines = frameLinesLocked(terminalSize())
             let out = f.markDirty()
             frameFilter = f
@@ -238,7 +238,7 @@ private func resetAttention() {
         frameAttention = nil
         frameAttentionSince = nil
         frameOthers = 0
-        frameNameLit = false
+        frameWaitingLit = false
         attentionBlinkGeneration += 1
     }
 }
@@ -264,9 +264,9 @@ private func frameReservedFor(rows: Int) -> Int {
 }
 
 /// 859: the row's words now — the session, where, its folder (855), what the agent needs from you, the others waiting and
-/// the name lit (the blink). One value for the drawing and the click's hit test, so they always agree. Under `outputLock`.
+/// the waiting word lit (the blink). One value for the drawing and the click's hit test, so they always agree. Under `outputLock`.
 private func frameWordsLocked() -> FrameWords {
-    FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameNameLit)
+    FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameWaitingLit)
 }
 
 /// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
@@ -274,7 +274,7 @@ private func frameWordsLocked() -> FrameWords {
 private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let rows = max(Int(size.rows), TerminalFrame.minimumRows)
-    // 859: the words — with what the agent needs from you, the others waiting, and the name lit (the blink).
+    // 859: the words — with what the agent needs from you, the others waiting, and the waiting word lit (the blink).
     let words = frameWordsLocked()
     let lines = TerminalFrame.lines(words, mode: mode, cols: Int(size.cols), rows: rows,
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,

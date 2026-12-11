@@ -401,7 +401,9 @@ enum MenuPanel {
                     for (a, b) in TerminalFrame.chips(t) { segs += [Seg("█", a), Seg("█", b), Seg(" ")] }
                 }
                 let prefix = render(segs, lead, d)
-                let sampleWords = m.frameWords ?? FrameWords(session: m.session, place: m.framePlace)
+                // The samples are still: the waiting word shown lit (the live bar flashes it).
+                var sampleWords = m.frameWords ?? FrameWords(session: m.session, place: m.framePlace)
+                sampleWords.lit = true
                 let sample = sampleCols >= 2
                     ? TerminalFrame.line(sampleWords, mode: m.watching ? .watch : .control, cols: sampleCols,
                                          depth: d, key: m.key, theme: t, fill: false)

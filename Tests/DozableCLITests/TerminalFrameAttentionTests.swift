@@ -32,7 +32,7 @@ extension TerminalFrameTests {
     }
 
     func testColourOffIsTheWordsOnly() {
-        let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 1, lit: true)
+        let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 1)
         for theme in TerminalFrame.Theme.allCases {
             let s = row(w, cols: 120, theme: theme, depth: .none)
             XCTAssertFalse(s.contains("\u{1B}"), "\(theme): no escape with colour off")
@@ -40,24 +40,37 @@ extension TerminalFrameTests {
         }
     }
 
-    func testTheLitNameIsStyleOnlyAndItsKindsAreUnchanged() {
-        let off = FrameWords(session: "claude", place: "@mac", attention: .waiting)
-        var on = off
-        on.lit = true
+    func testTheWaitingWordFlashesStyleOnlyAndTheNameKeepsItsLook() {
+        let on = FrameWords(session: "claude", place: "@mac", attention: .waiting)
+        var off = on
+        off.lit = false
         for theme in TerminalFrame.Theme.allCases {
-            let a = row(off, cols: 100, theme: theme), b = row(on, cols: 100, theme: theme)
+            let a = row(on, cols: 100, theme: theme), b = row(off, cols: 100, theme: theme)
             XCTAssertEqual(Style.strip(a), Style.strip(b), "\(theme): the same characters")
-            XCTAssertNotEqual(a, b, "\(theme): a different look")
+            XCTAssertNotEqual(a, b, "\(theme): the waiting word looks different between the steps")
+            // The name is drawn the same in both steps: everything before the place ("@mac", after the name) is byte-identical
+            // (a gradient paints each cell, so the name is not one run of bytes).
+            let upTo = { (s: String) -> String in String(s[..<(s.range(of: "@")?.lowerBound ?? s.endIndex)]) }
+            XCTAssertEqual(upTo(a), upTo(b), "\(theme): the name keeps its look")
         }
-        // The neutral cells (what a click finds) are the same whatever the look.
-        let c1 = TerminalFrame.neutralCells(off, mode: .control, cols: 100, key: "Ctrl-]")
-        let c2 = TerminalFrame.neutralCells(on, mode: .control, cols: 100, key: "Ctrl-]")
+        // The neutral cells (what a click finds) are the same in both steps.
+        let c1 = TerminalFrame.neutralCells(on, mode: .control, cols: 100, key: "Ctrl-]")
+        let c2 = TerminalFrame.neutralCells(off, mode: .control, cols: 100, key: "Ctrl-]")
         XCTAssertEqual(c1.map(\.0), c2.map(\.0))
         XCTAssertEqual(c1.map(\.1), c2.map(\.1))
-        XCTAssertTrue(c1.contains { $0.1 == .who })
-        // Lit: amber and bold on the name; unlit: the plain grey.
-        XCTAssertEqual(TerminalFrame.neutralStyle(.who, lit: true).fg, TerminalFrame.Graphite.warning)
-        XCTAssertEqual(TerminalFrame.neutralStyle(.who).fg, TerminalFrame.Graphite.who)
+        XCTAssertEqual(TerminalFrame.hit(on, mode: .control, cols: 100, depth: .truecolor, key: "Ctrl-]", theme: .neutral, mouse: .on, col: 1 + Style.strip(row(on, cols: 100, theme: .neutral)).distance(from: Style.strip(row(on, cols: 100, theme: .neutral)).startIndex, to: Style.strip(row(on, cols: 100, theme: .neutral)).range(of: "claude")!.lowerBound)), .name)
+        // Lit: amber and bold on the waiting word; off: the bar's plain words; the name always its grey.
+        XCTAssertEqual(TerminalFrame.neutralStyle(.waiting, lit: true).fg, TerminalFrame.Graphite.warning)
+        XCTAssertEqual(TerminalFrame.neutralStyle(.waiting, lit: false).fg, TerminalFrame.Graphite.mode)
+        XCTAssertEqual(TerminalFrame.neutralStyle(.who, lit: true).fg, TerminalFrame.Graphite.who)
+        XCTAssertEqual(TerminalFrame.neutralStyle(.who, lit: false).fg, TerminalFrame.Graphite.who)
+        // Your turn and an error never flash: lit or not, the same look.
+        for a in [FrameAttention.yourTurn, .error] {
+            var x = FrameWords(session: "claude", place: "@mac", attention: a)
+            let lit = row(x, cols: 100, theme: .inverse)
+            x.lit = false
+            XCTAssertEqual(lit, row(x, cols: 100, theme: .inverse), "\(a) does not flash")
+        }
     }
 
     func testTheDropOrderAtEveryWidth() {
@@ -76,7 +89,7 @@ extension TerminalFrameTests {
     }
 
     func testEndedSaysNoAttention() {
-        let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 3, lit: true)
+        let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 3)
         let s = Style.strip(TerminalFrame.line(w, mode: .control, cols: 120, depth: .truecolor, key: "Ctrl-]", theme: .neutral,
                                                ended: .ended(0)))
         XCTAssertFalse(s.contains("waiting"))

@@ -12,7 +12,8 @@ import DozableHost
 //  AT3. a sign-in block at the start for 2 s, then idle: never waiting; one held 6 s is
 //  AT4. done → "your turn"; a pty --watch attach and its detach → idle
 //  AT5. a typed key and a focus-in (CSI I) each count as a look; doz sessions send does not
-//  AT6. a framed pty attach shows "◆ waiting on you"; the name's look alternates, then holds lit; DOZ_MOTION=reduced: steady
+//  AT6. a framed pty attach shows "◆ waiting on you"; the waiting word's look alternates, then holds lit (the name's never
+//       changes); DOZ_MOTION=reduced: steady
 //  AT7. the title's "● waiting · " by default, no bell and no OSC 9; with both turned on exactly one of each
 //  AT8. a done message "SECRET-ANSWER" is nowhere: --json, daemon.log, the attached terminal's bytes
 //  AT9. a program that reports nothing shows no attention
@@ -157,9 +158,10 @@ func cliHostAttentionRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
     usleep(1_000_000)
     check(sent.code == 0 && attention("at5")?.state == .yourTurn, "AT5: doz sessions send is no look: still your turn")
 
-    // AT6: the frame says it, and the name blinks — then holds lit; DOZ_MOTION=reduced: steady.
-    let lit = "38;2;217;142;26m", unlit = "38;2;208;208;208m"
-    func draws(_ text: String, _ sgr: String, _ name: String) -> Int { text.components(separatedBy: sgr + name).count - 1 }
+    // AT6: the frame says it, and the waiting word flashes — then holds lit; the name keeps its look; DOZ_MOTION=reduced:
+    // steady. Lit: amber; off: the bar's plain words (#A8A8A8). The name is always #D0D0D0.
+    let lit = "38;2;217;142;26m", unlit = "38;2;168;168;168m", word = "◆ waiting on you"
+    func draws(_ text: String, _ sgr: String, _ what: String) -> Int { text.components(separatedBy: sgr + what).count - 1 }
     for reduced in [false, true] {
         let s = reduced ? "at6r" : "at6"
         check(start(s), "AT6: started \(s)")
@@ -181,16 +183,17 @@ func cliHostAttentionRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         usleep(3_500_000)                                 // the blink (3 s in this run), then steady
         // From its first lit draw: the words changed before it (working inside the debounce) drew the name plainly.
         let since = String(decoding: c.bytes[before...], as: UTF8.self)
-        let during = since.range(of: lit + s).map { String(since[$0.lowerBound...]) } ?? since
+        let during = since.range(of: lit + word).map { String(since[$0.lowerBound...]) } ?? since
         let mark = c.bytes.count
         usleep(1_500_000)
         let after = String(decoding: c.bytes[mark...], as: UTF8.self)
-        let litN = draws(during, lit, s), unlitN = draws(during, unlit, s)
+        let litN = draws(during, lit, word), unlitN = draws(during, unlit, word)
+        check(draws(during, lit, s) == 0, "AT6: the name is never drawn amber (\(s))")
         if reduced {
             check(litN >= 1 && unlitN == 0, "AT6: DOZ_MOTION=reduced — lit at once, never unlit (lit \(litN), unlit \(unlitN))")
         } else {
-            check(litN >= 2 && unlitN >= 2, "AT6: the name's look alternates while it starts waiting (lit \(litN), unlit \(unlitN))")
-            check(draws(after, unlit, s) == 0, "AT6: then it holds lit (no unlit draw after the window)")
+            check(litN >= 2 && unlitN >= 2, "AT6: the waiting word's look alternates while it starts waiting (lit \(litN), unlit \(unlitN))")
+            check(draws(after, unlit, word) == 0, "AT6: then it holds lit (no unlit draw after the window)")
         }
         c.close()
     }
