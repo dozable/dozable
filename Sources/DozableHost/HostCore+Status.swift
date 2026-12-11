@@ -47,6 +47,7 @@ extension HostCore {
             for await out in conn.output {
                 switch out {
                 case .status(let p): await self?.statusReported(name, session: session, p)
+                case .continued(let n): await self?.sessionContinued(name, session: session, count: n)
                 case .ended, .detached: last = out
                 case .snapshot, .data: break
                 }
@@ -73,6 +74,26 @@ extension HostCore {
             setStatus(name, session: session, nil)
         }
         for s in list where !s.isEnded { await watchStatus(name, session: s.name) }
+    }
+
+    /// 865: the session's holder continued its program after a Ctrl-Z (a suspend nothing here can `fg`): one line in host.log
+    /// (never the screen's text), and the session's attached terminals are told (`HostServer.startContinuedPush`).
+    func sessionContinued(_ name: String, session: String, count: Int) {
+        guard managed[name] != nil || MacPlace.isPlace(name) else { return }
+        let program = MacPlace.isPlace(name) ? (mac.records().sessions[session]?.argv.first.map { ($0 as NSString).lastPathComponent } ?? session) : session
+        var e = HostEvent(kind: .note, sandbox: name, text: "session \(session): \(program) was suspended (Ctrl-Z) — continued; nothing here can fg it")
+        e.session = session
+        e.notice = "continued"
+        hub.yield(e)
+        if !readOnly { HostLog.line(e.line + " (\(count) so far)") }
+        keepHostEvent(e)
+    }
+
+    /// 865: what a terminal attached to `session` shows when its program was continued after a Ctrl-Z (nil: another session's).
+    nonisolated static func continuedNotice(_ e: HostEvent, place: String, session: String) -> BridgeNotice? {
+        guard e.notice == "continued", e.sandbox == place, e.session == session, let text = e.text else { return nil }
+        let prefix = "session \(session): "
+        return BridgeNotice("continued", text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text)
     }
 
     func statusReported(_ name: String, session: String, _ p: ProgramStatus?) {
@@ -144,7 +165,7 @@ extension HostCore {
             guard tries <= 3 else { return }
             try? await Task.sleep(for: .seconds(1))
             await watchStatus(name, session: session)
-        case .detached(.sandboxSleeping), .detached(.closedByClient), .status, .snapshot, .data, nil:
+        case .detached(.sandboxSleeping), .detached(.closedByClient), .status, .continued, .snapshot, .data, nil:
             break                                      // kept: the next run's watcher says what is current
         }
     }

@@ -69,7 +69,7 @@ public enum ActionClasses {
              // 792: answering the question an agent's Claude screen shows (trust, bypass, its security notes).
              .sessionAnswer:
             return needs(["agent.health"], place(r))
-        case .start, .wake, .resume, .sessionResume, .sessionRestart:
+        case .start, .wake, .resume, .sessionResume, .sessionRestart, .sessionFg:
             return needs(["agent.start"], place(r))
         case .pause, .sleep, .hibernate, .shutdown, .sessionEnd:
             return needs(["agent.stop"], place(r))

@@ -86,6 +86,9 @@
  *                   end the host's status watcher), so a holder that knows GRID says so — its WATCH answer
  *                   (the first 'T' frame) starts with the field `grid=1`, and its INFO line has a `grid=1`
  *                   field (before the status fields and the command) — and a client sends 'G' only then.
+ *        'C' CONTINUE (no payload; 865) — SIGCONT to the program's process group (what a shell's `fg` would do: a
+ *                   person asked — `doz sessions fg`, the attach panel's `z`); answered with one INFO line (as QUERY),
+ *                   then closed. ANNOUNCED like GRID: `cont=1` after `grid=1` in the WATCH answer and the INFO line.
  *   H→C  'S' SNAPSHOT  VT bytes that reproduce the holder's screen on a blank terminal
  *        'D' DATA      the program's raw output
  *        'X' EXIT      {code u32}
@@ -94,7 +97,10 @@
  *        'T' STATUS    (612) text: the root record's fields as in INFO
  *                      (`status=<report body>\tstatus_age=<seconds>`), or empty: no record. 648: the
  *                      answer to WATCH (the first) is prefixed `grid=1` (+ a tab before any status field);
- *                      an older host's parser ignores a field it does not know.
+ *                      an older host's parser ignores a field it does not know. 865: the WATCH answer is
+ *                      `grid=1\tcont=1…`; and once the holder has continued its program after a Ctrl-Z (CTRL-Z below),
+ *                      every STATUS frame (and the INFO line) ends with `continued=N` (N: how many times), pushed to
+ *                      every watcher at each one — an older host ignores it.
  *        'G' GRID      (648) binary, big-endian: u8 version (1), u32 gen (the holder's now), u8 changed —
  *                      0 unchanged (gen = the asked one: nothing follows), 2 none (larger than 1000×500 or
  *                      the 4 MiB cap: nothing follows), 1 a grid follows: u16 cols, u16 rows, u8 cursor
@@ -110,6 +116,18 @@
  *                      every read of the program's output, every resize.
  * The protocol only ever grows by appending frame types; INFO lines only gain `key=value` fields placed
  * before the command (an older parser takes an unknown field for the command, which comes last).
+ *
+ * CTRL-Z (865). The program is the leader of its own session and process group (forkpty), and the holder is in another
+ * session, so the program's group is ORPHANED: the kernel discards SIGTSTP/SIGTTIN/SIGTTOU sent to it (XNU and Linux
+ * alike), and a program that suspends itself on Ctrl-Z (Claude Code: "…suspended. Run `fg`…", then SIGTSTP to itself)
+ * never stops — it waits for a SIGCONT nobody here can send with `fg`. So the holder continues it, under three
+ * conditions, all of them: (1) a Ctrl-Z (0x1A, kitty CSI 122;5u, modifyOtherKeys CSI 27;5;122~ — split across frames
+ * too) came in a DATA frame while the program's OWN group was in front (tcgetpgrp(master) == its pgid: a shell's job
+ * never arms it — a held shell's own job control is untouched); (2) between 1 s and 4 s after the key, the screen has
+ * changed since and its rows around the cursor (or its last rows) say both "suspended" and `fg`; (3) no process of
+ * that group is stopped (state T): in an orphaned group nothing stops on a key, so a stopped one was stopped on
+ * purpose (SIGSTOP — the fenced session's git guard, a debugger), and that is never undone automatically. Then
+ * SIGCONT to the group, once (the check disarms), logged without the screen's text. Nothing is ever typed.
  *
  * THE HOST TRANSPORT (`deckhold pipe -s NAME`): a verbatim byte relay between the pipe's stdio
  * and the session socket, so a host that runs it as a NON-terminal exec speaks this frame
@@ -147,6 +165,7 @@
  *     clang -O2 -I<vt headers> deckhold.c libghostty-vt.a -lc++ -o deckhold  (DECKHOLD_DIR=/tmp/x)
  */
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -168,6 +187,7 @@
 #include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <sys/sysctl.h>
 #include <util.h>
 #else
 #include <pty.h>
@@ -181,7 +201,7 @@
 #define RESNAP_DELAY_MS 120            /* a resize is followed by a fresh snapshot once it settles */
 
 enum { F_HELLO = 'H', F_DATA = 'D', F_RESIZE = 'R', F_QUERY = 'Q', F_DUMP = 'P', F_WATCH = 'W', F_GRID = 'G',
-       F_SNAPSHOT = 'S', F_EXIT = 'X', F_INFO = 'I', F_NOSESSION = 'N', F_STATUS = 'T' };
+       F_CONTINUE = 'C', F_SNAPSHOT = 'S', F_EXIT = 'X', F_INFO = 'I', F_NOSESSION = 'N', F_STATUS = 'T' };
 #if defined(__APPLE__)
 /* A FENCED session on the Mac: `serve --hold-fd N` keeps descriptor N (the session's proxy socket, listening on this
  * Mac's loopback — bound by the host) for the holder's whole life, never accepts on it, and never passes it to the
@@ -319,6 +339,13 @@ static struct {
     GhosttyRenderState rs;
     GhosttyRenderStateRowIterator rit;
     GhosttyRenderStateRowCells rcells;
+    /* 865: Ctrl-Z (CTRL-Z above) — when a key armed the check (0: none), the gen then, the next look, the tail of
+     * the input before (a sequence split across frames), how many times the program was continued. */
+    int64_t ctrlz_at, ctrlz_next;
+    uint32_t ctrlz_gen;
+    uint8_t ctrlz_tail[16];
+    size_t ctrlz_tail_len;
+    uint32_t continued;
 } S;
 
 /* 648: the screen changed (or may have): a GRID asked with the previous gen answers with a new grid. */
@@ -670,10 +697,19 @@ static void ps_fields(struct buf *out, bool leading_tab) {
     buf_str(out, tmp);
 }
 
-/* A STATUS frame: the root record's fields, or an empty payload (no record). */
+/* 865: `continued=N` once the program was continued after a Ctrl-Z (nothing before) — the last field of a STATUS frame. */
+static void cont_fields(struct buf *out) {
+    if (!S.continued) return;
+    char tmp[40];
+    snprintf(tmp, sizeof tmp, "%scontinued=%u", out->len ? "\t" : "", S.continued);
+    buf_str(out, tmp);
+}
+
+/* A STATUS frame: the root record's fields, or an empty payload (no record) — 865: then `continued=N` when there is one. */
 static void ps_frame(struct buf *out) {
     struct buf s = {0};
     ps_fields(&s, false);
+    cont_fields(&s);
     frame(out, F_STATUS, s.p, (uint32_t)s.len);
     buf_free(&s);
 }
@@ -1006,7 +1042,9 @@ static void info_line(struct buf *out) {
     struct buf s = {0};
     buf_str(&s, line);
     buf_str(&s, "\tgrid=1");          /* 648: this holder answers GRID (a field before the command — see WIRE) */
+    buf_str(&s, "\tcont=1");          /* 865: …and CONTINUE */
     ps_fields(&s, true);              /* 612: the program's status — BEFORE the command, which is the last field */
+    cont_fields(&s);                  /* 865: how many times it was continued after a Ctrl-Z (when it was) */
     buf_str(&s, "\t");
     buf_str(&s, S.cmdline);
     frame(out, F_INFO, s.p, (uint32_t)s.len);
@@ -1043,6 +1081,167 @@ static void dump_screen(struct buf *out) {
     buf_str(&s, tail);
     frame(out, F_INFO, s.p, (uint32_t)s.len);
     buf_free(&s);
+}
+
+/* ── Ctrl-Z (865: CTRL-Z at the top) ─────────────────────────────────────────────────────── */
+
+/* Whether `p` (n bytes, the tail of earlier input before it) holds a Ctrl-Z that ENDS in the new bytes. */
+static bool ctrlz_scan(const uint8_t *p, size_t n) {
+    static const char *const seqs[] = { "\x1a", "\x1b[122;5u", "\x1b[122;5:1u", "\x1b[27;5;122~" };
+    uint8_t joined[16 + 4096];
+    bool found = false;
+    size_t off = 0;
+    while (off < n) {                       /* in pieces, so a long paste needs no allocation */
+        size_t take = n - off < 4096 ? n - off : 4096;
+        size_t t = S.ctrlz_tail_len;
+        memcpy(joined, S.ctrlz_tail, t);
+        memcpy(joined + t, p + off, take);
+        size_t len = t + take;
+        for (size_t k = 0; !found && k < sizeof seqs / sizeof *seqs; k++) {
+            size_t sl = strlen(seqs[k]);
+            for (size_t i = 0; i + sl <= len; i++)
+                if (i + sl > t && !memcmp(joined + i, seqs[k], sl)) { found = true; break; }
+        }
+        size_t keep = len < 15 ? len : 15;
+        memmove(S.ctrlz_tail, joined + len - keep, keep);
+        S.ctrlz_tail_len = keep;
+        off += take;
+    }
+    return found;
+}
+
+/* The program's process group (its pid: forkpty made it a session leader), or -1. */
+static pid_t program_group(void) {
+    pid_t g = getpgid(S.child);
+    return g > 0 ? g : -1;
+}
+
+/* Condition 1: the program's OWN group is the terminal's foreground group (not a shell's job, not nobody). */
+static bool program_in_front(void) {
+    pid_t g = program_group(), fg = tcgetpgrp(S.master);
+    return g > 0 && fg == g;
+}
+
+/* Condition 3: whether any process of group `g` is stopped (state T) — true too when that cannot be read (fail safe). */
+static bool group_has_stopped(pid_t g) {
+#if defined(__APPLE__)
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PGRP, (int)g };
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0) return true;
+    len += 16 * sizeof(struct kinfo_proc);
+    struct kinfo_proc *kp = malloc(len);
+    if (!kp) return true;
+    if (sysctl(mib, 4, kp, &len, NULL, 0) != 0) { free(kp); return true; }
+    size_t count = len / sizeof *kp;
+    bool stopped = count == 0;              /* the program itself is in it: none listed is a read we cannot trust */
+    for (size_t i = 0; i < count; i++) if (kp[i].kp_proc.p_stat == SSTOP) stopped = true;
+    free(kp);
+    return stopped;
+#else
+    DIR *d = opendir("/proc");
+    if (!d) return true;
+    bool stopped = false, seen = false;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[64], line[512];
+        snprintf(path, sizeof path, "/proc/%s/stat", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        size_t n = fread(line, 1, sizeof line - 1, f);
+        fclose(f);
+        line[n] = 0;
+        char *rp = strrchr(line, ')');      /* the name may hold spaces and parentheses: fields start after the last ')' */
+        char st = 0;
+        int ppid = 0, pgrp = 0;
+        if (!rp || sscanf(rp + 1, " %c %d %d", &st, &ppid, &pgrp) != 3 || pgrp != g) continue;
+        seen = true;
+        if (st == 'T' || st == 't') stopped = true;
+    }
+    closedir(d);
+    return stopped || !seen;
+#endif
+}
+
+/* Whether `t` (lower-cased) holds `w` as a word of its own (no letter or digit either side). */
+static bool has_word(const char *t, const char *w) {
+    size_t n = strlen(w);
+    for (const char *p = strstr(t, w); p; p = strstr(p + 1, w)) {
+        bool before = p == t || !(isalnum((unsigned char)p[-1]));
+        bool after = !isalnum((unsigned char)p[n]);
+        if (before && after) return true;
+    }
+    return false;
+}
+
+/* Condition 2: rows y0…y1 of the active screen say both "suspended" and `fg` (read here, never logged or sent). */
+static bool rows_say_suspended(uint32_t y0, uint32_t y1) {
+    GhosttyFormatterTerminalOptions o;
+    memset(&o, 0, sizeof o);
+    o.size = sizeof o;
+    o.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
+    o.extra.size = sizeof o.extra;
+    o.extra.screen.size = sizeof o.extra.screen;
+    GhosttySelection sel;
+    if (!select_rows(GHOSTTY_POINT_TAG_ACTIVE, y0, y1, &sel)) return false;
+    o.selection = &sel;
+    o.trim = true;
+    GhosttyFormatter f = NULL;
+    bool says = false;
+    if (ghostty_formatter_terminal_new(NULL, &f, S.term, o) == GHOSTTY_SUCCESS && f) {
+        uint8_t *p = NULL;
+        size_t n = 0;
+        if (ghostty_formatter_format_alloc(f, NULL, &p, &n) == GHOSTTY_SUCCESS && p) {
+            char *t = malloc(n + 1);
+            if (t) {
+                for (size_t i = 0; i < n; i++) t[i] = (char)tolower(p[i]);
+                t[n] = 0;
+                says = strstr(t, "suspended") && has_word(t, "fg");
+                free(t);
+            }
+            ghostty_free(NULL, p, n);
+        }
+        ghostty_formatter_free(f);
+    }
+    return says;
+}
+
+/* The six rows ending at the cursor's, or the screen's last six. */
+static bool screen_says_suspended(void) {
+    if (!S.rows) return false;
+    uint16_t cy = 0;
+    ghostty_terminal_get(S.term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
+    uint32_t last = S.rows - 1u, c = cy < S.rows ? cy : last;
+    if (rows_say_suspended(c >= 5 ? c - 5 : 0, c)) return true;
+    return c != last && rows_say_suspended(last >= 5 ? last - 5 : 0, last);
+}
+
+/* A DATA frame's bytes: a Ctrl-Z while the program's own group is in front arms the check (condition 1). */
+static void ctrlz_input(const uint8_t *p, size_t n) {
+    if (!ctrlz_scan(p, n)) return;
+    if (!program_in_front()) { logf_("Ctrl-Z for another group in front (a shell's job): not watched"); return; }
+    S.ctrlz_at = now_ms();
+    S.ctrlz_next = S.ctrlz_at + 1000;
+    S.ctrlz_gen = S.gen;
+    logf_("Ctrl-Z to the program: watching for a suspend nothing here can fg (4 s)");
+}
+
+/* Called each turn of the loop: when the check is armed and due, decide (conditions 2 and 3) — once. */
+static void ctrlz_tick(void) {
+    if (!S.ctrlz_at) return;
+    int64_t now = now_ms();
+    if (now - S.ctrlz_at > 4000) { S.ctrlz_at = 0; logf_("Ctrl-Z: no suspend asked for within 4 s — nothing done"); return; }
+    if (now < S.ctrlz_next) return;
+    S.ctrlz_next = now + 250;
+    if (S.gen == S.ctrlz_gen || !screen_says_suspended()) return;
+    S.ctrlz_at = 0;
+    pid_t g = program_group();
+    if (g <= 0) return;
+    if (group_has_stopped(g)) { logf_("Ctrl-Z: the program asks for fg, but a process of its group is stopped (on purpose): NOT continued"); return; }
+    if (kill(-g, SIGCONT) != 0) { logf_("Ctrl-Z: SIGCONT to group %d failed: %s", (int)g, strerror(errno)); return; }
+    S.continued++;
+    logf_("continued after Ctrl-Z: nothing here can fg it (group %d, %u time%s)", (int)g, S.continued, S.continued == 1 ? "" : "s");
+    ps_root_changed();             /* every watcher is told the count (a STATUS frame) */
 }
 
 /* ── the GRID (648) ───────────────────────────────────────────────────────────────────────────
@@ -1289,7 +1488,19 @@ static bool client_frames(struct client *c) {
             c->hello = true;
             break;
         case F_DATA:
+            ctrlz_input(p, n);            /* 865: before the program reads it — who is in front is decided now */
             buf_add(&S.master_out, p, n);
+            break;
+        case F_CONTINUE:              /* 865: a person asked (fg, the panel's z): SIGCONT to the program's group */
+            {
+                pid_t g = program_group();
+                int rc = g > 0 ? kill(-g, SIGCONT) : kill(S.child, SIGCONT);
+                S.ctrlz_at = 0;
+                logf_("continue asked (fd %d): SIGCONT to %s %d%s", c->fd, g > 0 ? "group" : "pid", g > 0 ? (int)g : (int)S.child,
+                      rc ? " failed" : "");
+            }
+            info_line(&c->out);
+            c->closing = true;
             break;
         case F_RESIZE:
             if (n >= 4 && (be16(p) != S.cols || be16(p + 2) != S.rows)) {
@@ -1307,10 +1518,11 @@ static bool client_frames(struct client *c) {
             break;
         case F_WATCH:                 /* 612: a status watcher — the current root record now, then every change */
             c->watch = true;
-            {   /* 648: the answer announces GRID (`grid=1`); an older host's parser ignores the field */
+            {   /* 648: the answer announces GRID (`grid=1`); an older host's parser ignores the field. 865: and CONTINUE */
                 struct buf s = {0};
-                buf_str(&s, "grid=1");
+                buf_str(&s, "grid=1\tcont=1");
                 ps_fields(&s, true);
+                cont_fields(&s);
                 frame(&c->out, F_STATUS, s.p, (uint32_t)s.len);
                 buf_free(&s);
             }
@@ -1570,6 +1782,7 @@ static int serve(int argc, char **argv, const char *name, uint16_t cols, uint16_
             pf[np++] = (struct pollfd){ S.c[i].fd, (short)(POLLIN | (S.c[i].out.len ? POLLOUT : 0)), 0 };
             if (S.c[i].resnap_at && (next < 0 || S.c[i].resnap_at < next)) next = S.c[i].resnap_at;
         }
+        if (S.ctrlz_at && (next < 0 || S.ctrlz_next < next)) next = S.ctrlz_next;    /* 865: the Ctrl-Z check's next look */
         int timeout = next < 0 ? -1 : (int)(next > now_ms() ? next - now_ms() : 0);
         if (poll(pf, (nfds_t)np, timeout) < 0 && errno != EINTR) { logf_("poll: %s", strerror(errno)); return 1; }
 
@@ -1590,7 +1803,8 @@ static int serve(int argc, char **argv, const char *name, uint16_t cols, uint16_
         {
             int status;
             pid_t r = waitpid(S.child, &status, master_eof ? 0 : WNOHANG);
-            if (r == S.child) {
+            /* 865: only an exit or a signal ends the program — a stop (never asked for here: no WUNTRACED) is not its end */
+            if (r == S.child && (WIFEXITED(status) || WIFSIGNALED(status))) {
                 while (!master_eof && pump_master()) {
                     struct pollfd m = { S.master, POLLIN, 0 };
                     if (poll(&m, 1, 0) <= 0) break;
@@ -1598,6 +1812,8 @@ static int serve(int argc, char **argv, const char *name, uint16_t cols, uint16_
                 finish(status);
             }
         }
+
+        ctrlz_tick();                 /* 865 */
 
         /* New viewers. */
         if (pf[1].revents & POLLIN) {

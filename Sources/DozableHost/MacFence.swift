@@ -301,6 +301,39 @@ public struct SessionResumed: Codable, Equatable, Sendable {
     public var processes: Int
 }
 
+/// 865: `session-fg` — a session's program continued (SIGCONT), as a shell's `fg` would after Ctrl-Z.
+public struct SessionContinued: Codable, Equatable, Sendable {
+    public var place: String
+    public var session: String
+    /// The program's pid (on this Mac, or in the sandbox's guest).
+    public var pid: Int?
+    /// Its name, as a person reads it (argv[0]'s last part; the session's name when not known).
+    public var program: String
+    /// `holder`: its holder's CONTINUE (the program's whole group); `signal`: an older holder — SIGCONT to its pid.
+    public var how: String
+    public init(place: String, session: String, pid: Int?, program: String, how: String) {
+        self.place = place; self.session = session; self.pid = pid; self.program = program; self.how = how
+    }
+}
+
+/// 865: how `session-fg` continues a session's program — decided from its record and its holder's line, nothing else.
+public enum SessionFgPlan: Equatable, Sendable {
+    /// A fenced session stopped for a git config change: never continued this way (the reason, for the refusal).
+    case refuse(String)
+    /// Its holder announced CONTINUE (`cont=1`): ask it ('C' — SIGCONT to the program's whole group).
+    case holder
+    /// An older holder: SIGCONT to the program's pid, from the daemon (this Mac) or `kill -CONT` (a guest).
+    case signal
+
+    public static func decide(session: String, stoppedForGit: String?, holderAnnouncesContinue: Bool) -> SessionFgPlan {
+        if let why = stoppedForGit {
+            return .refuse("session \(session) on this Mac is stopped for a git config change (\(why)), not suspended — "
+                           + "it continues only when that is resolved: doz sessions resume @mac \(session)")
+        }
+        return holderAnnouncesContinue ? .holder : .signal
+    }
+}
+
 /// `session-quarantine`: what was taken out of a fenced session's git configs, newest first.
 public struct SessionQuarantine: Codable, Equatable, Sendable {
     public struct Item: Codable, Equatable, Sendable {

@@ -8,8 +8,8 @@ what produced it; `make deckhold` rewrites the two lines marked (auto) after a r
 
 | | |
 |---|---|
-| sha256 (auto) | `e35984e4568558651d3a9612f01ba7c68299010cf33fb245f648c8df1723b481` |
-| size (auto) | 1619112 bytes |
+| sha256 (auto) | `98ea9a47d4c6e5b3388caef8c65a70b205a52e693df7f5901b0587b6ed8d33a3` |
+| size (auto) | 1624536 bytes |
 | format | ELF 64-bit LSB executable, ARM aarch64, statically linked (musl), stripped |
 | source | [`deckhold.c`](deckhold.c) (this directory) |
 | Zig | 0.16.0 — `zig-aarch64-macos-0.16.0.tar.xz`, sha256 `b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489` |
@@ -38,7 +38,7 @@ release, and the Mac's clang does not promise the same bytes across Xcode versio
 | deckhold-mac | the Mac's clang: `cc -O2 -arch arm64 -mmacosx-version-min=<Package.swift's platform> -Wall -Wextra -Wno-unused-parameter -I<xcframework>/Headers deckhold.c <xcframework>/libghostty-vt.a -lc++` → `.build/deckhold-mac/deckhold-mac` |
 | built with | Apple clang 21.0.0 (clang-2100.4.1.1), macOS 26.0 minimum, arm64 (2026-11-12, M-series) |
 | signed | by `release.sh`: the release's Developer ID, hardened runtime, secure timestamp, NO entitlements; notarised with `doz` (one zip) and its ticket checked by CDHash |
-| tested | `make deckhold-mac-check`: the status, grid and snapshot checks (this source against the same Mac library), then `test/mac-smoke.sh` — serve `sh` in a scratch `DECKHOLD_DIR` (socket 0600, folder 0700), `ls`, a client over `pipe` (HELLO 0×0 + DATA) and the program's answer, `dump` (cursor, size, primary), two viewers at once, the program's exit (EXIT to the viewer, the socket gone, `ls` `ended=3`, `pipe` answering EXIT; NOSESSION for none), SIGTERM to the holder hanging the program up, a killed program recorded (`ended=137`), `--hold-fd` and GETFD, and `--final` (the program's last screen kept as `NAME.final` + `NAME.final.vt`, 0600, before `NAME.exit`; none without the flag; a new holder under the name removes them). The Mac-only parts (`--hold-fd`, `--final`, `fence_args`) are `#if defined(__APPLE__)`: the guest binary's bytes are unchanged (`make deckhold-verify`). By hand, not in the check: a poll across `pmset sleepnow` |
+| tested | `make deckhold-mac-check`: the status, grid and snapshot checks (this source against the same Mac library), then `test/mac-smoke.sh` — serve `sh` in a scratch `DECKHOLD_DIR` (socket 0600, folder 0700), `ls`, a client over `pipe` (HELLO 0×0 + DATA) and the program's answer, `dump` (cursor, size, primary), two viewers at once, the program's exit (EXIT to the viewer, the socket gone, `ls` `ended=3`, `pipe` answering EXIT; NOSESSION for none), SIGTERM to the holder hanging the program up, a killed program recorded (`ended=137`), `--hold-fd` and GETFD, and `--final` (the program's last screen kept as `NAME.final` + `NAME.final.vt`, 0600, before `NAME.exit`; none without the flag; a new holder under the name removes them), and Ctrl-Z (a fake that suspends itself as Claude Code does — raw mode, "suspended… `fg`", SIGTSTP to itself, which its orphaned group never gets — continued within 4 s, the same pid, `ls` `cont=1` and `continued=1`, the log without the screen's text; a plain `z` continues nothing; CONTINUE ('C') answered with INFO; a fake that SIGSTOPs itself after the same words NOT continued, then continued by CONTINUE; a held `sh -i`'s job stopped by Ctrl-Z and the holder never armed). The Mac-only parts (`--hold-fd`, `--final`, `fence_args`) are `#if defined(__APPLE__)`: the guest binary's bytes are unchanged (`make deckhold-verify`). By hand, not in the check: a poll across `pmset sleepnow` |
 
 Build: `make deckhold-mac` (needs `make deckhold` once, for the toolchain in `.tools/`); `make cli` / `make install-cli`
 put it beside `doz` (by rename).

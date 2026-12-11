@@ -13,6 +13,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableHost/Schedules.swift`, `HostCore+Schedules.swift`; `Sources/DozableCLI/ScheduleCommands.swift`; `Sources/DozableWeb/WebSource/app/components/ws-schedules.js`; `Tests/DozableCLITests/ScheduleTests.swift`; `Sources/doz-vmtest/CLIHostScheduleRows.swift` | 791f: schedules — the record and the pure policy (due times, quiet hours, a tick's outcome), the daemon's tick and typing, `doz schedule`, the Schedules table; `make test-cli-host` SC1–SC8 |
 | `Guest/deckhold/deckhold.c` (`send_grid`), `Sources/DozableKit/ScreenGrid.swift`; `Sources/DozableHost/HostCore+Grids.swift`; `Sources/DozableWeb/WebGrids.swift`; `Sources/doz-vmtest/GridsSuite.swift` | 648: painted thumbnails — deckhold's GRID (the screen as cells, from libghostty-vt's render state), its decoder and the contract (`ScreenGrid`, inert text), the daemon op `session-grids`, `POST /api/v1/grids`; `make deckhold-grid-check`, `make test-cli-grids` |
 | `Sources/DozableTUI/TerminalFrameFilter.swift` (`TerminalFrameFilter`, `CursorReplyTaker`); `Sources/DozableCLI/TerminalFrame.swift`, `AttachClient.swift`; `HostServer.AttachState` (`watch`, `admit`); `Tests/DozableCLITests/TerminalFrameTests.swift` | 823: the terminal frame (`ui.terminal_frame`, `doz attach --frame`) and watching (`--watch`, the menu's w / c) — see "The terminal frame and watching" |
+| `Guest/deckhold/deckhold.c` (`ctrlz_*`, `F_CONTINUE`); `Sources/DozableKit/DeckholdProtocol.swift` (`continueRequest`, `cont`), `SessionConnection.swift` (`.continued`); `Sources/DozableHost/HostCore+Mac.swift` (`macFg`), `HostCore+SessionInput.swift` (`sessionFg`), `HostCore+Status.swift` (`sessionContinued`), `HostServer.startContinuedPush`; `Sources/DozableCLI/SessionCommands.swift` (`SessionsFg`), `MenuPanel.swift` (`z`); `Tests/DozableCLITests/SessionFgTests.swift`; `Sources/doz-vmtest/CLIHostSuspendRows.swift` | 865: Ctrl-Z in a held session — see "Ctrl-Z in a held session"; `make test-cli-suspend` SZ1–SZ6, `make deckhold-mac-check` |
 | `Sources/DozableHost/SessionReference.swift`; `Sources/DozableCLI/SessionRefCommand.swift`, `CopyOut.swift`; `MacSessions.processFolder`/`liveFolder` (`SessionRow.cwd`); `Tests/DozableCLITests/SessionReferenceTests.swift`; `Sources/doz-vmtest/CLIHostRefRows.swift` | 855: a session's reference (`doz sessions ref`, Ctrl-] y, a click on the frame's name), its folder in the frame, the live folder — see "A session's reference" under "The terminal frame and watching" |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
@@ -251,6 +252,59 @@ code). Additive on the wire — an older side gets the behaviour before:
   rows' width, the keys' HostOps, `stay` on the wire); `make test-cli-host` NR1–NR6 (`CLIHostKeepRows.swift`, before the
   KR rows: the daemon's own 2 s first restart) and KR4b; `CLI_HOST_ONLY=keep make test-cli-host` runs the NR and KR rows
   alone.
+
+### Ctrl-Z in a held session (865)
+
+**Why `fg` cannot work here.** `forkpty` makes the held program the leader of its own session and process group, and its
+parent, deckhold, is in another session (`setsid`), so the program's group is ORPHANED. The kernel (XNU and Linux alike)
+discards SIGTSTP, SIGTTIN and SIGTTOU sent to an orphaned group: nothing stops on a key. A program that suspends itself on
+Ctrl-Z — Claude Code reads 0x1A itself in raw mode, prints "… has been suspended. Run `fg` to bring … back.", raises
+SIGTSTP (discarded) and waits for SIGCONT — waits for an `fg` nobody here can type (`Ss+`, until a `kill -CONT`). vim
+and less run alone just fail to stop and redraw; agy binds Ctrl+Z to undo. A program under a held LOGIN SHELL runs in a
+group that is not orphaned (the shell is in the same session): Ctrl-Z, the shell's message and its `fg` all work there.
+
+**The holder continues it — under three conditions, all of them** (deckhold.c, CTRL-Z):
+
+1. a Ctrl-Z (0x1A, kitty `CSI 122;5u` / `CSI 122;5:1u`, modifyOtherKeys `CSI 27;5;122~` — split across DATA frames too)
+   reaches the program while its OWN group is in front (`tcgetpgrp(master) == getpgid(child)`), so a shell's job never
+   arms it — a held shell's job control is untouched;
+2. between 1 s and 4 s after the key the screen has CHANGED (the grid's gen moved) and the six rows ending at the
+   cursor's (or the screen's last six) say both "suspended" and `fg` (as a word) — the program asking for an `fg` that
+   cannot come; read in the holder, never logged or sent;
+3. no process of the program's group is STOPPED (state T — `/proc/*/stat` in a guest, `KERN_PROC_PGRP` on the Mac; a read
+   that fails counts as stopped). In an orphaned group nothing stops on a key, so a stopped process was stopped on purpose
+   — the fenced session's git guard's SIGSTOP, a debugger — and that is NEVER continued automatically.
+
+Then `kill(-pgid, SIGCONT)`, once (the check disarms; 4 s with no match: nothing), and one holder log line without the
+screen's text. Nothing is typed into the program — CLAUDE.md's 790c rule's clause: SIGCONT after the person's own Ctrl-Z
+is not typing. There is no setting (owner ruling). The reap never takes a stop for the program's end (no WUNTRACED; an
+exit or a signal only).
+
+**On the wire** (additive): `'C'` CONTINUE (client → holder, no payload) — SIGCONT to the group on request, answered with
+one INFO line, then closed — announced as `cont=1` after `grid=1` in the WATCH answer and the INFO line (an older holder
+drops a client at an unknown frame, so `'C'` goes only to one that said it). Once it has happened, every STATUS frame and
+the INFO line end with `continued=N`, pushed to every watcher at each continue; an older host ignores the field.
+
+**The daemon.** A status watcher (`SessionConnection`) takes the count in its WATCH answer as where it starts and yields
+`.continued(n)` for each rise after it; `HostCore.sessionContinued` writes one host.log line (the session and program,
+never the screen) and a `note` event carrying `notice: "continued"`, which `HostServer.startContinuedPush` turns into a
+`continued` notice for that session's attached terminals ("PROGRAM was suspended (Ctrl-Z) — continued; nothing here can
+fg it" — the frame's toast, or the bottom row).
+
+**The explicit way: `session-fg`** (`doz sessions fg PLACE SESSION`, the Ctrl-] panel's `z`; class `agent.start`, like
+`session-resume`). It continues a suspended OR stopped program whatever the screen says: a holder that announced `cont=1`
+gets `'C'`; an older holder's program gets the daemon's own `kill(pid, SIGCONT)` (@mac) or `kill -CONT PID` in the guest
+(a sandbox, PID from `deckhold ls`) — `SessionFgPlan`. It is REFUSED for a fenced session stopped for a git config change
+(`stoppedForGit`, read before and again after the holder is asked), naming `doz sessions resume @mac S`: that stop is the
+guard's decision and only `resume` (which re-checks the config) undoes it; `resume`'s own "not stopped" refusal names
+`fg`. A watcher's panel has no `z`. Not covered yet: a sandbox session under tmux (`sessions.tmux`) — the program is
+orphaned under tmux's server and a SIGCONT to the holder's group does not reach it (a later step signals the pane's pid);
+and no hint is shown for a program stopped with SIGSTOP (`z` and `fg` handle it).
+
+**Tests**: `make deckhold-mac-check` (grid-check: the keys, split frames, the screen's words, `continued=N`; mac-smoke: a
+fake that suspends itself continued with the same pid and never stopped, one that SIGSTOPs itself not continued, a held
+`sh -i`'s job never armed, `'C'`), `DeckholdContinueTests`, `SessionFgTests`, `MenuPanelTests`; `make test-cli-suspend`
+(`CLI_HOST_ONLY=suspend`, also in `make test-cli-host`) SZ1–SZ6.
 
 ### After a lost login (790b)
 

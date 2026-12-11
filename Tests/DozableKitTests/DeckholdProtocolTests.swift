@@ -121,3 +121,58 @@ final class GuestCommandTests: XCTestCase {
         XCTAssertTrue(s.hasPrefix("set -e;"), "a failure is loud")
     }
 }
+
+/// 865: CONTINUE ('C') — the frame's bytes, the holder's `cont=1` announcement, and `continued=N` (a watcher hears a rise only).
+final class DeckholdContinueTests: XCTestCase {
+    func test_theContinueFrameIsCWithNoPayload() {
+        XCTAssertEqual(DeckholdFrame.continueRequest.encoded, Data([UInt8(ascii: "C"), 0, 0, 0, 0]))
+    }
+
+    func test_cont1IsAnnouncedInTheWatchAnswer() {
+        XCTAssertTrue(DeckholdFrame.announcesContinue("grid=1\tcont=1"))
+        XCTAssertTrue(DeckholdFrame.announcesContinue("grid=1\tcont=1\tstatus=state=working\tstatus_age=0"))
+        XCTAssertFalse(DeckholdFrame.announcesContinue("grid=1"), "an older holder (grid only)")
+        XCTAssertFalse(DeckholdFrame.announcesContinue("status=state=x:msg=cont=1\tstatus_age=0"), "only a field of its own")
+        XCTAssertEqual(DeckholdFrame.continuedCount("grid=1\tcont=1\tcontinued=3"), 3)
+        XCTAssertEqual(DeckholdFrame.continuedCount("continued=1"), 1)
+        XCTAssertNil(DeckholdFrame.continuedCount("grid=1\tcont=1"))
+    }
+
+    func test_theLsLineCarriesContAndContinuedBeforeTheCommand() {
+        let s = SessionInfo.parseList("main\tpid=9\tsize=80x24\tclients=0\tscreen=primary\thistory=0\tbytes=1\tgrid=1\tcont=1\tcontinued=2\tclaude --x\n"
+            + "old\tpid=8\tsize=80x24\tclients=0\tscreen=primary\thistory=0\tbytes=1\tgrid=1\tsh\n"
+            + "odd\tpid=7\tsize=80x24\tclients=0\tscreen=primary\thistory=0\tbytes=1\tcont=1")
+        let main = s.first { $0.name == "main" }, old = s.first { $0.name == "old" }, odd = s.first { $0.name == "odd" }
+        XCTAssertEqual(main?.cont, true)
+        XCTAssertEqual(main?.continued, 2)
+        XCTAssertEqual(main?.command, "claude --x")
+        XCTAssertEqual(old?.cont, false, "an older holder never says it")
+        XCTAssertEqual(old?.continued, 0)
+        XCTAssertEqual(odd?.cont, false, "the last field is the command, whatever it says")
+        XCTAssertEqual(odd?.command, "cont=1")
+    }
+
+    func test_aWatcherHearsEachRiseAfterItsAnswerOnly() async {
+        let c = SessionConnection(statusOf: "main")
+        // The WATCH answer already says 2 (it happened before this watcher): no notice for those.
+        c.receive(DeckholdFrame.status("grid=1\tcont=1\tcontinued=2").encoded)
+        XCTAssertTrue(c.continueCapable)
+        c.receive(DeckholdFrame.status("status=state=idle\tstatus_age=0\tcontinued=2").encoded)   // a status change, no rise
+        c.receive(DeckholdFrame.status("status=state=idle\tstatus_age=0\tcontinued=3").encoded)
+        c.receive(DeckholdFrame.exit(0).encoded)
+        var out: [SessionOutput] = []
+        for await o in c.output { out.append(o) }
+        XCTAssertEqual(out.filter { if case .continued = $0 { return true }; return false }, [.continued(3)])
+        let old = SessionConnection(statusOf: "main")
+        old.receive(DeckholdFrame.status("grid=1").encoded)
+        XCTAssertFalse(old.continueCapable, "an older holder: never asked to continue")
+        let viewer = SessionConnection(session: "main", size: .standard)
+        viewer.receive(DeckholdFrame.status("grid=1\tcont=1").encoded)
+        viewer.receive(DeckholdFrame.status("continued=1").encoded)
+        XCTAssertFalse(viewer.continueCapable, "only a status watcher's WATCH answer announces it")
+        viewer.close()
+        var vo: [SessionOutput] = []
+        for await o in viewer.output { vo.append(o) }
+        XCTAssertFalse(vo.contains { if case .continued = $0 { return true }; return false }, "a viewer never gets one")
+    }
+}
