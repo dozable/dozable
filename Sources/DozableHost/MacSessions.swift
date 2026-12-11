@@ -168,6 +168,8 @@ public actor MacSessions {
             var row = SessionRow(s)
             if !s.isEnded { row.status = s.status.map { SessionStatus(session: s.name, $0) } }
             if let rec = recs[s.name] { Self.fill(&row, rec) }
+            // 855: a running program's folder now, when it is not the one it started in (read from the process only).
+            if !s.isEnded, let pid = s.pid { row.cwd = Self.liveFolder(pid: pid, started: row.folder) }
             out.append(row)
         }
         for (name, rec) in recs where !seen.contains(name) {
@@ -186,6 +188,28 @@ public actor MacSessions {
             }
         }
         return out.sorted { $0.name < $1.name }
+    }
+
+    /// 855: the folder process `pid` is in now — `proc_pidinfo(PROC_PIDVNODEPATHINFO)`, which only reads the process's
+    /// information (nothing runs, nothing in the folder is opened). nil when it cannot be read.
+    public static func processFolder(_ pid: Int) -> String? {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard pid > 0, proc_pidinfo(pid_t(pid), PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.hasPrefix("/") ? path : nil
+    }
+
+    /// 855: the live folder of a running session's program when it differs from the folder it `started` in (both resolved,
+    /// so `/tmp` and `/private/tmp` are one); nil when it is the same or cannot be read. `reader`: the seam
+    /// (`MacSessionsTests`).
+    public static func liveFolder(pid: Int, started: String?, reader: (Int) -> String? = processFolder) -> String? {
+        guard let now = reader(pid) else { return nil }
+        guard let started else { return now }
+        func resolved(_ p: String) -> String { URL(fileURLWithPath: p).resolvingSymlinksInPath().standardizedFileURL.path }
+        return resolved(now) == resolved(started) ? nil : now
     }
 
     static func fill(_ row: inout SessionRow, _ rec: MacSessionRecord) {

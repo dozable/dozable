@@ -1451,6 +1451,9 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var openedAt: Date? = nil
     /// A session on this Mac (`@mac`): the folder it runs in (from its record).
     public var folder: String? = nil
+    /// 855: a running session on this Mac whose program is now in another folder than `folder` (a shell that `cd`s): that
+    /// folder, read from the process only (`MacSessions.liveFolder`). nil: the same folder, not running, or not readable.
+    public var cwd: String? = nil
     /// The argv WHOLE as the host opened it (its record — a sandbox's `sessions.json`, `@mac`'s own), when it did:
     /// `command` is the holder's line, cut at 255 bytes. nil: not opened by this host's doz.
     public var argv: [String]? = nil
