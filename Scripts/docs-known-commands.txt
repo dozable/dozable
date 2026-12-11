@@ -48,6 +48,7 @@ sessions/keep
 sessions/ls
 sessions/restart
 sessions/resume
+sessions/fg
 sessions/ref
 sessions/screen
 sessions/send
