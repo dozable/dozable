@@ -862,6 +862,138 @@ async function walkRemoveEnded() {
   for (const s of ['rmrun', 'rmws']) { doz(['sessions', 'end', '@mac', s, '--yes']); doz(['sessions', 'end', '@mac', s, '--yes']); }
 }
 
+// ── What needs you (859): attention 1–7 ──────────────────────────────────────────────────────────────────────────────
+// Harmless sessions on this Mac (unfenced, /bin/sh) report OSC 7501 as Claude Code does — each asks first (`ESC]7501;?ST`:
+// a program reports only once its terminal answers; deckhold always does): `attwait` blocked on a permission (waiting on
+// you after 0.5 s), `attdone` working then done with the message SECRET-ANSWER (your turn; the message must reach nothing).
+// 1 the waiting chip pulses, and under emulated reduced motion its animation is none; 2 the tab's title reads "(1) waiting
+// · …"; 3 a click on the sidebar's line opens attwait; 4 showing attdone's pane in a focused window turns its chip to
+// "idle" (the page told the daemon: POST /api/v1/looked); 5 `Notification` (stubbed) is asked only after a click on the
+// setting, and fires only when the tab is hidden and a session newly waits — our words, tag place/session; 6 SECRET-ANSWER
+// is nowhere in the DOM, the title, a notification or any /api/ answer; 7 the style guide has the specimens.
+const attnSessions = [];
+const SECRET_ANSWER = 'SECRET-ANSWER';
+/// A shell line printing one OSC 7501 report (printf's escapes, as the FAKE claude's).
+const osc7501 = (body) => "printf '\\033]7501;" + body + "\\033\\\\'";
+function attnRun(session, script) {
+  const r = spawnSync(DOZ, ['run', '@mac', '-d', '--unfenced', '--session', session, '--store', STORE, '--', '/bin/sh', '-c', script],
+    { env: ENV, encoding: 'utf8', timeout: 120_000 });
+  if (r.status === 0) attnSessions.push(session);
+  return r.status === 0;
+}
+const ASK_7501 = osc7501('?') + '; sleep 1; ';
+const waitingScript = (kind) => ASK_7501 + osc7501('state=working:app=fake') + '; sleep 0.3; ' + osc7501('state=blocked:app=fake:kind=' + kind) + '; exec sleep 600';
+async function walkAttention() {
+  const b64 = Buffer.from(SECRET_ANSWER, 'utf8').toString('base64');
+  const made = attnRun('attwait', waitingScript('permission'))
+    // The message is made inside the session from two halves: its command line (which the page lists) never holds it.
+    && attnRun('attdone', ASK_7501 + osc7501('state=working:app=fake') + '; sleep 0.5; '
+      + "m=$(printf '%s%s' '" + SECRET_ANSWER.slice(0, 7) + "' '" + SECRET_ANSWER.slice(7) + "' | base64); "
+      + "printf '\\033]7501;state=done:app=fake:msg=%s\\033\\\\' \"$m\"; exec sleep 600");
+  if (!made) { console.log('  note no session on this Mac could start here (deckhold-mac?) — attention 1–6 skipped'); await attnStyleGuide(); return; }
+  const OVERVIEW_ATT = `(async () => { const o = await api('overview'); return o.attention || null; })()`;
+  let att = null;
+  for (let i = 0; i < 60; i++) {
+    att = await soft(OVERVIEW_ATT);
+    if (att && att.waiting.some((w) => w.place === '@mac' && w.session === 'attwait') && att.yourTurnSessions.includes('@mac/attdone')) break;
+    await sleep(250);
+  }
+  check(!!att && att.waiting.length === 1 && att.waiting[0].session === 'attwait' && att.waiting[0].reason === 'permission' && att.yourTurnSessions.includes('@mac/attdone'),
+    'attention: the overview says attwait waits on you (a permission) and it is attdone\'s turn — ' + JSON.stringify(att));
+  // The page's own overview (it re-reads on the stream's `changed`; a reload if that has not come).
+  if (!(await waitFor(`!!state.overview?.attention && state.overview.attention.waiting.length === 1`, 8000))) {
+    await send('Page.reload');
+    await waitFor(`typeof state === 'object' && !!state.csrf`, 30000);
+    await waitFor(`!!state.overview?.attention && state.overview.attention.waiting.length === 1`, 10000);
+  }
+  // 1. The chip pulses; reduced motion stops it.
+  await goHash('#/mac/sandboxes');
+  await goHash('#/mac/here');
+  const CHIP = (s) => `document.querySelector('.mac-tile[data-session="${s}"] .ag-chip')`;
+  const MARK_ANIM = `getComputedStyle(${CHIP('attwait')}.querySelector('.ag-mark')).animationName`;
+  const chipOk = await waitFor(`${CHIP('attwait')}?.classList.contains('ag-wait') && ${CHIP('attwait')}.textContent === 'waiting on you'`, 15000);
+  const pulse = chipOk ? await evaluate(MARK_ANIM) : null;
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await sleep(100);
+  const still = chipOk ? await evaluate(MARK_ANIM) : null;
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  check(chipOk && pulse === 'ag-pulse' && still === 'none', `attention 1 the waiting chip reads "waiting on you" and pulses (${pulse}); under reduced motion it does not (${still})`);
+  check(await waitFor(`${CHIP('attdone')}?.classList.contains('ag-turn') && ${CHIP('attdone')}.textContent === 'your turn'`, 10000),
+    'attention 1 …and attdone\'s chip reads "your turn" (soft), the positive control for row 4' + ' — ' + await soft(`${CHIP('attdone')}?.textContent`));
+  await shot('attention-tiles');
+  // 2. The title.
+  check(await waitFor(`/^\\(1\\) waiting · /.test(document.title) && !/waiting · \\(/.test(document.title)`, 10000),
+    `attention 2 the tab's title reads "(1) waiting · …" (${await evaluate('document.title')})`);
+  // 3. The sidebar's line opens the session that has waited longest.
+  const LINE = `document.querySelector('#nav-waiting')`;
+  const lineOk = await waitFor(`!!${LINE} && !${LINE}.hidden && ${LINE}.querySelector('.nw-words').textContent === '1 waiting on you'`, 8000);
+  await goHash('#/mac/sandboxes');
+  if (lineOk) await evaluate(`${LINE}.querySelector('[data-nav-waiting]').click()`, true);
+  check(lineOk && await waitFor(`location.hash === '#/mac/here/attwait' && state.view === 'mac'`, 8000),
+    `attention 3 the sidebar's "1 waiting on you" opens attwait (${await evaluate('location.hash')})`);
+  // 4. Showing the done session's pane in a focused window turns its chip to idle (the page says it looked).
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  const looksBefore = requested.filter((u) => /\/api\/v1\/looked$/.test(u)).length;
+  await goHash('#/mac/sandboxes');
+  await goHash('#/mac/here/attdone');
+  const idle = await waitFor(`${CHIP('attdone')}?.classList.contains('ag-idle') && ${CHIP('attdone')}.textContent === 'idle'`, 20000);
+  const looks = requested.filter((u) => /\/api\/v1\/looked$/.test(u)).length - looksBefore;
+  check(idle && looks >= 1 && looks <= 3, `attention 4 attdone's pane shown in a focused window turns its chip to "idle" (${looks} look(s) told)`);
+  const turns = await soft(OVERVIEW_ATT);
+  check(!!turns && !turns.yourTurnSessions.includes('@mac/attdone'), 'attention 4 …and the overview no longer counts it as your turn');
+  await goHash('#/mac/sandboxes');
+  // 5. Desktop notifications: asked only after a click, shown only while the tab is hidden, for a NEW waiting session.
+  await evaluate(`(() => { window.__notes = { asked: 0, perm: 'default', shown: [] };
+    window.Notification = class { constructor(t, o) { window.__notes.shown.push({ t, o: o || {} }); } close() {}
+      static get permission() { return window.__notes.perm; }
+      static requestPermission() { window.__notes.asked++; window.__notes.perm = 'granted'; return Promise.resolve('granted'); } };
+    return true; })()`);
+  await goHash('#/mac/settings');
+  const BOX = `document.querySelector('[data-desktop-notifications]')`;
+  const boxOk = await waitFor(`!!${BOX} && !${BOX}.disabled`, 15000);
+  await sleep(1500);
+  check(boxOk && await evaluate(`window.__notes.asked === 0`), 'attention 5 the browser is not asked for notifications before a click (the setting\'s row is there, enabled)');
+  if (boxOk) await evaluate(`${BOX}.click()`, true);
+  check(await waitFor(`window.__notes.asked === 1 && state.settings?.byKey['ui.desktop_notifications']?.value === true`, 10000),
+    'attention 5 a click on the setting asks the browser once, and its yes saves ui.desktop_notifications');
+  // Visible: a session that starts waiting is not notified.
+  attnRun('attvis', waitingScript('question'));
+  const visSeen = await waitFor(`!!state.overview?.attention?.waiting.some((w) => w.session === 'attvis')`, 15000);
+  check(visSeen && await evaluate(`window.__notes.shown.length === 0`), 'attention 5 …a session that starts waiting while the tab is shown: no notification');
+  // Hidden: one that starts waiting is (our words, its tag; never the program's message).
+  await evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+  attnRun('attnew', waitingScript('question'));
+  const fired = await waitFor(`window.__notes.shown.length >= 1`, 15000);
+  const notes = await evaluate(`window.__notes.shown.map((n) => ({ t: n.t, body: n.o.body, tag: n.o.tag }))`);
+  await evaluate(`(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
+  check(fired && notes.length === 1 && notes[0].t === 'attnew on @mac is waiting on you' && notes[0].tag === '@mac/attnew' && notes[0].body === 'Click to open the session.',
+    'attention 5 …and while hidden, one for the session that newly waits, with our words and tag @mac/attnew — ' + JSON.stringify(notes));
+  await evaluate(`saveSetting('ui.desktop_notifications', false).then(() => true)`);
+  // 6. The done message reaches nothing.
+  await goHash('#/mac/here');
+  await waitFor(`!!${CHIP('attdone')}`, 10000);
+  await soft(OVERVIEW_ATT);
+  await sleep(500);
+  const inPage = await evaluate(`[document.documentElement.outerHTML, document.title, document.body.innerText].some((t) => t.includes(${JSON.stringify(SECRET_ANSWER)}) || t.includes(${JSON.stringify(b64.replace(/=+$/, ''))}))`);
+  const inApi = apiBodies.filter((b) => b.includes(SECRET_ANSWER) || b.includes(b64.replace(/=+$/, ''))).length;
+  const inNotes = JSON.stringify(notes).includes(SECRET_ANSWER);
+  check(!inPage && !inApi && !inNotes && apiBodies.some((b) => /"attention"/.test(b)),
+    `attention 6 the done message (${SECRET_ANSWER}) is in no DOM text, title, notification or /api/ answer (page ${inPage}, answers ${inApi}, of ${apiBodies.length})`);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  // Put back what the rest of the walk expects: none of these sessions, nothing waiting.
+  for (const s of attnSessions) { doz(['sessions', 'end', '@mac', s, '--yes']); doz(['sessions', '@mac', '--forget', s]); }
+  check(await waitFor(`(async () => { const a = (await api('overview')).attention; return !a || a.waiting.length === 0; })()`, 15000), 'attention: with the sessions ended nothing waits');
+  await goHash('#/home');
+  await attnStyleGuide();
+}
+/// 7. The style guide's specimens (a file of this repository): the chip in every state, the sidebar's line, the setting.
+async function attnStyleGuide() {
+  const sg = readFileSync('docs/style-guide/index.html', 'utf8');
+  const states = ['working', 'waiting', 'your-turn', 'your-turn-error', 'idle'].filter((a) => sg.includes(`data-sg-attention="${a}"`));
+  check(states.length === 5 && sg.includes('data-sg-waitline') && sg.includes('data-sg-desktop-notifications') && sg.includes('not available on this connection'),
+    `attention 7 the style guide has the chip in every state (${states.join(', ')}), the sidebar's line and the setting's row`);
+}
+
 // ── a workspace's agents, filing, an agent's screen (chat on) ────────────────────────────────────────────────────────
 const SUBMIT = `document.querySelector('dialog.dlg[open] button[type=submit]')`;
 async function submitDialog() {
@@ -3990,6 +4122,7 @@ try {
   await walkOldAddresses();
   await walkThisMac();
   await walkRemoveEnded();
+  await walkAttention();
   await walkLists();
   await walkMacs();
   await walkChatOn();
@@ -4073,7 +4206,7 @@ try {
   try { chrome && chrome.kill('SIGKILL'); } catch (_) { /* gone */ }
   if (macSession) spawnSync(DOZ, ['sessions', 'end', '@mac', macSession, '--yes', '--store', STORE], { env: ENV, timeout: 60_000 });
   if (lifeSession) spawnSync(DOZ, ['sessions', 'end', '@mac', lifeSession, '--yes', '--store', STORE], { env: ENV, timeout: 60_000 });
-  for (const s of wideSessions.concat(pictureSessions, homeSessions, spaceSessions)) spawnSync(DOZ, ['sessions', 'end', '@mac', s, '--yes', '--store', STORE], { env: ENV, timeout: 60_000 });
+  for (const s of wideSessions.concat(pictureSessions, homeSessions, spaceSessions, attnSessions)) spawnSync(DOZ, ['sessions', 'end', '@mac', s, '--yes', '--store', STORE], { env: ENV, timeout: 60_000 });
   for (const [w, n] of startedWorkers) spawnSync(DOZ, ['worker', 'end', w, n, '--store', STORE], { env: ENV, timeout: 60_000 });
   try { ui && process.kill(-ui.pid, 'SIGTERM'); } catch (_) { /* gone */ }
   if (uiB) spawnSync(DOZ, ['ui', 'stop', '--store', STORE_B], { env: ENV_B, timeout: 60_000 });

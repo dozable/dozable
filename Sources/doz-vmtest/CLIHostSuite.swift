@@ -147,6 +147,11 @@ func cliHostSuite(binary: String) async {
         cliHostAgyRows(t, root: root, started: { started.insert($0) })
         return
     }
+    // 859: `CLI_HOST_ONLY=attention` (make test-cli-attention) runs the attention rows alone (AT1–AT9).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "attention" {
+        cliHostAttentionRows(t, root: root, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
@@ -479,6 +484,8 @@ func cliHostSuite(binary: String) async {
     cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
     // AG1–AG6 (853): Antigravity (agy) held on this Mac — a fake agy.
     cliHostAgyRows(t, root: root, started: { started.insert($0) })
+    // AT1–AT9 (859): what the agent needs from you — a fake agent's reports, the debounce, a look, the frame, the privacy.
+    cliHostAttentionRows(t, root: root, started: { started.insert($0) })
     // SC1–SC8 (791f): schedules — typed when idle, collapsed while it works, quiet hours, kept by the store, a fake claude.
     cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
 
