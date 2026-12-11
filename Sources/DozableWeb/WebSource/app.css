@@ -691,6 +691,9 @@ td.op-action { display: flex; align-items: center; gap: var(--sp-2); }
 .set-desc { grid-area: desc; min-width: 0; color: var(--ink-2); line-height: var(--lh-prose); overflow-wrap: anywhere; }
 .setting-control { grid-area: ctl; display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; min-width: 0; margin-top: var(--sp-1); }
 .setting.is-bool .setting-control { align-self: start; margin-top: 0; padding-top: var(--sp-0); }
+/* 859: a checkbox with a word beside it (ui.desktop_notifications: "not available on this connection"). */
+.set-inline { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.set-unavailable { color: var(--ink-2); font-size: var(--fs-sm); }
 .setting-meta { grid-area: meta; font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
 .setting .setting-error, .setting .setting-warning { grid-column: 1 / -1; margin-top: var(--sp-1); }
 /* VS Code's widths: a text field up to 420 px, a choice 320, a number 120 — never wider than the column. */
@@ -1114,6 +1117,17 @@ table.set-matrix { width: auto; }
 .ag-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: auto; background: var(--ag); }
 .ag-dot.ag-blocked { border-radius: var(--r-xs); }
 .ag-dot.ag-working { background: transparent; box-shadow: inset 0 0 0 2px var(--ag); }
+/* 859: what it needs from a person (the daemon's `attention`). Waiting on you warns and its square mark pulses (still under
+   reduced motion); your turn is a soft ring, no motion; a turn that ended in an error is .ag-error (red, round, still);
+   idle is .ag-idle. The word says it too, never the colour alone. */
+.ag-wait { --ag: var(--warn); --ag-t: var(--warn-tint); }
+.ag-turn { --ag: var(--ok);   --ag-t: var(--ok-tint); }
+.ag-wait .ag-mark { border-radius: var(--r-xs); animation: ag-pulse 1.6s ease-in-out infinite; }
+.ag-turn .ag-mark { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.ag-dot.ag-wait { border-radius: var(--r-xs); }
+.ag-dot.ag-turn { background: transparent; box-shadow: inset 0 0 0 2px var(--ag); }
+@keyframes ag-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 60% { box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ag-wait .ag-mark { animation: none; } }
 
 /* Tags (an attribute: square-ish, quiet) and counts (a number on a nav item or a tab). */
 .tag { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 var(--sp-2); border-radius: var(--r-xs); vertical-align: middle; margin-right: var(--sp-1);
@@ -1460,6 +1474,16 @@ body.rail.nav-open .side-brand { display: flex; }
 #nav-count.bad { color: var(--bad); font-weight: var(--fw-medium); }
 #nav .trail { margin-left: auto; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 #nav .trail:empty { display: none; }
+/* 859: "N waiting on you" at the top of the sidebar, hidden at zero — a diamond mark and the words in the warning tone; a
+   click opens the session that has waited longest; its ⋯ holds the desktop notifications. */
+.nav-waiting { display: flex; align-items: center; gap: var(--sp-1); flex: none; margin-bottom: var(--sp-2); border-radius: var(--r-md); background: var(--warn-tint); color: var(--warn); }
+.nav-waiting[hidden] { display: none; }
+.nav-waiting-go { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; height: var(--nav-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md);
+  background: transparent; color: inherit; font: var(--fw-strong) var(--fs-md)/1 var(--font); text-align: left; cursor: pointer; }
+.nav-waiting-go:hover { background: var(--state-hover); }
+.nw-mark { width: 7px; height: 7px; flex: none; border-radius: var(--r-xs); background: currentColor; transform: rotate(45deg); }
+.nw-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-waiting-more { display: flex; flex: none; padding-right: var(--sp-1); }
 .nav-size { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .nav-size.bad { color: var(--bad); }
 .nav-size[hidden] { display: none; }
@@ -1626,6 +1650,9 @@ body.rail .nav-group { padding: 0; min-height: 0; border-top: var(--bw) solid va
 body.rail .nav-group:first-child { display: none; }
 body.rail #nav a[data-view], body.rail #nav .nav-all > a[data-view] { justify-content: center; padding: 0; }
 body.rail #nav a[data-view] .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body.rail .nav-waiting-go { justify-content: center; padding: 0; }
+body.rail .nav-waiting .nw-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+body.rail .nav-waiting-more { display: none; }
 body.rail #nav-operations .trail, body.rail #nav-onboarding .trail, body.rail #nav-accounts .trail { display: flex; position: absolute; top: 3px; right: 3px; }
 body.rail #nav-operations .trail .nav-badge { display: none; }
 body.rail #nav-accounts .trail .nav-badge { min-width: 15px; height: 15px; padding: 0 var(--sp-0); }

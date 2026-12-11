@@ -1152,7 +1152,7 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
        on, to keep the order —, a lone ESC never held) in order with the program's own `CSI 6n` (the filter counts them:
        a terminal answers in order). No answer in 500 ms: `saveRestoreFallback` — from then on case 2 even with the slot
        in use (a drawn row beats a perfect saved cursor) — and the row is drawn at once.
-    Never a timer redraw. EL is not a trigger: the cursor cannot be on the frame's row — every absolute address is
+    Never a timer redraw — with ONE bounded exception (859): the attention blink, below. EL is not a trigger: the cursor cannot be on the frame's row — every absolute address is
     clamped and every relative move stops at the region's margin.
   - **Limits** (said in the investigation page): a program that restores ONE save twice, with a frame drawn (case 2) between its
     restores, gets the position the frame was drawn at the second time, not its own;
@@ -1257,6 +1257,73 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   error (dropped when no longer true; 635.B2: never for the session being watched — its tab shown in a focused window —
   dropped once it is, and a done one goes by itself after 10 s). The UI's monitor pokes its poll on a `session-status` event; it is not an
   Activity line. `probes/612-*/browser-status.mjs` checks it in a real Chrome (scratch store and profile).
+
+## What the agent needs from you (attention, 859)
+
+- **The model** (`SessionAttention.swift`, pure — `SessionAttentionTests`): `Attention.of(status:now:lookedAt:watchedSince:running:)`
+  → `working`, `waiting` (reason permission | question | auth), `your-turn` (`error: true` when it came from `error`:
+  "stopped with an error"), `idle`, or nil (no record: Codex, a shell, an older holder — never guessed), with `since`
+  and the moment it would change by itself. The probe's table (workspace `changes/859-*/859.02`): `blocked` permission
+  or question waits 0.5 s after the report (`blockedDebounce`; inside it: `working`); `blocked:auth` waits 4 s and never
+  within 5 s of the watcher's start (`authDebounce`, `authStartGrace` — agy reports a sign-in at every start for up to
+  2.6 s; inside: `idle`); `done`/`error` are your turn unless `lookedAt ≥ updatedAt`; `idle`, and a program that ended,
+  are idle (Esc after a block reports `idle`: never your turn). The kind is `kind=`, never the msg's words.
+- **The daemon settles it** (`HostCore+Attention`), so every client agrees: the value lives ON the status record
+  (`statuses[…].attention`, stamped wherever a status is read or sent — `statusFields`, `withStatuses`, the `@mac` rows,
+  the event); `sameReport` ignores it; the program never sets it. `setStatus` settles it; ONE timer per session
+  (`attentionTimers`) fires when a debounce runs out; a change of value (a debounce, a look, the program ending —
+  `programEnded`) sends one more `session-status` event with the same report (`refreshAttention`; an older client only
+  refreshes its poll). `statusWatchedSince` is set when a watcher opens (the auth grace).
+- **"Looked"** (`lookedAt`, memory only — a daemon restart may bring back a soft "your turn"): an attach, controller or
+  watcher (`attachLooked`, unless `HostRequest.countsAsLook == false` — a web pane attaches in the background), a
+  person's key in `feed` (input that is not `TerminalReplies.only`, or a focus-in `CSI I`: `TerminalReplies.hasFocusIn`;
+  at most once a second per `AttachState.lookDue`), and the dashboard's `session-looked` (`POST /api/v1/looked`, its tab
+  shown in a focused window). `doz sessions send` never counts: an agent typing is not you looking.
+- **Privacy, in ONE place** (`SessionStatus.init(session:_:now:)`, which both paths use): a `done` msg is dropped for
+  every app (agy's is its whole answer); for an app whose adapter says so (`VendorAgent.statusTextPrivate` — agy: its
+  `working` msg and title are its model's words) the msg and title go too, except while blocked or in error (Claude's
+  question is what you answer). `WebAgentStatus` drops the msg again unless blocked/error. So a done msg is never in
+  `--json`, daemon.log (it never was: `logLine`), a projection, a notice or the page (`make test-cli-host` AT8,
+  `make dashboard-walk` attention 6).
+- **The CLI**: ATTENTION after AGENT in `doz sessions`, `sessions NAME` and `sessions @mac` (`AttentionColumn`; AGENT
+  unchanged, so a script matching "done" still works); `doz sessions status @mac S` → `attention: waiting on you
+  (question) for 2m` (`AgentStatusRules.attentionLine`); `doz sessions wait --until waiting|your-turn` polls the
+  settled value (`HostCore.attentionWait`), mixed freely with the program's states. `attention` (read op) is every
+  place's `AttentionSummary` (waiting longest first, your-turn sessions).
+- **The push to a terminal**: `HostRequest.attention` → the relay writes `ClientWire.attentionNotice` (`AttentionNotice`:
+  `here`, `others`, `firstOther` — kinds and dates, never text) at attach and on each change it sees on the hub
+  (`startAttentionPush`, cancelled with the `AttachState`). Only a client that asks gets it (as `stay`).
+- **The frame** (`FrameWords`: session, place, attention, others, lit — one struct so a feature adds a field, not a
+  parameter; the old `session:place:` signatures stay as wrappers): "◆ waiting on you" (amber, bold), "◇ your turn"
+  (`Graphite.turn` #8DBA86), "◇ stopped with an error" (red) after the place, then "+N waiting" (amber); working and
+  idle add nothing; ended says neither. Drop order: "Dozable", then "+N waiting", then the hint, then the mouse mark;
+  the attention word only with the cut. **The blink** (`AttentionBlink`, pure; owner: "the message itself should
+  flash"): the cells of "◆ waiting on you" swap lit (amber — the block on a bar theme) and off (the bar's plain look)
+  every 0.5 s for 10 s from `since`, then stay lit; a late attach is lit and steady; `ui.motion reduced` lit at once.
+  The session's name never changes. **The working spinner** (owner: "a grid of dots animating in a circle"):
+  `FrameAttention.working` is "⠋ working" in `Graphite.working` (#7EA7E8, never amber, no block on a bar), the first of
+  the new pieces to drop (before "+N waiting"). `AttachClient.startSpinner`: while the session is working and the frame
+  shows, one step every `Spinner.step` (0.25 s) redraws ONLY the glyph's cell — `Spinner.cell(in:)` finds its column and
+  its SGR in the painted row, `TerminalFrameFilter.patch(col:cell:)` writes it with the cursor and state put back (nil
+  unless `drawsWithoutAsking` and the frame is not dirty: a skipped step, never a DSR, never the program's output held);
+  skipped while the menu, the panel or a toast shows; the chain ends when working ends, the frame goes (it starts again
+  when the frame comes back) or the terminal is put back. `ui.motion reduced`: a still "⠿ working"; colour off: the word
+  alone. Measured (`make test-cli-host` AT11): a few hundred bytes a second to the terminal, none to the program. Style ONLY (`FrameWords.lit`, `neutralStyle(.waiting, lit:)`, the bar themes'
+  attention cells): the characters and kinds are unchanged, so a hit test still finds the name and the folder. The
+  Ctrl-] theme chooser's samples are still and show it lit. The ONE timer redraw: `AttachClient.scheduleBlink`, a generation chain like the flash,
+  that draws a step only when `TerminalFrameFilter.drawsWithoutAsking` (between sequences, the cursor known or the save
+  slot free) and nothing is over the row (menu, panel, toast, a held DSR) — a skipped step never asks the terminal (no
+  DSR) and never holds the program's output; after the window the word is lit for the next redraw anyway. A guarded
+  test run may shorten it (`DOZ_TEST_ATTENTION_BLINK_SECONDS`).
+- **The terminal app** (`AttentionSignals`, pure): on entering waiting, once — the title's "● waiting · " (`ui.attention_title`,
+  on; only while `ui.terminal_title` sets the title), one BEL (`ui.attention_bell`, off), OSC 9 "S on PLACE is waiting
+  on you" and on iTerm2 (`TERM_PROGRAM`) `OSC 1337;RequestAttention=yes` (`ui.attention_notify`, off). Words only.
+- **The Ctrl-] panel**: each session row says its attention word (`MenuPanel.Entry.word`) in its colour.
+- **Tests**: `SessionAttentionTests` (every row, the daemon's timer and look, the notice, privacy, `AttentionSettingsTests`),
+  `TerminalFrameTests` (`TerminalFrameAttentionTests.swift`: every theme, lit/unlit, the drop order 40–200, colour off,
+  the blink, `drawsWithoutAsking`, the signals, the panel row), `WebAttentionTests`, `make test-cli-host` AT1–AT9 (alone:
+  `make test-cli-attention`), `make dashboard-walk` attention 1–7.
+- **Later**: the menu bar app's dot while `attention.waiting` is not empty (it polls `doz sessions --json`).
 
 ## Discarding a session's conversations
 

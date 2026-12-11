@@ -96,6 +96,9 @@ public protocol VendorAgent: Sendable {
     func capabilityRows(fenced: Bool) -> [MacCapability]
     /// `doz guide NAME` when no sandbox is called that.
     var guide: String { get }
+    /// 859: its program-status text (OSC 7501 `msg` while working, and `title`) is its MODEL's words — private: dropped
+    /// where the daemon makes its record (`SessionStatus.init`), so it is never shown, kept in a projection or logged.
+    var statusTextPrivate: Bool { get }
     /// What a restart did, said after "session S on this Mac restarted".
     func restartWords(_ how: MacPlace.RestartResume) -> String
 }
@@ -107,6 +110,7 @@ extension VendorAgent {
     public var answers: [String] { [] }
     public var resumesChosen: Bool { false }
     public var continuesByFolder: Bool { false }
+    public var statusTextPrivate: Bool { false }
     public func restartArgv(_ argv: [String], _ c: VendorRestartContext) -> VendorRestartPlan { VendorRestartPlan(argv: argv, how: .none) }
     public func checkChosenConversation(_ given: String, folder: String?, session s: String) throws -> String {
         throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id")
@@ -259,6 +263,8 @@ public struct AntigravityAgent: VendorAgent {
     public var answers: [String] { ["trust"] }
     public var resumesChosen: Bool { true }
     public var continuesByFolder: Bool { true }
+    /// 859: agy's `working` msg is a title its model wrote, and its `done` msg the whole answer (859.02).
+    public var statusTextPrivate: Bool { true }
 
     /// agy's flags that take a value — the value is never read as a flag.
     static let valueFlags: Set<String> = ["--settings", "--model", "--effort", "--mode", "--log-file", "-i"]

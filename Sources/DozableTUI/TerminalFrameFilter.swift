@@ -53,6 +53,12 @@ public struct TerminalFrameFilter: Sendable {
     /// The frame needs drawing, the cursor is not known and DECSC/DECRC is the program's: the client asks the terminal
     /// (DSR 6).
     public var needsCursor: Bool { dirty && cursor == nil && programSaved && !saveRestoreFallback }
+    /// 859: the frame can be drawn NOW without asking the terminal anything — between sequences and characters, with the
+    /// cursor known or the saved-cursor slot free (or the fallback). The attention blink draws only then: it never sends a
+    /// DSR and never holds the program's output.
+    public var drawsWithoutAsking: Bool {
+        state == .ground && utf8Due == 0 && (cursor != nil || !programSaved || saveRestoreFallback)
+    }
     /// The terminal did not answer a cursor question: DECSC/DECRC even while the program's saved cursor is in use.
     public var saveRestoreFallback = false
     /// How many times the frame was drawn (the client's coalescing reads it).
@@ -475,15 +481,36 @@ public struct TerminalFrameFilter: Sendable {
         resetRegion()
     }
 
+    /// 859: ONE cell of the info row (the terminal's last) redrawn — `cell` is its style and character, `col` 1-based — the
+    /// cursor and every piece of state put back exactly as a whole draw does. nil when it cannot be done without asking the
+    /// terminal (`drawsWithoutAsking` false) or while the frame is dirty (a whole draw is due — it draws the cell too). The
+    /// working spinner's step: a few dozen bytes, never a DSR, never the program's output held. `lines` is the caller's to
+    /// keep current (a later whole draw shows the same).
+    public mutating func patch(col: Int, cell: [UInt8]) -> [UInt8]? {
+        guard drawsWithoutAsking, !dirty, col >= 1 else { return nil }
+        let inner = Array("\u{1B}[\(rows);\(col)H".utf8) + cell + Array("\u{1B}[0m".utf8)
+        return cursor != nil ? wrapKnown(inner) : wrapSaving(inner)
+    }
+
     /// The frame drawn at the last row, the cursor and every piece of state put back. Needs a known cursor.
     private mutating func draw() -> [UInt8] {
+        guard cursor != nil else { return [] }
+        let out = wrapKnown(frameBytes())
+        dirty = false
+        draws += 1
+        return out
+    }
+
+    /// `inner` written with the cursor known: the modes that change what is drawn off, then put back with the cursor and the
+    /// program's SGR.
+    private func wrapKnown(_ inner: [UInt8]) -> [UInt8] {
         guard let c = cursor else { return [] }
         var s = ""
         if originMode { s += "\u{1B}[?6l" }
         if insertMode { s += "\u{1B}[4l" }
         if shiftedOut { s += "\u{0F}" }
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
-        var out = Array(s.utf8) + frameBytes()
+        var out = Array(s.utf8) + inner
         s = "\u{1B}[0m"
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(" + String(UnicodeScalar(g0)) }
         if shiftedOut { s += "\u{0E}" }
@@ -491,8 +518,6 @@ public struct TerminalFrameFilter: Sendable {
         if originMode { s += "\u{1B}[?6h\u{1B}[\(c.row - regionTop + 1);\(c.col)H" } else { s += "\u{1B}[\(c.row);\(c.col)H" }
         out += Array(s.utf8)
         for g in sgr { out += g }
-        dirty = false
-        draws += 1
         return out
     }
 
@@ -500,18 +525,24 @@ public struct TerminalFrameFilter: Sendable {
     /// terminal would not say where the cursor is). DECRC restores the position, SGR, origin mode and character sets;
     /// insert mode is not saved, so it is put back by hand.
     private mutating func drawSaving() -> [UInt8] {
+        let out = wrapSaving(frameBytes())
+        dirty = false
+        draws += 1
+        return out
+    }
+
+    /// `inner` written with the cursor not known: DECSC … DECRC around it.
+    private func wrapSaving(_ inner: [UInt8]) -> [UInt8] {
         var s = "\u{1B}7"
         if originMode { s += "\u{1B}[?6l" }
         if insertMode { s += "\u{1B}[4l" }
         if shiftedOut { s += "\u{0F}" }
         if g0 != UInt8(ascii: "B") { s += "\u{1B}(B" }
-        var out = Array(s.utf8) + frameBytes()
+        var out = Array(s.utf8) + inner
         s = "\u{1B}[0m"
         if insertMode { s += "\u{1B}[4h" }
         s += "\u{1B}8"
         out += Array(s.utf8)
-        dirty = false
-        draws += 1
         return out
     }
 }

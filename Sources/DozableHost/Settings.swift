@@ -449,6 +449,12 @@ public enum SettingKey {
     public static let terminalFrameBorder = "ui.terminal_frame_border"
     /// 825: clicks on the frame's row open the Ctrl-] menu (when the program reports the mouse), and the panel takes clicks.
     public static let terminalFrameMouse = "ui.terminal_frame_mouse"
+    /// 859: what reaches the terminal app itself when the attached session starts waiting on you.
+    public static let attentionTitle = "ui.attention_title"
+    public static let attentionBell = "ui.attention_bell"
+    public static let attentionNotify = "ui.attention_notify"
+    /// 859: the dashboard's desktop notification when a session starts waiting on you while its tab is hidden.
+    public static let desktopNotifications = "ui.desktop_notifications"
     public static let terminalFontSize = "ui.terminal_font_size"
     public static let theme = "ui.theme"
     /// 647: the dashboard's spacing — comfortable or compact.
@@ -860,6 +866,16 @@ public struct DozableSettings: Sendable {
             .init("ui", "terminal_frame_mouse", .choice(["on", "off"]), .string("on"),
                   "on: while the terminal frame shows and the program has turned mouse reporting on, a click on the frame's row opens the Ctrl-] menu (the program never sees it), and the menu's panel takes clicks — a session, a key, y or n — while it is open. The frame's last cell says whether a click on it reaches Dozable (◉) or not (○). Dozable never turns mouse reporting on for the program; off: no clicks and no indicator.",
                   env: "DOZ_TERMINAL_FRAME_MOUSE", applies: .nextCommand),
+            // 859 (owner: the title on; the bell and the notification off — they reach you when the terminal is not in front).
+            .init("ui", "attention_title", .choice(["on", "off"]), .string("on"),
+                  "While a session you are attached to waits on you, your terminal's title starts with ● waiting. Only when ui.terminal_title is set.",
+                  env: "DOZ_ATTENTION_TITLE", applies: .nextCommand),
+            .init("ui", "attention_bell", .choice(["off", "on"]), .string("off"),
+                  "One bell in your terminal when the attached session starts waiting on you.",
+                  env: "DOZ_ATTENTION_BELL", applies: .nextCommand),
+            .init("ui", "attention_notify", .choice(["off", "on"]), .string("off"),
+                  "One notification from your terminal (OSC 9) when the attached session starts waiting on you, and on iTerm2 a request for attention.",
+                  env: "DOZ_ATTENTION_NOTIFY", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),
@@ -874,6 +890,9 @@ public struct DozableSettings: Sendable {
             // 647 (owner: "implement all three, switch with a setting"): where the dashboard's notifications show in its header.
             .init("ui", "notifications", .choice(["cards", "pills", "bell"]), .string("cards"),
                   "Where the UI shows its notifications, in its top right corner: cards (a bell, and a column hanging below it, each with its full text and buttons and, for a success, a countdown that waits while the pointer is on any card), pills (one line each along the top, the newest at the right; click one for the rest), or bell (a count; the newest shows beside it for a few seconds; click for the list). Successes go by themselves; a failure stays until you close it. The Notifications page lists every one this tab showed.",
+                  applies: .now),
+            .init("ui", "desktop_notifications", .bool, .bool(false),
+                  "The dashboard shows a desktop notification when a session starts waiting on you while its tab is hidden. Your browser asks once, when you turn this on.",
                   applies: .now),
             .init("ui", "details_open", .bool, .bool(true),
                   "A sandbox's page shows its details panel (restore points, network, keys) beside the terminals; false: collapsed.",
@@ -915,7 +934,7 @@ public struct DozableSettings: Sendable {
                   env: "DOZ_PROGRESS", flag: "--progress auto|plain", applies: .now),
             // 819 (owner: "the animation should not run if noone is watching"): the panel's wordmark builds and dissolves.
             .init("ui", "motion", .choice(["auto", "always", "reduced"]), .string("auto"),
-                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours.",
+                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours. reduced also stops the terminal frame's blink and its working spinner.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
             // 820 (owner: "create 7 more animation styles … get creative"; the inverse variations dropped at review;
             // then invade, starfield, the creatures and the bulldozer).

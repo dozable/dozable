@@ -391,6 +391,30 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
   a bounded queue per stream that ends in `resync` (never a silent drop), heartbeats that re-check
   the session.
 
+## What an agent needs from you (attention, 859)
+
+- **The data**: each `WebAgentStatus` carries the daemon's settled value — `attention` (`working | waiting | your-turn |
+  idle`, absent from an older daemon: the page paints the state as before), `reason`, `error`, `since` — and `message`
+  ONLY while the state is blocked or error (a second guard after `SessionStatus.init`; agy's title never). The overview
+  carries `attention` (`AttentionSummary`: waiting longest first, your-turn sessions) from the read op `attention`; for
+  another computer without `serve.mac_sessions` it leaves `@mac` out (`AttentionSummary.only`, `WebServer` `.overview`).
+- **"Looked"**: `POST /api/v1/looked` `{place, session}` (`WebSessionLooked`, strict; kind `.change`, CSRF-checked;
+  `@mac` for another computer only as `serve.mac_sessions` allows; no audit line — it changes nothing kept) = the
+  `session-looked` HostOp. `components/attention.js` posts it once per turn for a your-turn session that is `watching`
+  (its tab shown in a focused window — This Mac's pane via `views/mac.js`); a pane's own attach never counts
+  (`HostRequest.countsAsLook = false`, `WebTerminalAttach`).
+- **The page** (`components/attention.js`, `components/agent-status.js`): the chip by attention (`ag-wait` with the
+  `ag-pulse` keyframe on `.ag-mark`, `animation: none` under `prefers-reduced-motion`; `ag-turn`; "stopped with an error"
+  red, no motion; idle); "(N) waiting · " in front of whatever the title is (its own prefix stripped first —
+  `ATTENTION_PREFIX` in `core/util.js` — and put back after another module sets the title); the sidebar's "N waiting on
+  you" (hidden at 0; a click opens the longest-waiting session; its ⋯ the notifications); a desktop notification behind
+  `ui.desktop_notifications` (asked only from a click, only when the tab is hidden and a session NEWLY starts waiting,
+  tag place/session, our words only; not in an insecure context: "not available on this connection"). textContent only;
+  the style guide's specimens (the chip's states, the sidebar line, the setting) in light and dark.
+- **Tests**: `WebAttentionTests`, `WebModulesTests.testTheAttentionModule`, `ServeExposureTests` (the route's row),
+  `make dashboard-walk` attention 1–7 (the pulse and reduced motion, the title, the sidebar's click, a look turning a
+  done chip idle, the stubbed `Notification`, no message anywhere in the DOM or the API answers, the specimens).
+
 ## Chat
 
 The Chat page (`#/chat`, `#/chat/ROOM`) — the chat server's rooms for the person (chat.md, "In the dashboard"). Its room

@@ -58,6 +58,10 @@ extension HostCore {
             return try JSONValue(encoding: try macFindConversation(r))
         case .sessionAnswer:
             return try JSONValue(encoding: try await macAnswer(r))
+        case .sessionLooked:
+            let s = try macSession(r, "doz sessions @mac SESSION")
+            sessionLooked(MacPlace.name, session: s)
+            return .null
         default:
             throw MacPlace.refusal(r.op.rawValue)
         }
@@ -771,6 +775,7 @@ extension HostCore {
         }
         for i in rows.indices where !rows[i].ended {
             if let kept = statuses[MacPlace.name]?[rows[i].name], let now = rows[i].status, kept.sameReport(as: now) { rows[i].status = kept }
+            else { rows[i].status = stampedStatus(MacPlace.name, session: rows[i].name, rows[i].status) }   // 859
         }
         // A fenced one's network as this host serves it, and the refusals its fence logged.
         for i in rows.indices where rows[i].fence != nil {

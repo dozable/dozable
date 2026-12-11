@@ -189,6 +189,8 @@ public enum ActionClasses {
              .serviceAdd, .serviceList, .serviceStart, .serviceStop, .servicePause, .serviceRemove,
              .scheduleAdd, .scheduleList, .scheduleEdit, .schedulePause, .scheduleResume, .scheduleRemove, .scheduleRunNow, .plan, .copy, .plans, .models, .filesList, .filesOpen, .editors, .filesTree, .filesTreeSet, .rename,
              .sessionGrids, .dotfiles, .dotfilesResolve, .dotfilesUpdate,
+             // 859: a look is a watch attach's (a person at the session); the summary reads every place's status.
+             .sessionLooked, .attention,
              .chatSync, .chatToken, .chatMembers, .chatWebhookSet, .chatWebhookRemove, .chatWebhookStatus, .chatImport,
              .workspaceList, .workspaceAdopt, .workspaceRelease, .workspaceRename, .workspacePlan, .workspaceLifecyclePlan,
              .chatRoomPlan, .botList, .botShow, .botToken, .workerPlan, .workerReset, .workspaceUpPlan, .workspaceUp, .workspaceDownPlan, .workspaceDown, .chatRoomClose, .chatRoomOpen, .macsList, .permissionsCeiling,

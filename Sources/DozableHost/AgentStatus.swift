@@ -37,6 +37,8 @@ public struct AgentStatus: Codable, Equatable, Sendable {
     /// The fix: one line with the exact command.
     public var fix: String?
     public var pid: Int?
+    /// 859: what it needs from a person now (`SessionAttention`; nil: its program reports no status).
+    public var attention: SessionAttention?
 }
 
 public struct AgentStatusList: Codable, Equatable, Sendable {
@@ -87,6 +89,7 @@ public enum AgentStatusRules {
         s.waiting = k?.waiting
         s.waitingWhy = k?.waitingWhy
         s.pid = state == "running" ? row?.pid : nil
+        s.attention = row?.status?.attention
         let restart = "\(command) sessions restart @mac \(session)"
         switch state {
         case "running":
@@ -140,8 +143,29 @@ public enum AgentStatusRules {
         if let l = s.lost { out.append("  lost: \(l)") }
         if let c = s.conversation { out.append("  conversation: \(c)" + (s.displayName.map { " (display name \($0))" } ?? "")) }
         if let w = s.waiting { out.append("  waiting for: \(w)" + (s.waitingWhy.map { " — \($0)" } ?? "")) }
+        if let a = s.attention { out.append("  attention: " + attentionLine(a)) }
         if let f = s.fix { out.append("  fix (\(s.who ?? "manager")): \(f)") }
         return out.joined(separator: "\n")
+    }
+
+    /// 859: "waiting on you (question) for 2m", "your turn for 12s", "working", "idle".
+    public static func attentionLine(_ a: SessionAttention, now: Date = Date()) -> String {
+        let words: String
+        switch a.state {
+        case .waiting: words = "waiting on you" + (a.reason.map { " (\(SessionAttention.reasonWord($0)))" } ?? "")
+        case .yourTurn: words = a.error == true ? "stopped with an error" : "your turn"
+        case .working, .idle: return a.words
+        }
+        return words + " for " + span(now.timeIntervalSince(a.since))
+    }
+
+    /// A short span: 12s, 2m, 3h, 2d.
+    public static func span(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t))
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m" }
+        if s < 86400 { return "\(s / 3600)h" }
+        return "\(s / 86400)d"
     }
 
     static func clock(_ d: Date) -> String {

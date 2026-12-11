@@ -22,6 +22,8 @@ enum MenuPanel {
         var fenced: Bool? = nil
         /// 828: `doz hold` made it — its quit is an unhold (ended and forgotten).
         var held = false
+        /// 859: what it needs from you (the daemon's settled value; nil: none reported).
+        var attention: SessionAttention? = nil
 
         init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil,
              held: Bool = false) {
@@ -39,6 +41,27 @@ enum MenuPanel {
             kept = r.keep != nil
             fenced = r.fenced
             held = r.hold != nil
+            attention = r.status?.attention
+        }
+
+        /// 859: the row's state word — the attention word in place of the raw state ("◆ waiting on you", "◇ your turn",
+        /// "◇ stopped with an error", "working", "idle"); the program's own word from an older daemon; else "running".
+        /// 859: the panel's header words: "waiting on you", "your turn", "stopped with an error", "working", "idle"; the
+        /// program's own word only from an older daemon (nil: it says nothing).
+        var headerWord: String? {
+            if let a = attention {
+                switch a.state {
+                case .waiting: return "waiting on you"
+                case .yourTurn: return a.error == true ? "stopped with an error" : "your turn"
+                case .working, .idle: return a.words
+                }
+            }
+            return agent
+        }
+
+        var word: String {
+            if let a = attention { return FrameAttention(a)?.words ?? a.words }
+            return agent ?? "running"
         }
     }
 
@@ -75,8 +98,13 @@ enum MenuPanel {
         /// The frame theme set now (marked in the chooser), and the frame's own words for its samples.
         var theme: TerminalFrame.Theme = .neutral
         var framePlace = ""
+        /// 859: the live bar's words now (the folder, what the agent needs from you, the others waiting) — each theme's sample
+        /// says exactly what the bar would. nil: the session and the place alone.
+        var frameWords: FrameWords? = nil
         /// 843: the border row as the chooser shows it now (`b` toggles it; Enter saves it with the theme).
         var border = true
+        /// 859: the state the chooser's samples show (←/→ cycle it; the preview only — Enter saves the theme alone).
+        var preview: PreviewState = .now
         /// 855: the copy choices (nil: not open) — the chosen row's index in `copies`.
         var copy: Int? = nil
         /// 855: what each kind copies for this session (`SessionReference.all`); empty until the session's row is read.
@@ -139,6 +167,17 @@ enum MenuPanel {
 
     /// The colour of what a program says it is doing: working (warning), idle (success), done (strong), blocked or an
     /// error (error), nothing said (muted).
+    /// 859: a row's word colour — waiting amber, your turn the frame's green, stopped with an error red; else as before.
+    static func entryColour(_ e: Entry) -> RGB {
+        switch e.attention?.state {
+        case .waiting?: return NotRunningPanel.warning
+        case .yourTurn?: return e.attention?.error == true ? NotRunningPanel.error : TerminalFrame.Graphite.turn
+        case .working?: return agentColour("working")
+        case .idle?: return agentColour("idle")
+        case nil: return agentColour(e.agent)
+        }
+    }
+
     static func agentColour(_ a: String?) -> RGB {
         switch a {
         case "working": NotRunningPanel.warning
@@ -159,8 +198,9 @@ enum MenuPanel {
                               : ("w", "watch", "read only: your keys and size stop reaching \(name)"))
         out.append(("r", "restart", "stop \(program) and start it again" + (c.program == "Claude Code" ? " (the same conversation)" : "")))
         out.append(("e", "end", "stop it; it stays ended until you start it"))
-        out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell")
-                          : ("q", "quit", "end it and leave: back to your shell"))
+        // 859 (owner: "accept SHIFT-Q for quit a session without a yes no prompt"): Q is q answered yes.
+        out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell · Q: no question")
+                          : ("q", "quit", "end it and leave: back to your shell · Q: no question"))
         if m.canKeep {
             out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
                               : ("k", "keep running", "restart it whenever it exits, until you end it"))
@@ -249,7 +289,8 @@ enum MenuPanel {
                 + NotRunningPanel.paint(muted, hint, d) + NotRunningPanel.paint(frame, " ─╯", d)
         }
         func stateLine() -> String {
-            let bits = [c.program, c.agent, c.kept ? "kept running" : nil].compactMap { $0 }.joined(separator: " · ")
+            // 859: what the agent needs from you, in the session rows' words — never the program's raw state.
+            let bits = [c.program, c.headerWord, c.kept ? "kept running" : nil].compactMap { $0 }.joined(separator: " · ")
             let mode = m.watching ? Seg("you are watching (read only)", NotRunningPanel.warning, bold: true)
                                   : Seg("you are in control", NotRunningPanel.success, bold: true)
             return boxed([Seg("● ", m.watching ? muted : NotRunningPanel.success)] + (bits.isEmpty ? [] : [Seg(bits, strong, bold: true), Seg(" · ")]) + [mode])
@@ -262,14 +303,15 @@ enum MenuPanel {
             let start = n > shown ? Swift.min(Swift.max(0, chosen - shown + 1), n - shown) : 0
             let hidden = n - shown
             var out = [boxed([Seg(m.listTitle, muted)] + (hidden > 0 ? [Seg("  (\(hidden) more: ↑↓)", muted)] : []))]
-            let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2, stW = 9
+            let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2
+            let stW = Swift.max(9, (m.sessions.map(\.word.count).max() ?? 0) + 2)
             let numW = String(n).count
             for i in start..<(start + shown) {
                 let s = m.sessions[i], picked = i == chosen
                 let num = String(i + 1)
                 var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true), Seg(num + String(repeating: " ", count: numW - num.count), strong, bold: true),
                             Seg("  "), Seg(s.name.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
-                            Seg((s.agent ?? "running").padding(toLength: stW, withPad: " ", startingAt: 0), agentColour(s.agent))]
+                            Seg(s.word.padding(toLength: stW, withPad: " ", startingAt: 0), entryColour(s), bold: s.attention?.state == .waiting)]
                 if let f = s.folder { segs.append(Seg(f, muted)) }
                 if s.name == m.session { segs.append(Seg("  ← here", muted)) }
                 hits.append(Hit(row: out.count, cols: nil, action: .switchTo(i)))
@@ -362,13 +404,15 @@ enum MenuPanel {
                     for (a, b) in TerminalFrame.chips(t) { segs += [Seg("█", a), Seg("█", b), Seg(" ")] }
                 }
                 let prefix = render(segs, lead, d)
+                // The samples are still: the waiting word shown lit (the live bar flashes it).
+                let sampleWords = m.preview.words(m.frameWords ?? FrameWords(session: m.session, place: m.framePlace))
                 let sample = sampleCols >= 2
-                    ? TerminalFrame.line(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control, cols: sampleCols,
+                    ? TerminalFrame.line(sampleWords, mode: m.watching ? .watch : .control, cols: sampleCols,
                                          depth: d, key: m.key, theme: t, fill: false)
                     : ""
                 let sw = Style.visibleWidth(sample)
                 if m.border, borderRows, sampleCols >= 2, d != .none {
-                    let line = TerminalFrame.borderLine(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control,
+                    let line = TerminalFrame.borderLine(sampleWords, mode: m.watching ? .watch : .control,
                                                         cols: sampleCols, depth: d, key: m.key, theme: t)
                     hits.append(Hit(row: out.count, cols: nil, action: .saveTheme(t)))
                     out.append(NotRunningPanel.paint(frame, "│", d) + " " + String(repeating: " ", count: lead) + line
@@ -379,6 +423,9 @@ enum MenuPanel {
                     + String(repeating: " ", count: max(0, inner - prefix.width - sw)) + " " + NotRunningPanel.paint(frame, "│", d))
             }
             out.append(boxed(chipsShown ? [Seg(TerminalFrame.chipsLegend, muted)] : []))
+            // 859: the state the samples show, and how to change it.
+            out.append(boxed([Seg("state: ", muted), Seg(m.preview.label, strong, bold: true), Seg(" · ", muted),
+                              Seg("←/→", strong, bold: true), Seg(" change", muted)]))
             out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("b", strong, bold: true),
                               Seg(" border", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
                               Seg(" save", muted), Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
@@ -509,12 +556,14 @@ enum MenuPanel {
     }
 
     /// A key at the panel, decoded: the menu's letters (any encoding `MenuKey` reads), the arrows and Enter.
-    enum Key: Equatable { case char(Character), up, down, enter, escape, release, other }
+    enum Key: Equatable { case char(Character), up, down, left, right, enter, escape, release, other }
 
     static func decode(_ bytes: [UInt8]) -> Key {
         switch bytes {
         case [0x1B, 0x5B, 0x41], [0x1B, 0x4F, 0x41]: return .up
         case [0x1B, 0x5B, 0x42], [0x1B, 0x4F, 0x42]: return .down
+        case [0x1B, 0x5B, 0x44], [0x1B, 0x4F, 0x44]: return .left
+        case [0x1B, 0x5B, 0x43], [0x1B, 0x4F, 0x43]: return .right
         case [0x0D], [0x0A], [0x0D, 0x0A]: return .enter
         default: break
         }
@@ -539,6 +588,8 @@ enum MenuPanel {
              themes, chooseTheme(Int), saveTheme(TerminalFrame.Theme), closeThemes,
              /// 843: the chooser's `b` — the border row on or off (saved with the theme).
              toggleBorder,
+             /// 859: the chooser's ←/→ — the state its samples show (the preview only).
+             previewState(PreviewState),
              /// 855: the copy choices — open them, choose a row, copy one (its index in `copies`), back without copying.
              copies, chooseCopy(Int), copyOut(Int), closeCopies,
              keep(Bool), detach, close
@@ -555,6 +606,8 @@ enum MenuPanel {
             case .enter: return all.indices.contains(at) ? .saveTheme(all[at]) : .none
             case .escape: return .closeThemes
             case .char("b"), .char("B"): return .toggleBorder
+            case .left: return .previewState(m.preview.step(-1))
+            case .right: return .previewState(m.preview.step(1))
             default: return .none
             }
         }
@@ -594,6 +647,7 @@ enum MenuPanel {
             case "r": return .ask(.restart)
             case "e": return .ask(.end)
             case "q": return .ask(.quit)
+            case "Q": return .confirm(.quit)          // 859: q with its question answered yes — wherever q is offered
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
             case "t": return .themes
             case "y": return .copies
@@ -602,6 +656,52 @@ enum MenuPanel {
             }
         default:
             return .none
+        }
+    }
+}
+
+// MARK: 859 — the theme chooser's preview states
+
+extension MenuPanel {
+    /// What the chooser's samples show (←/→ cycle it): the live state, then each look the bar has. Still samples: the
+    /// waiting word lit. Each keeps the session's own name, place and folder.
+    enum PreviewState: CaseIterable, Equatable, Sendable {
+        case now, working, waiting, yourTurn, error, idle, others
+
+        var label: String {
+            switch self {
+            case .now: return "now"
+            case .working: return "working"
+            case .waiting: return "waiting on you"
+            case .yourTurn: return "your turn"
+            case .error: return "stopped with an error"
+            case .idle: return "idle"
+            case .others: return "+2 waiting"
+            }
+        }
+
+        /// The next (`by` 1) or previous (−1) state, wrapping.
+        func step(_ by: Int) -> PreviewState {
+            let all = Self.allCases
+            let i = all.firstIndex(of: self) ?? 0
+            return all[((i + by) % all.count + all.count) % all.count]
+        }
+
+        /// The live words in this state (lit: a sample is still).
+        func words(_ live: FrameWords) -> FrameWords {
+            var w = live
+            w.lit = true
+            w.spinner = w.spinner.map { _ in Spinner.frames[0] }       // still: the first frame
+            switch self {
+            case .now: break
+            case .working: w.attention = .working; w.others = 0
+            case .idle: w.attention = nil; w.others = 0
+            case .waiting: w.attention = .waiting; w.others = 0
+            case .yourTurn: w.attention = .yourTurn; w.others = 0
+            case .error: w.attention = .error; w.others = 0
+            case .others: w.attention = nil; w.others = 2
+            }
+            return w
         }
     }
 }

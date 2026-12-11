@@ -21,6 +21,7 @@ import { btn } from '../components/button.js';
 import { callout } from '../components/callout.js';
 import { confirmAction } from '../components/dialog.js';
 import { paintStatusChip, statusChip } from '../components/agent-status.js';
+import { noteMacStatuses, showingMacSession } from '../components/attention.js';
 import { pictureSource } from '../components/session-thumb.js';
 import { bootTerm, closeTerminal, newTerm, paintCover } from '../components/terminal.js';
 import { actOrThrow } from '../core/operations.js';
@@ -104,6 +105,7 @@ export async function macRefresh(force) {
     const r = await api('mac/sessions');
     mac.sessions = Array.isArray(r.sessions) ? r.sessions : [];
     paintMacNavTag(mac.sessions);
+    noteMacStatuses(mac.sessions);                 // 859: a turn that is yours, looked at in the pane
     mac.access = r.access === 'watch' ? 'watch' : 'interactive';
     mac.plan = r.plan === true;
     mac.notices = Array.isArray(r.needsYou) ? r.needsYou : [];
@@ -278,6 +280,7 @@ function openPane(session, mode, tab) {
   showTab(mac.tab);
   paintCover(t);
   history.replaceState(history.state, '', location.pathname + placeHash('mac', session, null, state.frame));
+  showingMacSession(session);                      // 859: shown in a focused window counts as looked
   bootTerm(t, setting('ui.terminal_font_size', 13));
 }
 function current() { return mac.open ? mac.sessions.find((x) => x.name === mac.open.session) || null : null; }
@@ -421,6 +424,7 @@ async function resume(s) {
 function closePane() {
   if (mac.term) { closeTerminal(mac.term.id); mac.term = null; }
   mac.open = null;
+  showingMacSession(null);
   if (mac.pane) { mac.pane.hidden = true; mac.pane.replaceChildren(); }
 }
 

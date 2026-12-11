@@ -254,6 +254,13 @@ public actor HostCore {
     var statusRetries: [String: Int] = [:]
     /// 635: the registry epoch each status watcher was opened under (keyed like `statusWatches`).
     var statusWatchEpochs: [String: UInt64] = [:]
+    /// 859: attention (`HostCore+Attention`, keyed like `statusWatches`): when a person last looked at a session (memory
+    /// only — a restart may bring back a soft "your turn"), when its status watcher began (an auth block's start grace), the
+    /// programs known to have ended, and the one timer per session that fires when a debounce runs out.
+    var lookedAt: [String: Date] = [:]
+    var statusWatchedSince: [String: Date] = [:]
+    var programEnded: Set<String> = []
+    var attentionTimers: [String: Task<Void, Never>] = [:]
     /// 648: `session-grids` requests under way per sandbox (`HostCore+Grids`: at most `gridRequestsPerSandbox`).
     var gridsInFlight: [String: Int] = [:]
     /// 648, TESTS ONLY: whether a sandbox runs, instead of asking it (a unit test has no VM). nil: ask the sandbox.
@@ -997,6 +1004,13 @@ public actor HostCore {
             return try JSONValue(encoding: await editors())                  // 646
         case .sessionGrids:
             return try JSONValue(encoding: try await sessionGrids(r))        // 648
+        case .sessionLooked:                                                 // 859
+            let m = try get(r.name)
+            guard let s = r.session else { throw HostError(.invalid, "which session?") }
+            sessionLooked(m.name, session: s)
+            return .null
+        case .attention:                                                     // 859
+            return try JSONValue(encoding: attentionSummary())
         case .filesTree:
             let m = try get(r.name)
             return try JSONValue(encoding: FileTreeState.read(store, m.name) ?? FileTreeState(expanded: []))

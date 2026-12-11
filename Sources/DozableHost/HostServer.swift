@@ -917,10 +917,23 @@ public final class HostServer: @unchecked Sendable {
         private var _gone = false
         /// 823: a watcher (`HostRequest.watch`) — read-only: its keys and sizes never reach the session.
         let watch: Bool
+        /// 859: the attention push for this terminal (`HostRequest.attention`), cancelled when it goes; the last look its keys
+        /// recorded (at most one a second).
+        private var _attentionTask: Task<Void, Never>?
+        private var _lastLook = Date.distantPast
         init(size: TermSize, watch: Bool = false) { _size = watch ? TermSize(cols: 0, rows: 0) : size; self.watch = watch }
         /// 823: the request's attach state — a watcher's size is 0×0 whatever the request said.
         convenience init(request req: HostRequest) {
             self.init(size: TermSize(cols: req.cols ?? 80, rows: req.rows ?? 24), watch: req.watch == true)
+        }
+        /// 859: keep the attention push's task (cancelled at once when the client already left).
+        func setAttentionTask(_ t: Task<Void, Never>) {
+            let gone: Bool = lock.withLock { if _gone { return true }; _attentionTask?.cancel(); _attentionTask = t; return false }
+            if gone { t.cancel() }
+        }
+        /// 859: true at most once a second — a key this terminal sent is a look then.
+        func lookDue(_ now: Date = Date()) -> Bool {
+            lock.withLock { guard now.timeIntervalSince(_lastLook) >= 1 else { return false }; _lastLook = now; return true }
         }
         /// 823: what of a client's frame reaches the session — for a watcher only a REPAINT (a fresh snapshot for itself):
         /// its keys, its HELLO and every RESIZE are dropped HERE, by the daemon, whatever the client does.
@@ -940,7 +953,38 @@ public final class HostServer: @unchecked Sendable {
             lock.withLock { if _gone { return false }; _session = c; _key = key; return true }
         }
         func release(_ c: SessionConnection) { lock.withLock { if _session === c { _session = nil } } }
-        func markGone() -> SessionConnection? { lock.withLock { _gone = true; let s = _session; _session = nil; return s } }
+        func markGone() -> SessionConnection? {
+            lock.withLock { _gone = true; _attentionTask?.cancel(); _attentionTask = nil; let s = _session; _session = nil; return s }
+        }
+    }
+
+    /// 859: an attach is a person looking — a terminal's, a watcher's; never a dashboard pane's background attach
+    /// (`countsAsLook` false: the page says when its tab is shown).
+    private static func attachLooked(_ req: HostRequest, core: HostCore, place: String, session: String) async {
+        if req.countsAsLook != false { await core.sessionLooked(place, session: session) }
+    }
+
+    /// 859: the `attention` notice for a terminal that asked (`HostRequest.attention`): now, then on each change of its
+    /// session's attention or of how many others wait — written between the session's bytes (each write whole).
+    private static func startAttentionPush(_ req: HostRequest, conn: HostConnection, state: AttachState, core: HostCore,
+                                           place: String, session: String) {
+        guard req.attention == true else { return }
+        let events = core.subscribe()
+        let t = Task.detached {
+            var last: AttentionNotice?
+            func send() async -> Bool {
+                let n = await core.attentionNotice(place, session: session)
+                guard n != last else { return true }
+                last = n
+                return conn.write(ClientWire.attentionNotice(n))
+            }
+            guard await send() else { return }
+            for await e in events where e.kind == .sessionStatus {
+                if Task.isCancelled || state.gone { return }
+                guard await send() else { return }
+            }
+        }
+        state.setAttentionTask(t)
     }
 
     /// `attach`: answer `{state: attached|held}`, then relay the terminal. A client that attaches
@@ -1025,6 +1069,8 @@ public final class HostServer: @unchecked Sendable {
                             announced = true
                         }
                         await core.sessionAttached(name, session: session, ms: ms(since: t0))
+                        await Self.attachLooked(req, core: core, place: name, session: session)
+                        Self.startAttentionPush(req, conn: conn, state: state, core: core, place: name, session: session)
                         await Self.pump(c, to: conn, state: state, core: core, sandbox: name, session: session)
                         return
                     } catch {
@@ -1077,6 +1123,13 @@ public final class HostServer: @unchecked Sendable {
                        !TerminalReplies.only(d),
                        core.sizeOwners.takeForInput(key, ObjectIdentifier(state)) {
                         c.resize(size)
+                    }
+                    // 859: a person's key (not a terminal's own reply), or a focus-in (the program asked for focus reports),
+                    // is someone looking at the session — at most once a second.
+                    if let key = state.key, !TerminalReplies.only(d) || TerminalReplies.hasFocusIn(d), state.lookDue(),
+                       let bar = key.firstIndex(of: "|") {
+                        let place = String(key[..<bar]), session = String(key[key.index(after: bar)...])
+                        Task { await core.sessionLooked(place, session: session) }
                     }
                     state.session?.send(d)       // dropped while held: nobody to type to
                 case .repaint: state.session?.repaint()           // 599: a fresh snapshot (a notice or menu drawn over it)
@@ -1151,6 +1204,8 @@ public final class HostServer: @unchecked Sendable {
         conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
                                     "defaultSession": .null, "image": .null, "opened": .bool(false)])))
         await core.watchStatus(place, session: session)
+        await attachLooked(req, core: core, place: place, session: session)
+        startAttentionPush(req, conn: conn, state: state, core: core, place: place, session: session)
         await pump(c, to: conn, state: state, core: core, sandbox: place, session: session, stay: stay)
     }
 

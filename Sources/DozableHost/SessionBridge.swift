@@ -307,6 +307,10 @@ final class BridgeState: @unchecked Sendable {
 /// a reply must not take the session's size: the program redraws after a resize and asks again, both terminals
 /// answer, and each answer would swap the size back — the two terminals flickered.
 public enum TerminalReplies {
+    /// 859: `d` holds a focus-in report (`ESC [ I`) — the terminal came to the front with the session in it (sent only when
+    /// the program turned focus reports on: ?1004). A look, though it is a reply.
+    public static func hasFocusIn(_ d: Data) -> Bool { d.range(of: Data([0x1B, 0x5B, 0x49])) != nil }
+
     /// True when `d` holds at least one byte and every byte belongs to such a reply.
     public static func only(_ d: Data) -> Bool {
         let b = [UInt8](d)
