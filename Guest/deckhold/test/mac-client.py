@@ -2,6 +2,7 @@
 """A deckhold client for mac-smoke.sh, over `deckhold-mac pipe -s NAME` (the host's transport): frames in, frames out.
 
 usage: mac-client.py DECKHOLD NAME [--send TEXT] [--wait TEXT | --until-exit] [--seconds N] [--hold N]
+       mac-client.py DECKHOLD NAME --continue      (865: CONTINUE alone — prints the INFO line it is answered with)
   Sends HELLO 0x0 (keep the size), then DATA TEXT when --send, and reads frames until TEXT (--wait) is seen in a
   SNAPSHOT or DATA frame (exit 0), an EXIT frame comes (prints `exit=CODE`, exit 0 when nothing is waited for), or
   --seconds pass (exit 1). --hold N: then keep reading N seconds and print every DATA frame's text (a second viewer).
@@ -19,6 +20,7 @@ args = sys.argv[3:]
 send = wait = None
 seconds, hold = 10.0, 0.0
 until_exit = False
+cont = False
 while args:
     a = args.pop(0)
     if a == "--until-exit": until_exit = True
@@ -26,6 +28,7 @@ while args:
     elif a == "--wait": wait = args.pop(0)
     elif a == "--seconds": seconds = float(args.pop(0))
     elif a == "--hold": hold = float(args.pop(0))
+    elif a == "--continue": cont = True
 
 
 def frame(t, payload=b""):
@@ -33,6 +36,23 @@ def frame(t, payload=b""):
 
 
 p = subprocess.Popen([deckhold, "pipe", "-s", name], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+if cont:
+    p.stdin.write(frame("C"))
+    p.stdin.flush()
+    buf, end = b"", time.time() + seconds
+    while time.time() < end:
+        r, _, _ = select.select([p.stdout], [], [], 0.2)
+        if not r: continue
+        chunk = os.read(p.stdout.fileno(), 65536)
+        if not chunk: break
+        buf += chunk
+        if len(buf) >= 5 and len(buf) >= 5 + struct.unpack(">I", buf[1:5])[0]:
+            n = struct.unpack(">I", buf[1:5])[0]
+            if chr(buf[0]) == "I":
+                print("info:", buf[5:5 + n].decode(errors="replace"))
+                p.stdin.close(); p.wait(timeout=5); sys.exit(0)
+            break
+    p.stdin.close(); p.wait(timeout=5); sys.exit(1)
 p.stdin.write(frame("H", struct.pack(">HH", 0, 0)))
 if send is not None:
     p.stdin.write(frame("D", send.encode()))

@@ -292,7 +292,7 @@ int main(int argc, char **argv) {
       frame(&c.in, F_GRID, (uint8_t[4]){0, 0, 0, 0}, 4);
       check(client_frames(&c), "WATCH then GRID on one client");
       uint32_t n1 = be32(c.out.p + 1);
-      check(c.out.p[0] == F_STATUS && n1 == 6 && !memcmp(c.out.p + 5, "grid=1", 6), "the WATCH answer is `grid=1` (no record)");
+      check(c.out.p[0] == F_STATUS && n1 == 13 && !memcmp(c.out.p + 5, "grid=1\tcont=1", 13), "the WATCH answer is `grid=1\tcont=1` (no record)");
       check(c.out.p[5 + n1] == F_GRID && !c.hello && attached_count() == 0, "then the GRID answer; the client is no viewer");
       buf_free(&c.in); buf_free(&c.out); }
     out("\x1b]7501;state=working:app=a\x1b\\");
@@ -300,14 +300,47 @@ int main(int argc, char **argv) {
       frame(&c.in, F_WATCH, NULL, 0);
       check(client_frames(&c), "WATCH with a record");
       char *t = strndup((char *)c.out.p + 5, be32(c.out.p + 1));
-      const char *want = "grid=1\tstatus=state=working:app=a\tstatus_age=";
-      check(!strncmp(t, want, strlen(want)), "`grid=1` then the status fields");
+      const char *want = "grid=1\tcont=1\tstatus=state=working:app=a\tstatus_age=";
+      check(!strncmp(t, want, strlen(want)), "`grid=1\tcont=1` then the status fields");
       free(t); buf_free(&c.in); buf_free(&c.out); }
     { struct buf b = {0}; info_line(&b); buf_add(&b, "", 1);
       const char *line = (char *)b.p + 5;
-      check(strstr(line, "\tbytes=") && strstr(line, "\tgrid=1\tstatus=state=working:app=a\tstatus_age=") && strstr(line, "\tagent --go"),
-            "INFO: `grid=1` before the status and the command");
+      check(strstr(line, "\tbytes=") && strstr(line, "\tgrid=1\tcont=1\tstatus=state=working:app=a\tstatus_age=") && strstr(line, "\tagent --go"),
+            "INFO: `grid=1`, `cont=1` before the status and the command");
       buf_free(&b); }
+
+    /* 865: Ctrl-Z — the keys found (split across frames too, never twice), the screen's words, `continued=N`. */
+    S.ctrlz_tail_len = 0;
+    check(ctrlz_scan((const uint8_t *)"\x1a", 1), "Ctrl-Z: 0x1A");
+    check(!ctrlz_scan((const uint8_t *)"z", 1), "…then a plain z is none (the 0x1A in the tail is not found again)");
+    check(ctrlz_scan((const uint8_t *)"\x1b[122;5u", 9), "kitty CSI 122;5u");
+    check(ctrlz_scan((const uint8_t *)"\x1b[122;5:1u", 11), "kitty CSI 122;5:1u (a press)");
+    check(ctrlz_scan((const uint8_t *)"\x1b[27;5;122~", 12), "modifyOtherKeys CSI 27;5;122~");
+    check(!ctrlz_scan((const uint8_t *)"x", 1), "…and the tail holds no second match");
+    check(!ctrlz_scan((const uint8_t *)"\x1b[12", 4) && ctrlz_scan((const uint8_t *)"2;5u", 4), "a sequence split across two frames");
+    check(!ctrlz_scan((const uint8_t *)"\x1b[122;6u", 9) && !ctrlz_scan((const uint8_t *)"\x1b[27;5;121~", 12), "Ctrl-Shift-Z, Ctrl-Y: none");
+    fresh_screen(80, 24);
+    out("working…\r\n");
+    check(!screen_says_suspended(), "an ordinary screen does not ask for fg");
+    out("\r\nClaude Code has been suspended. Run `fg` to bring Claude Code back.\r\n");
+    check(screen_says_suspended(), "\"…suspended. Run `fg`…\" around the cursor asks for fg");
+    fresh_screen(80, 24);
+    out("zsh: suspended  sleep 300\r\n% ");
+    check(!screen_says_suspended(), "\"suspended\" with no `fg` does not");
+    fresh_screen(80, 24);
+    out("suspended — run config to change it\r\n");
+    check(!screen_says_suspended(), "\"fg\" inside a word does not count");
+    ps_clear_all();
+    S.continued = 2;
+    { struct buf b = {0}; ps_frame(&b);
+      check(be32(b.p + 1) == 11 && !memcmp(b.p + 5, "continued=2", 11), "a STATUS frame with no record: `continued=2` alone");
+      buf_free(&b); }
+    out("\x1b]7501;state=idle:app=a\x1b\\");
+    { struct buf b = {0}; ps_frame(&b); buf_add(&b, "", 1);
+      const char *t = (char *)b.p + 5;
+      check(!strncmp(t, "status=state=idle:app=a\tstatus_age=", 35) && strstr(t, "\tcontinued=2"), "…and after the status fields");
+      buf_free(&b); }
+    S.continued = 0;
 
     /* 5. Fuzz: random styled output, cursor moves, erases, wide characters, scrolling and resizes — every grid's
      * text equals the screen's, every grid parses, and nothing is asked twice for the same gen. */
