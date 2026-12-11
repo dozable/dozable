@@ -434,7 +434,14 @@ doz attach @mac build --watch                # read-only: nothing typed reaches 
 doz sessions screen @mac build               # its screen as text, now
 doz sessions send @mac agent --text 'run the tests' --enter
 doz sessions wait @mac agent --until idle,done,blocked,error --timeout 90   # has it stopped working?
+doz sessions wait @mac agent --until waiting,your-turn                      # does it need me (settled)?
+doz sessions status @mac agent               # … attention: waiting on you (question) for 2m
 ```
+
+`doz sessions @mac` has an ATTENTION column beside AGENT: **waiting on you** (with why), **your turn** (it finished
+and you have not looked yet), **working**, **idle**, or — for a program that says nothing. An attached terminal's
+frame says the same, with the session's name blinking when it starts waiting, and the dashboard too (see
+[What it needs from you](07-terminals-and-sessions.md#what-it-needs-from-you)).
 
 These are the same commands as for a sandbox's sessions ([Terminals and sessions](07-terminals-and-sessions.md)).
 Looking (`doz sessions @mac`, `screen`) never starts a daemon. `doz ls` ends with one line for this Mac: how many run,
@@ -584,7 +591,9 @@ like any other. `doz hold agy --fenced` keeps the same command inside Dozable's 
 `doz hold agy` holds Google's Antigravity CLI in a session of its own, in the folder you are in (`my-app-agy`):
 
 - **Its state** shows in the AGENT column (idle, working, done, blocked, error), and `doz sessions wait @mac my-app-agy
-  --until idle` waits for a turn to end. Each start shows **blocked: needs sign-in** for a moment, then idle.
+  --until idle` waits for a turn to end. Each start shows **blocked: needs sign-in** for a moment, then idle — never
+  "waiting on you" (a sign-in counts only once it has lasted a few seconds). Its answers and the titles its model writes
+  are never shown or kept; only a question it blocks on is.
 - **Its folder** is trusted for that session only (the setting `agent.pre_trust`, on by default): the folder is given
   in the session's own settings — nothing is written to `~/.gemini`. With `doz config set agent.pre_trust false` agy
   asks "Trust this folder?"; the session shows blocked, and `doz sessions answer @mac my-app-agy trust` answers it (only

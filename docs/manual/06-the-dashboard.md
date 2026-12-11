@@ -383,6 +383,26 @@ Successes; **Clear history** forgets the ended ones. It lasts until the tab is c
 The **Debug** page (in the sidebar, under Setup) makes each kind of notification with sample words, so
 you can see how each looks in each style. Nothing on it asks the daemon or changes a sandbox.
 
+### When an agent waits on you
+
+The dashboard says what each agent needs from you, in the same words as the terminal (see
+[What it needs from you](07-terminals-and-sessions.md#what-it-needs-from-you)):
+
+- **The chip** on a session's tab, tile and row: **waiting on you** (amber, its mark pulsing — still under the
+  system's reduced motion), **your turn** (a soft green: it finished and you have not looked), **stopped with an error**
+  (red), **working**, or **idle**. A finished turn turns to **idle** as soon as you show its tab in a window that has the
+  focus; a tab in the background does not count.
+- **The tab's title** starts with **(2) waiting · ** while two sessions wait on you, whatever page is open.
+- **The sidebar** says **2 waiting on you** at its top (hidden when none waits); a click opens the session that has
+  waited longest. Its **⋯** turns desktop notifications on or off.
+- **A desktop notification** — "claude on @mac is waiting on you" — when a session starts waiting while the dashboard's
+  tab is hidden, if you turned them on (**Settings**, `ui.desktop_notifications`, off by default). Your browser asks
+  once, when you turn them on, never by itself. Over plain http on your network a browser does not allow them: the
+  setting says "not available on this connection". A notification never carries the agent's message.
+
+An agent's answer never appears in the dashboard: a finished agent's message is not shown or kept, and neither are
+agy's working message and title. A blocked agent's question still shows on its chip and in its notice.
+
 ## When `doz ui` restarts or stops
 
 A restart is routine — an upgrade, `doz ui restart`, the Mac waking up. For the first seconds the page
@@ -458,6 +478,7 @@ dashboard can switch this off but never on.
 | `ui.batch_concurrency` | `3` | How many starts, wakes, resumes, sleeps, hibernations and shut-downs run at once (1–8); the others wait their turn, queued, with a **Cancel**. Applies as soon as one ends. |
 | `ui.progress` | `animated` | How starts and preparations show their progress: `animated` or `plain`. |
 | `ui.allow_secret_entry` | `true` | The dashboard may take a key or token (see above). |
+| `ui.desktop_notifications` | `false` | A desktop notification when a session starts waiting on you while the tab is hidden; your browser asks once, when you turn it on. |
 
 ## Limits and security
 
