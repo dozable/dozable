@@ -236,6 +236,7 @@ the one you are on is marked "← here" — and the keys:
 | **e** | end its program — after a question; it stays ended until you start it |
 | **q** / **Q** | quit: end it and go back to your shell (a held session is released and forgotten) — **q** after a question, **Q** (Shift-Q) with none |
 | **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
+| **z** | continue its program after Ctrl-Z — what a shell's `fg` would do (see "Ctrl-Z in a session", below); not while watching |
 | **y** | copy a reference to this session — for another agent, its commands, its name, its folder (see "Copying a session's reference", below) |
 | **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
 | **Ctrl-]** again (or **d**) | detach — the session keeps running |
@@ -270,6 +271,22 @@ rather than a terminal, Ctrl-] detaches at once.
 On the way out your terminal is put back exactly as it was — mouse, paste and keyboard modes — and
 the last line names the shortest command that comes back: `doz up` in the project folder,
 `doz attach NAME` for the sandbox's own session, or `doz attach NAME SESSION`.
+
+### Ctrl-Z in a session
+
+A program Dozable holds has no shell above it, so nothing can give it the `fg` a program asks for after you press
+**Ctrl-Z**. Claude Code, for example, says "Claude Code has been suspended. Run `fg` to bring Claude Code back." and
+waits. Dozable does it for you: about a second after your Ctrl-Z, when the program says it is suspended and asks for
+`fg`, it is continued — it redraws by itself, and the frame says "claude was suspended (Ctrl-Z) — continued; nothing
+here can fg it". Nothing is typed into it.
+
+- A program that uses Ctrl-Z for something else (agy's undo; vim or less run directly) behaves as before.
+- In a held login shell (`doz hold` with nothing after it) Ctrl-Z, the shell's message and its `fg` work as in any
+  terminal: Dozable does nothing and says nothing.
+- A program stopped on purpose — a fenced session stopped for a git config change, a debugger's stop — is never
+  continued by itself. **Ctrl-] z** or `doz sessions fg PLACE SESSION` continues a suspended or stopped program at
+  any time; a fenced session stopped for git continues only with `doz sessions resume @mac SESSION` (see
+  [Sessions on this Mac](34-sessions-on-this-mac.md)).
 
 ### Copying a session's reference
 

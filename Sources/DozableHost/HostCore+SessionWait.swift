@@ -73,7 +73,7 @@ extension HostCore {
             case .detached(.transportLost):
                 if conn.sawStatus { throw HostError(.failed, "the connection to \(session)'s holder was lost while waiting") }
                 throw HostError(.failed, "\(session)'s holder does not report its program's status (an older holder — restart the session)")
-            case .snapshot, .data:
+            case .snapshot, .data, .continued:
                 break
             }
         }

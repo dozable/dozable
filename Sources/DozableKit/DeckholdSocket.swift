@@ -249,6 +249,13 @@ public enum DeckholdSocket {
         return firstInfo(got).map(Answer.info) ?? .stale
     }
 
+    /// 865: CONTINUE — the holder sends SIGCONT to its program's group and answers with its INFO line. Send it only to a holder
+    /// that announced it (`cont=1` in its INFO line): an older one drops the connection at the unknown frame. nil: no answer.
+    public static func continueProgram(path: String, timeout: Duration = .seconds(3)) async -> String? {
+        guard let got = await exchange(path, DeckholdFrame.continueRequest.encoded, timeout: timeout, done: { firstInfo($0) != nil }) else { return nil }
+        return firstInfo(got)
+    }
+
     /// DUMP: the holder's active screen as text plus its `cursor=… size=… screen=…` line. nil: no answer.
     public static func dump(path: String, timeout: Duration = .seconds(3)) async -> String? {
         guard let got = await exchange(path, DeckholdFrame.dumpRequest, timeout: timeout, done: { firstInfo($0) != nil }) else { return nil }

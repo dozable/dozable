@@ -14,7 +14,7 @@ final class ActionClassTests: XCTestCase {
         .workspaceDoc: ["workspace.read"], .workspaceProposals: ["workspace.read"],
         .workerList: ["workspace.read"], .permissionsShow: ["workspace.read"], .permissionsWhy: ["workspace.read"], .sessionScreen: ["workspace.read"],
         .workspaceStart: ["agent.start"], .start: ["agent.start"], .wake: ["agent.start"], .resume: ["agent.start"],
-        .sessionResume: ["agent.start"], .sessionRestart: ["agent.start"], .openSession: ["agent.start"],
+        .sessionResume: ["agent.start"], .sessionRestart: ["agent.start"], .openSession: ["agent.start"], .sessionFg: ["agent.start"],
         .workspaceStop: ["agent.stop"], .pause: ["agent.stop"], .sleep: ["agent.stop"], .hibernate: ["agent.stop"], .shutdown: ["agent.stop"],
         .sessionEnd: ["agent.stop"],
         .workerAdd: ["worker.start"], .workerEnd: ["worker.stop"],

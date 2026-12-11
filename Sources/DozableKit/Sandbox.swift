@@ -2608,6 +2608,48 @@ public actor Sandbox {
         return r
     }
 
+    /// 865: how a session's program was continued (`continueSession`).
+    public struct SessionContinue: Sendable, Equatable {
+        /// The program's pid in the guest.
+        public var pid: Int
+        /// `holder`: its holder's CONTINUE (SIGCONT to its group); `signal`: an older holder — `kill -CONT PID` in the guest.
+        public var how: String
+    }
+
+    /// 865: SIGCONT to session `name`'s program — what a shell's `fg` would do after Ctrl-Z. A holder that announced CONTINUE
+    /// (`cont=1`) is asked over `deckhold pipe` (its program's whole group); an older one's program gets `kill -CONT PID`. nil:
+    /// no such session running. Running sandboxes only.
+    public func continueSession(_ name: String, timeout: Duration = .seconds(10)) async throws -> SessionContinue? {
+        try GuestCommand.validateSessionName(name)
+        guard phase == .running else { throw SandboxError.notRunning(phase) }
+        guard let info = try await sessions().first(where: { $0.name == name && !$0.isEnded }), let pid = info.pid else { return nil }
+        if info.cont {
+            let stream = try await openGuestStream(GuestCommand.pipe(name: name))
+            stream.send(DeckholdFrame.continueRequest.encoded)
+            let read = Task { () throws -> Bool in
+                var got = Data()
+                for await chunk in stream.output {
+                    got.append(chunk)
+                    var dec = DeckholdFrameDecoder()
+                    if ((try? dec.feed(got)) ?? []).contains(where: { if case .info = $0 { return true }; return false }) { return true }
+                }
+                return false
+            }
+            let outcome = await BalloonPressure.outcome(of: read, within: timeout)
+            stream.finishInput()
+            guard (try? outcome?.get()) == true else {
+                throw SandboxError.commandFailed(command: "continue session \(name)", exitCode: stream.exitCode ?? 124,
+                                                 output: "the session's holder did not answer " + stream.errorOutput)
+            }
+            note("session \(name): continued (its holder's SIGCONT)")
+            return SessionContinue(pid: pid, how: "holder")
+        }
+        let r = try await exec(["kill", "-CONT", String(pid)], timeoutSeconds: 15)
+        guard r.exitCode == 0 else { throw SandboxError.commandFailed(command: "kill -CONT \(pid)", exitCode: r.exitCode, output: r.output + r.errorOutput) }
+        note("session \(name): continued (SIGCONT to pid \(pid) — an older holder)")
+        return SessionContinue(pid: pid, how: "signal")
+    }
+
     /// 678 B5: session `name`'s screen as it is NOW (`deckhold dump`) — nil when there is no such session.
     public func liveScreen(_ name: String) async throws -> LiveScreen? {
         try GuestCommand.validateSessionName(name)

@@ -16,6 +16,22 @@ extension HostCore {
 
     /// `session-send`: wake (unless `wake` is false; never a cold start — an off sandbox has no sessions), wait for the
     /// wake's background steps, then type — answered once deckhold acknowledged every byte.
+    /// 865: `doz sessions fg NAME SESSION` in a sandbox — SIGCONT to the session's program (its holder's CONTINUE, or `kill -CONT`
+    /// for an older holder). A running sandbox only: never woken (a program suspended in a sleeping sandbox waits there).
+    func sessionFg(_ m: Managed, _ r: HostRequest) async throws -> SessionContinued {
+        guard let session = r.session else { throw HostError(.invalid, "which session? doz sessions fg \(m.name) SESSION") }
+        try GuestCommand.validateSessionName(session)
+        let phase = await effectivePhase(m)
+        guard phase == .running else {
+            throw HostError(.invalidPhase, "\(m.name) is \(PhaseName.label(phase)) — a session is continued only while it runs")
+        }
+        let got: Sandbox.SessionContinue?
+        do { got = try await m.sandbox.continueSession(session) } catch { throw HostError.from(error) }
+        guard let got else { throw HostError(.notFound, "no session \(session) running in \(m.name) (doz sessions \(m.name) lists them)") }
+        note(m.name, "session \(session): continued (fg, pid \(got.pid))")
+        return SessionContinued(place: m.name, session: session, pid: got.pid, program: session, how: got.how)
+    }
+
     func sessionSend(_ r: HostRequest, emit: @escaping @Sendable (HostEvent) -> Void) async throws -> SessionSent {
         let m = try get(r.name)
         guard let session = r.session else { throw HostError(.invalid, "which session? doz sessions send \(m.name) SESSION …") }

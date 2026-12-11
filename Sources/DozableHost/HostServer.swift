@@ -920,6 +920,8 @@ public final class HostServer: @unchecked Sendable {
         /// 859: the attention push for this terminal (`HostRequest.attention`), cancelled when it goes; the last look its keys
         /// recorded (at most one a second).
         private var _attentionTask: Task<Void, Never>?
+        /// 865: the continued-after-Ctrl-Z notices for this terminal, cancelled when it goes.
+        private var _continuedTask: Task<Void, Never>?
         private var _lastLook = Date.distantPast
         init(size: TermSize, watch: Bool = false) { _size = watch ? TermSize(cols: 0, rows: 0) : size; self.watch = watch }
         /// 823: the request's attach state — a watcher's size is 0×0 whatever the request said.
@@ -929,6 +931,11 @@ public final class HostServer: @unchecked Sendable {
         /// 859: keep the attention push's task (cancelled at once when the client already left).
         func setAttentionTask(_ t: Task<Void, Never>) {
             let gone: Bool = lock.withLock { if _gone { return true }; _attentionTask?.cancel(); _attentionTask = t; return false }
+            if gone { t.cancel() }
+        }
+        /// 865: keep the continued push's task (cancelled at once when the client already left).
+        func setContinuedTask(_ t: Task<Void, Never>) {
+            let gone: Bool = lock.withLock { if _gone { return true }; _continuedTask?.cancel(); _continuedTask = t; return false }
             if gone { t.cancel() }
         }
         /// 859: true at most once a second — a key this terminal sent is a look then.
@@ -954,7 +961,12 @@ public final class HostServer: @unchecked Sendable {
         }
         func release(_ c: SessionConnection) { lock.withLock { if _session === c { _session = nil } } }
         func markGone() -> SessionConnection? {
-            lock.withLock { _gone = true; _attentionTask?.cancel(); _attentionTask = nil; let s = _session; _session = nil; return s }
+            lock.withLock {
+                _gone = true
+                _attentionTask?.cancel(); _attentionTask = nil
+                _continuedTask?.cancel(); _continuedTask = nil
+                let s = _session; _session = nil; return s
+            }
         }
     }
 
@@ -985,6 +997,20 @@ public final class HostServer: @unchecked Sendable {
             }
         }
         state.setAttentionTask(t)
+    }
+
+    /// 865: the session's program was continued after a Ctrl-Z by its holder — every terminal attached to it is told (a
+    /// notice: the frame's toast, or the bottom row). The task lives as long as the attach.
+    private static func startContinuedPush(conn: HostConnection, state: AttachState, core: HostCore, place: String, session: String) {
+        let events = core.subscribe()
+        let t = Task.detached {
+            for await e in events where e.notice != nil {
+                if Task.isCancelled || state.gone { return }
+                guard let n = HostCore.continuedNotice(e, place: place, session: session) else { continue }
+                guard conn.write(ClientWire.notice(n)) else { return }
+            }
+        }
+        state.setContinuedTask(t)
     }
 
     /// `attach`: answer `{state: attached|held}`, then relay the terminal. A client that attaches
@@ -1071,6 +1097,7 @@ public final class HostServer: @unchecked Sendable {
                         await core.sessionAttached(name, session: session, ms: ms(since: t0))
                         await Self.attachLooked(req, core: core, place: name, session: session)
                         Self.startAttentionPush(req, conn: conn, state: state, core: core, place: name, session: session)
+                        Self.startContinuedPush(conn: conn, state: state, core: core, place: name, session: session)
                         await Self.pump(c, to: conn, state: state, core: core, sandbox: name, session: session)
                         return
                     } catch {
@@ -1206,6 +1233,7 @@ public final class HostServer: @unchecked Sendable {
         await core.watchStatus(place, session: session)
         await attachLooked(req, core: core, place: place, session: session)
         startAttentionPush(req, conn: conn, state: state, core: core, place: place, session: session)
+        startContinuedPush(conn: conn, state: state, core: core, place: place, session: session)
         await pump(c, to: conn, state: state, core: core, sandbox: place, session: session, stay: stay)
     }
 
@@ -1359,8 +1387,8 @@ public final class HostServer: @unchecked Sendable {
                 conn.shutdownIO()
             case .detached(.closedByClient):
                 break
-            case .status:
-                break                               // 612: a viewer never gets one (only a status watcher)
+            case .status, .continued:
+                break                               // 612, 865: a viewer never gets one (only a status watcher)
             }
             if next != nil { break }
             }

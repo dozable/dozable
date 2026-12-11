@@ -42,6 +42,8 @@ extension HostCore {
             return try JSONValue(encoding: try await sessionWait(r))
         case .sessionResume:
             return try JSONValue(encoding: try await macResume(r))
+        case .sessionFg:
+            return try JSONValue(encoding: try await macFg(r))
         case .sessionQuarantine:
             return try JSONValue(encoding: try macQuarantine(r))
         case .netPermissions, .netPolicy, .netLog:
@@ -527,7 +529,9 @@ extension HostCore {
         guard let rec = mac.records().sessions[s], let f = rec.fence else {
             throw HostError(.notFound, "no fenced session \(s) on this Mac (doz sessions @mac)")
         }
-        guard f.stoppedForGit != nil else { throw HostError(.invalid, "session \(s) on this Mac is not stopped") }
+        guard f.stoppedForGit != nil else {
+            throw HostError(.invalid, "session \(s) on this Mac is not stopped for a git config change — suspended with Ctrl-Z? doz sessions fg @mac \(s)")
+        }
         let w: MacFenceWatch
         if let have = macFenceWatches[s] { w = have } else {
             w = makeFenceWatch(s, workdir: rec.workdir, roots: [rec.workdir] + f.writable, gitCommon: f.gitCommon ?? [], sentinel: f.sentinel, anti: f.antiSentinel)
@@ -549,6 +553,41 @@ extension HostCore {
         }
         note(MacPlace.name, "session \(s) on this Mac resumed")
         return SessionResumed(session: s, processes: Set(pids).count)
+    }
+
+    /// 865: `doz sessions fg @mac S` (and the attach panel's `z`): SIGCONT to the program — its holder's CONTINUE when it
+    /// announced one (`cont=1`), else the daemon's own `kill(pid, SIGCONT)` (an older holder). Refused for a fenced session
+    /// stopped for a git config change: that stop is a guard's decision, continued only by `doz sessions resume`.
+    func macFg(_ r: HostRequest) async throws -> SessionContinued {
+        guard !readOnly else { throw HostError(.unavailable, "session-fg needs the daemon") }
+        let s = try macSession(r, "doz sessions fg @mac SESSION")
+        let rec = mac.records().sessions[s]
+        if case .refuse(let why) = SessionFgPlan.decide(session: s, stoppedForGit: rec?.fence?.stoppedForGit, holderAnnouncesContinue: false) {
+            throw HostError(.invalid, why)
+        }
+        guard case .info(let line) = await mac.state(s), let info = SessionInfo.parseList(line).first, let pid = info.pid else {
+            throw await macNotRunning(s)
+        }
+        // Read again: a guard that stopped it meanwhile still wins.
+        let plan = SessionFgPlan.decide(session: s, stoppedForGit: mac.records().sessions[s]?.fence?.stoppedForGit, holderAnnouncesContinue: info.cont)
+        let program = rec?.argv.first.map { ($0 as NSString).lastPathComponent } ?? s
+        let how: String
+        switch plan {
+        case .refuse(let why):
+            throw HostError(.invalid, why)
+        case .holder:
+            guard await DeckholdSocket.continueProgram(path: mac.socket(s)) != nil else {
+                throw HostError(.failed, "session \(s) on this Mac: its holder did not answer")
+            }
+            how = "holder"
+        case .signal:
+            guard kill(pid_t(pid), SIGCONT) == 0 else {
+                throw HostError(.failed, "session \(s) on this Mac: SIGCONT to pid \(pid) failed (\(String(cString: strerror(errno))))")
+            }
+            how = "signal"
+        }
+        note(MacPlace.name, "session \(s) on this Mac: \(program) continued (fg, pid \(pid))")
+        return SessionContinued(place: MacPlace.name, session: s, pid: pid, program: program, how: how)
     }
 
     /// `doz sessions @mac --quarantine S`: what the git guard took out, newest first (text the host wrote — never a

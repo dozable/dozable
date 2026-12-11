@@ -1080,8 +1080,43 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
     case .closeCopies:
         outputLock.withLock { menuCopy = nil; menuNote = nil }
         drawMenu()
+    case .continueProgram:
+        menuContinue(store: store, sandbox: sandbox, session: m.session)
     }
     return false
+}
+
+/// 865: the panel's `z` — exactly `doz sessions fg PLACE SESSION` (`session-fg`), over its own connection. Done: the panel
+/// closes and a notice says so; refused: the panel's note says why (a session stopped for git names `doz sessions resume`).
+private func menuContinue(store: DozableStore, sandbox: String, session: String) {
+    let mine: Bool = outputLock.withLock {
+        if menuBusy { return false }
+        menuBusy = true; menuConfirm = nil; menuNote = "continuing…"
+        return true
+    }
+    guard mine else { return }
+    drawMenu()
+    DispatchQueue.global().async {
+        defer { outputLock.withLock { menuBusy = false } }
+        var r = HostRequest(.sessionFg, name: sandbox)
+        r.session = session
+        var why: String?
+        var program = session
+        do {
+            let m = try HostClient.request(r, store: store, autostart: false)
+            if m.ok != true { why = "continue refused: \(m.error?.message ?? "no answer")" }
+            else if let got = try? m.result?.decode(SessionContinued.self) { program = got.program }
+        } catch {
+            why = "continue failed: \(error.localizedDescription)"
+        }
+        if let why {
+            outputLock.withLock { menuNote = why }
+            drawMenu()
+            return
+        }
+        closeMenu()
+        showNotice(BridgeNotice("continued", "\(program) continued (what fg would do)"))
+    }
 }
 
 /// 824: the menu's restart, end or keep — exactly the HostOp of `doz sessions restart` / `end` / `keep` / `unkeep`, over

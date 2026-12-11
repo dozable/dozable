@@ -192,6 +192,10 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// `@mac` only: a fenced session stopped for a git config change — every process of its fence continued again
     /// (`SessionResumed`); refused while a change outside the allowlist is still there.
     case sessionResume = "session-resume"
+    /// 865: a session's program continued (SIGCONT to its group) — what a shell's `fg` does after Ctrl-Z, which nothing here
+    /// can give (the program's group is orphaned): `doz sessions fg PLACE SESSION`, the attach panel's `z` (`SessionContinued`).
+    /// Any place; refused for a fenced session stopped for a git config change (that is `session-resume`'s).
+    case sessionFg = "session-fg"
     /// `@mac` only: what the host took out of a fenced session's git configs and kept aside (`SessionQuarantine`).
     /// Read-only.
     case sessionQuarantine = "session-quarantine"
@@ -1042,6 +1046,8 @@ public struct HostEvent: Codable, Equatable, Sendable {
     /// 612: `session-status` — the session, and its status (nil: the program has none now).
     public var session: String?
     public var sessionStatus: SessionStatus?
+    /// 865: a `note` that the session's attached terminals are told too, as a notice of this kind (`continued`).
+    public var notice: String?
 
     public init(kind: Kind, sandbox: String?, text: String? = nil, phase: String? = nil, milliseconds: Double? = nil,
                 completedBytes: Int64? = nil, totalBytes: Int64? = nil, connection: ConnectionRecord? = nil, time: Date = Date()) {

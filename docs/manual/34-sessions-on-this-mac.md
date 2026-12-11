@@ -173,7 +173,8 @@ doz sessions resume @mac agent          # continue without it
 ```
 
 The dashboard shows **Stopped: git config** on its tile, with **Review…** and **Resume**. A resume is refused while
-the key is still there. Because every `.git` folder is protected, `rm -rf` of a clone fails inside a fenced session —
+the key is still there. Such a stop is never undone by anything else: not by Ctrl-Z's automatic continue, and not by
+`doz sessions fg` (which says to use `resume`). Because every `.git` folder is protected, `rm -rf` of a clone fails inside a fenced session —
 remove it from your own terminal.
 
 ## Its agent's settings folder: private or shared
@@ -437,7 +438,16 @@ doz sessions wait @mac agent --until idle,done,blocked,error --timeout 90   # ha
 doz sessions wait @mac agent --until waiting,your-turn                      # does it need me (settled)?
 doz sessions status @mac agent               # … attention: waiting on you (question) for 2m
 doz sessions ref @mac agent --copy           # a paragraph another agent can act on, on the clipboard (Ctrl-] y in a terminal)
+doz sessions fg @mac agent                   # continue its program after Ctrl-Z, as a shell's fg would (Ctrl-] z attached)
 ```
+
+**Ctrl-Z.** A program held here has no shell above it, so the `fg` that Claude Code asks for after Ctrl-Z ("… has
+been suspended. Run `fg` …") can never come. About a second after your Ctrl-Z, Dozable continues such a program itself
+and says so in the frame. It does this only when you pressed Ctrl-Z while that program was in front, the screen then
+asks for `fg`, and nothing of it is stopped on purpose. Nothing is typed into it. A held login shell's own jobs, and
+programs that use Ctrl-Z for something else, are left alone. `doz sessions fg @mac S` (or **Ctrl-] z**) continues a
+suspended or stopped program at any time, except a fenced one stopped for a git change (above): that one continues only
+with `doz sessions resume`. See [Terminals and sessions](07-terminals-and-sessions.md#ctrl-z-in-a-session).
 
 `doz sessions @mac --json` gives a running session's `cwd` too when its program is no longer in the folder it started
 in (a shell that `cd`s) — read from the process only, nothing is run in the folder. The frame of an attached terminal
