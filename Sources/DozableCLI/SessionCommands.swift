@@ -724,6 +724,8 @@ struct Attach: AsyncParsableCommand {
         let key = try parseDetachKey(detachKey)
         noteHostBuild(g)                // W33: before the terminal is taken over
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
+        // 861: from a terminal that hands off, a session on this Mac is connected to its app.
+        if MacPlace.isPlace(name), let s = session, !watch { HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g) }
         AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)
     }
@@ -946,7 +948,15 @@ struct Run: AsyncParsableCommand {
     /// keep's, a bypass's). 828: `doz hold` starts its sessions through this too.
     static func open(_ r: HostRequest, onMac: Bool, fence: Bool, keep: Bool, _ g: GlobalOptions) throws -> SessionOpened {
         // A program the sandbox does not have is doz's failure, not the program's: 125, like exec.
-        let m = try rawCall(r, g)
+        var m = try rawCall(r, g)
+        // 861: a daemon older than the terminal handoff refuses the request whole ("version"): started without it, said.
+        if m.ok != true, m.error?.code == .version, let h = r.terminalHandoff {
+            var again = r
+            again.terminalHandoff = nil
+            again.v = r.hold != nil ? HostProtocol.holdVersion : r.keep == true ? HostProtocol.keepVersion : HostProtocol.version
+            if !g.json { Out.stderr("[doz] the running daemon predates the terminal handoff: started without \(h.label)'s (doz daemon stop, then start it again, connects it)\n") }
+            m = try rawCall(again, g)
+        }
         guard m.ok == true else {
             // A daemon that predates fenced sessions predates protocol 3 too: `rawCall` already says to restart it.
             let e = m.error ?? HostError(.failed, "the daemon gave no reason")

@@ -45,6 +45,9 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     /// 828: `doz hold` made it (and what decided its command) — the only sessions `doz hold` joins. nil: another command
     /// made it, and every record before. A restart keeps it. Additive.
     public var hold: MacHeld? = nil
+    /// 861: the terminal handoff it runs with (who, the names — never a value; the values are its handoff file). A restart
+    /// keeps it. Additive.
+    public var handoff: MacHandoffRef? = nil
 }
 
 /// 791n: the names of a moved session's carried variables and their values' fingerprint (never a value).
@@ -224,6 +227,7 @@ public actor MacSessions {
         }
         row.keep = rec.keep.map(MacKeepRow.init)
         row.hold = rec.hold
+        row.handoff = rec.handoff
         // F3: a running program is never "restarting".
         if !row.ended, row.keep?.state == "restarting" { row.keep?.state = "kept"; row.keep?.nextAt = nil }
         // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
@@ -422,6 +426,13 @@ public actor MacSessions {
         case set(MacKeep?)
     }
 
+    /// 861: what a record's handoff is after an open: a restart KEEPS the session's (its file applied again, or the one a
+    /// terminal gave it — `set`); any other open has exactly its own (nil: none — and the session's file goes).
+    public enum HandoffOnOpen: Sendable, Equatable {
+        case preserve
+        case set(MacHandoffRef?)
+    }
+
     public struct Opened: Sendable {
         public var session: String
         public var created: Bool
@@ -446,7 +457,9 @@ public actor MacSessions {
     public func open(session: String?, argv given: [String]?, workdir: String?, extra: [String: String]?,
                      size: TermSize, holder: URL, recordedArgv: [String]? = nil,
                      fence: MacFence? = nil, gitBaseline: MacFenceGitBaseline? = nil, proxy: FenceProxyOpen? = nil,
-                     claudeSessionID: String? = nil, keep: KeepOnOpen = .preserve, carried: [String: String]? = nil) async throws -> Opened {
+                     claudeSessionID: String? = nil, keep: KeepOnOpen = .preserve, carried: [String: String]? = nil,
+                     handoff: TerminalHandoff? = nil, handoffInjected: Bool = false,
+                     handoffRecord: HandoffOnOpen = .set(nil)) async throws -> Opened {
         guard !readOnly else { throw HostError(.unavailable, "opening a session on this Mac needs the daemon") }
         let home = hostEnvironment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory()
         let argv = given.flatMap { $0.isEmpty ? nil : $0 }
@@ -467,7 +480,11 @@ public actor MacSessions {
         }
         if loginPath == nil { loginPath = MacSessionsEnvironment.loginPath(host: hostEnvironment) }
         var env = try MacSessionsEnvironment.build(host: hostEnvironment, path: loginPath!.path, extra: extra ?? [:], carried: carried ?? [:],
-                                                   program: VendorAgents.adapter(argv: argv)?.environment ?? [:])
+                                                   program: VendorAgents.adapter(argv: argv)?.environment ?? [:],
+                                                   // 861: never inside a fence (the caller passes none for a fenced one).
+                                                   handoff: fence == nil ? handoff?.environment(file: TerminalHandoffFile.path(folder, session: name),
+                                                                                                injected: handoffInjected) ?? [:] : [:])
+        if fence == nil, let h = handoff { env["PATH"] = h.prependPath(env["PATH"] ?? "") }
         guard Self.findProgram(argv[0], path: env["PATH"] ?? "") != nil else {
             throw HostError(.notFound, "no program \(argv[0]) on this Mac's PATH (\(DisplayPath.tilde(env["PATH"] ?? "")))")
         }
@@ -522,8 +539,19 @@ public actor MacSessions {
                                       // 790b: the login it runs in (its holder's, inherited from this daemon).
                                       loginSession: LoginGeneration.asid(environment: hostEnvironment),
                                       agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin,
-                                      hold: previous?.hold))
+                                      hold: previous?.hold, handoff: Self.handoffRecord(handoffRecord, fenced: fence != nil, previous: previous?.handoff)))
+        // 861: a session with no handoff has no handoff file (one left from an earlier open of the name is never applied).
+        if records().sessions[name]?.handoff == nil { TerminalHandoffFile.remove(sessionsFolder: folder, session: name) }
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
+    }
+
+    /// 861: the record's handoff after an open (`HandoffOnOpen`); a fenced session never has one.
+    static func handoffRecord(_ h: HandoffOnOpen, fenced: Bool, previous: MacHandoffRef?) -> MacHandoffRef? {
+        guard !fenced else { return nil }
+        switch h {
+        case .preserve: return previous
+        case .set(let r): return r
+        }
     }
 
     /// Whether `program` is on the PATH a session on this Mac gets (the login shell's, read once; the seam in a test).
@@ -666,6 +694,7 @@ public actor MacSessions {
             try? MacFenceHostFS.remove(fenceState(s))
         }
         record(s, nil)
+        TerminalHandoffFile.remove(sessionsFolder: folder, session: s)     // 861
         unlink(DeckholdSocket.exitFile(forSocket: socket(s)))
         unlink(DeckholdSocket.finalFile(forSocket: socket(s)))
         unlink(DeckholdSocket.finalVTFile(forSocket: socket(s)))

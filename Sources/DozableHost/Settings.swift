@@ -586,6 +586,8 @@ public enum SettingKey {
     public static let macAgentConfig = "mac.agent_config"
     public static let macAccount = "mac.account"
     public static let macAgentPrompt = "mac.agent_prompt"
+    /// 861: a program `doz hold` starts from an app's terminal gets that terminal's handoff (`on` | `off`).
+    public static let macTerminalHandoff = "mac.terminal_handoff"
     public static let macOpenURL = "mac.open_url"
     public static let macOpenFiles = "mac.open_files"
     public static let macClipboard = "mac.clipboard"
@@ -990,6 +992,9 @@ public struct DozableSettings: Sendable {
                   flag: "doz run @mac --account", applies: .nextSession, ui: false),
             .init("mac", "agent_prompt", .choice(["fenced", "always", "off"]), .string("fenced"),
                   "Tell Claude Code on this Mac where it runs (a facts block in its prompt): fenced sessions, always, or off.",
+                  applies: .nextSession, ui: false),
+            .init("mac", "terminal_handoff", .choice(["on", "off"]), .string("on"),
+                  "When doz hold runs in a terminal of an app that offers a handoff (AGENT_HOST_HANDOFF), an unfenced program it starts gets what that app hands over — its variables, a folder on its PATH, a few lines for Claude Code's prompt, its model — and the app is told which program it is, so the program can reach it (on, off). A fenced session never gets one.",
                   applies: .nextSession, ui: false),
             .init("mac", "open_url", .choice(["on", "off"]), .string("on"),
                   "A fenced session may open web pages in your browser, each announced (on, off).",

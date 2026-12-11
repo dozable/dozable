@@ -27,8 +27,10 @@ public enum MacSessionsEnvironment {
     /// `extra`; it may hold the person's own `CLAUDE_CODE_*` settings (never `CLAUDECODE`).
     /// 853: `program` — what the program's vendor adapter sets for it (`VendorAgent.environment`: agy's
     /// `AGY_CLI_OSC7501=on`), after the allowlist and before `carried` and `extra`, so a person's `-e` always wins.
+    /// 861: `handoff` — a terminal's handoff (`TerminalHandoff.environment`, already checked), after `program` and before
+    /// `carried` and `extra`; its names are checked again here (never one of the allowlist's, never Dozable's own).
     public static func build(host: [String: String], path: String, extra: [String: String] = [:], carried: [String: String] = [:],
-                             program: [String: String] = [:]) throws -> [String: String] {
+                             program: [String: String] = [:], handoff: [String: String] = [:]) throws -> [String: String] {
         var env: [String: String] = [:]
         for k in passed { if let v = host[k], !v.isEmpty { env[k] = v } }
         for (k, v) in host where k.hasPrefix("LC_") && !v.isEmpty { env[k] = v }
@@ -36,6 +38,10 @@ public enum MacSessionsEnvironment {
         env["COLORTERM"] = "truecolor"
         env["PATH"] = path
         for (k, v) in program where refusal(k) == nil { env[k] = v }
+        for (k, v) in handoff {
+            if k != TerminalHandoff.fileVariable, let why = TerminalHandoff.refusal(name: k) { throw HostError(.invalid, why) }
+            env[k] = v
+        }
         for (k, v) in carried {
             if let why = CarriedEnvironment.refusal(k) { throw HostError(.invalid, why) }
             env[k] = v

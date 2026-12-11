@@ -314,6 +314,13 @@
 # (fenced | always | off; applies to sessions opened from now on)
 # agent_prompt = "fenced"
 
+# When doz hold runs in a terminal of an app that offers a handoff (AGENT_HOST_HANDOFF), an
+# unfenced program it starts gets what that app hands over — its variables, a folder on its PATH,
+# a few lines for Claude Code's prompt, its model — and the app is told which program it is, so
+# the program can reach it (on, off). A fenced session never gets one.
+# (on | off; applies to sessions opened from now on)
+# terminal_handoff = "on"
+
 # A fenced session may open web pages in your browser, each announced (on, off).
 # (on | off; flag doz run @mac --open-url; applies to sessions opened from now on)
 # open_url = "on"

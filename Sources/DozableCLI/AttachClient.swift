@@ -1152,7 +1152,8 @@ private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String,
         if isWatching() { r.cols = nil; r.rows = nil }
         var why: String?
         do {
-            let m = try HostClient.request(r, store: store, autostart: false)
+            // 861: Ctrl-] r restarts into this terminal's app when it hands off.
+            let m = try AttachHandoff.sendRestart(r) { try HostClient.request($0, store: store, autostart: false) }
             if m.ok != true { why = "\(step.word) refused: \(m.error?.message ?? "no answer")" }
         } catch {
             why = "\(step.word) failed: \(error.localizedDescription)"
@@ -1485,7 +1486,7 @@ private func panelAction(store: DozableStore, sandbox: String, session: String, 
         for step in steps {
             let r = PanelStep.request(step, sandbox: sandbox, session: session, size: TerminalFrame.sessionSize(terminalSize(), reserved: frameReserved()))
             let m: HostMessage
-            do { m = try HostClient.request(r, store: store, autostart: false) } catch {
+            do { m = try AttachHandoff.sendRestart(r) { try HostClient.request($0, store: store, autostart: false) } } catch {
                 setPanelNote("\(step.word) failed: \(error.localizedDescription)")
                 return
             }
@@ -1980,6 +1981,8 @@ enum AttachClient {
             req.cols = size.cols
             req.rows = size.rows
             req.wake = first ? wake : false
+            // 861: the first attach from a terminal that hands off carries its answer (the daemon rewrites the session's file).
+            if first, !watchingNow, MacPlace.isPlace(sandbox) { req.terminalHandoff = AttachHandoff.attach }
             // 818: only a terminal stays (never a pipe or a file on stdout); only a session on this Mac.
             if stay, rawMode, isatty(STDOUT_FILENO) != 0, MacPlace.isPlace(sandbox) { req.stay = true }
             let reply: HostMessage?
