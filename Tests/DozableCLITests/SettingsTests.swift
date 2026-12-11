@@ -83,8 +83,8 @@ final class SettingsTests: XCTestCase {
         // 683: 36 KiB (the six mac.* settings of fenced sessions put it just over 32); 38 KiB with the chat server's three;
         // 39 KiB with chat.refusal_reasons; 40 KiB with the four of asks; 46 KiB with the timeline's fourteen (747: this Mac's
         // name, the samples, a retention per kept source); 47 KiB with ui.motion and ui.wordmark_animation (819, 820);
-        // 49 KiB with ui.terminal_frame_theme and ui.terminal_frame_mouse (825). The reader's own limit is the line below.
-        XCTAssertLessThan(before.utf8.count, 49 * 1024)
+        // 49 KiB with ui.terminal_frame_theme and ui.terminal_frame_mouse (825); 50 KiB with agent.agy_full_screen (857). The reader's own limit is the line below.
+        XCTAssertLessThan(before.utf8.count, 50 * 1024)
         XCTAssertLessThan(before.utf8.count * 20, TOML.maximumBytes)
         for d in DozableSettings.schema where d.agent != nil {
             XCTAssertFalse(before.contains("[\(d.section)]"), "no section of \(d.agent!)'s: \(d.section)")

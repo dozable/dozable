@@ -357,6 +357,7 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
 | `restartArgv` | `macReopen` | `MacPlace.restartArgv`, unchanged | as it was | see below |
 | `learnsConversationID` | `macLearnClaudeID`, `macScheduleLearn` | yes | no | no |
 | `checkChosenConversation`, `resumesChosen` | `macChosenConversation` | as before | refused | a UUID, `--folder` refused |
+| `launchArgv` | `HostCore.macPreTrust` (after the trust) | identity | identity | `"altScreenMode":"always"` in the one `--settings` (`agent.agy_full_screen`) |
 | `preTrust` | `HostCore.macPreTrust` | `.file` (No fence only) | — | `.argv` (fenced too) |
 | `answers`, `answerKeys`, `showing` | `macAnswer`, the CLI's check | trust, bypass, continue | none | trust |
 | `capabilityRows` | `MacFence.capabilities` (`MacCapabilityShape.vendor`) | — | — | Agent sandbox: off |
@@ -365,6 +366,12 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
 
 - **Claude Code's adapter delegates** to the functions that were Claude's (`MacPlace.restartArgv`, `ClaudeFolderTrust`,
   `ClaudeAnswer`); `VendorAgentsTests.testClaudesRestartIsMacPlacesExactly` and every Claude suite guard it.
+- **Antigravity's full screen** (`agent.agy_full_screen`, default on, `DOZ_AGENT_AGY_FULL_SCREEN`): `macPreTrust` ends by
+  asking the adapter's `launchArgv`, whether pre-trust is on or off, a folder is named or not. Antigravity merges
+  `"altScreenMode":"always"` through the same one-`--settings` merge as `trustedWorkspaces` (`mergingSettings`): never a
+  second flag; the person's own `altScreenMode` is kept; a file or two `--settings` is left alone. Exactly the string
+  `always` (probed on agy 1.5.28): any other value and agy does not start; unset or `never` is inline, no mouse. The
+  record keeps the person's argv; a restart merges again.
 - **Pre-trust is generic** (`macPreTrust`): the setting `agent.pre_trust` (every vendor, default on), rule 2's ceiling,
   the note and Done for you are HostCore's; HOW is the adapter's. Antigravity's: the folder (real path) is merged into the
   ONE `--settings` JSON of the LAUNCHED argv's `trustedWorkspaces` (added when there is none; never a second flag; a
