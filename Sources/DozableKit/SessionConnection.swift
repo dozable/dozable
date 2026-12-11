@@ -15,6 +15,9 @@ public enum SessionOutput: Sendable, Equatable {
     /// 612: a STATUS WATCHER's only output (`Sandbox.watchStatus`): the program's status now, then each change
     /// (nil: it has none). A viewer never gets one.
     case status(ProgramStatus?)
+    /// 865: a STATUS WATCHER's — the holder continued its program after a Ctrl-Z (a suspend nothing here can `fg`); the
+    /// count is how many times so far. Only a RISE after the WATCH answer is one (the answer's own count is where it starts).
+    case continued(Int)
     /// The connection is gone but the session is not: reattach when the sandbox runs again
     /// (`sandboxSleeping`), or never (`sandboxStopped` — the session died with the VM).
     case detached(DetachReason)
@@ -61,6 +64,9 @@ public final class SessionConnection: @unchecked Sendable, Identifiable {
     private var _sawStatus = false
     /// 648: the holder announced GRID in its WATCH answer (`grid=1`) — only then is a GRID frame sent on it.
     private var _gridCapable = false
+    /// 865: the holder announced CONTINUE (`cont=1`), and how many times it has continued its program (the last count seen).
+    private var _continueCapable = false
+    private var _continued = 0
     /// 648: GRID requests sent and not yet answered, in order (deckhold answers in order). One that timed out
     /// stays here without its waiter, so its late answer is consumed instead of being taken for the next one's.
     private var gridWaiters: [GridWaiter] = []
@@ -92,6 +98,9 @@ public final class SessionConnection: @unchecked Sendable, Identifiable {
 
     /// 648: whether this connection's holder answers GRID (it said `grid=1` when it answered WATCH).
     public var gridCapable: Bool { lock.lock(); defer { lock.unlock() }; return _gridCapable }
+
+    /// 865: whether this connection's holder answers CONTINUE (it said `cont=1` when it answered WATCH).
+    public var continueCapable: Bool { lock.lock(); defer { lock.unlock() }; return _continueCapable }
 
     /// 648: the session's screen as cells — one GRID frame on this (status watcher's) connection, answered in order.
     /// `gen` is the caller's last (0: none): an equal one is answered `.unchanged`. nil: no answer within `timeout`,
@@ -187,15 +196,21 @@ public final class SessionConnection: @unchecked Sendable, Identifiable {
             case .status(let s):
                 // 648: the first STATUS is the WATCH answer — a holder that knows GRID starts it with `grid=1`.
                 if !_sawStatus, isStatusWatch, DeckholdFrame.announcesGrid(s) { _gridCapable = true }
+                if !_sawStatus, isStatusWatch, DeckholdFrame.announcesContinue(s) { _continueCapable = true }
+                let first = !_sawStatus
                 _sawStatus = true
                 outputContinuation.yield(.status(ProgramStatus.parse(frame: s)))
+                // 865: the count the WATCH answer carries is where it starts; each rise after it is a continue.
+                let n = DeckholdFrame.continuedCount(s) ?? _continued
+                if n > _continued, !first, isStatusWatch { outputContinuation.yield(.continued(n)) }
+                _continued = max(_continued, n)
             case .grid(let d):
                 // 648: the oldest request's answer (one that timed out takes its answer with it).
                 if !gridWaiters.isEmpty {
                     let w = gridWaiters.removeFirst()
                     if let c = w.resume { w.resume = nil; answered.append((c, d)) }
                 }
-            case .info, .hello, .data, .resize, .watch, .gridRequest: break
+            case .info, .hello, .data, .resize, .watch, .gridRequest, .continueRequest: break
             }
             if last != nil { break }
         }
@@ -263,7 +278,7 @@ final class ScreenCollector: Writer, @unchecked Sendable {
                     case .grid(let d): if grid == nil { grid = d }          // 648: asked only of a holder that announced it
                     case .exit(let c): exitCode = c
                     case .noSession: noSession = true
-                    case .output, .hello, .data, .resize, .watch, .status, .gridRequest: break
+                    case .output, .hello, .data, .resize, .watch, .status, .gridRequest, .continueRequest: break
                     }
                 }
             } catch {

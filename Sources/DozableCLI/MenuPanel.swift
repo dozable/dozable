@@ -198,6 +198,8 @@ enum MenuPanel {
                               : ("w", "watch", "read only: your keys and size stop reaching \(name)"))
         out.append(("r", "restart", "stop \(program) and start it again" + (c.program == "Claude Code" ? " (the same conversation)" : "")))
         out.append(("e", "end", "stop it; it stays ended until you start it"))
+        // 865: what a shell's fg would do after Ctrl-Z (nothing here can give one) — not a watcher's (it may not act).
+        if !m.watching { out.append(("z", "continue", "bring \(program) back after Ctrl-Z (what fg would do)")) }
         // 859 (owner: "accept SHIFT-Q for quit a session without a yes no prompt"): Q is q answered yes.
         out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell · Q: no question")
                           : ("q", "quit", "end it and leave: back to your shell · Q: no question"))
@@ -592,7 +594,9 @@ enum MenuPanel {
              previewState(PreviewState),
              /// 855: the copy choices — open them, choose a row, copy one (its index in `copies`), back without copying.
              copies, chooseCopy(Int), copyOut(Int), closeCopies,
-             keep(Bool), detach, close
+             keep(Bool), detach, close,
+             /// 865: SIGCONT to the session's program (`session-fg`).
+             continueProgram
     }
 
     /// The key's action for the panel's state. Unknown keys do nothing (the panel stays). ↑/↓ choose a row (j/k are not
@@ -649,6 +653,7 @@ enum MenuPanel {
             case "q": return .ask(.quit)
             case "Q": return .confirm(.quit)          // 859: q with its question answered yes — wherever q is offered
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
+            case "z": return m.watching ? .none : .continueProgram          // 865
             case "t": return .themes
             case "y": return .copies
             case "d", "D": return .detach

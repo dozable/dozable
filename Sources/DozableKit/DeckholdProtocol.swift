@@ -12,6 +12,9 @@ public enum DeckholdFrame: Equatable, Sendable {
     /// 648: the screen as cells, asked with the asker's last gen (0: none) — deckhold's 'G'. Sent ONLY to a holder
     /// that announced it (`grid=1` in its WATCH answer or its `ls` line): an older holder drops the client.
     case gridRequest(UInt32)
+    /// 865: SIGCONT to the program's process group — what a shell's `fg` would do (deckhold's 'C'); answered with one INFO
+    /// line, then the holder closes. Sent ONLY to a holder that announced it (`cont=1`): an older holder drops the client.
+    case continueRequest
     // holder → client
     case snapshot(Data)
     case output(Data)
@@ -47,6 +50,20 @@ public enum DeckholdFrame: Equatable, Sendable {
         statusText.split(separator: "\t").contains("grid=1")
     }
 
+    /// 865: whether a STATUS frame's text (the WATCH answer) announces CONTINUE — a `cont=1` field.
+    public static func announcesContinue(_ statusText: String) -> Bool {
+        statusText.split(separator: "\t").contains("cont=1")
+    }
+
+    /// 865: `continued=N` in a STATUS frame's text — how many times the holder continued its program after a Ctrl-Z
+    /// (nil: the field is not there — none yet, or an older holder).
+    public static func continuedCount(_ statusText: String) -> Int? {
+        for f in statusText.split(separator: "\t") where f.hasPrefix("continued=") {
+            return Int(f.dropFirst("continued=".count)).flatMap { $0 >= 0 ? $0 : nil }
+        }
+        return nil
+    }
+
     public var typeByte: UInt8 {
         switch self {
         case .hello: UInt8(ascii: "H")
@@ -59,6 +76,7 @@ public enum DeckholdFrame: Equatable, Sendable {
         case .watch: UInt8(ascii: "W")
         case .status: UInt8(ascii: "T")
         case .gridRequest, .grid: UInt8(ascii: "G")
+        case .continueRequest: UInt8(ascii: "C")
         }
     }
 
@@ -77,7 +95,7 @@ public enum DeckholdFrame: Equatable, Sendable {
             payload.append(contentsOf: [UInt8(u >> 24), UInt8((u >> 16) & 0xFF), UInt8((u >> 8) & 0xFF), UInt8(u & 0xFF)])
         case .info(let s), .status(let s):
             payload = Data(s.utf8)
-        case .noSession, .watch:
+        case .noSession, .watch, .continueRequest:
             break
         }
         let n = UInt32(payload.count)
@@ -148,6 +166,10 @@ public struct SessionInfo: Sendable, Equatable {
     public var status: ProgramStatus?
     /// 648: its holder answers GRID (`grid=1` in its line) — only then may a GRID frame be sent to it.
     public var grid = false
+    /// 865: its holder answers CONTINUE (`cont=1`) — only then may a 'C' frame be sent to it.
+    public var cont = false
+    /// 865: how many times its holder continued the program after a Ctrl-Z (`continued=N`; 0 when not said).
+    public var continued = 0
 
     public var isEnded: Bool { exitCode != nil }
 
@@ -165,7 +187,8 @@ public struct SessionInfo: Sendable, Equatable {
     }
 
     /// Parses `deckhold ls` output. Live: `NAME\tpid=…\tsize=CxR\tclients=…\tscreen=…\thistory=…\tbytes=…\tCMD`
-    /// (612: `status=…\tstatus_age=…` before CMD when the program reported a status; 648: `grid=1` before those);
+    /// (612: `status=…\tstatus_age=…` before CMD when the program reported a status; 648: `grid=1` before those; 865:
+    /// `cont=1` after `grid=1`, and `continued=N` after the status);
     /// ended: `NAME\tended=CODE`; a dead socket: `NAME\t(stale socket)` (skipped).
     public static func parseList(_ text: String) -> [SessionInfo] {
         var out: [SessionInfo] = []
@@ -183,6 +206,9 @@ public struct SessionInfo: Sendable, Equatable {
                 let kv = field.split(separator: "=", maxSplits: 1).map(String.init)
                 // 648: `grid=1` is a field only before the last one (the command, which may say anything).
                 if kv.first == "grid", i < f.count - 1 { info.grid = kv.count > 1 && kv[1] == "1"; continue }
+                // 865: `cont=1` and `continued=N`, likewise only before the command.
+                if kv.first == "cont", i < f.count - 1 { info.cont = kv.count > 1 && kv[1] == "1"; continue }
+                if kv.first == "continued", i < f.count - 1 { info.continued = kv.count > 1 ? Int(kv[1]) ?? 0 : 0; continue }
                 switch kv.first {
                 case "pid": info.pid = kv.count > 1 ? Int(kv[1]) : nil
                 case "size":

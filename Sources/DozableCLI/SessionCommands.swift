@@ -76,7 +76,7 @@ struct Sessions: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "The sandbox's terminal sessions: list them (the default), end one, restart one, type into one, or read its screen.",
         subcommands: [SessionsList.self, SessionsEnd.self, SessionsRestart.self, SessionsSend.self, SessionsScreen.self, SessionsWait.self,
-                      SessionsResume.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self, SessionsFindConversation.self, SessionsAnswer.self, SessionsRef.self],
+                      SessionsResume.self, SessionsFg.self, SessionsBridges.self, SessionsKeep.self, SessionsUnkeep.self, SessionsConsent.self, SessionsStatus.self, SessionsFindConversation.self, SessionsAnswer.self, SessionsRef.self],
         defaultSubcommand: SessionsList.self)
 }
 
@@ -182,6 +182,30 @@ struct SessionsResume: AsyncParsableCommand {
         let got = try decode(try call(r, g), SessionResumed.self, g)
         if g.json { Out.json(got); return }
         Out.stdout("resumed session \(session) on this Mac (\(got.processes) process\(got.processes == 1 ? "" : "es"))\n")
+    }
+}
+
+/// A program that suspended itself on Ctrl-Z and waits for a `fg` nothing here can give: continue it.
+struct SessionsFg: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "fg",
+        abstract: "Bring a session's program back after Ctrl-Z, as a shell's fg would (doz sessions fg PLACE SESSION).",
+        discussion: """
+            A program held by Dozable has no shell above it, so a program that suspends itself on Ctrl-Z (Claude Code: \
+            "suspended. Run `fg` to bring it back") waits for an fg nobody can type. Dozable continues such a program by \
+            itself a moment after your Ctrl-Z; this command does it at any time, for a program suspended or stopped \
+            (SIGCONT to it). Nothing is typed into it. Attached, Ctrl-] z does the same. A fenced session stopped for a git \
+            config change is not continued this way: doz sessions resume @mac SESSION. PLACE is @mac or a running sandbox.
+            """)
+    @OptionGroup var g: GlobalOptions
+    @Argument(help: "@mac or a sandbox") var name: String
+    @Argument var session: String
+
+    func run() async throws {
+        var r = HostRequest(.sessionFg, name: name)
+        r.session = session
+        let got = try decode(try call(r, g), SessionContinued.self, g)
+        if g.json { Out.json(got); return }
+        Out.stdout("continued \(got.program)" + (got.pid.map { " (pid \($0))" } ?? "") + "\n")
     }
 }
 

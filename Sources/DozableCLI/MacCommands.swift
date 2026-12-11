@@ -11,7 +11,7 @@ enum MacCLI {
     static let takes: Set<ObjectIdentifier> = Set([Run.self, Attach.self, SessionsList.self, SessionsEnd.self, SessionsRestart.self,
                                                    SessionsKeep.self, SessionsUnkeep.self, SessionsConsentGive.self, SessionsConsentRevoke.self,
                                                    SessionsStatus.self, SessionsFindConversation.self, SessionsAnswer.self, SessionsRef.self,
-                                                   SessionsSend.self, SessionsScreen.self, SessionsWait.self, SessionsResume.self, SessionsBridges.self,
+                                                   SessionsSend.self, SessionsScreen.self, SessionsWait.self, SessionsResume.self, SessionsFg.self, SessionsBridges.self,
                                                    // a FENCED session's network: doz net … @mac --session S
                                                    NetShow.self, NetAllow.self, NetDeny.self, NetPolicyCommand.self, NetLog.self,
                                                    // a workspace's agents: @mac/SESSION (bare @mac is refused by the daemon, naming the form)
