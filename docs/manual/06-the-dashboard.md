@@ -392,7 +392,7 @@ The dashboard says what each agent needs from you, in the same words as the term
   system's reduced motion), **your turn** (a soft green: it finished and you have not looked), **stopped with an error**
   (red), **working**, or **idle**. A finished turn turns to **idle** as soon as you show its tab in a window that has the
   focus; a tab in the background does not count.
-- **The tab's title** starts with **(2) waiting · ** while two sessions wait on you, whatever page is open.
+- **The tab's title** starts with **(2) waiting ·** while two sessions wait on you, whatever page is open.
 - **The sidebar** says **2 waiting on you** at its top (hidden when none waits); a click opens the session that has
   waited longest. Its **⋯** turns desktop notifications on or off.
 - **A desktop notification** — "claude on @mac is waiting on you" — when a session starts waiting while the dashboard's
