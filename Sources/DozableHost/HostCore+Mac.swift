@@ -844,6 +844,9 @@ extension HostCore {
                 throw HostError(.conflict, "conversation \(id) is open in another Claude (\(owner)): not started into it, so two Claudes don't write one conversation — end that one first")
             }
         }
+        // 861: a terminal's handoff — unfenced only, the setting on, checked whole.
+        let handoffWanted = r.terminalHandoff != nil
+        let handoff: TerminalHandoff? = try r.macFence == nil && Self.terminalHandoffOn() ? r.terminalHandoff.map { try $0.validated() } : nil
         if let req = r.macFence {
             let name = try mac.sessionName(r.session, argv: r.argv)
             // A session of that name runs already: it is not opened twice (and its folder is not re-seeded under it).
@@ -879,6 +882,9 @@ extension HostCore {
             let allNotes = notes + inboxNotes
             s.fenceNotes = allNotes.isEmpty ? nil : allNotes
             s.secretLines = secretLines.isEmpty ? nil : secretLines
+            if handoffWanted, let label = r.terminalHandoff?.label {
+                s.notice = [s.notice, "fenced: not connected to \(label) (a fenced session never takes a terminal's handoff)"].compactMap { $0 }.joined(separator: "\n")
+            }
             if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
             if o.created { await markHold(o.session, given.hold) }
             return s
@@ -886,8 +892,29 @@ extension HostCore {
         // 792: pre-trust its folder for Claude (No fence), for whoever may start it so; 853: every vendor, by its adapter.
         let trusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
         let preTrusted = trusted.note
-        let o = try await mac.open(session: r.session, argv: Self.macPromptArgv(trusted.argv, workdir: r.folder), workdir: r.folder, extra: r.environment,
-                                   size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen)
+        // 861: the handoff's file first (the program may read it at once), then the program with its variables and prompt.
+        var handoffName: String?
+        if let h = handoff {
+            let n = try mac.sessionName(r.session, argv: r.argv)
+            if !(await mac.isRunning(n)) {
+                try? TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: n)
+                handoffName = n
+            }
+        }
+        let launch = Self.macHandoffArgv(trusted.argv, workdir: r.folder, handoff: handoffName != nil ? handoff : nil)
+        let o: MacSessions.Opened
+        do {
+            o = try await mac.open(session: r.session, argv: launch.argv, workdir: r.folder, extra: r.environment,
+                                   size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen,
+                                   handoff: handoffName != nil ? handoff : nil, handoffInjected: launch.injected)
+        } catch {
+            if let n = handoffName, mac.records().sessions[n]?.handoff == nil { TerminalHandoffFile.remove(sessionsFolder: mac.folder, session: n) }
+            throw error
+        }
+        if o.created, let h = handoff, handoffName == o.session {
+            await mac.updateRecord(o.session) { $0.handoff = MacHandoffRef(h) }
+            note(MacPlace.name, "session \(o.session) on this Mac got \(h.label)'s handoff (\(h.names.count) variables)")
+        }
         if o.created {
             note(MacPlace.name, "session \(o.session) opened on this Mac (no isolation)" + (o.bypassed ? " — its own argv bypasses permissions" : "")
                  + (o.pathSource.map { "; PATH from the \($0)" } ?? ""))
@@ -901,11 +928,47 @@ extension HostCore {
         let inboxNotes = o.created ? await holdClaudeInboxes(session: o.session) : []
         var s = SessionOpened(name: MacPlace.name, session: o.session, created: o.created)
         s.bypassed = o.bypassed ? true : nil
+        s.pid = o.pid
+        s.handoff = mac.records().sessions[o.session]?.handoff
+        if handoffWanted, handoff == nil, !Self.terminalHandoffOn() { s.notice = [s.notice, "the terminal's handoff is off (mac.terminal_handoff)"].compactMap { $0 }.joined(separator: "\n") }
         if !inboxNotes.isEmpty { s.notice = ([s.notice].compactMap { $0 } + inboxNotes).joined(separator: "\n") }
         if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
         if o.created { await markHold(o.session, given.hold) }
         return s
+    }
+
+    /// 861: the handoff an unfenced restart starts with: the one given (checked, its file rewritten), else the session's own
+    /// file (checked again); gone or refused: none, said in a note. The setting off: none.
+    func macReopenHandoff(_ s: String, rec: MacSessionRecord, given: TerminalHandoff?, notes: inout [String]) throws -> TerminalHandoff? {
+        guard Self.terminalHandoffOn() else {
+            if given != nil || rec.handoff != nil { notes.append("the terminal's handoff is off (mac.terminal_handoff) — it runs without it") }
+            return nil
+        }
+        if let g = given {
+            let h = try g.validated()
+            try TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: s)
+            return h
+        }
+        guard let ref = rec.handoff else { return nil }
+        if let h = TerminalHandoffFile.read(sessionsFolder: mac.folder, session: s) { return h }
+        notes.append("its handoff from \(ref.label) could not be read back — it runs without it (attach it from that app's terminal to connect it again)")
+        return nil
+    }
+
+    /// 861: an attach from a terminal that hands off: the session's handoff file rewritten to that terminal's (so its
+    /// program reaches the app it was last attached from) — unfenced sessions with a handoff only, the setting on. The
+    /// app was told which program it is by the CLI's `connect` before this attach.
+    func macAttachHandoff(_ s: String, given: TerminalHandoff?) async {
+        guard let given, Self.terminalHandoffOn(), let rec = mac.records().sessions[s], rec.fence == nil, rec.handoff != nil,
+              let h = try? given.validated() else { return }
+        do {
+            try TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: s)
+            await mac.updateRecord(s) { $0.handoff = MacHandoffRef(h) }
+            note(MacPlace.name, "session \(s) on this Mac attached from \(h.label): its handoff now points there")
+        } catch {
+            note(MacPlace.name, "session \(s): its handoff file could not be written (\(error.localizedDescription))")
+        }
     }
 
     /// 828: a NEW open is hold's exactly when `doz hold` asked (a record of the same name before it never lends its mark;
@@ -916,6 +979,22 @@ extension HostCore {
 
     /// 790a: `--keep` with `-e`.
     public static let keepWithEnvironmentRefusal = HostError(.invalid, "a kept session restarts without -e values (they are never stored) — put them in the program's own config, or run it without --keep")
+
+    /// 861: `mac.terminal_handoff` (on by default).
+    nonisolated static func terminalHandoffOn() -> Bool { DozableSettings.load().string(SettingKey.macTerminalHandoff) != "off" }
+
+    /// 861: an UNFENCED session's argv with a terminal's handoff: its `--model` (Claude Code without one of its own) and its
+    /// prompt in the ONE `--append-system-prompt`, after the facts when `mac.agent_prompt` gives them. Whether the prompt
+    /// went in (the handoff's injected mark is set only then). No handoff: `macPromptArgv`.
+    static func macHandoffArgv(_ argv: [String]?, workdir: String?, handoff: TerminalHandoff?) -> (argv: [String]?, injected: Bool) {
+        guard let h = handoff, let given = argv, !given.isEmpty else { return (macPromptArgv(argv, workdir: workdir), false) }
+        let a = h.addModel(given)
+        guard let p = h.prompt, !p.isEmpty else { return (macPromptArgv(a, workdir: workdir), false) }
+        let facts = MacAgentPrompt.applies(argv: a, fenced: false, setting: DozableSettings.load().string(SettingKey.macAgentPrompt) ?? "fenced")
+            ? MacAgentPrompt.facts(fence: nil, agent: nil, workdir: workdir ?? NSHomeDirectory()) : nil
+        let out = MacAgentPrompt.argv(a, facts: facts, hostPrompt: p)
+        return (out.argv, out.injected)
+    }
 
     /// 683: an UNFENCED Claude Code session's facts, only with `mac.agent_prompt = always` (nil argv: unchanged).
     static func macPromptArgv(_ argv: [String]?, workdir: String?) -> [String]? {
@@ -1495,6 +1574,7 @@ extension HostCore {
             // The same grants, this build's template, a new tag; the session's folder re-seeded.
             dropFenceWatch(s)
             for p in MacFenceStop.members(sentinel: f.sentinel, anti: f.antiSentinel, program: nil).pids { kill(p, SIGKILL) }
+            if r.terminalHandoff != nil { notes.append("fenced: not connected to \(r.terminalHandoff!.label) (a fenced session never takes a terminal's handoff)") }
             // 853: an argv-carried pre-trust (Antigravity) again — the record keeps `base`.
             let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, fenced: true, who: acting(r), restart: true)
             o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: trusted.argv, workdir: rec.workdir,
@@ -1505,8 +1585,14 @@ extension HostCore {
             // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start; 853: every vendor.
             let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r), restart: true)
             if let p = trusted.note { notes.append(p) }
-            o = try await mac.open(session: s, argv: Self.macPromptArgv(trusted.argv, workdir: rec.workdir), workdir: rec.workdir, extra: extra, size: openSize,
-                                   holder: holder, recordedArgv: base, claudeSessionID: carriedID, carried: carried)
+            // 861: a restart from a terminal that hands off (Ctrl-] r there) takes ITS handoff; any other restart (the
+            // keeper's, a command) applies the one the session runs with again, from its file.
+            let handoff = try macReopenHandoff(s, rec: rec, given: r.terminalHandoff, notes: &notes)
+            let launch = Self.macHandoffArgv(trusted.argv, workdir: rec.workdir, handoff: handoff)
+            o = try await mac.open(session: s, argv: launch.argv, workdir: rec.workdir, extra: extra, size: openSize,
+                                   holder: holder, recordedArgv: base, claudeSessionID: carriedID, carried: carried,
+                                   handoff: handoff, handoffInjected: launch.injected)
+            if o.created, r.terminalHandoff != nil, let h = handoff { await mac.updateRecord(s) { $0.handoff = MacHandoffRef(h) } }
         }
         // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
         if o.created, !Self.keeperRestarting, mac.records().sessions[s]?.keep != nil {

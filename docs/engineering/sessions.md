@@ -150,6 +150,48 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
 - **What a bare hold runs** is ONE resolver, `HoldDefault.resolve(folder:)`, an ordered list of sources (v1: the
   login shell) — a later source (the folder's project file, its workspace, a per-user default) goes ahead of it.
 
+### A terminal's handoff (`AGENT_HOST_HANDOFF`, 861)
+
+`Sources/DozableHost/TerminalHandoff.swift` (`TerminalHandoff`, `MacHandoffRef`, `TerminalHandoffFile`),
+`Sources/DozableCLI/TerminalHandoffRunner.swift` (`TerminalHandoffRunner`, `HoldHandoff`, `AttachHandoff`);
+`TerminalHandoffTests`.
+
+A program `doz hold` holds runs OUTSIDE the terminal it was started from (its holder's parent is launchd), so an app that
+lets its own terminals' programs reach it — by asking the kernel who its caller descends from — refuses it. The
+convention lets such an app hand the program what it needs, and register it, without Dozable naming any app:
+
+- **The terminal** carries `AGENT_HOST_HANDOFF=<an executable>`. The CLI runs it only when it is absolute, a regular
+  file (no link), yours, executable and not writable by others; argv only (never a shell), stdin `/dev/null`, its
+  environment the terminal's, at most 5 s and 64 KiB. Verbs: `prepare --session S --program P --folder DIR -- ARGS`
+  (before a start; P is `claude`, `agy` or `codex` — other programs start as before), `connect --session S --pid N`
+  (after a start and at each attach), `release --pid N`. Each prints ONE JSON object:
+  `{"v":1,"label","env":{…},"path":[…],"prompt","promptInjectedVariable","argv":[],"connected","session"}`.
+- **Checked whole by the daemon** (`TerminalHandoff.validated`): names `^[A-Z][A-Z0-9_]{0,63}$`, never one the session
+  is built from or a loader's/shell's hook (`PATH`, `HOME`, `SHELL`, `USER`, `TMPDIR`, `LANG`, `LC_*`, `TERM`,
+  `SSH_AUTH_SOCK`, `DOZ_*`, `AGENT_HOST_*`, `XDG_*`, `DYLD_*`, `LD_*`, `CLAUDECODE`/`CLAUDE_*`, `ANTHROPIC_*`, proxies,
+  `NODE_OPTIONS`, `BASH_ENV`, `ZDOTDIR`, …); ≤ 32 variables, 16 KiB, 4 KiB a value, no control bytes; `path` absolute
+  folders (≤ 8, no `:` or `..`); the prompt ≤ 32 KiB; `argv` empty or `--model NAME`. Anything else refuses the whole
+  handoff (the session then starts without it, said).
+- **Applied** (unfenced only — a fenced session never takes one, said as "fenced: not connected to …"; setting
+  `mac.terminal_handoff`, default on): `MacSessionsEnvironment.build`'s `handoff` layer (after the vendor's, before the
+  carried and the person's `-e`), `path` in front of the PATH, `AGENT_HOST_HANDOFF_FILE` (the file below), the prompt in
+  Claude Code's ONE `--append-system-prompt` (`MacAgentPrompt.argv(_:facts:hostPrompt:)`: the facts, the handoff's, the
+  person's) with `promptInjectedVariable=1` only when it went in (never for a subcommand, `--system-prompt*` or a
+  prompt file), and `--model` only for Claude Code with none of its own. The record keeps `handoff: MacHandoffRef`
+  (label, NAMES, when) — never a value; the argv recorded is the person's.
+- **The file** `<store>/mac-sessions/handoff/<session>.json` (0600 in 0700, written by temp and rename) holds the checked
+  handoff. A restart (the keeper's, a command's) applies it again from there (`macReopenHandoff`); a restart from the
+  attach menu (Ctrl-] r, the panel's r) in a terminal that hands off takes THAT terminal's (`AttachHandoff.sendRestart`;
+  an older daemon's "version" retried without), then connects the new pid. An attach from such a terminal connects the
+  running program there and carries the answer, and the daemon rewrites the file (`macAttachHandoff`): the program's
+  `deck`-style tool reads the file and follows the terminal it was last attached from. Forgetting removes it.
+- **Trust is the app's, not ours.** `connect` only tells the app a pid; the app checks the caller (a terminal of its own),
+  the process and its start time itself. A session started without a handoff is said at attach ("Ctrl-] r restarts it
+  connected"). Detaching changes nothing.
+- **Protocol**: `HostRequest.terminalHandoff`; an open or restart carrying it is `HostProtocol.handoffVersion` (6) —
+  an older daemon refuses it whole and `Run.open` starts it without (said); an attach carries it at its usual version
+  (an older daemon drops it). `SessionOpened.pid`/`.handoff` and `SessionRow.handoff` are additive.
+
 ### Kept agents (`--keep`, 790a)
 
 A kept session is one the daemon restarts when its program dies — any exit, `/exit`'s 0 included — and never when it is

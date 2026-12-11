@@ -123,6 +123,11 @@ struct Hold: AsyncParsableCommand {
             if keep { r.keep = true }
             r.hold = MacHeld(source: asked.source)
             r.v = HostProtocol.holdVersion                  // ≥ fencedVersion and keepVersion: an older daemon refuses it whole
+            // 861: started from a terminal that hands off (an app's terminal, say): what its app hands over goes with it.
+            if let h = HoldHandoff.prepare(session: s, argv: asked.argv, folder: dir, fenced: fence, g) {
+                r.terminalHandoff = h
+                r.v = HostProtocol.handoffVersion
+            }
             let size = terminalSize()
             r.cols = size.cols
             r.rows = size.rows
@@ -130,6 +135,13 @@ struct Hold: AsyncParsableCommand {
             if !g.quiet, !g.json {
                 Out.stderr("[doz] holding \(asked.argv.joined(separator: " ")) (\(asked.source)) in session \(opened.session), \(DisplayPath.tilde(dir))"
                            + "\(fence ? ", fenced" : "") — doz hold\(name.map { " \($0)" } ?? "") here comes back to it\n")
+            }
+            // 861: the app told which program it is — the program can reach it from now on.
+            if opened.created, opened.handoff != nil {
+                if let h = HoldHandoff.connect(session: opened.session, pid: opened.pid, g, quietOK: true) {
+                    if !g.quiet { HoldHandoff.say("connected to \(h.label)", g) }
+                    AttachHandoff.attach = h
+                }
             }
             if detach || g.json {
                 answer(HoldAnswer(session: opened.session, folder: dir, state: "running", created: opened.created, command: asked.argv,
@@ -142,6 +154,7 @@ struct Hold: AsyncParsableCommand {
     }
 
     func attach(_ s: String, _ key: UInt8?) -> Never {
+        HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g)     // 861
         // `doz attach @mac S`: a terminal that stays — a program that is not running shows the panel (r restarts it).
         AttachClient.run(store: g.dozableStore, sandbox: MacPlace.name, session: s, wake: true, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)

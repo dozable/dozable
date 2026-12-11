@@ -1,0 +1,145 @@
+import Darwin
+import Foundation
+import DozableKit
+import DozableHost
+
+// `make test-cli-host`, 861 — a terminal's handoff (`AGENT_HOST_HANDOFF`) with a FAKE handoff program (it logs its argv and
+// prints the convention's JSON) and the suite's fake claude. The handoff's `path` names a folder holding a `claude` that
+// records its environment and exec's the suite's fake claude — so the PATH prepend, the variables and the one prompt are
+// all seen from the program itself. Never a real app, never the real claude.
+//
+//  HO1. doz hold claude -d from a terminal that hands off: prepare, then connect with the program's pid; the program gets
+//       the variables, the folder first on its PATH, AGENT_HOST_HANDOFF_FILE, the injected mark, --model, ONE prompt
+//  HO2. the record keeps the names, never a value; the file is 0600 and holds the values
+//  HO3. a restart applies it again from the file (no prepare)
+//  HO4. --fenced: not asked, said ("fenced: not connected")
+//  HO5. the handoff fails: started all the same, said
+//  HO6. a handoff naming PATH: refused whole, started without it, said
+//  HO7. mac.terminal_handoff off: not asked
+//  HO8. unhold: the file goes with the record
+let fakeHandoff = #"""
+#!/bin/sh
+printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
+mode=$(cat '@MODE@' 2>/dev/null)
+case "$mode" in fail) echo "not in one of its terminals" >&2; exit 1 ;; bad) printf '{"v":1,"label":"Bad","env":{"PATH":"/evil"}}'; exit 0 ;; esac
+case "$1" in
+  prepare) printf '{"v":1,"label":"Fake App · workspace \\"w\\"","env":{"FAKEAPP":"1","FAKEAPP_SOCKET":"/fake/socket-value"},"path":["@PATHDIR@"],"prompt":"FAKE BRIEFING\\nline 2","promptInjectedVariable":"FAKEAPP_INJECTED","argv":["--model","opus"],"connected":false}' ;;
+  connect) printf '{"v":1,"label":"Fake App · workspace \\"w\\"","env":{"FAKEAPP":"1","FAKEAPP_SOCKET":"/fake/socket-value"},"path":["@PATHDIR@"],"prompt":"FAKE BRIEFING\\nline 2","promptInjectedVariable":"FAKEAPP_INJECTED","argv":[],"connected":true}' ;;
+  *) exit 2 ;;
+esac
+"""#
+
+let handoffClaudeShim = #"""
+#!/bin/sh
+env > env.log
+printf '%s\n' "$@" > argv.log
+exec '@REAL@' "$@"
+"""#
+
+func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
+    print("cli: a terminal's handoff (AGENT_HOST_HANDOFF) — a fake handoff, the fake claude")
+    let fm = FileManager.default
+    let dir = URL(fileURLWithPath: realPath(root.path)).appendingPathComponent("handoff")
+    let pathDir = dir.appendingPathComponent("app-bin")
+    try? fm.createDirectory(at: pathDir, withIntermediateDirectories: true)
+    let log = dir.appendingPathComponent("handoff.log").path
+    let mode = dir.appendingPathComponent("mode").path
+    let exe = dir.appendingPathComponent("app-handoff").path
+    try? fakeHandoff.replacingOccurrences(of: "@LOG@", with: log).replacingOccurrences(of: "@MODE@", with: mode)
+        .replacingOccurrences(of: "@PATHDIR@", with: pathDir.path).write(toFile: exe, atomically: true, encoding: .utf8)
+    chmod(exe, 0o755)
+    let realClaude = URL(fileURLWithPath: realPath(root.path)).appendingPathComponent("bin/claude").path
+    try? handoffClaudeShim.replacingOccurrences(of: "@REAL@", with: realClaude)
+        .write(toFile: pathDir.appendingPathComponent("claude").path, atomically: true, encoding: .utf8)
+    chmod(pathDir.appendingPathComponent("claude").path, 0o755)
+    func folder(_ s: String) -> URL {
+        let d = dir.appendingPathComponent(s)
+        try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    func read(_ p: String) -> String { (try? String(contentsOfFile: p, encoding: .utf8)) ?? "" }
+    func calls() -> [String] { read(log).split(separator: "\n").map(String.init) }
+    func rows() -> [SessionRow] { t.json(["sessions", "@mac"], [SessionRow].self) ?? [] }
+    func row(_ s: String) -> SessionRow? { rows().first { $0.name == s } }
+    func hold(_ f: String, _ extra: [String] = []) -> CLIRun {
+        try? fm.removeItem(atPath: log)
+        t.env["AGENT_HOST_HANDOFF"] = exe
+        defer { t.env["AGENT_HOST_HANDOFF"] = nil }
+        let r = t.run(["hold", "claude", "--in", folder(f).path, "-d"] + extra, timeout: 60)
+        if r.code == 0 { started(f + "-claude") }
+        return r
+    }
+    func envOf(_ f: String) -> [String: String] {
+        var e: [String: String] = [:]
+        for l in read(folder(f).appendingPathComponent("env.log").path).split(separator: "\n") {
+            if let i = l.firstIndex(of: "=") { e[String(l[..<i])] = String(l[l.index(after: i)...]) }
+        }
+        return e
+    }
+    func argvOf(_ f: String) -> [String] { read(folder(f).appendingPathComponent("argv.log").path).components(separatedBy: "\n").dropLast().map { $0 } }
+    let store = root
+    func file(_ s: String) -> String { store.appendingPathComponent("mac-sessions/handoff/\(s).json").path }
+    // No conversation id learned (the fake claude writes no pid file here): a restart starts it fresh, as asked.
+    for f in ["ho1", "ho4", "ho5", "ho6", "ho7"] { fm.createFile(atPath: folder(f).appendingPathComponent("no-pidfile").path, contents: Data()) }
+
+    // HO1
+    var r = hold("ho1")
+    let s1 = "ho1-claude"
+    check(r.code == 0 && t.waitFor(10) { !read(folder("ho1").appendingPathComponent("env.log").path).isEmpty }, "HO1 doz hold claude from a terminal that hands off: started (\(r.code) \(r.err.prefix(200)))")
+    let c = calls()
+    let pid = row(s1)?.pid
+    check(c.first?.hasPrefix("prepare --session \(s1) --program claude --folder ") == true, "HO1 …prepare first (\(c))")
+    check(c.count == 2 && pid != nil && c[1].hasPrefix("connect --session \(s1) --pid \(pid!)"), "HO1 …then connect with the program's pid (\(c), \(pid.map(String.init) ?? "-"))")
+    check(r.err.contains("connected to Fake App"), "HO1 …said (\(r.err.prefix(300)))")
+    let e = envOf("ho1")
+    check(e["FAKEAPP"] == "1" && e["FAKEAPP_SOCKET"] == "/fake/socket-value", "HO1 …its variables")
+    check(e["PATH"]?.hasPrefix(pathDir.path + ":") == true, "HO1 …the app's folder first on its PATH (\(e["PATH"] ?? "-"))")
+    check(e["AGENT_HOST_HANDOFF_FILE"] == file(s1), "HO1 …AGENT_HOST_HANDOFF_FILE (\(e["AGENT_HOST_HANDOFF_FILE"] ?? "-"))")
+    check(e["FAKEAPP_INJECTED"] == "1", "HO1 …the injected mark")
+    check(e["AGENT_HOST_HANDOFF"] == nil && e["CLAUDECODE"] == nil, "HO1 …never the terminal's own handoff variable, never CLAUDECODE")
+    let a = argvOf("ho1")
+    // argv.log is one argument a line: the prompt's own newline splits it.
+    check(a.filter { $0 == "--append-system-prompt" }.count == 1 && a.firstIndex(of: "--append-system-prompt").map { a[$0 + 1] == "FAKE BRIEFING" && a[$0 + 2] == "line 2" } == true,
+          "HO1 …ONE prompt with the briefing (\(a))")
+    check(a.firstIndex(of: "--model").map { a[$0 + 1] == "opus" } == true, "HO1 …--model opus")
+    // HO2
+    let records = read(store.appendingPathComponent("mac-sessions/sessions.json").path)
+    check(row(s1)?.handoff?.names == ["FAKEAPP", "FAKEAPP_SOCKET"] && row(s1)?.handoff?.label.hasPrefix("Fake App") == true, "HO2 the record keeps the names (\(row(s1)?.handoff?.names ?? []))")
+    check(!records.contains("socket-value") && !records.contains("FAKE BRIEFING"), "HO2 …never a value, never the prompt")
+    check(row(s1)?.argv?.contains("--model") == false, "HO2 …the recorded command is the person's (\(row(s1)?.argv ?? []))")
+    var st = stat()
+    check(stat(file(s1), &st) == 0 && (st.st_mode & 0o777) == 0o600 && read(file(s1)).contains("socket-value"), "HO2 the file: 0600, the values")
+    // HO3
+    try? fm.removeItem(at: folder("ho1").appendingPathComponent("env.log"))
+    try? fm.removeItem(atPath: log)
+    r = t.run(["sessions", "restart", "@mac", s1, "-d", "--yes"], timeout: 60)
+    check(r.code == 0 && t.waitFor(10) { envOf("ho1")["FAKEAPP_SOCKET"] == "/fake/socket-value" }, "HO3 a restart applies it again from its file (\(r.code) \(r.err.prefix(200)))")
+    check(calls().isEmpty, "HO3 …the terminal's program is not asked (\(calls()))")
+    check(argvOf("ho1").filter { $0 == "--append-system-prompt" }.count == 1, "HO3 …still one prompt")
+    // HO4
+    r = hold("ho4", ["--fenced"])
+    check(r.err.contains("fenced: not connected") && calls().isEmpty, "HO4 --fenced: not asked, said (\(r.code) \(r.err.prefix(300)))")
+    // HO5
+    try? "fail".write(toFile: mode, atomically: true, encoding: .utf8)
+    r = hold("ho5")
+    check(r.code == 0 && r.err.contains("not connected") && r.err.contains("not in one of its terminals"), "HO5 the handoff fails: started all the same, said (\(r.code) \(r.err.prefix(300)))")
+    // Without the handoff its folder is not on the PATH: the suite's fake claude runs, not the recording one.
+    check(t.waitFor(10) { row("ho5-claude").map { !$0.ended } == true } && row("ho5-claude")?.handoff == nil && envOf("ho5").isEmpty, "HO5 …without it")
+    // HO6
+    try? "bad".write(toFile: mode, atomically: true, encoding: .utf8)
+    r = hold("ho6")
+    check(r.code == 0 && r.err.contains("PATH"), "HO6 a handoff naming PATH: refused whole, said (\(r.code) \(r.err.prefix(300)))")
+    check(row("ho6-claude")?.handoff == nil, "HO6 …started without it")
+    try? fm.removeItem(atPath: mode)
+    // HO7
+    t.run(["config", "set", "mac.terminal_handoff", "off"])
+    r = hold("ho7")
+    check(r.code == 0 && calls().isEmpty && row("ho7-claude")?.handoff == nil, "HO7 mac.terminal_handoff off: not asked (\(calls()))")
+    t.run(["config", "unset", "mac.terminal_handoff"])
+    // HO8
+    r = t.run(["unhold", "claude", "--in", folder("ho1").path, "--yes"], timeout: 60)
+    check(r.code == 0 && !fm.fileExists(atPath: file(s1)), "HO8 unhold: the file goes with the record (\(r.code) \(r.err.prefix(200)))")
+    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude"] {
+        t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
+    }
+}

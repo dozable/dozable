@@ -1113,6 +1113,8 @@ public final class HostServer: @unchecked Sendable {
         }
         guard let session = named else { return }
         do { try MacPlace.validateSessionName(session) } catch { return refuse(HostError.from(error)) }
+        // 861: attached from a terminal that hands off — the session's handoff file follows it (unfenced, with one).
+        if req.terminalHandoff != nil, req.watch != true { await core.macAttachHandoff(session, given: req.terminalHandoff) }
         let stay = req.stay == true
         switch await core.mac.state(session) {
         case .info:

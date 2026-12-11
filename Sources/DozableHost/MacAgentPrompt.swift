@@ -96,6 +96,36 @@ public enum MacAgentPrompt {
         return "- Bridges: " + (on.isEmpty ? "none (opening pages and files, and the clipboard, are off)" : on.joined(separator: "; ")) + "; " + callback + "."
     }
 
+    /// 861: `argv` with the facts (when given) AND a terminal's handoff prompt in the ONE `--append-system-prompt` — facts,
+    /// then the handoff's text, then the person's own. Whether it went in: never for a subcommand, nor when the argv
+    /// replaces the prompt or names a prompt file (the handoff's `promptInjectedVariable` is set only when it did).
+    public static func argv(_ argv: [String], facts: String?, hostPrompt: String) -> (argv: [String], injected: Bool) {
+        if let p = MacPlace.programIndex(argv), p > 0 {
+            let inner = Self.argv(Array(argv[p...]), facts: facts, hostPrompt: hostPrompt)
+            return (Array(argv[..<p]) + inner.argv, inner.injected)
+        }
+        guard MacPlace.isClaude(argv), argv.count >= 1 else { return (argv, false) }
+        let rest = Array(argv.dropFirst())
+        if let first = rest.first, subcommands.contains(first) { return (argv, false) }
+        var own: [String] = [], kept: [String] = []
+        var i = 0
+        while i < rest.count {
+            let a = rest[i]
+            if a == "--" { kept += rest[i...]; break }
+            if a == "--system-prompt" || a.hasPrefix("--system-prompt=") || a.hasPrefix("--system-prompt-file") || a.hasPrefix("--append-system-prompt-file") {
+                return (argv, false)
+            }
+            if a == "--append-system-prompt", i + 1 < rest.count { own.append(rest[i + 1]); i += 2; continue }
+            if a.hasPrefix("--append-system-prompt=") { own.append(String(a.dropFirst("--append-system-prompt=".count))); i += 1; continue }
+            kept.append(a)
+            i += 1
+        }
+        let withFacts = facts.map { f in own.contains(where: { $0.contains(firstLine) }) ? [] : [f] } ?? []
+        let mine = own.filter { $0 != hostPrompt }
+        let prompt = (withFacts + [hostPrompt] + mine).joined(separator: "\n\n")
+        return ([argv[0], "--append-system-prompt", prompt] + kept, true)
+    }
+
     /// `argv` with the facts added (the combine rule above).
     public static func argv(_ argv: [String], facts: String) -> [String] {
         // 713: after a leading `env NAME=VALUE …`, Claude Code's own argv (the `env` part kept as it is).

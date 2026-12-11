@@ -35,8 +35,12 @@ public enum HostProtocol {
     /// 828: an open-session that `doz hold` marks as its own (`HostRequest.hold`) carries it — an older daemon refuses it
     /// ("version") rather than opening a session it would not mark (the next `doz hold` would then refuse to join it).
     public static let holdVersion = 5
+    /// 861: an open-session or restart carrying a terminal's handoff (`HostRequest.terminalHandoff`) carries it — an older
+    /// daemon refuses it ("version") rather than start the program without what the terminal handed over; the CLI then
+    /// starts it without (and says so). An attach carries the field at its usual version: an older daemon drops it.
+    public static let handoffVersion = 6
     /// The newest request this host answers.
-    public static let accepted = 5
+    public static let accepted = 6
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -833,6 +837,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 828: open-session on `@mac` by `doz hold`: mark the new session as hold's (its record's `hold`). Such a request carries
     /// `HostProtocol.holdVersion`.
     public var hold: MacHeld?
+    /// 861: open-session / session-restart / attach on `@mac`, unfenced: a terminal's handoff (checked by the daemon; a
+    /// fenced session never takes one). On open and restart the request carries `HostProtocol.handoffVersion`.
+    public var terminalHandoff: TerminalHandoff?
     /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
     public var consent: ConsentRequest?
     /// 790b: `daemon-handover`'s reason (`dead-login`).
@@ -1487,6 +1494,8 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var claudeMarks: [String]? = nil
     /// 828: a session on this Mac that `doz hold` made (from its record); nil: another command made it, or an older record.
     public var hold: MacHeld? = nil
+    /// 861: the terminal handoff it runs with (who, the names), from its record.
+    public var handoff: MacHandoffRef? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -1755,6 +1764,10 @@ public struct SessionOpened: Codable, Equatable, Sendable {
     public var fenceNotes: [String]? = nil
     /// 692: `--secret`: one line per secret given ("secret T → host:port (fp …)") — never a value.
     public var secretLines: [String]? = nil
+    /// 861: a session on this Mac — its program's pid (what `doz hold` hands to a terminal's handoff `connect`).
+    public var pid: Int? = nil
+    /// 861: the terminal handoff it started with (who, the names); nil: none (or a fenced one, which never takes one).
+    public var handoff: MacHandoffRef? = nil
 }
 
 /// `image ls`.
