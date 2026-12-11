@@ -150,4 +150,20 @@ extension TerminalFrameTests {
         r.status = nil
         XCTAssertEqual(MenuPanel.Entry(r).word, "running")
     }
+
+    func testTheFolderAndTheAttentionTogetherAndTheClickFindsEach() {
+        let w = FrameWords(session: "claude", place: "@mac", folder: "~/code/app", attention: .waiting, others: 2)
+        for theme in [TerminalFrame.Theme.neutral, .plain, .rule] {
+            let text = Style.strip(row(w, cols: 160, theme: theme))
+            XCTAssertTrue(text.contains("~/code/app") && text.contains("◆ waiting on you") && text.contains("+2 waiting"), "\(theme): \(text)")
+            let at = { (s: String) -> Int in text.distance(from: text.startIndex, to: text.range(of: s)!.lowerBound) + 1 }
+            XCTAssertEqual(TerminalFrame.hit(w, mode: .control, cols: 160, depth: .truecolor, key: "Ctrl-]", theme: theme, mouse: .on, col: at("code")), .folder, "\(theme)")
+            XCTAssertEqual(TerminalFrame.hit(w, mode: .control, cols: 160, depth: .truecolor, key: "Ctrl-]", theme: theme, mouse: .on, col: at("claude")), .name, "\(theme)")
+            XCTAssertNil(TerminalFrame.hit(w, mode: .control, cols: 160, depth: .truecolor, key: "Ctrl-]", theme: theme, mouse: .on, col: at("◆")), "\(theme)")
+        }
+        // The folder goes first as the row narrows; the attention word stays.
+        let narrow = Style.strip(row(w, cols: 70, theme: .neutral))
+        XCTAssertFalse(narrow.contains("~/code/app"))
+        XCTAssertTrue(narrow.contains("◆ waiting on you"), narrow)
+    }
 }

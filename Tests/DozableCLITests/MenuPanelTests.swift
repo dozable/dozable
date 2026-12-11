@@ -359,4 +359,70 @@ final class MenuPanelTests: XCTestCase {
         // Colour off: no border rows (every theme is plain, one row).
         XCTAssertEqual(sampleBorders(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .none))), 0)
     }
+
+    // MARK: 855 — y: the copy choices
+
+    private func copies(_ name: String = "studio") -> [MenuPanel.Copy] {
+        SessionReference.all(SessionReference.Input(place: "@mac", session: name, folder: "/Users/someone/doz-workspaces/studio",
+                                                    program: "Claude Code", fenced: true), command: "doz")
+            .map { MenuPanel.Copy($0.kind, $0.text) }
+    }
+
+    func testYOpensTheCopyChoicesForAWatcherToo() {
+        XCTAssertEqual(MenuPanel.action(.char("y"), model()), .copies)
+        XCTAssertEqual(MenuPanel.action(.char("y"), model(watching: true)), .copies, "a watcher may copy")
+        XCTAssertTrue(MenuPanel.keys(model()).contains { $0.key == "y" && $0.name == "copy" })
+        // At a confirmation y still answers it (never the copy choices).
+        XCTAssertEqual(MenuPanel.action(.char("y"), model(confirm: .end)), .confirm(.end))
+    }
+
+    func testTheCopyChoicesKeys() {
+        var m = model()
+        m.copies = copies()
+        m.copy = 0
+        XCTAssertEqual(m.copies.map(\.kind), [.agent, .commands, .attach, .name, .folder])
+        XCTAssertEqual(MenuPanel.action(.down, m), .chooseCopy(1))
+        XCTAssertEqual(MenuPanel.action(.up, m), .none)
+        XCTAssertEqual(MenuPanel.action(.enter, m), .copyOut(0))
+        for i in 1...5 { XCTAssertEqual(MenuPanel.action(.char(Character(String(i))), m), .copyOut(i - 1), "\(i)") }
+        XCTAssertEqual(MenuPanel.action(.char("6"), m), .none)
+        XCTAssertEqual(MenuPanel.action(.escape, m), .closeCopies)
+        XCTAssertEqual(MenuPanel.action(.char("d"), m), .none, "the menu's letters are not read here")
+        m.copy = 4
+        XCTAssertEqual(MenuPanel.action(.down, m), .none)
+        XCTAssertEqual(MenuPanel.action(.enter, m), .copyOut(4))
+        // Nothing read yet: nothing to copy.
+        m.copies = []
+        m.copy = 0
+        XCTAssertEqual(MenuPanel.action(.enter, m), .none)
+        XCTAssertEqual(MenuPanel.action(.char("1"), m), .none)
+    }
+
+    func testTheCopyChoicesRowsAndHits() throws {
+        var m = model()
+        m.copies = copies()
+        m.copy = 1
+        for depth in [NotRunningPanel.Depth.none, .truecolor] {
+            for (cols, rows) in [(120, 40), (80, 24), (50, 20)] {
+                let layout = try XCTUnwrap(MenuPanel.layout(m, cols: cols, termRows: rows, depth: depth), "\(cols)×\(rows)")
+                let p = plain(layout.rows)
+                for r in p { XCTAssertLessThanOrEqual(r.count, cols - 1, "every row fits: \(r)") }
+                XCTAssertTrue(p.contains { $0.contains("Copy a reference to studio") })
+                let agent = try XCTUnwrap(p.firstIndex { $0.contains("1  for an agent") }, p.joined(separator: "\n"))
+                XCTAssertTrue(p[agent].contains("A doz session"), p[agent])
+                XCTAssertTrue(p[agent + 1].contains("▸ 2  its commands"), "the chosen row is marked: \(p[agent + 1])")
+                if cols >= 100 { XCTAssertTrue(p[agent + 1].contains(" · "), "a line break is shown as · : \(p[agent + 1])") }
+                for i in 0..<5 {
+                    XCTAssertEqual(MenuPanel.click(layout, row: agent + i, col: 10), .copyOut(i), "a click on row \(i + 1) copies it")
+                }
+                XCTAssertTrue(layout.hits.contains { $0.action == .closeCopies })
+                XCTAssertFalse(p.contains { $0.contains("Sessions on this Mac") }, "the list is not shown with the choices")
+            }
+        }
+        // Not read yet: says so.
+        m.copies = []
+        m.copy = 0
+        let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30)))
+        XCTAssertTrue(p.contains { $0.contains("reading the session") })
+    }
 }

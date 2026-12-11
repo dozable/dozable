@@ -76,7 +76,8 @@ final class MouseReportTests: XCTestCase {
         let other = b("\(esc)[<0;5;10M\(esc)[<0;5;10m")
         XCTAssertEqual(f.handle(s.feed(other), frameRow: 24), [.forward(other)], "a click on the program's rows: byte for byte")
         let onRow = b("\(esc)[<0;5;24M")
-        XCTAssertEqual(f.handle(s.feed(onRow), frameRow: 24), [.openMenu], "a left press on the frame's row opens the menu")
+        XCTAssertEqual(f.handle(s.feed(onRow), frameRow: 24), [.press(MouseReport(raw: onRow, code: 0, col: 5, row: 24, released: false))],
+                       "a left press on the frame's row is handed on (the client opens the menu or the copy choices)")
         XCTAssertTrue(f.swallowing)
         XCTAssertEqual(f.handle(s.feed(b("\(esc)[<32;6;24M\(esc)[<32;6;10M")), frameRow: 24), [], "motion after it: swallowed, wherever")
         XCTAssertEqual(f.handle(s.feed(b("\(esc)[<0;6;10m")), frameRow: 24), [], "its release: swallowed")
@@ -90,9 +91,36 @@ final class MouseReportTests: XCTestCase {
         XCTAssertEqual(f.handle(s.feed(other), frameRow: 24), [.forward(other)])
         // X10: a release is button 3.
         var x = MouseScanner()
-        XCTAssertEqual(f.handle(x.feed([0x1B, 0x5B, 0x4D, 32, 37, 32 + 24]), frameRow: 24), [.openMenu])
+        XCTAssertEqual(f.handle(x.feed([0x1B, 0x5B, 0x4D, 32, 37, 32 + 24]), frameRow: 24),
+                       [.press(MouseReport(raw: [0x1B, 0x5B, 0x4D, 32, 37, 32 + 24], code: 0, col: 5, row: 24, released: false))])
         XCTAssertEqual(f.handle(x.feed([0x1B, 0x5B, 0x4D, 35, 37, 32 + 24]), frameRow: 24), [])
         XCTAssertFalse(f.swallowing)
+    }
+
+    /// 855: a press on the frame's row carries its modifiers — Shift and Option (meta) copy at once where the terminal passes
+    /// them; a press with either is still a left press; the swallowing is unchanged.
+    func testAFrameRowPressCarriesShiftAndMeta() {
+        var s = MouseScanner()
+        var f = FrameMouse()
+        for (code, shift, meta) in [(0, false, false), (4, true, false), (8, false, true), (12, true, true), (16, false, false)] {
+            let press = b("\(esc)[<\(code);3;24M")
+            let out = f.handle(s.feed(press), frameRow: 24)
+            guard case .press(let r)? = out.first, out.count == 1 else { return XCTFail("code \(code): \(out)") }
+            XCTAssertTrue(r.leftPress, "code \(code) is a left press")
+            XCTAssertEqual(r.shift, shift, "code \(code) shift")
+            XCTAssertEqual(r.meta, meta, "code \(code) meta")
+            XCTAssertEqual(r.control, code == 16)
+            XCTAssertEqual(r.col, 3)
+            XCTAssertTrue(f.swallowing)
+            XCTAssertEqual(f.handle(s.feed(b("\(esc)[<\(code);3;24m")), frameRow: 24), [], "its release is swallowed")
+            XCTAssertFalse(f.swallowing)
+        }
+        // Off the row: forwarded byte for byte, modifiers and all.
+        let off = b("\(esc)[<8;3;10M\(esc)[<8;3;10m")
+        XCTAssertEqual(f.handle(s.feed(off), frameRow: 24), [.forward(off)])
+        // The border row above it (two rows): a press there is handed on too (the client opens the menu: no name there).
+        let border = b("\(esc)[<0;3;23M")
+        XCTAssertEqual(f.handle(s.feed(border), frameRow: 24, firstFrameRow: 23).count, 1)
     }
 
     func testTheProgramsModesAreRestoredExactly() {
