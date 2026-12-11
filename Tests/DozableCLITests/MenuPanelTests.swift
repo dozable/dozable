@@ -471,4 +471,57 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertTrue(try header(SessionAttention(state: .working, since: t), agent: "working").contains("Claude Code · working ·"))
         XCTAssertTrue(try header(nil, agent: "blocked").contains("Claude Code · blocked ·"), "an older daemon: the program's word")
     }
+
+    /// 859: ←/→ in the chooser cycle the samples through every state (wrapping); each state's words in every theme, with the
+    /// session's own name, place and folder; the line says which; Enter saves the theme, never the state.
+    func testTheChooserPreviewsEveryAttentionState() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 2
+        m.frameWords = FrameWords(session: m.session, place: "@mac", folder: "~/code/app", attention: .yourTurn)
+        let all = MenuPanel.PreviewState.allCases
+        XCTAssertEqual(all.map(\.label), ["now", "working", "waiting on you", "your turn", "stopped with an error", "idle", "+2 waiting"])
+        // → walks every state and wraps; ← goes back and wraps.
+        var p = MenuPanel.PreviewState.now
+        var seen: [MenuPanel.PreviewState] = []
+        for _ in all {
+            m.preview = p
+            guard case .previewState(let next) = MenuPanel.action(.right, m) else { return XCTFail("→ is a preview step") }
+            seen.append(next); p = next
+        }
+        XCTAssertEqual(seen, Array(all.dropFirst()) + [.now])
+        m.preview = .now
+        XCTAssertEqual(MenuPanel.action(.left, m), .previewState(.others))
+        XCTAssertEqual(MenuPanel.decode([0x1B, 0x5B, 0x44]), .left)
+        XCTAssertEqual(MenuPanel.decode([0x1B, 0x5B, 0x43]), .right)
+        // Each state's words in every theme's sample (still: the waiting word lit), the session's own name and folder kept.
+        let expect: [MenuPanel.PreviewState: (has: [String], hasNot: [String])] = [
+            .now: (["◇ your turn"], ["waiting on you"]),
+            .working: ([], ["waiting", "your turn", "error"]),
+            .waiting: (["◆ waiting on you"], ["your turn", "+2"]),
+            .yourTurn: (["◇ your turn"], ["waiting"]),
+            .error: (["◇ stopped with an error"], ["waiting"]),
+            .idle: ([], ["waiting", "your turn", "error"]),
+            .others: (["+2 waiting"], ["◆", "your turn"]),
+        ]
+        for state in all {
+            m.preview = state
+            let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 180, termRows: 40, depth: .truecolor)))
+            XCTAssertTrue(p.contains { $0.contains("state: \(state.label) · ←/→ change") }, "\(state): the line says it")
+            for t in TerminalFrame.Theme.allCases {
+                let line = try XCTUnwrap(p.first { $0.contains(" \(t.rawValue) ") && $0.contains(m.session) }, "\(state) \(t)")
+                let sample = String(line[line.range(of: m.session)!.lowerBound...])
+                XCTAssertTrue(sample.contains("~/code/app") && sample.contains("@mac"), "\(state) \(t): the session's own words — \(sample)")
+                for w in expect[state]!.has { XCTAssertTrue(sample.contains(w), "\(state) \(t): \(w) — \(sample)") }
+                for w in expect[state]!.hasNot { XCTAssertFalse(sample.contains(w), "\(state) \(t): no \(w) — \(sample)") }
+            }
+        }
+        // Enter saves the theme only; Esc goes back.
+        m.preview = .error
+        XCTAssertEqual(MenuPanel.action(.enter, m), .saveTheme(TerminalFrame.Theme.allCases[2]))
+        XCTAssertEqual(MenuPanel.action(.escape, m), .closeThemes)
+        // Still samples: a waiting preview is drawn lit whatever the live step.
+        m.frameWords?.lit = false
+        XCTAssertEqual(MenuPanel.PreviewState.waiting.words(m.frameWords!).lit, true)
+    }
 }

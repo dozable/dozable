@@ -339,7 +339,9 @@ to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from
 
 The frame has seven themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
 session's own words, three colour chips before each — in control, watching, a key ignored — and saves the one you
-pick):
+pick; **←** and **→** show every sample in another state — now, working, waiting on you, your turn, stopped with an
+error, idle, and with "+2 waiting" — the line under the samples says which; that is a preview only: **Enter** saves the
+theme alone):
 
 - **neutral** (the default): dark greys on a bar the width of the terminal, the words at the right;
   with 16 colours there is no bar (the quiet parts in grey, the warning yellow, a crash red);

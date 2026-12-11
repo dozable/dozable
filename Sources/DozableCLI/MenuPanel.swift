@@ -103,6 +103,8 @@ enum MenuPanel {
         var frameWords: FrameWords? = nil
         /// 843: the border row as the chooser shows it now (`b` toggles it; Enter saves it with the theme).
         var border = true
+        /// 859: the state the chooser's samples show (←/→ cycle it; the preview only — Enter saves the theme alone).
+        var preview: PreviewState = .now
         /// 855: the copy choices (nil: not open) — the chosen row's index in `copies`.
         var copy: Int? = nil
         /// 855: what each kind copies for this session (`SessionReference.all`); empty until the session's row is read.
@@ -403,8 +405,7 @@ enum MenuPanel {
                 }
                 let prefix = render(segs, lead, d)
                 // The samples are still: the waiting word shown lit (the live bar flashes it).
-                var sampleWords = m.frameWords ?? FrameWords(session: m.session, place: m.framePlace)
-                sampleWords.lit = true
+                let sampleWords = m.preview.words(m.frameWords ?? FrameWords(session: m.session, place: m.framePlace))
                 let sample = sampleCols >= 2
                     ? TerminalFrame.line(sampleWords, mode: m.watching ? .watch : .control, cols: sampleCols,
                                          depth: d, key: m.key, theme: t, fill: false)
@@ -422,6 +423,9 @@ enum MenuPanel {
                     + String(repeating: " ", count: max(0, inner - prefix.width - sw)) + " " + NotRunningPanel.paint(frame, "│", d))
             }
             out.append(boxed(chipsShown ? [Seg(TerminalFrame.chipsLegend, muted)] : []))
+            // 859: the state the samples show, and how to change it.
+            out.append(boxed([Seg("state: ", muted), Seg(m.preview.label, strong, bold: true), Seg(" · ", muted),
+                              Seg("←/→", strong, bold: true), Seg(" change", muted)]))
             out.append(boxed([Seg("↑↓", strong, bold: true), Seg(" choose", muted), Seg(" • ", muted), Seg("b", strong, bold: true),
                               Seg(" border", muted), Seg(" • ", muted), Seg("enter", strong, bold: true),
                               Seg(" save", muted), Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
@@ -552,12 +556,14 @@ enum MenuPanel {
     }
 
     /// A key at the panel, decoded: the menu's letters (any encoding `MenuKey` reads), the arrows and Enter.
-    enum Key: Equatable { case char(Character), up, down, enter, escape, release, other }
+    enum Key: Equatable { case char(Character), up, down, left, right, enter, escape, release, other }
 
     static func decode(_ bytes: [UInt8]) -> Key {
         switch bytes {
         case [0x1B, 0x5B, 0x41], [0x1B, 0x4F, 0x41]: return .up
         case [0x1B, 0x5B, 0x42], [0x1B, 0x4F, 0x42]: return .down
+        case [0x1B, 0x5B, 0x44], [0x1B, 0x4F, 0x44]: return .left
+        case [0x1B, 0x5B, 0x43], [0x1B, 0x4F, 0x43]: return .right
         case [0x0D], [0x0A], [0x0D, 0x0A]: return .enter
         default: break
         }
@@ -582,6 +588,8 @@ enum MenuPanel {
              themes, chooseTheme(Int), saveTheme(TerminalFrame.Theme), closeThemes,
              /// 843: the chooser's `b` — the border row on or off (saved with the theme).
              toggleBorder,
+             /// 859: the chooser's ←/→ — the state its samples show (the preview only).
+             previewState(PreviewState),
              /// 855: the copy choices — open them, choose a row, copy one (its index in `copies`), back without copying.
              copies, chooseCopy(Int), copyOut(Int), closeCopies,
              keep(Bool), detach, close
@@ -598,6 +606,8 @@ enum MenuPanel {
             case .enter: return all.indices.contains(at) ? .saveTheme(all[at]) : .none
             case .escape: return .closeThemes
             case .char("b"), .char("B"): return .toggleBorder
+            case .left: return .previewState(m.preview.step(-1))
+            case .right: return .previewState(m.preview.step(1))
             default: return .none
             }
         }
@@ -646,6 +656,50 @@ enum MenuPanel {
             }
         default:
             return .none
+        }
+    }
+}
+
+// MARK: 859 — the theme chooser's preview states
+
+extension MenuPanel {
+    /// What the chooser's samples show (←/→ cycle it): the live state, then each look the bar has. Still samples: the
+    /// waiting word lit. Each keeps the session's own name, place and folder.
+    enum PreviewState: CaseIterable, Equatable, Sendable {
+        case now, working, waiting, yourTurn, error, idle, others
+
+        var label: String {
+            switch self {
+            case .now: return "now"
+            case .working: return "working"
+            case .waiting: return "waiting on you"
+            case .yourTurn: return "your turn"
+            case .error: return "stopped with an error"
+            case .idle: return "idle"
+            case .others: return "+2 waiting"
+            }
+        }
+
+        /// The next (`by` 1) or previous (−1) state, wrapping.
+        func step(_ by: Int) -> PreviewState {
+            let all = Self.allCases
+            let i = all.firstIndex(of: self) ?? 0
+            return all[((i + by) % all.count + all.count) % all.count]
+        }
+
+        /// The live words in this state (lit: a sample is still).
+        func words(_ live: FrameWords) -> FrameWords {
+            var w = live
+            w.lit = true
+            switch self {
+            case .now: break
+            case .working, .idle: w.attention = nil; w.others = 0
+            case .waiting: w.attention = .waiting; w.others = 0
+            case .yourTurn: w.attention = .yourTurn; w.others = 0
+            case .error: w.attention = .error; w.others = 0
+            case .others: w.attention = nil; w.others = 2
+            }
+            return w
         }
     }
 }

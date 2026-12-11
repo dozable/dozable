@@ -632,11 +632,13 @@ private func menuModelLocked() -> MenuPanel.Model {
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
                            note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace, frameWords: frameWordsLocked(),
-                           border: menuChooser != nil ? menuBorder : frameBorder, copy: menuCopy,
+                           border: menuChooser != nil ? menuBorder : frameBorder, preview: menuPreview, copy: menuCopy,
                            copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [])
 }
 /// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
 nonisolated(unsafe) private var menuChooser: Int?
+/// 859: the state the chooser's samples show (←/→). Under `outputLock`.
+nonisolated(unsafe) private var menuPreview = MenuPanel.PreviewState.now
 /// 825: the panel as last drawn (its hit map) and its own top row (`menuTop` may be higher: what it clears). Under `outputLock`.
 nonisolated(unsafe) private var menuLayout: MenuPanel.Layout?
 nonisolated(unsafe) private var menuPanelTop: Int?
@@ -984,6 +986,7 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         let off = !frameShowing()
         outputLock.withLock {
             menuChooser = TerminalFrame.Theme.allCases.firstIndex(of: frameTheme) ?? 0
+            menuPreview = .now
             menuBorder = frameBorder
             menuConfirm = nil
             menuNote = off ? frameOffNote : nil
@@ -997,6 +1000,9 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
     case .toggleBorder:
         outputLock.withLock { menuBorder.toggle() }
         drawMenu()                                     // the samples show it (saved with Enter)
+    case .previewState(let p):
+        outputLock.withLock { menuPreview = p }
+        drawMenu()                                     // 859: the samples in that state (nothing saved)
     case .closeThemes:
         outputLock.withLock { menuChooser = nil; menuNote = nil }
         drawMenu()
