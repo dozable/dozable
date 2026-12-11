@@ -11,7 +11,7 @@ struct Hold: AsyncParsableCommand {
         abstract: "Hold a program in a Dozable session in this folder (or --in DIR): it keeps running when your terminal closes, and the same command brings you back to it.",
         discussion: """
             doz hold runs your login shell; doz hold claude runs Claude Code (doz hold claude -- --model opus adds its \
-            words); doz hold agy runs Antigravity with its permissions bypassed and its own terminal sandbox off (marked); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
+            words); doz hold agy runs Antigravity with its permissions bypassed and its own terminal sandbox off (marked), full screen (agent.agy_full_screen); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
             session is named after the folder (my-app, my-app-claude; --session S names it outright) and runs on this Mac \
             with no isolation unless --fenced or the setting hold.fence says so. Run the same command again — from this \
             terminal or another — and you are back in it: a running one is attached (a different command given now is \

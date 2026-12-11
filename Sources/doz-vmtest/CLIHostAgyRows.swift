@@ -12,8 +12,10 @@ import DozableHost
 //  AG1. doz hold agy: bypassed (marked), its sandbox off, its folder trusted in the ONE --settings for that session (the
 //       record keeps the command), AGY_CLI_OSC7501=on, the agent-sandbox capability; never blocked on its folder
 //  AG2. a turn: wait --until done, then --until idle; `failed` is error
-//  AG3. an attached terminal never sees OSC 7501 (it sees the program's text)
+//  AG3. an attached terminal gets the program's text AND its OSC 7501 reports as written (a terminal host shows them)
+//  AG1 also: full screen (altScreenMode always) in the one --settings; the record keeps the person's command.
 //  AG4. agent.pre_trust false: blocked on "Trust this folder?"; answer bypass refused; answer trust types Enter; idle
+//  AG7. agent.agy_full_screen false: no altScreenMode in the launch (inline)
 //  AG5. restart adds -c; with a second agy running in the same folder it restarts fresh, said
 //  AG6. --fenced keeps the same command (and the folder trusted)
 let fakeAgy = #"""
@@ -72,7 +74,7 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         if r.code == 0 { started(f + "-agy") }
         return r
     }
-    let sandboxOff = #"{"enableTerminalSandbox":false"#
+    let sandboxOff = #"{"altScreenMode":"always","enableTerminalSandbox":false"#
 
     // AG1
     var r = hold("ag1")
@@ -81,8 +83,9 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     let first = starts("ag1").last ?? []
     let here = folder("ag1").path
     check(first.prefix(2) == ["--dangerously-skip-permissions", "--settings"], "AG1 …permissions bypassed by its own flag (\(first))")
-    check(first.count > 2 && first[2] == sandboxOff + #","trustedWorkspaces":["\#(here)"]}"#, "AG1 …its sandbox off and its folder trusted in the one --settings")
+    check(first.count > 2 && first[2] == sandboxOff + #","trustedWorkspaces":["\#(here)"]}"#, "AG1 …full screen (altScreenMode always), its sandbox off and its folder trusted in the one --settings")
     check(first.filter { $0 == "--settings" }.count == 1, "AG1 …never two --settings")
+    check(row(s1)?.argv?.contains { $0.contains("altScreenMode") } == false, "AG1 …the record keeps the command, not the full screen (\(row(s1)?.argv ?? []))")
     check(row(s1)?.argv?.contains { $0.contains("trustedWorkspaces") } == false, "AG1 …the record keeps the command, not the trust (\(row(s1)?.argv ?? []))")
     check(row(s1)?.bypassed == true && t.run(["sessions", "@mac"]).out.contains("permissions bypassed"), "AG1 …marked bypassed")
     check(read("ag1", "osc.env").trimmingCharacters(in: .whitespacesAndNewlines) == "on", "AG1 …AGY_CLI_OSC7501=on (\(read("ag1", "osc.env")))")
@@ -105,7 +108,7 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         t.run(["sessions", "send", "@mac", s1, "--text", "viewer", "--enter"], timeout: 30)
         check(c.wait(15) { $0.text.contains("reply: viewer") }, "AG3 an attached terminal sees its text")
         Thread.sleep(forTimeInterval: 1.5)
-        check(!c.text.contains("7501"), "AG3 …and no OSC 7501")
+        check(c.text.contains("\u{1B}]7501;state="), "AG3 …and its OSC 7501 reports, as written")
         c.type(byte: 0x1D); c.type(byte: 0x1D)
         _ = c.exited(within: 5)
         c.close()
@@ -118,12 +121,25 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(r.code == 0 && t.waitFor(10) { row(s4)?.status?.state == .blocked && row(s4)?.status?.kind == .permission },
           "AG4 agent.pre_trust false: blocked on its folder (\(row(s4)?.status?.label ?? "-"))")
     check(starts("ag4").last?.contains { $0.contains("trustedWorkspaces") } == false, "AG4 …no folder trusted for it")
+    check(starts("ag4").last?.contains { $0.contains(#""altScreenMode":"always""#) } == true, "AG4 …still full screen (pre-trust off)")
     r = t.run(["sessions", "answer", "@mac", s4, "bypass"], timeout: 30)
     check(r.code != 0 && read("ag4", "answers.log").isEmpty, "AG4 answer bypass: refused, nothing typed (\(r.code))")
     r = t.run(["sessions", "answer", "@mac", s4, "trust"], timeout: 30)
     check(r.code == 0 && t.waitFor(5) { !read("ag4", "answers.log").isEmpty }, "AG4 answer trust: typed (\(r.code) \(r.err.prefix(160)))")
     check(t.waitFor(10) { row(s4)?.status?.state == .idle }, "AG4 …and it starts (\(row(s4)?.status?.label ?? "-"))")
     t.run(["config", "unset", "agent.pre_trust"])
+
+    // AG7: agent.agy_full_screen false: inline — no altScreenMode at all, the rest of the one --settings as before.
+    t.run(["config", "set", "agent.agy_full_screen", "false"])
+    r = hold("ag7")
+    let s7 = "ag7-agy"
+    check(r.code == 0 && t.waitFor(10) { row(s7)?.status?.state == .idle }, "AG7 agent.agy_full_screen false: started, idle (\(r.code) \(row(s7)?.status?.label ?? "-"))")
+    let seven = starts("ag7").last ?? []
+    check(!seven.isEmpty && !seven.contains { $0.contains("altScreenMode") }, "AG7 …no altScreenMode in the launch (\(seven))")
+    check(seven.count > 2 && seven[2].hasPrefix(sandboxOff.replacingOccurrences(of: #""altScreenMode":"always","#, with: "")) && seven.filter { $0 == "--settings" }.count == 1,
+          "AG7 …its sandbox off and its folder trusted in the one --settings (\(seven))")
+    t.run(["config", "unset", "agent.agy_full_screen"])
+    t.run(["sessions", "end", "@mac", s7, "--yes"], timeout: 30)
 
     // AG5
     r = t.run(["sessions", "restart", "@mac", s1, "--yes", "-d"], timeout: 60)

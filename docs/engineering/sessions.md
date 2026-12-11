@@ -358,15 +358,21 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
 | `restartArgv` | `macReopen` | `MacPlace.restartArgv`, unchanged | as it was | see below |
 | `learnsConversationID` | `macLearnClaudeID`, `macScheduleLearn` | yes | no | no |
 | `checkChosenConversation`, `resumesChosen` | `macChosenConversation` | as before | refused | a UUID, `--folder` refused |
+| `launchArgv` | `HostCore.macPreTrust` (after the trust) | identity | identity | `"altScreenMode":"always"` in the one `--settings` (`agent.agy_full_screen`) |
 | `preTrust` | `HostCore.macPreTrust` | `.file` (No fence only) | — | `.argv` (fenced too) |
 | `answers`, `answerKeys`, `showing` | `macAnswer`, the CLI's check | trust, bypass, continue | none | trust |
-| `stripsStatusForViewers` | `HostServer.pump` → `SessionBridgeScanner(dropStatus:)` | no | no | yes |
 | `capabilityRows` | `MacFence.capabilities` (`MacCapabilityShape.vendor`) | — | — | Agent sandbox: off |
 | `resumesByExactID` | `VendorResume.programs` / `refusal` | yes | no | no |
 | `guide` | `doz guide NAME` (no sandbox of that name), `doz search` | | | |
 
 - **Claude Code's adapter delegates** to the functions that were Claude's (`MacPlace.restartArgv`, `ClaudeFolderTrust`,
   `ClaudeAnswer`); `VendorAgentsTests.testClaudesRestartIsMacPlacesExactly` and every Claude suite guard it.
+- **Antigravity's full screen** (`agent.agy_full_screen`, default on, `DOZ_AGENT_AGY_FULL_SCREEN`): `macPreTrust` ends by
+  asking the adapter's `launchArgv`, whether pre-trust is on or off, a folder is named or not. Antigravity merges
+  `"altScreenMode":"always"` through the same one-`--settings` merge as `trustedWorkspaces` (`mergingSettings`): never a
+  second flag; the person's own `altScreenMode` is kept; a file or two `--settings` is left alone. Exactly the string
+  `always` (probed on agy 1.5.28): any other value and agy does not start; unset or `never` is inline, no mouse. The
+  record keeps the person's argv; a restart merges again.
 - **Pre-trust is generic** (`macPreTrust`): the setting `agent.pre_trust` (every vendor, default on), rule 2's ceiling,
   the note and Done for you are HostCore's; HOW is the adapter's. Antigravity's: the folder (real path) is merged into the
   ONE `--settings` JSON of the LAUNCHED argv's `trustedWorkspaces` (added when there is none; never a second flag; a
@@ -381,8 +387,8 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   `continuesByFolder`) → fresh, said: `-c` could open the other's conversation. Continuing drops a starting `-i PROMPT`
   (827's rule). agy's id is never learnt: no open file holds it, and its hooks would mean writing into the project.
 - **agy's status**: it reports OSC 7501 (`app=antigravity`; a `blocked:kind=auth` "Sign in required" for about 1.5 s at
-  every start); `failed` is kept as `error` (deckhold and `ProgramStatus`). Its reports are removed from what a viewer
-  gets (deckhold has read them); every other program's pass through as before.
+  every start); `failed` is kept as `error` (deckhold and `ProgramStatus`). Its reports reach every viewer as written, like
+  every other program's, so a terminal host can show the agent's state (Deckosaurus's tab title).
 - **The bypass exception**: `doz hold agy` runs agy with `--dangerously-skip-permissions` by the owner's ruling —
   marked like any bypass flag (`MacPlace.bypassesPermissions`).
 
@@ -1176,8 +1182,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   records by the spec (a report REPLACES its record; clear by id and below, or all; RIS clears; ≤ 256, LRU; a
   malformed pair skipped, a report over a limit / bad base64 / control characters discarded whole). The bytes are
   NOT changed: the emulator and every viewer get them as written (`SessionBridgeScanner` does not own 7501 —
-  `SessionStatusTests` cuts it at every offset) — except for a program whose vendor adapter asks it (Antigravity: its
-  reports are removed for viewers, `SessionBridgeScanner(dropStatus:)`, "Vendor adapters" above). OSC 133 `A` deliberately does NOT end working/blocked: Claude
+  `SessionStatusTests` cuts it at every offset; `SessionBridgeTests.testStatusReportsReachTheViewerAsWrittenAtEveryCut`),
+  Antigravity's included: a terminal host shows them (a tab title). OSC 133 `A` deliberately does NOT end working/blocked: Claude
   Code writes it at its own turn start and reports only on change. Codex does not report (nothing shown).
   Grok Build ≥ 1.0.52 reports too (`app=grok-build`; its `ui.notifications.program_status = "auto"` default, nothing set):
   it sends the query only where it already asks the terminal for its version — deckhold's `TERM=xterm-256color` with no
