@@ -405,10 +405,13 @@ never carries it alone):
 - **◇ your turn** (a muted green): the agent finished and you have not looked yet. It goes as soon as you attach,
   type, or open the session in the dashboard — and then everywhere says idle at the same moment.
 - **◇ stopped with an error** (red, no blink): the agent stopped because of an error.
+- **⠋ working** (a calm blue): the agent is at work; the dots turn, four steps a second, only that one character drawn
+  again (never the program's own output held, never a byte to the program). `ui.motion reduced` shows a still
+  **⠿ working**, and with colour off the word alone. It is the first of these words to go on a narrow terminal.
 - **+2 waiting**: two other sessions are waiting on you. It is the first of these words to go on a narrow terminal
   (after "Dozable"); the attention word itself goes only when the end of the row is cut.
 
-While the agent works, or sits idle, the frame adds nothing. A sign-in check that an agent makes by itself as it starts
+While the agent sits idle, the frame adds nothing. A sign-in check that an agent makes by itself as it starts
 (agy does, for a moment) never shows as waiting; a sign-in left unanswered for a few seconds does. In the Ctrl-] menu's
 list of sessions, each row says the same words.
 

@@ -18,6 +18,8 @@ import DozableHost
 //  AT8. a done message "SECRET-ANSWER" is nowhere: --json, daemon.log, the attached terminal's bytes
 //  AT9. a program that reports nothing shows no attention
 //  AT10. Ctrl-] then Shift-Q quits with no question: the program ends and the terminal is back (q asks first)
+//  AT11. working: a framed attach shows the spinner's frames changing — one cell a step, a few hundred bytes a second,
+//        none of it reaching the program; it stops when working ends; DOZ_MOTION=reduced: a still "⠿ working"
 let attentionFakeAgent = #"""
 st() { printf '\033]7501;%s\033\\' "$1"; }
 stty raw -echo
@@ -30,6 +32,17 @@ while :; do
   if [ -e "step$n" ]; then st "$(cat "step$n")"; echo "STEP $n"; n=$((n+1)); fi
   sleep 0.05
 done
+"""#
+
+/// AT11's agent: reports what the step files say (as the other), and records every byte that reaches it (`typed.bin`).
+let attentionSpinAgent = #"""
+st() { printf '\033]7501;%s\033\\' "$1"; }
+stty raw -echo
+printf '\033]7501;?\033\\'
+ans=$(dd bs=1 count=8 2>/dev/null | od -An -c | tr -d ' \n')
+echo "SPIN-READY"
+( n=1; while :; do if [ -e "step$n" ]; then st "$(cat "step$n")"; n=$((n+1)); fi; sleep 0.05; done ) &
+exec cat > typed.bin
 """#
 
 func cliHostAttentionRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
@@ -282,4 +295,54 @@ func cliHostAttentionRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
         check(row == nil || row?.ended == true, "AT10: …and the session's program ended (\(row.map { $0.ended ? "ended" : "running" } ?? "gone"))")
         c.close()
     } else { check(false, "AT10: a pty") }
+
+    // AT11: the working spinner — its frames change, one cell a step; it stops with working; reduced: still.
+    let spinAgent = root.appendingPathComponent("attention-spin.sh")
+    try? attentionSpinAgent.write(to: spinAgent, atomically: true, encoding: .utf8)
+    let braille = Set("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+    for reduced in [false, true] {
+        let s = reduced ? "atspr" : "atsp"
+        report(s, "state=working:app=fake-agent")
+        let r = t.run(["run", "@mac", "-d", "--unfenced", "--session", s, "--folder", folder(s).path, "--", "/bin/sh", spinAgent.path], timeout: 60)
+        if r.code == 0 { started(s) }
+        _ = until(s) { $0?.state == .working }
+        let saved = t.env
+        t.env["COLORTERM"] = "truecolor"
+        t.env["TERM"] = "xterm-256color"
+        if reduced { t.env["DOZ_MOTION"] = "reduced" }
+        let client = try? PTYClient(t, ["attach", "@mac", s, "--frame"])
+        t.env = saved
+        guard let c = client else { check(false, "AT11: a pty"); continue }
+        _ = c.wait(10) { $0.text.contains("working") }
+        Thread.sleep(forTimeInterval: 1)
+        // What the program had read before (the rest of the 7501 answer its 8-byte read left): the baseline.
+        func typedCount() -> Int { (try? Data(contentsOf: folder(s).appendingPathComponent("typed.bin")))?.count ?? -1 }
+        let typedBefore = typedCount()
+        let from = c.bytes.count
+        let t0 = Date()
+        Thread.sleep(forTimeInterval: 3)
+        let window = Array(c.bytes[from...])
+        let seconds = Date().timeIntervalSince(t0)
+        let text = String(decoding: window, as: UTF8.self)
+        let glyphs = text.filter { braille.contains($0) }
+        if reduced {
+            check(glyphs.isEmpty && c.text.contains("⠿ working"), "AT11: DOZ_MOTION=reduced — a still ⠿ working (\(glyphs.count) spinner frames drawn)")
+        } else {
+            let perSecond = Double(window.count) / seconds
+            check(Set(glyphs).count >= 5, "AT11: the spinner's frames change while working (\(Set(glyphs).count) different in 3 s)")
+            check(!text.contains("◆") && !text.contains(" · @mac"), "AT11: one cell a step — never the whole row")
+            check(perSecond < 600, "AT11: the frame's redraws while working: \(Int(perSecond)) bytes a second (\(window.count) in \(String(format: "%.1f", seconds)) s)")
+            info("AT11 measured: \(Int(perSecond)) B/s for the spinner, \(window.count) bytes in \(String(format: "%.1f", seconds)) s")
+            report(s, "state=done:app=fake-agent")
+            _ = c.wait(5) { $0.text.contains("your turn") }
+            Thread.sleep(forTimeInterval: 0.6)
+            let after = c.bytes.count
+            Thread.sleep(forTimeInterval: 1.5)
+            let later = String(decoding: c.bytes[after...], as: UTF8.self).filter { braille.contains($0) }
+            check(later.isEmpty, "AT11: the spinner stops when working ends (\(later.count) frames after)")
+        }
+        let typed = typedCount()
+        check(typed >= 0 && typed == typedBefore, "AT11: no byte reached the program while it spun (\(typed - typedBefore))")
+        c.close()
+    }
 }

@@ -932,7 +932,7 @@ public struct DozableSettings: Sendable {
                   env: "DOZ_PROGRESS", flag: "--progress auto|plain", applies: .now),
             // 819 (owner: "the animation should not run if noone is watching"): the panel's wordmark builds and dissolves.
             .init("ui", "motion", .choice(["auto", "always", "reduced"]), .string("auto"),
-                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours. reduced also stops the terminal frame's blink.",
+                  "Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use, and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced (it stands still). Never with colour off or in 16 colours. reduced also stops the terminal frame's blink and its working spinner.",
                   env: "DOZ_MOTION", flag: nil, applies: .now),
             // 820 (owner: "create 7 more animation styles … get creative"; the inverse variations dropped at review;
             // then invade, starfield, the creatures and the bulldozer).

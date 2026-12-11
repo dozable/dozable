@@ -208,7 +208,7 @@
 # dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use,
 # and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced
 # (it stands still). Never with colour off or in 16 colours. reduced also stops the terminal
-# frame's blink.
+# frame's blink and its working spinner.
 # (auto | always | reduced; env DOZ_MOTION; applies at once (the UI re-reads it))
 # motion = "auto"
 

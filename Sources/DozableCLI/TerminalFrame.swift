@@ -163,14 +163,18 @@ enum TerminalFrame {
         let markT = Tok(text: "Dozable", kind: .mark), whoT = Tok(text: "\(session) · \(place)", kind: .who)
         let modeT = Tok(text: modeText, kind: .mode)
         var lefts: [[Tok]]
-        let att: [Tok] = ended == nil ? (fw.attention.map { sep + [Tok(text: $0.words, kind: .attention)] } ?? []) : []
+        let att: [Tok] = ended == nil ? (fw.attention.map { sep + [Tok(text: fw.words($0), kind: .attention)] } ?? []) : []
         let others: [Tok] = ended == nil && fw.others > 0 ? sep + [Tok(text: FrameWords.othersWords(fw.others), kind: .others)] : []
         if let note {
             let n = Tok(text: note, kind: .note)
             lefts = [[n] + dot + [modeT] + dot + [whoT] + att, [n] + dot + [modeT]]
         } else {
             lefts = [[markT] + sep + [whoT] + att + others + sep + [modeT], [whoT] + att + others + sep + [modeT]]
-            if !others.isEmpty { lefts.append([whoT] + att + sep + [modeT]) }
+            if fw.attention == .working {
+                // 859: working is the least urgent: it goes before "+N waiting".
+                lefts.append([whoT] + others + sep + [modeT])
+                if !others.isEmpty { lefts.append([whoT] + sep + [modeT]) }
+            } else if !others.isEmpty { lefts.append([whoT] + att + sep + [modeT]) }
             // 855: the folder after the place, in its shorter forms, before every form without it (the first piece to go).
             lefts = folderForms(folder).map { f in [markT] + sep + [whoT] + dot + [Tok(text: f, kind: .folder)] + att + others + sep + [modeT] } + lefts
         }
@@ -243,6 +247,7 @@ enum TerminalFrame {
         let lit = fw.lit || ended != nil
         // The blink's off step: the waiting word in the bar's plain look (the same characters and kinds).
         let dim = fw.attention == .waiting && !lit
+        let calm = fw.attention == .working             // 859: working: a calm colour, never amber, no block
         if t == .neutral {
             let cells = neutralCells(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
                                      mouse: mouse, ended: ended)
@@ -250,7 +255,8 @@ enum TerminalFrame {
         }
         let toks = tokens(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
                           mouse: mouse, ended: ended)
-        let attentionColour: P.RGB = fw.attention == .waiting ? Graphite.warning : fw.attention == .error ? P.error : Graphite.turn
+        let attentionColour: P.RGB = fw.attention == .waiting ? Graphite.warning : fw.attention == .error ? P.error
+            : fw.attention == .working ? Graphite.working : Graphite.turn
         let crashed = ended?.crashed == true
         let amber = ended == nil && (mode == .watch || flash != nil)
         let modeColour = crashed ? P.error : ended != nil ? P.muted : flash != nil ? P.warning : mode == .control ? P.success : P.warning
@@ -266,6 +272,7 @@ enum TerminalFrame {
             switch fw.attention {
             case .waiting?: return onAmber ? Cell(bg: .black, fg: Graphite.warning, bold: true) : Cell(bg: Graphite.warning, fg: .black, bold: true)
             case .error?: return Cell(bg: P.error, fg: .white, bold: true)
+            case .working?: return Cell(bg: P.deep, fg: .white)
             case .yourTurn?, nil: return Cell(bg: Graphite.turn, fg: .black)
             }
         }
@@ -295,7 +302,7 @@ enum TerminalFrame {
             return toks.map(plainPaint).joined()
         case .badges:
             if toks.first?.kind == .cut { return toks.map(plainPaint).joined() }
-            let owners = owners(toks, keep: dim ? [.mark, .mode] : [.mark, .mode, .attention])
+            let owners = owners(toks, keep: dim || calm ? [.mark, .mode] : [.mark, .mode, .attention])
             var out = ""
             var cells: [(Character, Cell)] = []
             func flush() { if !cells.isEmpty { out += paintCells(cells, depth); cells = [] } }
@@ -350,7 +357,7 @@ enum TerminalFrame {
                              bold: k == .mark || k == .mouseOn,
                              basicHatch: dim)
                 }
-                if segOwners == nil, k == .attention, !dim { c = attentionCell(onAmber: amber) }
+                if segOwners == nil, k == .attention, !dim, !calm { c = attentionCell(onAmber: amber) }
                 if segOwners == nil, k == .others { c = othersCell(bg: c.bg, onAmber: amber) }
                 cells.append((ch, c))
             }
@@ -447,6 +454,8 @@ extension TerminalFrame {
         static let crash = NotRunningPanel.error               // #E03E5E
         /// 859: "◇ your turn" — a muted green, soft beside the amber of waiting.
         static let turn = RGB(r: 0x8D, g: 0xBA, b: 0x86)
+        /// 859: "⠋ working" — a calm muted blue, never amber.
+        static let working = RGB(r: 0x7E, g: 0xA7, b: 0xE8)
     }
 
     /// What each character of the neutral info row is.
@@ -454,6 +463,8 @@ extension TerminalFrame {
         case fill, gap, mark, who, dot, place, mode, ended, crash, flash, note, key, hint, mouseOn, mouseOff, cut, cutWarn
         /// 859: the attention piece (waiting on you, your turn, stopped with an error) and "+N waiting".
         case waiting, turn, stopped, others
+        /// 859: "⠋ working" — the spinner and its word.
+        case spinning
         /// 855: the session's folder after the place.
         case folder
         /// The warning's own cells: the border segment above them lights up.
@@ -481,10 +492,15 @@ extension TerminalFrame {
         let hintText = ended == nil ? hint(mode, key: key) : nil
         let sep: [T] = [("  ", .gap)]
         let who: [T] = [(session, .who), (" · ", .dot), (place, .place)]
-        let att: [T] = ended == nil ? (fw.attention.map { a in sep + [(a.words, a == .waiting ? .waiting : a == .error ? .stopped : .turn)] } ?? []) : []
+        let att: [T] = ended == nil ? (fw.attention.map { a in
+            sep + [(fw.words(a), a == .waiting ? .waiting : a == .error ? .stopped : a == .working ? .spinning : .turn)] } ?? []) : []
         let others: [T] = ended == nil && fw.others > 0 ? sep + [(FrameWords.othersWords(fw.others), .others)] : []
         var plainLefts: [[T]] = [[("Dozable", .mark)] + sep + who + att + others + sep + [modeT], who + att + others + sep + [modeT]]
-        if !others.isEmpty { plainLefts.append(who + att + sep + [modeT]) }
+        if fw.attention == .working {
+            // 859: working is the least urgent: it goes before "+N waiting".
+            plainLefts.append(who + others + sep + [modeT])
+            if !others.isEmpty { plainLefts.append(who + sep + [modeT]) }
+        } else if !others.isEmpty { plainLefts.append(who + att + sep + [modeT]) }
         // 855: the folder after the place, in its shorter forms, first to go.
         plainLefts = folderForms(folder).map { f in [("Dozable", .mark)] + sep + who + [(" · ", .dot), (f, .folder)] + att + others + sep + [modeT] } + plainLefts
         let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who + att, [(n, .note)] + sep + [modeT]] } ?? plainLefts
@@ -522,6 +538,7 @@ extension TerminalFrame {
         case .turn: return (G.turn, false, "32")
         case .stopped: return (G.crash, false, "31")
         case .others: return (G.warning, false, "33")
+        case .spinning: return (G.working, false, "34")
         case .dot: return (G.dot, false, "90")
         case .place, .folder: return (G.place, false, "90")
         case .mode, .ended, .cut: return (G.mode, false, "")
@@ -821,6 +838,15 @@ struct FrameWords: Equatable, Sendable {
     var others: Int = 0
     /// The waiting word lit (true: steady, and every static sample); false: the blink's off step.
     var lit: Bool = true
+    /// 859: the working spinner's glyph now ("⠋" still, as a sample shows it; "⠿" with reduced motion); nil: the word alone
+    /// (colour off).
+    var spinner: Character? = "⠋"
+
+    /// The attention piece's words: the working spinner's glyph as set (or none).
+    func words(_ a: FrameAttention) -> String {
+        guard a == .working else { return a.words }
+        return spinner.map { String($0) + " working" } ?? "working"
+    }
 
     /// "+2 waiting".
     static func othersWords(_ n: Int) -> String { "+\(n) waiting" }
@@ -830,23 +856,38 @@ struct FrameWords: Equatable, Sendable {
 /// waiting word flashes, then stays lit), your turn (a muted green), stopped with an error (red, no blink). Working and idle say nothing.
 enum FrameAttention: Equatable, Sendable {
     case waiting, yourTurn, error
+    /// 859 (owner: "can we also display the 'working' state? use the unicode that looks like a grid of dots animating in a
+    /// circle"): "⠋ working", the braille spinner in a calm colour; the least urgent piece.
+    case working
 
+    /// The words with a still spinner (a sample, the panel); `FrameWords.words` gives the live frame.
     var words: String {
         switch self {
         case .waiting: return "◆ waiting on you"
         case .yourTurn: return "◇ your turn"
         case .error: return "◇ stopped with an error"
+        case .working: return String(Spinner.frames[0]) + " working"
         }
     }
 
-    /// From the daemon's value (nil: working, idle, or nothing reported — the row says nothing).
+    /// From the daemon's value (nil: idle, or nothing reported — the row says nothing).
     init?(_ a: SessionAttention?) {
         switch a?.state {
         case .waiting?: self = .waiting
         case .yourTurn?: self = a?.error == true ? .error : .yourTurn
+        case .working?: self = .working
         default: return nil
         }
     }
+}
+
+/// 859: the working spinner — the braille frames, one step every `step` (4 a second), a still glyph with `ui.motion reduced`.
+enum Spinner {
+    static let frames: [Character] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    static let still: Character = "⠿"
+    static let step: TimeInterval = 0.25
+    /// The glyph of frame `i` (wrapping).
+    static func frame(_ i: Int) -> Character { frames[((i % frames.count) + frames.count) % frames.count] }
 }
 
 /// 859: the flash of the waiting word ("◆ waiting on you") while it waits — pure (`TerminalFrameTests`): lit and unlit every `step` for
@@ -920,5 +961,33 @@ struct AttentionSignals: Equatable, Sendable {
     /// No control character and no `;` reaches an OSC (a session's name is already a plain word; this is the belt).
     static func clean(_ s: String) -> String {
         String(s.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F && !(0x80...0x9F).contains($0.value) }.map(Character.init))
+    }
+}
+
+extension Spinner {
+    /// 859: where the spinner's glyph is in a painted info row, and that one cell as it is painted (the row's SGR in force
+    /// there — every escape since the last reset — and the glyph): what `TerminalFrameFilter.patch` redraws. nil: the row
+    /// has no spinner (dropped, or not working).
+    static func cell(in line: String) -> (col: Int, cell: [UInt8])? {
+        let glyphs = Set(frames + [still])
+        var col = 0
+        var style = ""
+        var esc = ""
+        var inEsc = false
+        for ch in line {
+            if inEsc {
+                esc.append(ch)
+                if let a = ch.asciiValue, (0x40...0x7E).contains(a), esc.count > 2 {
+                    inEsc = false
+                    if esc == "\u{1B}[0m" { style = esc } else if esc.hasSuffix("m") { style += esc }
+                    esc = ""
+                }
+                continue
+            }
+            if ch == "\u{1B}" { inEsc = true; esc = "\u{1B}"; continue }
+            col += 1
+            if glyphs.contains(ch) { return (col, Array((style + String(ch)).utf8)) }
+        }
+        return nil
     }
 }

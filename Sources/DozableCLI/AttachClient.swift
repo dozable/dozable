@@ -197,6 +197,62 @@ private func attentionChanged(_ n: AttentionNotice) {
     if titleChanged { setTitle() }
     refreshFrame()
     scheduleBlink(gen)
+    startSpinner()
+}
+
+// MARK: 859 — the working spinner (owner: "a grid of dots animating in a circle")
+
+/// The spinner's frame and its chain's number. Under `outputLock`.
+nonisolated(unsafe) private var frameSpinIndex = 0
+nonisolated(unsafe) private var spinnerGeneration = 0
+nonisolated(unsafe) private var spinnerRunning = false
+
+/// The spinner's glyph now: still with `ui.motion reduced`, none with colour off (the word alone). Under `outputLock`.
+private func spinnerGlyphLocked() -> Character? {
+    if frameDepth() == .none { return nil }
+    return motionReduced ? Spinner.still : Spinner.frame(frameSpinIndex)
+}
+
+/// While the attached session is working and the frame shows: one step every `Spinner.step` (4 a second) — ONLY the
+/// spinner's cell redrawn (`TerminalFrameFilter.patch`), and only when that needs no question to the terminal; a step is
+/// skipped while the menu, the panel or a toast shows, or a DSR is out. The chain ends the moment the session leaves
+/// working, the frame goes, or the terminal is put back (a new one starts when working comes again).
+private func startSpinner() {
+    let gen: Int? = outputLock.withLock {
+        guard frameAttention == .working, frameFilter != nil, !outerRestored, !motionReduced, frameDepth() != .none, !spinnerRunning else {
+            return nil
+        }
+        spinnerRunning = true
+        spinnerGeneration += 1
+        return spinnerGeneration
+    }
+    guard let gen else { return }
+    spinnerStep(gen)
+}
+
+private func spinnerStep(_ gen: Int) {
+    DispatchQueue.global().asyncAfter(deadline: .now() + Spinner.step) {
+        let goOn: Bool = outputLock.withLock {
+            guard spinnerGeneration == gen, frameAttention == .working, frameFilter != nil, !outerRestored else {
+                if spinnerGeneration == gen { spinnerRunning = false }
+                return false
+            }
+            guard var f = frameFilter, !menuOpen, panel == nil, frameToast == nil, heldOutput == nil, f.drawsWithoutAsking, !f.dirty else {
+                return true                                   // skipped: the frame stays as it is
+            }
+            frameSpinIndex = (frameSpinIndex + 1) % Spinner.frames.count
+            let size = terminalSize()
+            let lines = frameLinesLocked(size)
+            f.lines = lines
+            if let info = lines.last.map({ String(decoding: $0, as: UTF8.self) }), let c = Spinner.cell(in: info),
+               let out = f.patch(col: c.col, cell: c.cell) {
+                UnixSocket.writeAll(STDOUT_FILENO, Data(out))
+            }
+            frameFilter = f
+            return true
+        }
+        if goOn { spinnerStep(gen) }
+    }
 }
 
 /// `ui.motion reduced`: the waiting word is lit at once, no flash.
@@ -240,6 +296,8 @@ private func resetAttention() {
         frameOthers = 0
         frameWaitingLit = false
         attentionBlinkGeneration += 1
+        spinnerGeneration += 1
+        spinnerRunning = false
     }
 }
 
@@ -266,7 +324,8 @@ private func frameReservedFor(rows: Int) -> Int {
 /// 859: the row's words now — the session, where, its folder (855), what the agent needs from you, the others waiting and
 /// the waiting word lit (the blink). One value for the drawing and the click's hit test, so they always agree. Under `outputLock`.
 private func frameWordsLocked() -> FrameWords {
-    FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameWaitingLit)
+    FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameWaitingLit,
+               spinner: spinnerGlyphLocked())
 }
 
 /// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
@@ -408,6 +467,7 @@ private func frameResized() {
         }
         frameFilter = f
     }
+    startSpinner()                                      // 859: the frame is back while working: so is the spinner
 }
 
 /// Ask the terminal where its cursor is, soon (once): the frame waits for a known position. Under `outputLock`.

@@ -446,7 +446,7 @@ ref @mac S --as folder` gives it.
 
 `doz sessions @mac` has an ATTENTION column beside AGENT: **waiting on you** (with why), **your turn** (it finished
 and you have not looked yet), **working**, **idle**, or — for a program that says nothing. An attached terminal's
-frame says the same, its "◆ waiting on you" flashing when it starts waiting, and the dashboard too (see
+frame says the same, its "◆ waiting on you" flashing when it starts waiting and a turning "⠋ working" while it works, and the dashboard too (see
 [What it needs from you](07-terminals-and-sessions.md#what-it-needs-from-you)).
 
 These are the same commands as for a sandbox's sessions ([Terminals and sessions](07-terminals-and-sessions.md)).

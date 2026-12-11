@@ -497,7 +497,7 @@ final class MenuPanelTests: XCTestCase {
         // Each state's words in every theme's sample (still: the waiting word lit), the session's own name and folder kept.
         let expect: [MenuPanel.PreviewState: (has: [String], hasNot: [String])] = [
             .now: (["◇ your turn"], ["waiting on you"]),
-            .working: ([], ["waiting", "your turn", "error"]),
+            .working: (["⠋ working"], ["waiting", "your turn", "error"]),
             .waiting: (["◆ waiting on you"], ["your turn", "+2"]),
             .yourTurn: (["◇ your turn"], ["waiting"]),
             .error: (["◇ stopped with an error"], ["waiting"]),

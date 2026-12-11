@@ -1258,7 +1258,15 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   the attention word only with the cut. **The blink** (`AttentionBlink`, pure; owner: "the message itself should
   flash"): the cells of "◆ waiting on you" swap lit (amber — the block on a bar theme) and off (the bar's plain look)
   every 0.5 s for 10 s from `since`, then stay lit; a late attach is lit and steady; `ui.motion reduced` lit at once.
-  The session's name never changes. Style ONLY (`FrameWords.lit`, `neutralStyle(.waiting, lit:)`, the bar themes'
+  The session's name never changes. **The working spinner** (owner: "a grid of dots animating in a circle"):
+  `FrameAttention.working` is "⠋ working" in `Graphite.working` (#7EA7E8, never amber, no block on a bar), the first of
+  the new pieces to drop (before "+N waiting"). `AttachClient.startSpinner`: while the session is working and the frame
+  shows, one step every `Spinner.step` (0.25 s) redraws ONLY the glyph's cell — `Spinner.cell(in:)` finds its column and
+  its SGR in the painted row, `TerminalFrameFilter.patch(col:cell:)` writes it with the cursor and state put back (nil
+  unless `drawsWithoutAsking` and the frame is not dirty: a skipped step, never a DSR, never the program's output held);
+  skipped while the menu, the panel or a toast shows; the chain ends when working ends, the frame goes (it starts again
+  when the frame comes back) or the terminal is put back. `ui.motion reduced`: a still "⠿ working"; colour off: the word
+  alone. Measured (`make test-cli-host` AT11): a few hundred bytes a second to the terminal, none to the program. Style ONLY (`FrameWords.lit`, `neutralStyle(.waiting, lit:)`, the bar themes'
   attention cells): the characters and kinds are unchanged, so a hit test still finds the name and the folder. The
   Ctrl-] theme chooser's samples are still and show it lit. The ONE timer redraw: `AttachClient.scheduleBlink`, a generation chain like the flash,
   that draws a step only when `TerminalFrameFilter.drawsWithoutAsking` (between sequences, the cursor known or the save

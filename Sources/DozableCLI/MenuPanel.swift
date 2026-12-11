@@ -691,9 +691,11 @@ extension MenuPanel {
         func words(_ live: FrameWords) -> FrameWords {
             var w = live
             w.lit = true
+            w.spinner = w.spinner.map { _ in Spinner.frames[0] }       // still: the first frame
             switch self {
             case .now: break
-            case .working, .idle: w.attention = nil; w.others = 0
+            case .working: w.attention = .working; w.others = 0
+            case .idle: w.attention = nil; w.others = 0
             case .waiting: w.attention = .waiting; w.others = 0
             case .yourTurn: w.attention = .yourTurn; w.others = 0
             case .error: w.attention = .error; w.others = 0

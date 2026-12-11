@@ -26,7 +26,7 @@ extension TerminalFrameTests {
                 let error = Style.strip(row(FrameWords(session: "claude", place: "@mac", attention: .error), cols: 140, theme: theme, depth: depth))
                 XCTAssertTrue(error.contains("stopped with an error"), "\(theme): \(error)")
                 let none = Style.strip(row(FrameWords(session: "claude", place: "@mac"), cols: 140, theme: theme, depth: depth))
-                XCTAssertFalse(none.contains("waiting") || none.contains("your turn"), "working and idle add nothing: \(none)")
+                XCTAssertFalse(none.contains("waiting") || none.contains("your turn") || none.contains("working"), "idle adds nothing: \(none)")
             }
         }
     }
@@ -146,7 +146,7 @@ extension TerminalFrameTests {
         XCTAssertEqual(FrameAttention(SessionAttention(state: .waiting, reason: .question, since: t)), .waiting)
         XCTAssertEqual(FrameAttention(SessionAttention(state: .yourTurn, since: t)), .yourTurn)
         XCTAssertEqual(FrameAttention(SessionAttention(state: .yourTurn, error: true, since: t)), .error)
-        XCTAssertNil(FrameAttention(SessionAttention(state: .working, since: t)))
+        XCTAssertEqual(FrameAttention(SessionAttention(state: .working, since: t)), .working)
         XCTAssertNil(FrameAttention(SessionAttention(state: .idle, since: t)))
         XCTAssertNil(FrameAttention(nil))
     }
@@ -199,5 +199,70 @@ extension TerminalFrameTests {
         // Watching (an amber bar): the block turns round, still apart from the bar.
         let watching = TerminalFrame.line(w, mode: .watch, cols: 140, depth: .truecolor, key: "Ctrl-]", theme: .inverse, mouse: .on)
         XCTAssertTrue(watching.contains(P.bg(.black, .truecolor)), "on an amber bar: a dark block with amber words")
+    }
+
+    // MARK: the working spinner
+
+    func testTheWorkingSpinnerInEveryThemeCalmAndItsFrames() {
+        XCTAssertEqual(Spinner.frames, ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"])
+        XCTAssertEqual(Spinner.frame(10), "⠋")
+        XCTAssertEqual(Spinner.frame(-1), "⠏")
+        XCTAssertEqual(Spinner.step, 0.25)
+        for theme in TerminalFrame.Theme.allCases {
+            for (i, g) in Spinner.frames.enumerated() {
+                var w = FrameWords(session: "claude", place: "@mac", attention: .working)
+                w.spinner = Spinner.frame(i)
+                let s = row(w, cols: 120, theme: theme)
+                XCTAssertTrue(Style.strip(s).contains("\(g) working"), "\(theme) frame \(i): \(Style.strip(s))")
+                XCTAssertFalse(s.contains(NotRunningPanel.bg(TerminalFrame.Graphite.warning, .truecolor)), "\(theme): never an amber block")
+            }
+        }
+        // Reduced motion: still; colour off: the word alone (the caller sets the glyph so).
+        var still = FrameWords(session: "claude", place: "@mac", attention: .working)
+        still.spinner = Spinner.still
+        XCTAssertTrue(Style.strip(row(still, cols: 120, theme: .neutral)).contains("⠿ working"))
+        still.spinner = nil
+        let off = row(still, cols: 120, theme: .plain, depth: .none)
+        XCTAssertTrue(off.contains("  working  ") && !off.contains("\u{1B}"), off)
+        // The neutral cell is the calm blue, not amber.
+        XCTAssertEqual(TerminalFrame.neutralStyle(.spinning).fg, TerminalFrame.Graphite.working)
+        XCTAssertNotEqual(TerminalFrame.Graphite.working, TerminalFrame.Graphite.warning)
+    }
+
+    func testWorkingGoesBeforeTheOthersAsTheRowNarrows() {
+        let w = FrameWords(session: "claude", place: "@mac", attention: .working, others: 2)
+        for theme in [TerminalFrame.Theme.neutral, .plain, .inverse, .rule] {
+            for cols in 40...200 {
+                let text = Style.strip(row(w, cols: cols, theme: theme))
+                if text.contains("working") { XCTAssertTrue(text.contains("+2 waiting"), "\(theme) \(cols): working goes first — \(text)") }
+            }
+        }
+    }
+
+    func testTheSpinnersOneCellIsFoundAndPatchedOnlyWithoutAsking() {
+        var w = FrameWords(session: "claude", place: "@mac", attention: .working)
+        w.spinner = Spinner.frame(3)
+        for theme in TerminalFrame.Theme.allCases {
+            let line = TerminalFrame.line(w, mode: .control, cols: 100, depth: .truecolor, key: "Ctrl-]", theme: theme, mouse: .on)
+            let c = Spinner.cell(in: line)
+            XCTAssertNotNil(c, "\(theme)")
+            let stripped = Array(Style.strip(line))
+            XCTAssertEqual(stripped[(c?.col ?? 1) - 1], "⠸", "\(theme): the column is the glyph's")
+            XCTAssertTrue(String(decoding: c?.cell ?? [], as: UTF8.self).hasSuffix("⠸"))
+        }
+        XCTAssertNil(Spinner.cell(in: TerminalFrame.line(FrameWords(session: "c", place: "@mac"), mode: .control, cols: 100, depth: .truecolor, key: nil)))
+        // The patch: one cell, small, and never when the frame cannot be drawn without asking.
+        var f = TerminalFrameFilter(rows: 24, line: Array("[F]".utf8))
+        _ = f.feed(Array("\u{1B}[3;3H".utf8), draw: true)                  // the cursor known
+        let p = f.patch(col: 40, cell: Array("\u{1B}[0m\u{1B}[38;2;126;167;232m⠙".utf8))
+        XCTAssertNotNil(p)
+        XCTAssertLessThan(p?.count ?? 999, 80, "a step is a few dozen bytes")
+        XCTAssertTrue(String(decoding: p ?? [], as: UTF8.self).contains("\u{1B}[24;40H"), "on the info row, at the glyph")
+        XCTAssertFalse(String(decoding: p ?? [], as: UTF8.self).contains("[F]"), "only the cell, never the row")
+        XCTAssertFalse(String(decoding: p ?? [], as: UTF8.self).contains("\u{1B}[6n"), "never a DSR")
+        var g = TerminalFrameFilter(rows: 24, line: Array("[F]".utf8))
+        _ = g.feed(Array("\u{1B}7x".utf8), draw: false)                    // the program's saved cursor, the cursor moved
+        XCTAssertFalse(g.drawsWithoutAsking)
+        XCTAssertNil(g.patch(col: 40, cell: Array("⠙".utf8)), "skipped rather than asking the terminal")
     }
 }
