@@ -102,11 +102,18 @@ enum MacCLI {
 
     /// `doz sessions @mac`'s table.
     static func table(_ rows: [SessionRow]) -> String {
-        var t = [["SESSION", "PID", "STATE", "AGENT", "FOLDER", "COMMAND"]]
+        var t = [["SESSION", "PID", "STATE", "AGENT", "ATTENTION", "FOLDER", "COMMAND"]]
         for s in rows {
-            t.append([s.name, s.pid.map(String.init) ?? "—", state(s), s.status?.label ?? "—",
+            t.append([s.name, s.pid.map(String.init) ?? "—", state(s), s.status?.label ?? "—", AttentionColumn.words(s.status),
                       s.folder.map { DisplayPath.tilde($0) } ?? "—", s.command])
         }
         return Out.table(t)
     }
+}
+
+/// 859: the ATTENTION column of the session tables — what the agent needs from you ("waiting on you · permission", "your
+/// turn", "working", "idle"), the daemon's settled value; "—" for a program that reports nothing (or an older daemon).
+/// AGENT stays the program's own word beside it, so a script that matches "done" keeps working.
+enum AttentionColumn {
+    static func words(_ s: SessionStatus?) -> String { s?.attention?.words ?? "—" }
 }
