@@ -222,7 +222,7 @@ the one you are on is marked "← here" — and the keys:
 │   3  svc-gweb  running  ~/doz-workspaces/studio                                 │
 │                                                                                 │
 │ ↑↓ choose • enter switch • w watch • r restart • e end • k stop keeping         │
-│ t frame theme • d detach • esc back                                             │
+│ y copy • t frame theme • d detach • esc back                                    │
 ╰───────────────────────────────────────────────────────── Ctrl-] again detaches ─╯
 ```
 
@@ -235,6 +235,7 @@ the one you are on is marked "← here" — and the keys:
 | **r** | restart its program — after a question; Claude Code keeps the same conversation |
 | **e** | end its program — after a question; it stays ended until you start it |
 | **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
+| **y** | copy a reference to this session — for another agent, its commands, its name, its folder (see "Copying a session's reference", below) |
 | **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
 | **Ctrl-]** again (or **d**) | detach — the session keeps running |
 | **Esc** | back to the session |
@@ -269,6 +270,34 @@ On the way out your terminal is put back exactly as it was — mouse, paste and 
 the last line names the shortest command that comes back: `doz up` in the project folder,
 `doz attach NAME` for the sandbox's own session, or `doz attach NAME SESSION`.
 
+### Copying a session's reference
+
+To hand a session to someone else — most often another AI agent — press **Ctrl-]** then **y**. The panel lists what
+you can copy, each with its real text cut to one row:
+
+```
+│ Copy a reference to claude                                                      │
+│ ▸ 1  for an agent        A doz session `claude` (Claude Code) runs on this Mac… │
+│   2  its commands        doz sessions screen @mac claude · doz sessions send @… │
+│   3  the watch command   doz attach @mac claude --watch                         │
+│   4  its name            @mac/claude                                            │
+│   5  its folder          /Users/you/code/app                                    │
+```
+
+**1**–**5** (or ↑/↓ and **Enter**, or a click on a row) copies it, and **Esc** goes back. The panel closes and the
+frame says "copied — for an agent". **For an agent** is one paragraph another agent can act on as it is: where the
+session runs, its folder, and the commands that read its screen (`doz sessions screen @mac claude`), type into it
+(`doz sessions send @mac claude --text "…" --enter`), wait for its turn (`doz sessions wait @mac claude --until idle`)
+and watch it (`doz attach @mac claude --watch`). Paste it into the other agent and it can take it from there. **Its
+commands** is those four lines alone, **its name** is `@mac/claude` (or `SANDBOX/SESSION`), and **its folder** is the
+full path. A watcher may copy too.
+
+In this Mac's own terminal the copy goes to this Mac's clipboard. Over ssh, or in a terminal that is itself inside a
+doz session, it is sent to your own terminal's clipboard instead (OSC 52 — most terminals allow it, some ask first or
+need it turned on); over ssh that is the computer you are typing on, not the Mac you reached. A reference never holds
+the session's command line, its environment, a secret or a dashboard link. From a script, `doz sessions ref` prints
+the same texts (see [Letting another agent drive](14-letting-another-agent-drive.md)).
+
 ### Watching, and taking control
 
 `doz attach NAME SESSION --watch` attaches **read-only**: you see everything the program draws, but nothing you
@@ -293,10 +322,13 @@ is two rows — a thin line, then a dark grey bar with Dozable's words at its ri
 
 ```
 ───────────────────────────────────────────────────────────────────────────────────────────────────
-                                  Dozable  claude · @mac  ● control  Ctrl-] menu ◉
+                     Dozable  claude · @mac · ~/code/app  ● control  Ctrl-] menu ◉
 ```
 
-It names the session and where it runs, the mode, and the key that opens the menu. The neutral frame is grey, and
+It names the session, where it runs and its folder, the mode, and the key that opens the menu. The folder is the
+one the session runs in — for a session on this Mac, the folder its program is in now, so a shell that `cd`s is
+followed within a few seconds; for a sandbox's, the sandbox's folder on your Mac. On a narrower terminal the folder is
+shortened from the left (`…/app`) and is the first thing to go. The neutral frame is grey, and
 colour appears only where it means something: amber when you press a key while watching (it was ignored — and the
 line above the warning lights up too, for the same 3 seconds) and when the session you watch is bigger than your
 terminal, red when the program crashed. The line needs a terminal of at least 20 rows; from 10 to 19 rows the frame
@@ -320,7 +352,7 @@ pick):
 - **rule**: a line like the Ctrl-] panel's border, with the words set into it
   (`── Dozable ─ claude · @mac ─ ● control ──────── Ctrl-] menu ──`).
 
-Each says the same words and shortens the same way on a narrow terminal: "Dozable" goes first, then the key, then
+Each says the same words and shortens the same way on a narrow terminal: the folder goes first, then "Dozable", then the key, then
 the mouse mark, and after that the end is cut with "…". With colour off (`NO_COLOR`, or a terminal without colour)
 every theme is plain, one row. `doz config set ui.terminal_frame_theme gradient` sets one by hand; a theme you set
 stays yours (neutral is the new default, but a `plain` you set earlier is still plain).
@@ -333,7 +365,12 @@ neutral too, is one row and the program gets that row back. In the theme chooser
 samples show it at once — and Enter saves it with the theme.
 
 **Clicking the frame.** When the program you are attached to uses the mouse itself (Claude Code, an editor, `tmux`
-with its mouse on), a click on the frame's row opens the Ctrl-] menu — the program never sees that click — and while
+with its mouse on), a click on the frame's row opens the Ctrl-] menu — the program never sees that click. A click on
+the session's name, or on its folder, opens the copy choices instead (above); with **Option** or **Shift** held it
+copies at once — the paragraph for an agent from the name, the folder from the folder — and the frame says "copied".
+Many terminals keep Option- and Shift-clicks for themselves (selecting text, moving the cursor), so there a plain
+click and a number is the way. When the program does not use the mouse, the frame gets no click at all: **Ctrl-] y**
+works everywhere. And while
 the menu's panel is open you can click it too: a session to switch to it, a key (**w**, **r**, **t** …) to press it,
 **y** or **n** in a question, a theme in the theme chooser; the wheel moves the choice, and a click above the panel
 closes it. The frame's last cell says which: **◉** when a click on the row reaches Dozable, **○** when it does not

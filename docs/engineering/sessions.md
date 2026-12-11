@@ -13,6 +13,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableHost/Schedules.swift`, `HostCore+Schedules.swift`; `Sources/DozableCLI/ScheduleCommands.swift`; `Sources/DozableWeb/WebSource/app/components/ws-schedules.js`; `Tests/DozableCLITests/ScheduleTests.swift`; `Sources/doz-vmtest/CLIHostScheduleRows.swift` | 791f: schedules — the record and the pure policy (due times, quiet hours, a tick's outcome), the daemon's tick and typing, `doz schedule`, the Schedules table; `make test-cli-host` SC1–SC8 |
 | `Guest/deckhold/deckhold.c` (`send_grid`), `Sources/DozableKit/ScreenGrid.swift`; `Sources/DozableHost/HostCore+Grids.swift`; `Sources/DozableWeb/WebGrids.swift`; `Sources/doz-vmtest/GridsSuite.swift` | 648: painted thumbnails — deckhold's GRID (the screen as cells, from libghostty-vt's render state), its decoder and the contract (`ScreenGrid`, inert text), the daemon op `session-grids`, `POST /api/v1/grids`; `make deckhold-grid-check`, `make test-cli-grids` |
 | `Sources/DozableTUI/TerminalFrameFilter.swift` (`TerminalFrameFilter`, `CursorReplyTaker`); `Sources/DozableCLI/TerminalFrame.swift`, `AttachClient.swift`; `HostServer.AttachState` (`watch`, `admit`); `Tests/DozableCLITests/TerminalFrameTests.swift` | 823: the terminal frame (`ui.terminal_frame`, `doz attach --frame`) and watching (`--watch`, the menu's w / c) — see "The terminal frame and watching" |
+| `Sources/DozableHost/SessionReference.swift`; `Sources/DozableCLI/SessionRefCommand.swift`, `CopyOut.swift`; `MacSessions.processFolder`/`liveFolder` (`SessionRow.cwd`); `Tests/DozableCLITests/SessionReferenceTests.swift`; `Sources/doz-vmtest/CLIHostRefRows.swift` | 855: a session's reference (`doz sessions ref`, Ctrl-] y, a click on the frame's name), its folder in the frame, the live folder — see "A session's reference" under "The terminal frame and watching" |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
 
@@ -1032,6 +1033,47 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     (`TerminalFrame.MouseState`): a space and "◉" (bright) or "○" (muted) at the row's right end — the same geometric
     family as the row's ● and ◌, one cell where those are — redrawn when the program turns tracking on or off
     (`emitSessionLocked`); in the fallback it goes last, before any word is cut; absent with the setting off.
+  - **A session's reference: its folder, the copy and the click (855)** — owner: "info on title shows CWD and allows
+    copy". `SessionReference` (DozableHost, pure, `SessionReferenceTests`) builds five kinds — `agent` (one paragraph
+    another AI agent can act on: where, its folder, `doz sessions screen|send|wait` and `attach --watch`), `commands`,
+    `attach`, `name` (`@mac/S`, `SANDBOX/S`), `folder` (absolute) — from an `Input` that holds ONLY the place, the
+    session, the folder, the program's NAME (`NotRunning.programName`) and the fence: no field for argv, environment,
+    secrets or links, so none can leak (`make test-cli-host` CR6 sweeps every kind, `--json` and the clipboard of a
+    fenced session with `-e` and a launch secret). Names are shell-quoted only when needed; the command word is
+    `CommandName.current`. Its users: `doz sessions ref` (`SessionRefCommand.swift`: read-only, `query` — in-process
+    with no daemon, never starting one; missing → 2; an ended or gone session is fine) and the attach client.
+    - **The folder in the frame**: after each attach answer (and every `frameFolderInterval`, 5 s, for `@mac`, off the
+      keyboard's path — `fetchFrameReference`; and at each menu open) the client reads its session's row
+      (`.sessions`, `autostart: false`) into `frameRef`; `frameFolder` (with `~`) is a piece after the place in
+      `TerminalFrame.tokens` and `neutralCells` (`Kind.folder`, `NeutralKind.folder`, the place's grey). Its forms
+      (`folderForms`: as is, `…/parent/last`, `…/last`) come BEFORE every left without it, so it is the first piece to go
+      and the drop order after it is the one before (`TerminalFrameTests.testTheFolderIsTheFirstPieceToGo`, 40–200 columns,
+      every theme). A sandbox's folder is its folder on the Mac (`SandboxInfo.folder`).
+    - **The live folder**: `SessionRow.cwd` (additive) — a RUNNING `@mac` session's program's folder when it differs from
+      its record's `workdir` (both resolved), read by `MacSessions.processFolder` = `proc_pidinfo(PROC_PIDVNODEPATHINFO)`
+      on the program's pid (deckhold's `pid=`): process information only, nothing run, nothing in the folder opened.
+      `liveFolder(pid:started:reader:)` is the seam (`SessionReferenceTests.testTheLiveFolderComesFromThePidReader`). A
+      sandbox's session keeps `/workspace` (deckhold reports no folder).
+    - **Ctrl-] y** (`MenuPanel.Model.copy`/`copies`, `Action.copies|chooseCopy|copyOut|closeCopies`): a view like the
+      theme chooser — one row per kind, its text cut to the row (a line break as " · "); 1–5 or Enter copies, a click on
+      a row copies (the layout's hits), Esc goes back. A copy closes the panel and says "copied — for an agent" as the
+      frame's toast (`showNotice` → `showToast`; the bottom row without a frame). A watcher may copy.
+    - **The click (`TerminalFrame.hit`)**: `FrameMouse` hands a left press on the frame's rows on as `.press(MouseReport)`
+      (it used to be `openMenu`); `framePress` asks `hit(…, col:)` — the neutral cells' kinds, or the summed token widths
+      for the other themes (the name is the first `session.count` characters of the `.who` token) — on the INFO row only
+      (the border row has no name): `.name`/`.folder` with Shift (+4) or Option/meta (+8) copies `agent`/`folder` at once;
+      without, the panel opens in the copy view (the folder's row chosen for the folder); anything else opens the menu as
+      before. While a toast shows, a click opens the menu (the toast covers the row's right end). Shift-click skips mouse
+      reporting in xterm, kitty, Ghostty, Alacritty and WezTerm, and iTerm2 and Terminal.app keep Option-click — so the
+      plain click (and Ctrl-] y, the only way when the program's mouse is off) is the dependable path. Dozable still never
+      turns tracking on for the program.
+    - **`CopyOut`** (DozableCLI, `SessionReferenceTests`): this Mac's own terminal → `MacPasteboard.write` (pbcopy by argv;
+      a guarded run only ever its `DOZ_TEST_PASTEBOARD` file — without it, refused); over ssh (`SSH_CONNECTION`/`SSH_TTY`)
+      or inside a doz session (`DOZ_TTY`) → OSC 52 (`ESC]52;c;BASE64 BEL`) to the terminal: the attach client's stdout
+      (under `outputLock`), the command's `/dev/tty`, `$DOZ_TTY` or a tty stderr/stdout — over ssh it reaches the
+      person's own terminal (pbcopy would fill the remote Mac's), inside a session the daemon's bridge takes it with its
+      notice and clipboard setting. OSC 52 is never confirmed: "sent to your terminal's clipboard (if it allows it)". No
+      terminal: refused, nonzero, the text printed. `make test-cli-host` CR1–CR6 (`make test-cli-ref` alone).
   - **Keeping the program out — `TerminalFrameFilter`** (DozableTUI, pure, `TerminalFrameTests`): a parser over the
     program's bytes (after `TitleFilter`, before `TerminalModes`), holding a cut CSI/ESC sequence to the next read
     (OSC/DCS/APC strings stream through; an ESC inside one ends it), so its output never depends on the cuts. It

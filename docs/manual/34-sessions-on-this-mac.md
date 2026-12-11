@@ -434,7 +434,13 @@ doz attach @mac build --watch                # read-only: nothing typed reaches 
 doz sessions screen @mac build               # its screen as text, now
 doz sessions send @mac agent --text 'run the tests' --enter
 doz sessions wait @mac agent --until idle,done,blocked,error --timeout 90   # has it stopped working?
+doz sessions ref @mac agent --copy           # a paragraph another agent can act on, on the clipboard (Ctrl-] y in a terminal)
 ```
+
+`doz sessions @mac --json` gives a running session's `cwd` too when its program is no longer in the folder it started
+in (a shell that `cd`s) — read from the process only, nothing is run in the folder. The frame of an attached terminal
+shows that folder after the session's name ([Terminals and sessions](07-terminals-and-sessions.md)), and `doz sessions
+ref @mac S --as folder` gives it.
 
 These are the same commands as for a sandbox's sessions ([Terminals and sessions](07-terminals-and-sessions.md)).
 Looking (`doz sessions @mac`, `screen`) never starts a daemon. `doz ls` ends with one line for this Mac: how many run,
