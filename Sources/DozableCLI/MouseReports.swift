@@ -23,6 +23,10 @@ struct MouseReport: Equatable, Sendable {
     var leftPress: Bool { press && button == 0 }
     var wheelUp: Bool { wheel && !motion && button == 0 }
     var wheelDown: Bool { wheel && !motion && button == 1 }
+    /// 855: Shift or Option (meta) held — a terminal passes them only where it does not keep the click for itself.
+    var shift: Bool { code & 4 != 0 }
+    var meta: Bool { code & 8 != 0 }
+    var control: Bool { code & 16 != 0 }
 }
 
 /// The modes that make a terminal report the mouse (any tracking mode).
@@ -144,9 +148,10 @@ struct MouseScanner: Sendable {
 
 /// 825: what happens to the mouse reports while the frame shows and the program has mouse reporting on: a press on the
 /// frame's row (the terminal's last) is Dozable's — swallowed, with every report after it until a release — and a left
-/// press opens the menu; everything else goes to the program byte for byte.
+/// press is handed on as `press` (855: the attach client decides — the session's name or folder opens the copy choices, or
+/// with Option or Shift copies at once; anywhere else opens the menu); everything else goes to the program byte for byte.
 struct FrameMouse: Sendable {
-    enum Out: Equatable, Sendable { case forward([UInt8]), openMenu }
+    enum Out: Equatable, Sendable { case forward([UInt8]), press(MouseReport) }
 
     /// Swallowing the reports of a press on the frame's row until its release.
     private(set) var swallowing = false
@@ -168,7 +173,7 @@ struct FrameMouse: Sendable {
                 if frameRows.contains(r.row), !r.motion, !r.released {
                     // A press (or the wheel) on the frame's row: Dozable's. A wheel has no release.
                     if !r.wheel { swallowing = true }
-                    if r.leftPress { out.append(.openMenu) }
+                    if r.leftPress { out.append(.press(r)) }
                     continue
                 }
                 out.append(.forward(r.raw))
