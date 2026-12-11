@@ -230,6 +230,18 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(MenuPanel.action(.enter, asking), .none)
     }
 
+    /// 865: z — what fg would do after Ctrl-Z: a row of its own, its action, never a watcher's.
+    func testZContinuesTheProgramButNotForAWatcher() throws {
+        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "z" && $0.name == "continue" && $0.what == "bring Claude Code back after Ctrl-Z (what fg would do)" })
+        XCTAssertEqual(MenuPanel.action(.char("z"), model(0)), .continueProgram)
+        XCTAssertFalse(MenuPanel.keys(model(0, watching: true)).contains { $0.key == "z" }, "a watcher is not offered it")
+        XCTAssertEqual(MenuPanel.action(.char("z"), model(0, watching: true)), .none, "and may not use it")
+        XCTAssertEqual(MenuPanel.action(.char("z"), model(0, confirm: .end)), .none, "no answer to another question")
+        let p = plain(try XCTUnwrap(MenuPanel.rows(model(), cols: 120, termRows: 40)))
+        XCTAssertTrue(p.contains { $0.contains("z   continue") && $0.contains("what fg would do") }, p.joined(separator: "\n"))
+        XCTAssertEqual(MenuPanel.keyAction("z", model(0)), .continueProgram, "a click on it is the key")
+    }
+
     func testTheUnkeepStepIsExactlyTheUnkeepCommandsRequest() {
         let r = PanelStep.request(.unkeep, sandbox: "@mac", session: "s", size: TermSize(cols: 80, rows: 24))
         XCTAssertEqual(r.op, .sessionKeep)
