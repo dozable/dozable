@@ -604,6 +604,100 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(TerminalFrameFilter(rows: 24, line: line).lines, [line])
     }
 
+    // MARK: 855 — the folder in the row; what a click hits
+
+    func testTheFolderIsShortenedFromTheLeft() {
+        XCTAssertEqual(TerminalFrame.folderForms("~/code/app"), ["~/code/app", "…/app"])
+        XCTAssertEqual(TerminalFrame.folderForms("/Users/someone/work/clients/acme"), ["/Users/someone/work/clients/acme", "…/clients/acme", "…/acme"])
+        XCTAssertEqual(TerminalFrame.folderForms("~"), ["~"])
+        XCTAssertEqual(TerminalFrame.folderForms(nil), [])
+        XCTAssertEqual(TerminalFrame.folderForms(""), [])
+    }
+
+    /// The folder goes first as the row narrows — its full form, then "…/parent/last", then "…/last", then none — and after
+    /// it the steps are the ones the row takes without a folder, at every width from 40 to 200, for every theme.
+    func testTheFolderIsTheFirstPieceToGo() {
+        let folder = "~/work/clients/acme-site"
+        func stage(_ s: String) -> Int {
+            if s.contains(folder) { return 0 }
+            if s.contains("…/clients/acme-site") { return 1 }
+            if s.contains("…/acme-site") { return 2 }
+            return 3
+        }
+        for theme in TerminalFrame.Theme.allCases {
+            for depth in [NotRunningPanel.Depth.none, .truecolor] {
+                var seen = 0
+                var stages: Set<Int> = []
+                for cols in stride(from: 200, through: 40, by: -1) {
+                    let with = Style.strip(TerminalFrame.line(session: "docs-site", place: "@mac", mode: .control, cols: cols, depth: depth,
+                                                              key: "Ctrl-]", theme: theme, mouse: .on, folder: folder))
+                    let without = Style.strip(TerminalFrame.line(session: "docs-site", place: "@mac", mode: .control, cols: cols, depth: depth,
+                                                                 key: "Ctrl-]", theme: theme, mouse: .on))
+                    let label = "\(theme) \(depth) \(cols): \(with)"
+                    XCTAssertLessThanOrEqual(with.count, cols - 1, label)
+                    XCTAssertGreaterThanOrEqual(stage(with), seen, label)
+                    seen = stage(with)
+                    stages.insert(seen)
+                    if seen == 3 { XCTAssertEqual(with, without, "with the folder gone the row is the one without it: \(label)") }
+                    if seen < 3 {
+                        // Everything the row says without a folder is said with it (the folder never costs another piece).
+                        for word in ["docs-site", "@mac", "control", "menu", "◉"] where without.contains(word) {
+                            XCTAssertTrue(with.contains(word), "\(word) kept over the folder: \(label) / \(without)")
+                        }
+                    }
+                }
+                XCTAssertEqual(stages, [0, 1, 2, 3], "\(theme) \(depth): every step is taken")
+            }
+        }
+        // The neutral row: right-aligned, the folder after the place.
+        let n = String(TerminalFrame.neutralCells(session: "claude", place: "@mac", mode: .control, cols: 100, key: "Ctrl-]", mouse: .on,
+                                                  folder: "~/code/app").map(\.0))
+        XCTAssertTrue(n.hasSuffix("Dozable  claude · @mac · ~/code/app  ● control  Ctrl-] menu ◉ "), n)
+        // No folder: the row is as before, byte for byte.
+        XCTAssertEqual(TerminalFrame.line(session: "a", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", theme: .neutral),
+                       TerminalFrame.line(session: "a", place: "@mac", mode: .control, cols: 80, depth: .truecolor, key: "Ctrl-]", theme: .neutral,
+                                          folder: nil))
+    }
+
+    /// `hit` names the column's piece the way `line` drew it — for every theme and depth: the session's name, its folder,
+    /// or nothing (the place, the mode, the hint, the room).
+    func testAClickHitsTheNameOrTheFolderInEveryTheme() {
+        let folder = "~/code/app"
+        for theme in TerminalFrame.Theme.allCases {
+            for depth in [NotRunningPanel.Depth.none, .basic, .truecolor] {
+                for cols in [60, 80, 120] {
+                    for mode in [TerminalFrame.Mode.control, .watch] {
+                        let row = Style.strip(TerminalFrame.line(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth,
+                                                                 key: "Ctrl-]", theme: theme, mouse: .on, folder: folder))
+                        func hit(_ c: Int) -> TerminalFrame.Target? {
+                            TerminalFrame.hit(session: "claude", place: "@mac", mode: mode, cols: cols, depth: depth, key: "Ctrl-]",
+                                              theme: theme, mouse: .on, folder: folder, col: c)
+                        }
+                        let label = "\(theme) \(depth) \(cols) \(mode): \(row)"
+                        let chars = Array(row)
+                        guard let at = row.range(of: "claude").map({ row.distance(from: row.startIndex, to: $0.lowerBound) }) else {
+                            XCTFail(label); continue
+                        }
+                        for c in at..<(at + 6) { XCTAssertEqual(hit(c + 1), .name, "the name at \(c + 1): \(label)") }
+                        XCTAssertNotEqual(hit(at + 7 + 1), .name, "the dot after it is not the name: \(label)")
+                        if let f = row.range(of: folder) ?? row.range(of: "…/app") {
+                            let s0 = row.distance(from: row.startIndex, to: f.lowerBound), s1 = row.distance(from: row.startIndex, to: f.upperBound)
+                            for c in s0..<s1 { XCTAssertEqual(hit(c + 1), .folder, "the folder at \(c + 1): \(label)") }
+                        }
+                        if let p = row.range(of: "@mac") {
+                            XCTAssertNil(hit(row.distance(from: row.startIndex, to: p.lowerBound) + 1), "the place is not a target: \(label)")
+                        }
+                        if let m = row.range(of: "menu") ?? row.range(of: "control") {
+                            XCTAssertNil(hit(row.distance(from: row.startIndex, to: m.lowerBound) + 1), label)
+                        }
+                        XCTAssertNil(hit(0))
+                        XCTAssertNil(hit(chars.count + 5))
+                    }
+                }
+            }
+        }
+    }
+
     func testNeutralInfoIsRightAlignedAndDropsInTheSameOrder() {
         func info(_ cols: Int, _ mode: TerminalFrame.Mode = .control, flash: String? = nil, mouse: TerminalFrame.MouseState? = .on) -> String {
             String(TerminalFrame.neutralCells(session: "docs-site", place: "@mac", mode: mode, cols: cols, key: "Ctrl-]", flash: flash, mouse: mouse).map(\.0))
