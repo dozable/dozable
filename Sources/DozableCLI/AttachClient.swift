@@ -180,7 +180,8 @@ private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let lines = TerminalFrame.lines(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), rows: rows,
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
                                     theme: frameTheme, mouse: frameMouseStateLocked(),
-                                    ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder)
+                                    ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder,
+                                    folder: frameFolder)
     // 850: a notice shows as a toast on top of the frame's row (its left part stays), while the program runs.
     if let toast = frameToast, panel == nil {
         return TerminalFrame.withToast(lines, toast.text, cols: Int(size.cols), depth: frameDepth(), shown: toast.shown).map { Array($0.utf8) }
@@ -196,6 +197,72 @@ nonisolated(unsafe) private var frameBorder = true
 nonisolated(unsafe) private var winchSizes = WinchSizes()
 /// 843: the border as the open chooser shows it (`b` toggles it; Enter saves it, Esc forgets it). Under `outputLock`.
 nonisolated(unsafe) private var menuBorder = true
+
+// MARK: 855 — the session's reference (its folder in the frame; Ctrl-] y and a click on its name copy it)
+
+/// What the attached session's reference is made of (`SessionReference.Input` — no argv, no environment), read off the
+/// keyboard's path after each attach answer and switch, and again now and then (a shell that `cd`s). Under `outputLock`.
+nonisolated(unsafe) private var frameRef: SessionReference.Input?
+/// The folder the frame shows after the place (with `~`; nil: none known). Under `outputLock`.
+nonisolated(unsafe) private var frameFolder: String?
+/// 855: the copy choices' chosen row while they are open (nil: not open). Under `outputLock`.
+nonisolated(unsafe) private var menuCopy: Int?
+/// How often the frame's folder is read again while attached to a session on this Mac.
+private let frameFolderInterval: TimeInterval = 5
+
+/// The session's reference as the store says it now (nil: it cannot be read — no daemon, no such session). A sandbox's
+/// folder is its folder on the Mac.
+private func readReference(store: DozableStore, sandbox: String, session: String) -> SessionReference.Input? {
+    guard let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false),
+          m.ok == true, let rows = try? m.result?.decode([SessionRow].self),
+          let row = rows.first(where: { $0.name == session }) else { return nil }
+    var folder: String?
+    if !MacPlace.isPlace(sandbox) {
+        var ls = HostRequest(.ls)
+        ls.withSessions = false
+        if let a = try? HostClient.request(ls, store: store, autostart: false), a.ok == true,
+           let boxes = try? a.result?.decode([SandboxInfo].self) {
+            folder = boxes.first { $0.name == sandbox }?.folder
+        }
+    }
+    return SessionReference.Input(place: sandbox, row: row, sandboxFolder: folder)
+}
+
+/// Read the attached session's reference off the keyboard's path; the frame shows its folder when it changed.
+private func fetchFrameReference(store: DozableStore, sandbox: String) {
+    let session = outputLock.withLock { frameSession }
+    guard !session.isEmpty else { return }
+    DispatchQueue.global().async {
+        guard let input = readReference(store: store, sandbox: sandbox, session: session) else { return }
+        let changed: Bool = outputLock.withLock {
+            guard frameSession == session else { return false }
+            let folder = input.folder.map { DisplayPath.tilde($0) }
+            let moved = folder != frameFolder
+            frameRef = input
+            frameFolder = folder
+            return moved
+        }
+        if changed { refreshFrame() }
+        if outputLock.withLock({ menuOpen && menuCopy != nil }) { drawMenu() }
+    }
+}
+
+/// 855: copy one reference from the attach client: this Mac's pasteboard in its own terminal, else OSC 52 to this terminal
+/// (over ssh, or inside a doz session — the outer daemon's bridge takes it). The frame says what was done (a toast), or
+/// the bottom row when there is no frame.
+private func copyReference(_ kind: SessionReference.Kind, _ text: String) {
+    let route = CopyOut.route(environment: ProcessInfo.processInfo.environment, terminal: isatty(STDOUT_FILENO) != 0)
+    let outcome = CopyOut.copy(text, route: route) { bytes in
+        outputLock.withLock { outerRestored ? false : UnixSocket.writeAll(STDOUT_FILENO, Data(bytes)) }
+    }
+    let words: String
+    switch outcome {
+    case .copied: words = "copied — \(kind.label)"
+    case .sent: words = "sent to your terminal's clipboard — \(kind.label)"
+    default: words = outcome.words
+    }
+    showNotice(BridgeNotice("copy", words))
+}
 
 /// The frame's words changed (an attach answer, the mode, the oversize note): drawn again — now when the cursor is
 /// known, else after the terminal says where it is.
@@ -416,7 +483,7 @@ private var menuLine: String {
 
 private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
-private func openMenu(store: DozableStore, sandbox: String) {
+private func openMenu(store: DozableStore, sandbox: String, copyAt: Int? = nil) {
     let current = attachedSession?.session
     // Open at once (the program's bytes held from here); the sessions are asked for off the keyboard's path, and the
     // panel is drawn when they come — unless it was closed or detached meanwhile.
@@ -425,11 +492,14 @@ private func openMenu(store: DozableStore, sandbox: String) {
         menuEntries = []
         menuChosen = 0
         menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false; menuChooser = nil
+        menuCopy = copyAt
         menuOpenGeneration += 1
         return menuOpenGeneration
     }
     socketLock.lock(); overlayGeneration += 1; socketLock.unlock()
     menuKeyed()
+    // 855: the copy choices are made from the session's reference — read again now (its folder may have moved).
+    fetchFrameReference(store: store, sandbox: sandbox)
     DispatchQueue.global().async {
         let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
         let still: Bool = outputLock.withLock {
@@ -461,7 +531,8 @@ private func menuModelLocked() -> MenuPanel.Model {
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
                            note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace,
-                           border: menuChooser != nil ? menuBorder : frameBorder)
+                           border: menuChooser != nil ? menuBorder : frameBorder, copy: menuCopy,
+                           copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [])
 }
 /// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
 nonisolated(unsafe) private var menuChooser: Int?
@@ -496,7 +567,7 @@ private func frameMouseStateLocked() -> TerminalFrame.MouseState? {
 /// clicks); while the frame shows and the program reports the mouse, a press on the frame's row (a left one opens the
 /// menu). Everything else is passed on as it came. Returns the bytes left, whether the menu should open, and whether a
 /// click detached.
-private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> (rest: [UInt8], open: Bool, detach: Bool) {
+private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -> (rest: [UInt8], press: MouseReport?, detach: Bool) {
     let (menu, programReports, frame, notRunning, dec): (Bool, Bool, Bool, Bool, Set<Int>) = outputLock.withLock {
         (menuOpen && menuMouseForced, MouseModes.reporting(outerModes.dec), frameFilter != nil, panel != nil, outerModes.dec)
     }
@@ -506,7 +577,7 @@ private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -
         let held = mouseScanner.holding
         mouseScanner = MouseScanner()
         frameMouse = FrameMouse()
-        return (held + bytes, false, false)
+        return (held + bytes, nil, false)
     }
     mouseScanner.utf8 = !menu && dec.contains(1005)
     mouseScanner.urxvt = !menu && dec.contains(1015)
@@ -517,22 +588,45 @@ private func takeMouse(_ bytes: [UInt8], store: DozableStore, sandbox: String) -
         for item in items {
             switch item {
             case .bytes(let b): rest += b
-            case .report(let r): if menuMouse(r, store: store, sandbox: sandbox) { return (rest, false, true) }
+            case .report(let r): if menuMouse(r, store: store, sandbox: sandbox) { return (rest, nil, true) }
             }
         }
-        return (rest, false, false)
+        return (rest, nil, false)
     }
     var rest: [UInt8] = []
-    var open = false
+    var press: MouseReport?
     let rows = Int(terminalSize().rows)
     let reserved = outputLock.withLock { frameFilter?.reserved ?? 1 }
     for o in frameMouse.handle(items, frameRow: rows, firstFrameRow: rows - reserved + 1) {
         switch o {
         case .forward(let b): rest += b
-        case .openMenu: open = true
+        case .press(let r): press = r
         }
     }
-    return (rest, open, false)
+    return (rest, press, false)
+}
+
+/// 855: a left press on the frame: on the session's name or its folder (the info row — the terminal's last), the copy
+/// choices open (the folder chosen for the folder); with Option or Shift held — where the terminal passes them — the agent
+/// paragraph (the folder, for the folder) is copied at once and the frame says so. Anywhere else the menu opens, as before.
+private func framePress(_ r: MouseReport, store: DozableStore, sandbox: String) {
+    let size = terminalSize()
+    let (target, ref): (TerminalFrame.Target?, SessionReference.Input?) = outputLock.withLock {
+        guard r.row == Int(size.rows), frameFilter != nil else { return (nil, frameRef) }
+        let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
+        let t = TerminalFrame.hit(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), depth: frameDepth(),
+                                  key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash, theme: frameTheme,
+                                  mouse: frameMouseStateLocked(), folder: frameFolder, col: r.col)
+        return (frameToast == nil ? t : nil, frameRef)
+    }
+    guard let target else { openMenu(store: store, sandbox: sandbox); return }
+    let kind: SessionReference.Kind = target == .folder ? .folder : .agent
+    if r.shift || r.meta, let ref, let text = SessionReference.text(kind, ref) {
+        copyReference(kind, text)
+        return
+    }
+    let at = ref.map { SessionReference.all($0).firstIndex { $0.kind == kind } ?? 0 } ?? 0
+    openMenu(store: store, sandbox: sandbox, copyAt: at)
 }
 
 /// A mouse report while the menu is open: a click on the panel acts as its row or key, a click above it closes it, the
@@ -672,6 +766,7 @@ private func closeMenu(repaint: Bool = true) {
         menuOpen = false
         menuSessions = nil
         menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuAsLine = false; menuChooser = nil
+        menuCopy = nil
         menuLayout = nil; menuPanelTop = nil
         let mouse = menuMouseRestoreLocked()
         if !mouse.isEmpty, !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data(mouse.utf8)) }
@@ -803,6 +898,20 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         drawMenu()                                     // the samples show it (saved with Enter)
     case .closeThemes:
         outputLock.withLock { menuChooser = nil; menuNote = nil }
+        drawMenu()
+    case .copies:
+        outputLock.withLock { menuCopy = 0; menuConfirm = nil; menuChooser = nil; menuNote = nil }
+        drawMenu()
+    case .chooseCopy(let i):
+        outputLock.withLock { menuCopy = i }
+        drawMenu()
+    case .copyOut(let i):
+        guard m.copies.indices.contains(i) else { break }
+        let c = m.copies[i]
+        closeMenu()
+        copyReference(c.kind, c.text)
+    case .closeCopies:
+        outputLock.withLock { menuCopy = nil; menuNote = nil }
         drawMenu()
     }
     return false
@@ -1126,6 +1235,7 @@ private func panelRows(_ size: TermSize) -> Int { outputLock.withLock { panelRow
 nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
 
 nonisolated(unsafe) private var retainedAnimTick: DispatchSourceTimer?
+nonisolated(unsafe) private var retainedFolderTick: DispatchSourceTimer?
 
 /// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
 nonisolated(unsafe) private var panelTop: Int?
@@ -1405,6 +1515,8 @@ enum AttachClient {
         retainedPanelTick = nil
         retainedAnimTick?.cancel()
         retainedAnimTick = nil
+        retainedFolderTick?.cancel()
+        retainedFolderTick = nil
         retainedWinch?.cancel()
         retainedWinch = nil
         for sig in [SIGTERM, SIGHUP, SIGINT, SIGWINCH] { signal(sig, SIG_DFL) }
@@ -1448,6 +1560,7 @@ enum AttachClient {
             frameSession = session ?? ""
             framePlace = MacPlace.isPlace(sandbox) ? MacPlace.name : sandbox
             attachPlace = sandbox
+            frameRef = nil; frameFolder = nil; menuCopy = nil
             frameOversize = nil
             watchedSize = nil
             cursorAsks = []
@@ -1523,6 +1636,14 @@ enum AttachClient {
         animTick.setEventHandler { animationTick() }
         animTick.resume()
         retainedAnimTick = animTick
+        // 855: the folder a program on this Mac is in now (a shell that cd's), read again now and then — off the keyboard's path.
+        if MacPlace.isPlace(sandbox) {
+            let folderTick = DispatchSource.makeTimerSource(queue: .global())
+            folderTick.schedule(deadline: .now() + frameFolderInterval, repeating: frameFolderInterval)
+            folderTick.setEventHandler { if frameShowing(), !panelShowing() { fetchFrameReference(store: store, sandbox: sandbox) } }
+            folderTick.resume()
+            retainedFolderTick = folderTick
+        }
 
         @Sendable func detachNow(_ before: [UInt8]) {
             let fd = currentSocket()
@@ -1576,7 +1697,7 @@ enum AttachClient {
                 let mouse = takeMouse(bytes, store: store, sandbox: sandbox)
                 if mouse.detach { detachNow([]); return }
                 bytes = mouse.rest
-                if mouse.open, menuAllowed, !menuIsOpen() { openMenu(store: store, sandbox: sandbox) }
+                if let p = mouse.press, menuAllowed, !menuIsOpen() { framePress(p, store: store, sandbox: sandbox) }
                 if bytes.isEmpty { continue }
                 if menuIsOpen() {
                     // At the menu: the detach key (any encoding) detaches; the rest are menu keys.
@@ -1682,8 +1803,13 @@ enum AttachClient {
             }
             if let s = resolvedSession { setAttached(s, reply.result?["defaultSession"]?.stringValue) }
             // 823: the frame says the session, where and the mode; a watcher hears it is one (and its session's size).
-            outputLock.withLock { frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil; frameFlash = nil }
+            outputLock.withLock {
+                // 855: another session's reference is never shown or copied for this one.
+                if frameSession != (resolvedSession ?? "") { frameRef = nil; frameFolder = nil }
+                frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil; frameFlash = nil
+            }
             refreshFrame()
+            fetchFrameReference(store: store, sandbox: sandbox)     // 855: its folder, and what Ctrl-] y copies
             if watchingNow, let s = resolvedSession {
                 if !quiet { say(TerminalFrame.watchingLine(session: s, key: frameKey)) }
                 if !frameShowing() {

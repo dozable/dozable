@@ -155,6 +155,29 @@ and `doz point revert` resets the sandbox.
 You can watch it all in the dashboard (`doz ui`): the sandbox appears under **Sandboxes**, and
 **All sessions** shows the agent working, read-only.
 
+### Hand a session to another agent
+
+A session that is already running — yours or an agent's — can be handed to another agent with one paste. In the
+attached terminal press **Ctrl-]** then **y** and **1** (or click the session's name on the frame's row); from a script,
+
+```sh
+doz sessions ref @mac claude                  # the paragraph for an agent
+doz sessions ref @mac claude --copy           # …and on the clipboard
+doz sessions ref react19 claude --as commands # the four commands alone
+```
+
+The paragraph says where the session runs, its folder, and the commands to read its screen, type into it, wait for
+its turn and watch it:
+
+> A doz session `claude` (Claude Code) runs on this Mac, fenced, in /Users/you/code/app. Read its screen:
+> `doz sessions screen @mac claude`. Type into it: `doz sessions send @mac claude --text "…" --enter`. Wait for its
+> turn: `doz sessions wait @mac claude --until idle`. Watch it: `doz attach @mac claude --watch`. More:
+> `doz skill show doz`.
+
+Paste it into the other agent and it can drive the session from there. It holds nothing secret: never the session's
+command line, its environment, a secret or a dashboard link. `--as attach`, `--as name` and `--as folder` give just the
+watch command, the name (`@mac/claude`) or the folder; `--json` gives them all.
+
 ### Antigravity (agy) on your Mac
 
 The same works with Google's Antigravity CLI held on your Mac instead of a sandbox:

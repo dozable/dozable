@@ -44,6 +44,13 @@ enum MenuPanel {
 
     enum Confirm: Equatable { case restart, end, quit }
 
+    /// 855: one copy choice — its kind and the text it copies.
+    struct Copy: Equatable {
+        var kind: SessionReference.Kind
+        var text: String
+        init(_ kind: SessionReference.Kind, _ text: String) { self.kind = kind; self.text = text }
+    }
+
     /// Everything the panel says about one moment.
     struct Model: Equatable {
         /// The attached session.
@@ -70,6 +77,10 @@ enum MenuPanel {
         var framePlace = ""
         /// 843: the border row as the chooser shows it now (`b` toggles it; Enter saves it with the theme).
         var border = true
+        /// 855: the copy choices (nil: not open) — the chosen row's index in `copies`.
+        var copy: Int? = nil
+        /// 855: what each kind copies for this session (`SessionReference.all`); empty until the session's row is read.
+        var copies: [Copy] = []
 
         var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
         var here: Int? { sessions.firstIndex { $0.name == session } }
@@ -154,6 +165,7 @@ enum MenuPanel {
             out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
                               : ("k", "keep running", "restart it whenever it exits, until you end it"))
         }
+        out.append(("y", "copy", "a reference to \(name) for another agent: its commands, its name, its folder"))
         out.append(("t", "frame theme", "how the frame's row is drawn: each theme previewed here"))
         out.append(("d", "detach", "back to your shell; \(name) keeps running"))
         out.append(("esc", "back", "back to \(name)"))
@@ -377,6 +389,32 @@ enum MenuPanel {
             hits.append(Hit(row: out.count - 1, cols: sp[3], action: .closeThemes))
             return (out, hits)
         }
+        /// 855: one row per copy choice — its number, its label and its text cut to the row (a line break shown as " · ");
+        /// a click on a row copies it.
+        func copyRows(_ at: Int) -> ([String], [Hit]) {
+            var hits: [Hit] = []
+            var out = [boxed([Seg("Copy a reference to \(c.name)", muted)])]
+            let labelW = (SessionReference.Kind.allCases.map(\.label.count).max() ?? 0) + 2
+            for (i, cp) in m.copies.enumerated() {
+                let picked = i == at
+                let flat = cp.text.replacingOccurrences(of: "\n", with: " · ")
+                hits.append(Hit(row: out.count, cols: nil, action: .copyOut(i)))
+                out.append(boxed([Seg(picked ? "▸ " : "  ", strong, bold: true), Seg(String(i + 1), strong, bold: true), Seg("  "),
+                                  Seg(cp.kind.label.padding(toLength: labelW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
+                                  Seg(flat, muted)]))
+            }
+            if m.copies.isEmpty { out.append(boxed([Seg("  reading the session…", muted)])) }
+            out.append(boxed([]))
+            let n = max(1, m.copies.count)
+            let first = "1–\(n) copy"
+            out.append(boxed([Seg("1–\(n)", strong, bold: true), Seg(" copy", muted), Seg(" • ", muted), Seg("↑↓", strong, bold: true),
+                              Seg(" choose", muted), Seg(" • ", muted), Seg("enter", strong, bold: true), Seg(" copy", muted),
+                              Seg(" • ", muted), Seg("esc", strong, bold: true), Seg(" back", muted)]))
+            let sp = spans([first, "↑↓ choose", "enter copy", "esc back"])
+            if m.copies.indices.contains(at) { hits.append(Hit(row: out.count - 1, cols: sp[2], action: .copyOut(at))) }
+            hits.append(Hit(row: out.count - 1, cols: sp[3], action: .closeCopies))
+            return (out, hits)
+        }
         func build(header: Bool, explain: Bool, listMax: Int, borderRows: Bool = true) -> Layout {
             var out: [String] = []
             var hits: [Hit] = []
@@ -390,6 +428,8 @@ enum MenuPanel {
             out.append(boxed([]))
             if let at = m.chooser {
                 add(chooserRows(at, borderRows: borderRows))
+            } else if let at = m.copy {
+                add(copyRows(at))
             } else if let k = m.confirm {
                 add(confirm(k))
             } else {
@@ -499,6 +539,8 @@ enum MenuPanel {
              themes, chooseTheme(Int), saveTheme(TerminalFrame.Theme), closeThemes,
              /// 843: the chooser's `b` — the border row on or off (saved with the theme).
              toggleBorder,
+             /// 855: the copy choices — open them, choose a row, copy one (its index in `copies`), back without copying.
+             copies, chooseCopy(Int), copyOut(Int), closeCopies,
              keep(Bool), detach, close
     }
 
@@ -513,6 +555,18 @@ enum MenuPanel {
             case .enter: return all.indices.contains(at) ? .saveTheme(all[at]) : .none
             case .escape: return .closeThemes
             case .char("b"), .char("B"): return .toggleBorder
+            default: return .none
+            }
+        }
+        if let at = m.copy {
+            switch key {
+            case .up: return at > 0 ? .chooseCopy(at - 1) : .none
+            case .down: return at + 1 < m.copies.count ? .chooseCopy(at + 1) : .none
+            case .enter: return m.copies.indices.contains(at) ? .copyOut(at) : .none
+            case .escape: return .closeCopies
+            case .char(let c) where ("1"..."9").contains(c):
+                let i = (c.wholeNumberValue ?? 0) - 1
+                return m.copies.indices.contains(i) ? .copyOut(i) : .none
             default: return .none
             }
         }
@@ -542,6 +596,7 @@ enum MenuPanel {
             case "q": return .ask(.quit)
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
             case "t": return .themes
+            case "y": return .copies
             case "d", "D": return .detach
             default: return .none
             }

@@ -126,7 +126,7 @@ enum TerminalFrame {
     }
 
     /// What each piece of the row is (its colour depends on the theme).
-    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff }
+    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff, folder }
 
     /// 825: the mouse indicator at the row's right end (`ui.terminal_frame_mouse`): `on` — a click on the row reaches
     /// Dozable (the program has mouse reporting on); `off` — it does not. nil: the setting is off (no indicator).
@@ -138,8 +138,11 @@ enum TerminalFrame {
 
     /// The row's pieces, in order — the layout every theme shares. `rule`: the rule theme's own joints (a line between
     /// the words instead of spaces and the hatch); the words and the order they go as the row narrows are the same.
+    /// 855: `folder` — the session's folder (shown with `~`), after the place; shortened from the left as the row narrows
+    /// and the FIRST piece to go (`folderForms`), so the drop order after it is the one before.
     static func tokens(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
-                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil, ended: Ended? = nil) -> [Tok] {
+                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil, ended: Ended? = nil,
+                       folder: String? = nil) -> [Tok] {
         let width = max(1, cols - 1)
         // 840: ended or crashed says so in place of the mode; no hint, no note, no mouse mark (no program to click).
         let modeText = ended?.words ?? flash ?? modeWords(mode)
@@ -156,6 +159,8 @@ enum TerminalFrame {
             lefts = [[n] + dot + [modeT] + dot + [whoT], [n] + dot + [modeT]]
         } else {
             lefts = [[markT] + sep + [whoT] + sep + [modeT], [whoT] + sep + [modeT]]
+            // 855: the folder after the place, in its shorter forms, before every form without it.
+            lefts = folderForms(folder).map { f in [markT] + sep + [whoT] + dot + [Tok(text: f, kind: .folder)] + sep + [modeT] } + lefts
         }
         let lead: [Tok] = rule ? [Tok(text: "──", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: " ", kind: .gap)]
         func w(_ ts: [Tok]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
@@ -211,16 +216,16 @@ enum TerminalFrame {
     /// samples). `ended`: the program is not running (840).
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
                      oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
-                     ended: Ended? = nil, fill: Bool = true) -> String {
+                     ended: Ended? = nil, fill: Bool = true, folder: String? = nil) -> String {
         typealias P = NotRunningPanel
         let t = depth == .none ? .plain : theme
         if t == .neutral {
             let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
-                                     mouse: mouse, ended: ended)
+                                     mouse: mouse, ended: ended, folder: folder)
             return neutralInfo(cells, depth, fill: fill)
         }
         let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
-                          mouse: mouse, ended: ended)
+                          mouse: mouse, ended: ended, folder: folder)
         let crashed = ended?.crashed == true
         let amber = ended == nil && (mode == .watch || flash != nil)
         let modeColour = crashed ? P.error : ended != nil ? P.muted : flash != nil ? P.warning : mode == .control ? P.success : P.warning
@@ -233,6 +238,7 @@ enum TerminalFrame {
         func plainPaint(_ x: Tok) -> String {
             switch x.kind {
             case .gap, .dot, .who: return x.text
+            case .folder: return P.paint(P.muted, x.text, depth)
             case .mark: return P.paint(P.strong, x.text, depth, bold: true)
             case .mode: return P.paint(modeColour, x.text, depth, bold: true)
             case .note: return P.paint(P.warning, x.text, depth)
@@ -395,7 +401,7 @@ extension TerminalFrame {
 
     /// What each character of the neutral info row is.
     enum NeutralKind: Equatable, Sendable {
-        case fill, gap, mark, who, dot, place, mode, ended, crash, flash, note, key, hint, mouseOn, mouseOff, cut, cutWarn
+        case fill, gap, mark, who, dot, place, mode, ended, crash, flash, note, key, hint, mouseOn, mouseOff, cut, cutWarn, folder
         /// The warning's own cells: the border segment above them lights up.
         var warns: Bool { self == .flash || self == .note || self == .cutWarn }
     }
@@ -404,7 +410,8 @@ extension TerminalFrame {
     /// order as the row narrows ("Dozable" first, then the key hint, then the mouse mark; then the end is cut with "…").
     /// Watching a bigger session, the size comes first. Ended or crashed: that in place of the mode, no hint, no mark.
     static func neutralCells(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
-                             flash: String? = nil, mouse: MouseState? = nil, ended: Ended? = nil) -> [(Character, NeutralKind)] {
+                             flash: String? = nil, mouse: MouseState? = nil, ended: Ended? = nil,
+                             folder: String? = nil) -> [(Character, NeutralKind)] {
         typealias T = (text: String, kind: NeutralKind)
         let width = max(1, cols - 1)
         let modeT: T = ended.map { ($0.words, $0.crashed ? .crash : .ended) } ?? (flash.map { ($0, .flash) } ?? (modeWords(mode), .mode))
@@ -412,8 +419,10 @@ extension TerminalFrame {
         let hintText = ended == nil ? hint(mode, key: key) : nil
         let sep: [T] = [("  ", .gap)]
         let who: [T] = [(session, .who), (" · ", .dot), (place, .place)]
+        // 855: the folder after the place, in its shorter forms, first to go.
+        let withFolder: [[T]] = folderForms(folder).map { f in [("Dozable", .mark)] + sep + who + [(" · ", .dot), (f, .folder)] + sep + [modeT] }
         let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who, [(n, .note)] + sep + [modeT]] }
-            ?? [[("Dozable", .mark)] + sep + who + sep + [modeT], who + sep + [modeT]]
+            ?? withFolder + [[("Dozable", .mark)] + sep + who + sep + [modeT], who + sep + [modeT]]
         let indicator: [T] = ended == nil ? (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
         let keyParts: [T] = hintText.flatMap { h in key.map { k in [(k, .key), (String(h.dropFirst(k.count)), .hint)] } } ?? []
         func w(_ ts: [T]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
@@ -444,7 +453,7 @@ extension TerminalFrame {
         case .mark: return (G.mark, false, "90")
         case .who: return (G.who, false, "")
         case .dot: return (G.dot, false, "90")
-        case .place: return (G.place, false, "90")
+        case .place, .folder: return (G.place, false, "90")
         case .mode, .ended, .cut: return (G.mode, false, "")
         case .crash: return (G.crash, true, "1;31")
         case .flash, .cutWarn: return (G.warning, true, "1;33")
@@ -503,14 +512,14 @@ extension TerminalFrame {
     /// row and its info row from `twoLineRows` (with `border` on), else the info row alone; none under `minimumRows`.
     static func lines(session: String, place: String, mode: Mode, cols: Int, rows: Int, depth: NotRunningPanel.Depth, key: String?,
                       oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
-                      ended: Ended? = nil, border: Bool = true) -> [String] {
+                      ended: Ended? = nil, border: Bool = true, folder: String? = nil) -> [String] {
         let n = reserved(theme: theme, depth: depth, rows: rows, border: border)
         guard n > 0 else { return [] }
         let info = line(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
-                        theme: theme, mouse: mouse, ended: ended)
+                        theme: theme, mouse: mouse, ended: ended, folder: folder)
         guard n == 2 else { return [info] }
         return [borderLine(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize,
-                           flash: flash, theme: theme, mouse: mouse, ended: ended)]
+                           flash: flash, theme: theme, mouse: mouse, ended: ended, folder: folder)]
             + [info]
     }
 
@@ -521,18 +530,18 @@ extension TerminalFrame {
     /// neutral. 16 colours: blue (bright black for neutral, yellow for an amber bar), the warning's segment yellow.
     static func borderLine(session: String, place: String, mode: Mode, cols: Int, depth d: NotRunningPanel.Depth, key: String?,
                            oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
-                           ended: Ended? = nil) -> String {
+                           ended: Ended? = nil, folder: String? = nil) -> String {
         typealias P = NotRunningPanel
         let width = max(1, cols - 1)
         guard d != .none else { return String(repeating: "─", count: width) }
         if theme == .neutral {
             let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
-                                     mouse: mouse, ended: ended)
+                                     mouse: mouse, ended: ended, folder: folder)
             return neutralBorder(cells, cols: cols, d)
         }
         // Which columns are the warning: the same layout every theme paints (`tokens`).
         let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
-                          rule: theme == .rule, mouse: mouse, ended: ended)
+                          rule: theme == .rule, mouse: mouse, ended: ended, folder: folder)
         let warning = ended == nil && (flash != nil || (mode == .watch && oversize != nil))
         var warn: [Bool] = []
         for t in toks {
@@ -585,6 +594,62 @@ extension TerminalFrame {
     }
     /// The words under the chips.
     static let chipsLegend = "chips: in control · watching · a key ignored"
+}
+
+// MARK: 855 — the session's folder in the row, and what a click on the row hits
+
+extension TerminalFrame {
+    /// The folder's forms, longest first: as given (with `~`), then from the left "…/parent/last", then "…/last" — each only
+    /// when it is shorter than the one before. None without a folder.
+    static func folderForms(_ folder: String?) -> [String] {
+        guard let folder, !folder.isEmpty else { return [] }
+        var out = [folder]
+        let parts = folder.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        for k in [2, 1] where parts.count > k {
+            let f = "…/" + parts.suffix(k).joined(separator: "/")
+            if f.count < (out.last?.count ?? Int.max) { out.append(f) }
+        }
+        return out
+    }
+
+    /// What a click on the info row can hit: the session's name or its folder (else nil — the rest of the row).
+    enum Target: Equatable, Sendable { case name, folder }
+
+    /// What the 1-based column `col` of the INFO row (the terminal's last) holds, drawn with these words — the same layout
+    /// `line` draws: the neutral theme's cells, every other theme's tokens (the session's name is the start of its who piece).
+    /// Colour off draws every theme plain.
+    static func hit(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
+                    oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                    ended: Ended? = nil, folder: String? = nil, col: Int) -> Target? {
+        let i = col - 1
+        guard i >= 0 else { return nil }
+        let t = depth == .none ? .plain : theme
+        if t == .neutral {
+            let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                                     mouse: mouse, ended: ended, folder: folder)
+            guard i < cells.count else { return nil }
+            switch cells[i].1 {
+            case .who: return .name
+            case .folder: return .folder
+            default: return nil
+            }
+        }
+        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                          rule: t == .rule, mouse: mouse, ended: ended, folder: folder)
+        var at = 0
+        for x in toks {
+            let n = x.text.count
+            if i < at + n {
+                switch x.kind {
+                case .who: return i - at < session.count ? .name : nil
+                case .folder: return .folder
+                default: return nil
+                }
+            }
+            at += n
+        }
+        return nil
+    }
 }
 
 // MARK: 850 — a notice as a toast on the frame (a copy to the Mac clipboard, a file opened on the Mac, …)
