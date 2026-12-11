@@ -17,6 +17,7 @@ import DozableHost
 //  AT7. the title's "● waiting · " by default, no bell and no OSC 9; with both turned on exactly one of each
 //  AT8. a done message "SECRET-ANSWER" is nowhere: --json, daemon.log, the attached terminal's bytes
 //  AT9. a program that reports nothing shows no attention
+//  AT10. Ctrl-] then Shift-Q quits with no question: the program ends and the terminal is back (q asks first)
 let attentionFakeAgent = #"""
 st() { printf '\033]7501;%s\033\\' "$1"; }
 stty raw -echo
@@ -262,4 +263,23 @@ func cliHostAttentionRows(_ t: CLIHarness, root: URL, started: (String) -> Void)
     check(r.code == 0 && row != nil && row?.status?.attention == nil, "AT9: a program without OSC 7501 has no attention")
     let line = t.run(["sessions", "@mac"]).out.split(separator: "\n").first { $0.hasPrefix("at9 ") }.map(String.init) ?? ""
     check(line.contains("—"), "AT9: its ATTENTION is —: \(line)")
+
+    // AT10: Shift-Q in the Ctrl-] menu — q's quit with its question answered: no y/n, the program ended, the client gone.
+    let q = t.run(["run", "@mac", "-d", "--unfenced", "--session", "atq", "--folder", folder("atq").path, "--", "/bin/sleep", "600"], timeout: 60)
+    if q.code == 0 { started("atq") }
+    if let c = try? PTYClient(t, ["attach", "@mac", "atq", "--frame"]) {
+        _ = c.wait(10) { $0.text.contains("Ctrl-]") }
+        Thread.sleep(forTimeInterval: 1)
+        c.type(byte: 0x1D)
+        check(c.wait(10) { $0.text.contains("again detaches") }, "AT10: Ctrl-] opens the menu")
+        let before = c.bytes.count
+        c.type("Q")
+        let code = c.exited(within: 15)
+        let after = String(decoding: c.bytes[before...], as: UTF8.self)
+        check(code != nil, "AT10: Shift-Q leaves the attach (exit \(code.map(String.init) ?? "still running"))")
+        check(!after.contains("y quit"), "AT10: …with no question")
+        let row = (t.json(["sessions", "@mac"], [SessionRow].self) ?? []).first { $0.name == "atq" }
+        check(row == nil || row?.ended == true, "AT10: …and the session's program ended (\(row.map { $0.ended ? "ended" : "running" } ?? "gone"))")
+        c.close()
+    } else { check(false, "AT10: a pty") }
 }

@@ -234,6 +234,7 @@ the one you are on is marked "← here" — and the keys:
 | **w** / **c** | watch this session (read-only) / take control of it again — see below |
 | **r** | restart its program — after a question; Claude Code keeps the same conversation |
 | **e** | end its program — after a question; it stays ended until you start it |
+| **q** / **Q** | quit: end it and go back to your shell (a held session is released and forgotten) — **q** after a question, **Q** (Shift-Q) with none |
 | **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
 | **y** | copy a reference to this session — for another agent, its commands, its name, its folder (see "Copying a session's reference", below) |
 | **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
@@ -479,7 +480,7 @@ doz unhold claude                 # end my-app-claude and forget it (it asks fir
   decide the [frame](#the-frame-a-row-of-your-terminal-for-dozable) for this attach; `--json` with `-d` or `--list`.
   Ctrl-] opens the menu, Ctrl-] twice detaches and the program keeps running. In the menu, **q** quits and releases
   the hold session (unhold): its program ends, the session is forgotten, and the terminal goes back to your shell —
-  after one question. `doz unhold [NAME]` does the same from the shell, for a session `doz hold` made in this folder.
+  after one question (**Q**, Shift-Q, does it with no question). `doz unhold [NAME]` does the same from the shell, for a session `doz hold` made in this folder.
 
 ## In the browser
 

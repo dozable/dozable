@@ -210,7 +210,13 @@ final class MenuPanelTests: XCTestCase {
         var held = model(0)
         held.sessions[0].held = true
         XCTAssertTrue(MenuPanel.keys(held).contains { $0.key == "q" && $0.what.hasPrefix("quit and release the hold session (unhold)") })
-        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "q" && $0.what == "end it and leave: back to your shell" })
+        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "q" && $0.what == "end it and leave: back to your shell · Q: no question" })
+        // 859: Shift-Q is q answered yes — no question, the same quit (a held session's unhold); a watcher as q allows it.
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0)), .confirm(.quit))
+        XCTAssertEqual(MenuPanel.action(.char("Q"), held), .confirm(.quit))
+        XCTAssertEqual(MenuPanel.action(.char("q"), model(0, watching: true)), MenuPanel.action(.char("q"), model(0)), "a watcher: q as for anyone")
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0, watching: true)), .confirm(.quit), "and Q mirrors it")
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0, confirm: .end)), .none, "while another question is open, Q is no answer")
         XCTAssertEqual(MenuPanel.action(.char("k"), m), .keep(false), "kept: k stops keeping it")
         XCTAssertEqual(MenuPanel.action(.char("k"), model(1)), .keep(true))
         XCTAssertEqual(MenuPanel.action(.char("d"), m), .detach)

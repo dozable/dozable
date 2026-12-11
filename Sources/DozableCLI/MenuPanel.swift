@@ -196,8 +196,9 @@ enum MenuPanel {
                               : ("w", "watch", "read only: your keys and size stop reaching \(name)"))
         out.append(("r", "restart", "stop \(program) and start it again" + (c.program == "Claude Code" ? " (the same conversation)" : "")))
         out.append(("e", "end", "stop it; it stays ended until you start it"))
-        out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell")
-                          : ("q", "quit", "end it and leave: back to your shell"))
+        // 859 (owner: "accept SHIFT-Q for quit a session without a yes no prompt"): Q is q answered yes.
+        out.append(c.held ? ("q", "quit", "quit and release the hold session (unhold): \(name) ends and is forgotten; back to your shell · Q: no question")
+                          : ("q", "quit", "end it and leave: back to your shell · Q: no question"))
         if m.canKeep {
             out.append(c.kept ? ("k", "stop keeping", "it goes on, but is not restarted when it ends")
                               : ("k", "keep running", "restart it whenever it exits, until you end it"))
@@ -636,6 +637,7 @@ enum MenuPanel {
             case "r": return .ask(.restart)
             case "e": return .ask(.end)
             case "q": return .ask(.quit)
+            case "Q": return .confirm(.quit)          // 859: q with its question answered yes — wherever q is offered
             case "k": return m.canKeep ? .keep(!m.current.kept) : .none
             case "t": return .themes
             case "y": return .copies
