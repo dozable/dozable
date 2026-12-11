@@ -70,8 +70,6 @@ public protocol VendorAgent: Sendable {
     var defaultArgv: [String] { get }
     /// Variables set for its program; a person's `-e` (and a moved conversation's own) wins.
     var environment: [String: String] { get }
-    /// Its program-status escapes (OSC 7501) are taken out of what a viewer gets.
-    var stripsStatusForViewers: Bool { get }
     /// Dozable learns the conversation it holds (Claude's `<sessions>/<pid>.json`).
     var learnsConversationID: Bool { get }
     /// A conversation can be continued by its exact id (`--from VENDOR:ID`).
@@ -88,6 +86,8 @@ public protocol VendorAgent: Sendable {
     func checkChosenConversation(_ given: String, folder: String?, session s: String) throws -> String
     /// How the folder is pre-trusted for `argv` (`fenced`: the session's mode).
     func preTrust(argv: [String], folder: String, fenced: Bool) -> VendorPreTrust
+    /// The argv to LAUNCH when the vendor's own launch setting is on (`agent.agy_full_screen`); the record keeps the person's.
+    func launchArgv(_ argv: [String]) -> [String]
     /// The question its screen (and status) shows now, in words (nil: none it answers).
     func showing(screen: String, status: SessionStatus?) -> String?
     /// The keys that give `answer` to the question showing (each typed in turn), or why not — never another question's.
@@ -102,7 +102,6 @@ public protocol VendorAgent: Sendable {
 
 extension VendorAgent {
     public var environment: [String: String] { [:] }
-    public var stripsStatusForViewers: Bool { false }
     public var learnsConversationID: Bool { false }
     public var resumesByExactID: Bool { false }
     public var answers: [String] { [] }
@@ -113,6 +112,7 @@ extension VendorAgent {
         throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id")
     }
     public func preTrust(argv: [String], folder: String, fenced: Bool) -> VendorPreTrust { .notNeeded }
+    public func launchArgv(_ argv: [String]) -> [String] { argv }
     public func showing(screen: String, status: SessionStatus?) -> String? { nil }
     public func answerKeys(_ answer: String, screen: String, status: SessionStatus?) throws -> [Data] {
         throw HostError(.invalid, "\(title) is not answered this way — only Claude Code (trust, bypass, continue) and Antigravity (trust)")
@@ -256,7 +256,6 @@ public struct AntigravityAgent: VendorAgent {
     public var defaultArgv: [String] { ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false}"#] }
     /// agy reports OSC 7501 only to a terminal that answers its query; deckhold does, and this makes sure of it.
     public var environment: [String: String] { ["AGY_CLI_OSC7501": "on"] }
-    public var stripsStatusForViewers: Bool { true }
     public var answers: [String] { ["trust"] }
     public var resumesChosen: Bool { true }
     public var continuesByFolder: Bool { true }
@@ -339,6 +338,32 @@ public struct AntigravityAgent: VendorAgent {
 
     /// `argv` with `folder` in its `--settings` JSON's `trustedWorkspaces` (pure).
     public static func trusting(_ argv: [String], folder: String) -> VendorPreTrust {
+        mergingSettings(argv, create: ["trustedWorkspaces": [folder]]) { o in
+            var list: [String] = []
+            if let t = o["trustedWorkspaces"] {
+                guard let l = t as? [String] else { return "its --settings' trustedWorkspaces is not a list of folders" }
+                list = l
+            }
+            if !list.contains(folder) { list.append(folder); o["trustedWorkspaces"] = list }
+            return nil
+        }
+    }
+
+    /// The argv to launch with `"altScreenMode":"always"` in its ONE `--settings` JSON (`agent.agy_full_screen`; pure): agy's
+    /// alternate screen with the mouse (probed on 1.5.28: any other value and agy does not start). A person's own
+    /// `altScreenMode` is kept; a `--settings` that cannot be merged (a file, two) leaves the argv as it is.
+    public func launchArgv(_ argv: [String]) -> [String] {
+        if case .argv(let out) = Self.mergingSettings(argv, create: ["altScreenMode": "always"], { o in
+            if o["altScreenMode"] == nil { o["altScreenMode"] = "always" }
+            return nil
+        }) { return out }
+        return argv
+    }
+
+    /// The ONE merge of agy's `--settings` JSON (never a second flag): `edit` changes the object (returns why not, or nil);
+    /// no `--settings` at all: one is put after the program, holding `create`.
+    static func mergingSettings(_ argv: [String], create: [String: Any],
+                                _ edit: (inout [String: Any]) -> String?) -> VendorPreTrust {
         guard let p = MacPlace.programIndex(argv) else { return .skipped("its command is not one Dozable reads") }
         var at: [(index: Int, inline: Bool)] = []
         var i = p + 1
@@ -355,7 +380,7 @@ public struct AntigravityAgent: VendorAgent {
                 .map { String(decoding: $0, as: UTF8.self) }
         }
         guard let place = at.first else {
-            guard let s = json(["trustedWorkspaces": [folder]]) else { return .skipped("its settings could not be written") }
+            guard let s = json(create) else { return .skipped("its settings could not be written") }
             var out = argv
             out.insert(contentsOf: ["--settings", s], at: p + 1)
             return .argv(out)
@@ -364,14 +389,9 @@ public struct AntigravityAgent: VendorAgent {
         guard let d = raw.data(using: .utf8), var o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
             return .skipped("its --settings is not inline JSON (a file?) — agy asks about the folder")
         }
-        var list: [String] = []
-        if let t = o["trustedWorkspaces"] {
-            guard let l = t as? [String] else { return .skipped("its --settings' trustedWorkspaces is not a list of folders") }
-            list = l
-        }
-        if list.contains(folder) { return .argv(argv) }
-        list.append(folder)
-        o["trustedWorkspaces"] = list
+        let before = o as NSDictionary
+        if let why = edit(&o) { return .skipped(why) }
+        if (o as NSDictionary).isEqual(before) { return .argv(argv) }
         guard let s = json(o) else { return .skipped("its settings could not be written") }
         var out = argv
         out[place.index] = place.inline ? "--settings=" + s : s
@@ -412,7 +432,8 @@ public struct AntigravityAgent: VendorAgent {
         Antigravity on this Mac — Google's Antigravity CLI (agy), held by Dozable in a session of its own.
 
           doz hold agy               start it in this folder (or come back to it), and attach
-                                     (runs: agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}')
+                                     (runs: agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}',
+                                     full screen so the mouse works: agent.agy_full_screen)
           doz sessions wait @mac S --until idle
           doz sessions restart @mac S   it continues the folder's conversation (agy -c)
           doz sessions answer @mac S trust   when it asks "Trust this folder?" (agent.pre_trust off)
@@ -420,6 +441,9 @@ public struct AntigravityAgent: VendorAgent {
         Its permissions are bypassed (marked wherever it shows) and its own terminal sandbox is off; doz hold agy --fenced
         holds it in Dozable's fence instead. Its folder is trusted for that session only (agent.pre_trust): nothing is
         written to ~/.gemini.
+
+        It starts full screen (agent.agy_full_screen, on): the mouse works in it, and you select text by holding Shift
+        or Option. doz config set agent.agy_full_screen false starts it inline.
 
         """
     }
