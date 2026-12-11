@@ -256,6 +256,19 @@ enum TerminalFrame {
         let modeBG = crashed ? P.error : ended != nil ? P.muted : amber ? P.warning : P.success
         let width = max(1, cols - 1)
 
+        // 859: the attention piece as a block of its own on a bar or a badge row — "◆ waiting on you" amber (black words; on an
+        // amber bar the other way round), "◇ your turn" the soft green, "◇ stopped with an error" red — so it stands out on
+        // every theme's bar as amber does in neutral. The words carry the meaning; the block only draws the eye.
+        func attentionCell(onAmber: Bool) -> Cell {
+            switch fw.attention {
+            case .waiting?: return onAmber ? Cell(bg: .black, fg: Graphite.warning, bold: true) : Cell(bg: Graphite.warning, fg: .black, bold: true)
+            case .error?: return Cell(bg: P.error, fg: .white, bold: true)
+            case .yourTurn?, nil: return Cell(bg: Graphite.turn, fg: .black)
+            }
+        }
+        /// "+N waiting" on a bar: amber words (dark on an amber bar).
+        func othersCell(bg: P.RGB?, onAmber: Bool) -> Cell { Cell(bg: bg, fg: onAmber ? .black : P.RGB.amberLight, bold: true) }
+
         // The token painters: plain and rule paint words; the bar themes paint each cell.
         func plainPaint(_ x: Tok) -> String {
             switch x.kind {
@@ -279,7 +292,7 @@ enum TerminalFrame {
             return toks.map(plainPaint).joined()
         case .badges:
             if toks.first?.kind == .cut { return toks.map(plainPaint).joined() }
-            let owners = owners(toks, keep: [.mark, .mode])
+            let owners = owners(toks, keep: [.mark, .mode, .attention])
             var out = ""
             var cells: [(Character, Cell)] = []
             func flush() { if !cells.isEmpty { out += paintCells(cells, depth); cells = [] } }
@@ -289,6 +302,7 @@ enum TerminalFrame {
                     switch owners[i][j] {
                     case .mark: cells.append((ch, Cell(bg: P.strong, fg: .white, bold: true)))
                     case .mode: cells.append((ch, Cell(bg: modeBG, fg: .white, bold: true)))
+                    case .attention: cells.append((ch, attentionCell(onAmber: false)))
                     default:
                         flush()
                         out += x.kind == .gap || x.kind == .dot ? String(ch) : plainPaint(Tok(text: String(ch), kind: x.kind))
@@ -305,7 +319,7 @@ enum TerminalFrame {
             let n = max(1, padded.count - 1)
             let (from, to) = amber ? (P.RGB.amberDark, P.RGB.amberLight) : (P.deep, P.bright)
             let segOwners: [Kind?]? = t == .segments && toks.first?.kind != .cut
-                ? owners(toks, keep: [.mark, .who, .mode, .note, .hint]).flatMap { $0 } + Array(repeating: nil, count: max(0, width - text.count))
+                ? owners(toks, keep: [.mark, .who, .mode, .note, .hint, .attention]).flatMap { $0 } + Array(repeating: nil, count: max(0, width - text.count))
                 : nil
             var cells: [(Character, Cell)] = []
             for (i, ch) in padded.enumerated() {
@@ -317,8 +331,10 @@ enum TerminalFrame {
                     case .who?: c = Cell(bg: lit && k == .who ? P.warning : P.strong, fg: .white, bold: lit && k == .who)
                     case .mode?: c = Cell(bg: modeBG, fg: .white, bold: true)
                     case .note?: c = Cell(bg: P.warning, fg: .white)
+                    case .attention?: c = attentionCell(onAmber: false)
                     default:
-                        c = Cell(bg: nil, fg: k == .hatch || k == .mouseOff ? P.muted : k == .mouseOn ? P.bright : nil, bold: k == .mouseOn)
+                        c = k == .others ? Cell(bg: nil, fg: Graphite.warning, bold: true)
+                            : Cell(bg: nil, fg: k == .hatch || k == .mouseOff ? P.muted : k == .mouseOn ? P.bright : nil, bold: k == .mouseOn)
                     }
                 } else if t == .gradient && depth != .basic {
                     let bg = P.RGB.mix(from, to, Double(i) / Double(n))
@@ -331,6 +347,8 @@ enum TerminalFrame {
                              bold: k == .mark || k == .mouseOn || (k == .who && lit) || (k == .attention && fw.attention == .waiting),
                              basicHatch: dim)
                 }
+                if segOwners == nil, k == .attention { c = attentionCell(onAmber: amber) }
+                if segOwners == nil, k == .others { c = othersCell(bg: c.bg, onAmber: amber) }
                 cells.append((ch, c))
             }
             // 840: a bar's last column, by ESC[K under its colour (segments is blocks on the terminal's own background).

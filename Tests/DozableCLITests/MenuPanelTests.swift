@@ -425,4 +425,44 @@ final class MenuPanelTests: XCTestCase {
         let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30)))
         XCTAssertTrue(p.contains { $0.contains("reading the session") })
     }
+
+    /// 859: the chooser's samples are the live bar's words — the folder, what the agent needs from you and the others
+    /// waiting — in every theme, cut in the bar's own order when a sample row is narrow.
+    func testTheChooserPreviewsTheLiveBarsAttentionAndFolder() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 0
+        m.frameWords = FrameWords(session: m.session, place: "@mac", folder: "~/code/app", attention: .waiting, others: 2)
+        let rows = try XCTUnwrap(MenuPanel.rows(m, cols: 160, termRows: 40, depth: .truecolor))
+        let p = plain(rows)
+        for t in TerminalFrame.Theme.allCases {
+            let line = try XCTUnwrap(p.first { $0.contains(" \(t.rawValue) ") && $0.contains("◆ waiting on you") }, "\(t): a sample says waiting on you")
+            XCTAssertTrue(line.contains("+2 waiting"), "\(t): \(line)")
+        }
+        XCTAssertTrue(p.contains { $0.contains("~/code/app") }, "the folder in the samples")
+        // A narrow panel: the samples drop the folder first and keep the attention word, as the bar does.
+        let narrow = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .truecolor)))
+        XCTAssertTrue(narrow.contains { $0.contains("neutral") && $0.contains("◆ waiting on you") }, narrow.joined(separator: "\n"))
+        // Without the live words (an older caller): the session and the place, as before.
+        m.frameWords = nil
+        XCTAssertFalse(plain(try XCTUnwrap(MenuPanel.rows(m, cols: 160, termRows: 40, depth: .truecolor))).contains { $0.contains("waiting on you") })
+    }
+
+    /// 859: the header says what the agent needs from you in the rows' words, never the program's raw state.
+    func testTheHeaderSaysTheAttentionWords() throws {
+        func header(_ a: SessionAttention?, agent: String = "blocked") throws -> String {
+            var e = MenuPanel.Entry(name: "claude", program: "Claude Code", agent: agent)
+            e.attention = a
+            let m = model(0, list: [e])
+            return plain(try XCTUnwrap(MenuPanel.rows(m, cols: 120, termRows: 40, depth: .truecolor))).first { $0.contains("you are in control") } ?? ""
+        }
+        let t = Date()
+        let waiting = try header(SessionAttention(state: .waiting, reason: .permission, since: t))
+        XCTAssertTrue(waiting.contains("Claude Code · waiting on you · you are in control"), waiting)
+        XCTAssertFalse(waiting.contains("blocked"), waiting)
+        XCTAssertTrue(try header(SessionAttention(state: .yourTurn, since: t), agent: "done").contains("Claude Code · your turn ·"))
+        XCTAssertTrue(try header(SessionAttention(state: .yourTurn, error: true, since: t), agent: "error").contains("Claude Code · stopped with an error ·"))
+        XCTAssertTrue(try header(SessionAttention(state: .working, since: t), agent: "working").contains("Claude Code · working ·"))
+        XCTAssertTrue(try header(nil, agent: "blocked").contains("Claude Code · blocked ·"), "an older daemon: the program's word")
+    }
 }

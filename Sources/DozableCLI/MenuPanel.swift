@@ -46,6 +46,19 @@ enum MenuPanel {
 
         /// 859: the row's state word — the attention word in place of the raw state ("◆ waiting on you", "◇ your turn",
         /// "◇ stopped with an error", "working", "idle"); the program's own word from an older daemon; else "running".
+        /// 859: the panel's header words: "waiting on you", "your turn", "stopped with an error", "working", "idle"; the
+        /// program's own word only from an older daemon (nil: it says nothing).
+        var headerWord: String? {
+            if let a = attention {
+                switch a.state {
+                case .waiting: return "waiting on you"
+                case .yourTurn: return a.error == true ? "stopped with an error" : "your turn"
+                case .working, .idle: return a.words
+                }
+            }
+            return agent
+        }
+
         var word: String {
             if let a = attention { return FrameAttention(a)?.words ?? a.words }
             return agent ?? "running"
@@ -85,6 +98,9 @@ enum MenuPanel {
         /// The frame theme set now (marked in the chooser), and the frame's own words for its samples.
         var theme: TerminalFrame.Theme = .neutral
         var framePlace = ""
+        /// 859: the live bar's words now (the folder, what the agent needs from you, the others waiting) — each theme's sample
+        /// says exactly what the bar would. nil: the session and the place alone.
+        var frameWords: FrameWords? = nil
         /// 843: the border row as the chooser shows it now (`b` toggles it; Enter saves it with the theme).
         var border = true
         /// 855: the copy choices (nil: not open) — the chosen row's index in `copies`.
@@ -270,7 +286,8 @@ enum MenuPanel {
                 + NotRunningPanel.paint(muted, hint, d) + NotRunningPanel.paint(frame, " ─╯", d)
         }
         func stateLine() -> String {
-            let bits = [c.program, c.agent, c.kept ? "kept running" : nil].compactMap { $0 }.joined(separator: " · ")
+            // 859: what the agent needs from you, in the session rows' words — never the program's raw state.
+            let bits = [c.program, c.headerWord, c.kept ? "kept running" : nil].compactMap { $0 }.joined(separator: " · ")
             let mode = m.watching ? Seg("you are watching (read only)", NotRunningPanel.warning, bold: true)
                                   : Seg("you are in control", NotRunningPanel.success, bold: true)
             return boxed([Seg("● ", m.watching ? muted : NotRunningPanel.success)] + (bits.isEmpty ? [] : [Seg(bits, strong, bold: true), Seg(" · ")]) + [mode])
@@ -384,13 +401,14 @@ enum MenuPanel {
                     for (a, b) in TerminalFrame.chips(t) { segs += [Seg("█", a), Seg("█", b), Seg(" ")] }
                 }
                 let prefix = render(segs, lead, d)
+                let sampleWords = m.frameWords ?? FrameWords(session: m.session, place: m.framePlace)
                 let sample = sampleCols >= 2
-                    ? TerminalFrame.line(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control, cols: sampleCols,
+                    ? TerminalFrame.line(sampleWords, mode: m.watching ? .watch : .control, cols: sampleCols,
                                          depth: d, key: m.key, theme: t, fill: false)
                     : ""
                 let sw = Style.visibleWidth(sample)
                 if m.border, borderRows, sampleCols >= 2, d != .none {
-                    let line = TerminalFrame.borderLine(session: m.session, place: m.framePlace, mode: m.watching ? .watch : .control,
+                    let line = TerminalFrame.borderLine(sampleWords, mode: m.watching ? .watch : .control,
                                                         cols: sampleCols, depth: d, key: m.key, theme: t)
                     hits.append(Hit(row: out.count, cols: nil, action: .saveTheme(t)))
                     out.append(NotRunningPanel.paint(frame, "│", d) + " " + String(repeating: " ", count: lead) + line

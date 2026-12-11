@@ -166,4 +166,25 @@ extension TerminalFrameTests {
         XCTAssertFalse(narrow.contains("~/code/app"))
         XCTAssertTrue(narrow.contains("◆ waiting on you"), narrow)
     }
+
+    /// 859: "◆ waiting on you" stands out on every theme — its own amber block on a bar or badge row (black words; on an
+    /// amber bar the other way round), amber words on the plain themes — and is never painted like the rest of the bar.
+    func testWaitingStandsOutInEveryTheme() {
+        typealias P = NotRunningPanel
+        typealias G = TerminalFrame.Graphite
+        let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 1)
+        for theme in TerminalFrame.Theme.allCases {
+            let s = row(w, cols: 140, theme: theme)
+            let amberWords = P.fg(G.warning, .truecolor)
+            let amberBlock = P.bg(G.warning, .truecolor)
+            XCTAssertTrue(s.contains(amberWords) || s.contains(amberBlock), "\(theme): amber at the attention word")
+            // The cell style right before the word is not the bar's plain white.
+            let at = s.range(of: "◆")!.lowerBound
+            let before = String(s[..<at].suffix(60))
+            XCTAssertTrue(before.contains("217;142;26"), "\(theme): the word's own colour just before it — \(before.debugDescription)")
+        }
+        // Watching (an amber bar): the block turns round, still apart from the bar.
+        let watching = TerminalFrame.line(w, mode: .watch, cols: 140, depth: .truecolor, key: "Ctrl-]", theme: .inverse, mouse: .on)
+        XCTAssertTrue(watching.contains(P.bg(.black, .truecolor)), "on an amber bar: a dark block with amber words")
+    }
 }

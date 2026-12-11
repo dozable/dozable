@@ -631,7 +631,7 @@ private func menuModelLocked() -> MenuPanel.Model {
     return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
-                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace,
+                           note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace, frameWords: frameWordsLocked(),
                            border: menuChooser != nil ? menuBorder : frameBorder, copy: menuCopy,
                            copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [])
 }
