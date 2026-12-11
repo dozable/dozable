@@ -16,6 +16,9 @@ public struct SessionStatus: Codable, Equatable, Sendable {
     public var title: String?
     /// When the program reported it (the host's clock: deckhold's age subtracted from when it was read).
     public var updatedAt: Date
+    /// 859: what it needs from a person, settled by the daemon (`Attention.of`) — stamped wherever the daemon reads or
+    /// sends a status; never the program's. nil: not stamped (an older daemon) — no attention shown.
+    public var attention: SessionAttention?
 
     public init(session: String, state: ProgramStatus.State, app: String? = nil, kind: ProgramStatus.Kind? = nil,
                 progress: Int? = nil, message: String? = nil, title: String? = nil, updatedAt: Date = Date()) {
@@ -29,12 +32,23 @@ public struct SessionStatus: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    /// The one place a program's report becomes the daemon's record (both paths — the watcher's STATUS frames and
+    /// `deckhold ls`'s INFO — come here). 859, privacy: a `done` message is dropped for every program (agy's is its whole
+    /// answer); for a program whose adapter says its text is private (`VendorAgent.statusTextPrivate`: agy's `working`
+    /// message is a title its model wrote) the `working` message and the title go too. `blocked` and `error` keep theirs
+    /// (Claude's question is what you answer).
     public init(session: String, _ p: ProgramStatus, now: Date = Date()) {
-        self.init(session: session, state: p.state, app: p.app, kind: p.kind, progress: p.progress, message: p.message,
-                  title: p.title, updatedAt: now.addingTimeInterval(-(p.ageSeconds ?? 0)))
+        var message = p.message, title = p.title
+        if p.state == .done { message = nil }
+        if Self.textPrivate(app: p.app), p.state != .blocked, p.state != .error { message = nil; title = nil }
+        self.init(session: session, state: p.state, app: p.app, kind: p.kind, progress: p.progress, message: message,
+                  title: title, updatedAt: now.addingTimeInterval(-(p.ageSeconds ?? 0)))
     }
 
-    /// The same report, whenever it was made (what the deduplication compares).
+    /// 859: the program `app` (its 7501 `app=`) keeps its status text private (its adapter says so).
+    public static func textPrivate(app: String?) -> Bool { VendorAgents.adapter(id: app)?.statusTextPrivate ?? false }
+
+    /// The same report, whenever it was made (what the deduplication compares; never the attention, the daemon's own).
     public func sameReport(as o: SessionStatus) -> Bool {
         state == o.state && app == o.app && kind == o.kind && progress == o.progress && message == o.message && title == o.title
     }

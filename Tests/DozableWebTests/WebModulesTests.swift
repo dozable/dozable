@@ -1219,4 +1219,25 @@ final class WebModulesTests: XCTestCase {
                 with: "\"file\": \"space-sim.js\", \"sha256\": \"$1\", \"serve\": \"module\", \"lazyReference\": \"/vendor/space-editor/space-sim.js\"", options: .regularExpression) }
         }
     }
+
+    /// 859: what needs you — components/attention.js ships; it alone asks the browser for notifications and tells the daemon
+    /// a session was looked at (`POST /api/v1/looked`), and the chips never show a program's message unless it is blocked or
+    /// failed.
+    func testTheAttentionModule() throws {
+        let src = Self.root.appendingPathComponent("Sources/DozableWeb/WebSource")
+        let read = { (f: String) in try String(contentsOf: src.appendingPathComponent(f), encoding: .utf8) }
+        let a = try WebAssets.load()
+        XCTAssertTrue(a.assets.keys.contains { $0.hasPrefix("/assets/app/components/attention-") }, "components/attention is served")
+        let att = try read("app/components/attention.js")
+        XCTAssertTrue(att.contains("api('looked', { method: 'POST', json: { place, session } })"))
+        XCTAssertTrue(att.contains("'(' + waitingCount + ') waiting · '"))
+        let files = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? [])
+            .filter { $0.hasSuffix(".js") }.map { "app/" + $0 } + ["app.js"]
+        for f in files where f != "app/components/attention.js" {
+            XCTAssertFalse(try read(f).contains("requestPermission"), "\(f) asks for notifications")
+            XCTAssertFalse(try read(f).contains("'looked'"), "\(f) tells a look")
+        }
+        let chips = try read("app/components/agent-status.js")
+        XCTAssertTrue(chips.contains("st.state === 'blocked' || st.state === 'error' ? st.message : null"), "the tooltip's message: blocked or error only")
+    }
 }

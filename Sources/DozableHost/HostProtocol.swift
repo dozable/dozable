@@ -299,6 +299,12 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// sandboxes only (never a wake or a start), and only to a holder that announced GRID. Read-only: in-process (no
     /// host) every item is unavailable — there is no watcher.
     case sessionGrids = "session-grids"
+    /// 859: a person looked at `session` of `name` (the dashboard shows its tab in a focused window): its "your turn" is
+    /// over (`HostCore.sessionLooked` — memory only). Answered with nothing.
+    case sessionLooked = "session-looked"
+    /// 859: every session that waits on you, longest first, and how many are your turn (`AttentionSummary`) — all places,
+    /// from the daemon's memory. Read-only (in-process: none).
+    case attention
     /// 657: a sandbox's dotfiles (`DotfilesReport`: the source, the pinned commit, the plan, the last apply). Read-only.
     case dotfiles
     /// 657: fetch a dotfiles source on the Mac (`dotfilesSource`; nil: the setting) and say its head — `DotfilesResolved`
@@ -507,7 +513,7 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     public var isReadOnly: Bool {
         switch self {
         case .ping, .ls, .inspect, .pointList, .imageList, .keyList, .accountList, .imageTree, .prepareStatus, .sessionScreen, .sessionLive, .terminalLayout, .bootLog, .buildLog, .resources,
-             .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .dotfiles,
+             .bases, .builderStatus, .netPermissions, .workspaceRules, .plan, .plans, .models, .filesList, .filesTree, .editors, .sessionGrids, .attention, .dotfiles,
              .sessionQuarantine, .sessionTranscripts, .workspaceList, .workspaceShow, .workspaceLog, .workspacePlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceRuns, .workspaceRunChat, .chatRoomPlan, .botList, .botShow, .workerList, .workerPlan, .workspaceUpPlan, .workspaceDownPlan, .macsList,
              .workspaceState, .workspaceDoc, .workspaceProposals, .workspaceJournal, .workspaceFeeds, .workspaceSpace, .workspaceRunFrames, .permissionsShow, .permissionsWhy, .timelineCatalog, .timelineQuery, .timelineRetention, .sessionFindConversation, .doneForYou,
              .scheduleList, .agentFromPlan, .agentMoveShow, .groupList, .groupShow, .groupSplitPlan: true
@@ -724,6 +730,12 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// size this connection sends (its HELLO is 0×0: it never resizes the session), and never opens a session for it. An
     /// older daemon ignores it (the client then also sends no key and no size of its own).
     public var watch: Bool?
+    /// 859: `attach` — push this terminal the `attention` notice (`AttentionNotice`: its session's attention and the others
+    /// that wait) at once and on each change. Only a client that asks gets it; an older one never does.
+    public var attention: Bool?
+    /// 859: `attach` — false: this attach is no person looking (a dashboard pane attaches in the background; the page says
+    /// when its tab is shown with `session-looked`). nil/true: it counts.
+    public var countsAsLook: Bool?
     public var plan: String?
     /// 617 (RP-1) `ports`: a forward to add (kept in the sandbox's record) or a guest port to stop forwarding.
     public var portAdd: PortForwardEntry?

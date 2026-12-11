@@ -210,7 +210,13 @@ final class MenuPanelTests: XCTestCase {
         var held = model(0)
         held.sessions[0].held = true
         XCTAssertTrue(MenuPanel.keys(held).contains { $0.key == "q" && $0.what.hasPrefix("quit and release the hold session (unhold)") })
-        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "q" && $0.what == "end it and leave: back to your shell" })
+        XCTAssertTrue(MenuPanel.keys(model(0)).contains { $0.key == "q" && $0.what == "end it and leave: back to your shell · Q: no question" })
+        // 859: Shift-Q is q answered yes — no question, the same quit (a held session's unhold); a watcher as q allows it.
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0)), .confirm(.quit))
+        XCTAssertEqual(MenuPanel.action(.char("Q"), held), .confirm(.quit))
+        XCTAssertEqual(MenuPanel.action(.char("q"), model(0, watching: true)), MenuPanel.action(.char("q"), model(0)), "a watcher: q as for anyone")
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0, watching: true)), .confirm(.quit), "and Q mirrors it")
+        XCTAssertEqual(MenuPanel.action(.char("Q"), model(0, confirm: .end)), .none, "while another question is open, Q is no answer")
         XCTAssertEqual(MenuPanel.action(.char("k"), m), .keep(false), "kept: k stops keeping it")
         XCTAssertEqual(MenuPanel.action(.char("k"), model(1)), .keep(true))
         XCTAssertEqual(MenuPanel.action(.char("d"), m), .detach)
@@ -424,5 +430,98 @@ final class MenuPanelTests: XCTestCase {
         m.copy = 0
         let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 30)))
         XCTAssertTrue(p.contains { $0.contains("reading the session") })
+    }
+
+    /// 859: the chooser's samples are the live bar's words — the folder, what the agent needs from you and the others
+    /// waiting — in every theme, cut in the bar's own order when a sample row is narrow.
+    func testTheChooserPreviewsTheLiveBarsAttentionAndFolder() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 0
+        m.frameWords = FrameWords(session: m.session, place: "@mac", folder: "~/code/app", attention: .waiting, others: 2)
+        let rows = try XCTUnwrap(MenuPanel.rows(m, cols: 160, termRows: 40, depth: .truecolor))
+        let p = plain(rows)
+        for t in TerminalFrame.Theme.allCases {
+            let line = try XCTUnwrap(p.first { $0.contains(" \(t.rawValue) ") && $0.contains("◆ waiting on you") }, "\(t): a sample says waiting on you")
+            XCTAssertTrue(line.contains("+2 waiting"), "\(t): \(line)")
+        }
+        XCTAssertTrue(p.contains { $0.contains("~/code/app") }, "the folder in the samples")
+        // A narrow panel: the samples drop the folder first and keep the attention word, as the bar does.
+        let narrow = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 100, termRows: 40, depth: .truecolor)))
+        XCTAssertTrue(narrow.contains { $0.contains("neutral") && $0.contains("◆ waiting on you") }, narrow.joined(separator: "\n"))
+        // Without the live words (an older caller): the session and the place, as before.
+        m.frameWords = nil
+        XCTAssertFalse(plain(try XCTUnwrap(MenuPanel.rows(m, cols: 160, termRows: 40, depth: .truecolor))).contains { $0.contains("waiting on you") })
+    }
+
+    /// 859: the header says what the agent needs from you in the rows' words, never the program's raw state.
+    func testTheHeaderSaysTheAttentionWords() throws {
+        func header(_ a: SessionAttention?, agent: String = "blocked") throws -> String {
+            var e = MenuPanel.Entry(name: "claude", program: "Claude Code", agent: agent)
+            e.attention = a
+            let m = model(0, list: [e])
+            return plain(try XCTUnwrap(MenuPanel.rows(m, cols: 120, termRows: 40, depth: .truecolor))).first { $0.contains("you are in control") } ?? ""
+        }
+        let t = Date()
+        let waiting = try header(SessionAttention(state: .waiting, reason: .permission, since: t))
+        XCTAssertTrue(waiting.contains("Claude Code · waiting on you · you are in control"), waiting)
+        XCTAssertFalse(waiting.contains("blocked"), waiting)
+        XCTAssertTrue(try header(SessionAttention(state: .yourTurn, since: t), agent: "done").contains("Claude Code · your turn ·"))
+        XCTAssertTrue(try header(SessionAttention(state: .yourTurn, error: true, since: t), agent: "error").contains("Claude Code · stopped with an error ·"))
+        XCTAssertTrue(try header(SessionAttention(state: .working, since: t), agent: "working").contains("Claude Code · working ·"))
+        XCTAssertTrue(try header(nil, agent: "blocked").contains("Claude Code · blocked ·"), "an older daemon: the program's word")
+    }
+
+    /// 859: ←/→ in the chooser cycle the samples through every state (wrapping); each state's words in every theme, with the
+    /// session's own name, place and folder; the line says which; Enter saves the theme, never the state.
+    func testTheChooserPreviewsEveryAttentionState() throws {
+        var m = model(0)
+        m.framePlace = "@mac"
+        m.chooser = 2
+        m.frameWords = FrameWords(session: m.session, place: "@mac", folder: "~/code/app", attention: .yourTurn)
+        let all = MenuPanel.PreviewState.allCases
+        XCTAssertEqual(all.map(\.label), ["now", "working", "waiting on you", "your turn", "stopped with an error", "idle", "+2 waiting"])
+        // → walks every state and wraps; ← goes back and wraps.
+        var p = MenuPanel.PreviewState.now
+        var seen: [MenuPanel.PreviewState] = []
+        for _ in all {
+            m.preview = p
+            guard case .previewState(let next) = MenuPanel.action(.right, m) else { return XCTFail("→ is a preview step") }
+            seen.append(next); p = next
+        }
+        XCTAssertEqual(seen, Array(all.dropFirst()) + [.now])
+        m.preview = .now
+        XCTAssertEqual(MenuPanel.action(.left, m), .previewState(.others))
+        XCTAssertEqual(MenuPanel.decode([0x1B, 0x5B, 0x44]), .left)
+        XCTAssertEqual(MenuPanel.decode([0x1B, 0x5B, 0x43]), .right)
+        // Each state's words in every theme's sample (still: the waiting word lit), the session's own name and folder kept.
+        let expect: [MenuPanel.PreviewState: (has: [String], hasNot: [String])] = [
+            .now: (["◇ your turn"], ["waiting on you"]),
+            .working: (["⠋ working"], ["waiting", "your turn", "error"]),
+            .waiting: (["◆ waiting on you"], ["your turn", "+2"]),
+            .yourTurn: (["◇ your turn"], ["waiting"]),
+            .error: (["◇ stopped with an error"], ["waiting"]),
+            .idle: ([], ["waiting", "your turn", "error"]),
+            .others: (["+2 waiting"], ["◆", "your turn"]),
+        ]
+        for state in all {
+            m.preview = state
+            let p = plain(try XCTUnwrap(MenuPanel.rows(m, cols: 180, termRows: 40, depth: .truecolor)))
+            XCTAssertTrue(p.contains { $0.contains("state: \(state.label) · ←/→ change") }, "\(state): the line says it")
+            for t in TerminalFrame.Theme.allCases {
+                let line = try XCTUnwrap(p.first { $0.contains(" \(t.rawValue) ") && $0.contains(m.session) }, "\(state) \(t)")
+                let sample = String(line[line.range(of: m.session)!.lowerBound...])
+                XCTAssertTrue(sample.contains("~/code/app") && sample.contains("@mac"), "\(state) \(t): the session's own words — \(sample)")
+                for w in expect[state]!.has { XCTAssertTrue(sample.contains(w), "\(state) \(t): \(w) — \(sample)") }
+                for w in expect[state]!.hasNot { XCTAssertFalse(sample.contains(w), "\(state) \(t): no \(w) — \(sample)") }
+            }
+        }
+        // Enter saves the theme only; Esc goes back.
+        m.preview = .error
+        XCTAssertEqual(MenuPanel.action(.enter, m), .saveTheme(TerminalFrame.Theme.allCases[2]))
+        XCTAssertEqual(MenuPanel.action(.escape, m), .closeThemes)
+        // Still samples: a waiting preview is drawn lit whatever the live step.
+        m.frameWords?.lit = false
+        XCTAssertEqual(MenuPanel.PreviewState.waiting.words(m.frameWords!).lit, true)
     }
 }

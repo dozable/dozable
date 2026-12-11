@@ -194,7 +194,8 @@ public enum WebExposure {
         case .actions, .operationsCancel, .policyPreview, .terminalTicket,     // 650: a cancel is decided as the actions are
              .terminalSocket, .settingsChange, .terminalLayoutSet, .filesTreeSet, .onboardingConfig,
              .workspaceCheck, .quickAdd, .plan, .projectOpen, .projectPreview, .projectWrite, .resourcesPreview, .accessCheck, .signup, .updatesCheck,
-             .dotfilesResolve:          // 657: fetches on the Mac (starts the host) — a change, like accessCheck
+             .dotfilesResolve,          // 657: fetches on the Mac (starts the host) — a change, like accessCheck
+             .sessionLooked:            // 859: a look (memory only); this Mac's sessions as serve.mac_sessions allows (the handler)
             return .change
         case .accountAdd, .sandboxKey, .accessGithubKey:
             return .secretEntry

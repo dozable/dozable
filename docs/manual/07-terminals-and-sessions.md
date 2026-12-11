@@ -234,6 +234,7 @@ the one you are on is marked "← here" — and the keys:
 | **w** / **c** | watch this session (read-only) / take control of it again — see below |
 | **r** | restart its program — after a question; Claude Code keeps the same conversation |
 | **e** | end its program — after a question; it stays ended until you start it |
+| **q** / **Q** | quit: end it and go back to your shell (a held session is released and forgotten) — **q** after a question, **Q** (Shift-Q) with none |
 | **k** | keep it running (restarted whenever it exits), or stop keeping it — a session on this Mac |
 | **y** | copy a reference to this session — for another agent, its commands, its name, its folder (see "Copying a session's reference", below) |
 | **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
@@ -338,7 +339,9 @@ to every terminal attached to a session (`doz attach`, `run`, `up`, `new`), from
 
 The frame has seven themes (`ui.terminal_frame_theme`, or **t** in the Ctrl-] menu, which shows each one with this
 session's own words, three colour chips before each — in control, watching, a key ignored — and saves the one you
-pick):
+pick; **←** and **→** show every sample in another state — now, working, waiting on you, your turn, stopped with an
+error, idle, and with "+2 waiting" — the line under the samples says which; that is a preview only: **Enter** saves the
+theme alone):
 
 - **neutral** (the default): dark greys on a bar the width of the terminal, the words at the right;
   with 16 colours there is no bar (the quiet parts in grey, the warning yellow, a crash red);
@@ -386,6 +389,42 @@ so — `■ ended — exit 0` in grey, or `■ crashed — exit 137` in red — 
 what the session is doing. When you leave,
 your terminal gets its whole screen back and the row is cleared. If a program draws oddly with it on, `--no-frame`
 (or `doz config set ui.terminal_frame off`) gives it every row again.
+
+**When the agent needs you.** The frame also says what the agent in the session needs from you, in words (colour
+never carries it alone):
+
+```
+                Dozable  claude · @mac  ◆ waiting on you  +2 waiting  ● control  Ctrl-] menu ◉
+```
+
+- **◆ waiting on you** (amber, bold): the agent asks for a permission, asks you a question, or needs a sign-in. The
+  words "◆ waiting on you" flash for about ten seconds when it starts waiting, then stay lit; if you attach later you
+  see them lit and steady. The session's name keeps its look. The flash pauses while the menu, the panel or a notice
+  shows, and never holds back the program's own output. `doz config set ui.motion reduced` lights them at once, with
+  no flash.
+- **◇ your turn** (a muted green): the agent finished and you have not looked yet. It goes as soon as you attach,
+  type, or open the session in the dashboard — and then everywhere says idle at the same moment.
+- **◇ stopped with an error** (red, no blink): the agent stopped because of an error.
+- **⠋ working** (a calm blue): the agent is at work; the dots turn, four steps a second, only that one character drawn
+  again (never the program's own output held, never a byte to the program). `ui.motion reduced` shows a still
+  **⠿ working**, and with colour off the word alone. It is the first of these words to go on a narrow terminal.
+- **+2 waiting**: two other sessions are waiting on you. It is the first of these words to go on a narrow terminal
+  (after "Dozable"); the attention word itself goes only when the end of the row is cut.
+
+While the agent sits idle, the frame adds nothing. A sign-in check that an agent makes by itself as it starts
+(agy does, for a moment) never shows as waiting; a sign-in left unanswered for a few seconds does. In the Ctrl-] menu's
+list of sessions, each row says the same words.
+
+**Your terminal app hears it too.** When the session you are attached to starts waiting on you, Dozable can tell your
+terminal app itself — once, with words only, never the agent's message:
+
+- the title starts with `● waiting · ` while it waits (on by default; only while `ui.terminal_title` is set):
+  `doz config set ui.attention_title off` turns it off;
+- one bell: `doz config set ui.attention_bell on` (off by default);
+- one notification from your terminal ("claude on @mac is waiting on you"), and on iTerm2 a request for attention:
+  `doz config set ui.attention_notify on` (off by default).
+
+The bell and the notification are off by default because they reach you even when the terminal is not in front.
 
 ### Your terminal's title
 
@@ -446,7 +485,7 @@ doz unhold claude                 # end my-app-claude and forget it (it asks fir
   decide the [frame](#the-frame-a-row-of-your-terminal-for-dozable) for this attach; `--json` with `-d` or `--list`.
   Ctrl-] opens the menu, Ctrl-] twice detaches and the program keeps running. In the menu, **q** quits and releases
   the hold session (unhold): its program ends, the session is forgotten, and the terminal goes back to your shell —
-  after one question. `doz unhold [NAME]` does the same from the shell, for a session `doz hold` made in this folder.
+  after one question (**Q**, Shift-Q, does it with no question). `doz unhold [NAME]` does the same from the shell, for a session `doz hold` made in this folder.
 
 ## In the browser
 
@@ -498,14 +537,35 @@ stopped with an **error** — and Dozable shows it, whether or not a terminal is
   or "needs sign-in". **Open** goes to the session; the notice goes when you dismiss it, or by itself
   once the agent is working again.
 - **The terminal**: `doz ls` has an AGENT column (each sandbox's most urgent session), and
-  `doz sessions NAME` one for each session:
+  `doz sessions NAME` one for each session, with ATTENTION beside it — what the agent needs from you:
 
 ```sh
 $ doz sessions my-app
-SESSION  PID  SIZE    CLIENTS  STATE    AGENT                      COMMAND
-claude   41   120×36  1        running  blocked: needs permission  claude --dangerously-skip-permissions
-shell    88   120×36  0        running  —                          bash -l
+SESSION  PID  SIZE    CLIENTS  STATE    AGENT                      ATTENTION                    COMMAND
+claude   41   120×36  1        running  blocked: needs permission  waiting on you · permission  claude --dangerously-skip-permissions
+shell    88   120×36  0        running  —                          —                            bash -l
 ```
+
+### What it needs from you
+
+AGENT is the agent's own word; ATTENTION is Dozable's, settled so that a moment's blip never alarms you, and the same
+in the terminal frame, `doz sessions` and the dashboard:
+
+| ATTENTION | when |
+|---|---|
+| waiting on you · permission / question / sign-in | the agent is blocked on you — half a second after it says so (a sign-in after four seconds, and never in the first five of a session: agy checks its sign-in as it starts) |
+| your turn | it finished (done), or stopped with an error ("stopped with an error"), and nobody has looked since |
+| working | it is at work |
+| idle | nothing to do — also a finished turn once you have looked |
+| — | the program says nothing (Codex, a shell) |
+
+**Looking** ends your turn: attaching (also `--watch`), typing a key, your terminal coming to the front with the
+session in it, or the session's tab shown in a dashboard window that has the focus. A dashboard tab in the background
+does not count, and nor does `doz sessions send` (an agent typing is not you looking). Dozable remembers a look until the
+daemon restarts, so after a restart a few "your turn" marks may come back.
+
+`doz sessions wait NAME SESSION --until waiting` (or `your-turn`) waits for the settled value — a manager agent gets the
+same signal you do. `doz sessions status @mac SESSION` says it with how long: `attention: waiting on you (question) for 2m`.
 
 `doz events` prints each change as it happens; `--json` on `ls`, `sessions` and `inspect` carries the
 full status.
@@ -551,7 +611,9 @@ or the sandbox shuts down.
 
 Limits:
 
-- the agent's message is its own text, shown as plain text and never written to Dozable's log;
+- the agent's message is its own text, shown as plain text and never written to Dozable's log. A finished agent's
+  message is never shown or kept at all (agy's is its whole answer), and agy's working message and title — words its
+  model wrote — neither; a blocked agent's question still shows where it did;
 - tmux does not pass the status through, so a session running inside tmux shows none: tmux (3.8 too) drops
   the sequence, and the agents send it plain. tmux's `allow-passthrough` would not change that — it only
   passes on a sequence a program wraps for tmux, and Claude Code and pi don't — so Dozable leaves it off;
@@ -668,6 +730,9 @@ Limits:
 | key | default | what it does |
 |---|---|---|
 | `ui.terminal_title` | `{sandbox} · {session} · {time}` | The title of your terminal while attached, and of dashboard tabs. `""` leaves it to the program. |
+| `ui.attention_title` | `on` | While the attached session waits on you, the title starts with `● waiting · `. |
+| `ui.attention_bell` | `off` | One bell when the attached session starts waiting on you. |
+| `ui.attention_notify` | `off` | One notification from your terminal (OSC 9; iTerm2 also asks for attention) when it starts waiting. |
 | `sandbox.clipboard` | `write` | `write`: copies reach your Mac's clipboard, with a notice. `off`: never. Per sandbox too. |
 | `sandbox.open_files` | `on` | `on`: `xdg-open PATH` opens a `/workspace` document in its app, or a folder in the Finder, on your Mac, with a notice. `off`: never. Per sandbox too. |
 | `bridges.open_apps` | `""` | The apps a sandbox may name to open a file in (`doz-open --app NAME`). Empty: default apps only. |

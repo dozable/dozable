@@ -107,8 +107,9 @@ final class RecipeSettingsTests: XCTestCase {
         // timeline.sample_seconds and one timeline.SOURCE retention per kept source (12). 790c: mac.remote_control.
         // 791m: trust.agents_act_as_you. 792: agent.pre_trust. 791n: agent.move_timeout. 800: ui.setup_on_open.
         // 819: ui.motion. 820: ui.wordmark_animation. 823: ui.terminal_frame. 825: ui.terminal_frame_theme, ui.terminal_frame_mouse.
-        // 828: hold.fence. 843: ui.terminal_frame_border. 857: agent.agy_full_screen.
-        XCTAssertEqual(own, 120)
+        // 828: hold.fence. 843: ui.terminal_frame_border. 857: agent.agy_full_screen. 859: ui.attention_title,
+        // ui.attention_bell, ui.attention_notify, ui.desktop_notifications.
+        XCTAssertEqual(own, 124)
         XCTAssertEqual(fresh.components(separatedBy: "\n# ").filter { $0.range(of: #"^[a-z_]+ = "#, options: .regularExpression) != nil }.count, own)
         // One value of a recipe: exactly its block, the others commented.
         let one = DozableSettings.render(values: ["recipes.anthropic.claude-code.version": .string("2.1.290")])

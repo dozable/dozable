@@ -454,6 +454,12 @@ public struct WebAgentStatus: Codable, Equatable, Sendable {
     public var message: String?
     public var title: String?
     public var updatedAt: Date
+    /// 859: what it needs from a person — `working`, `waiting`, `your-turn`, `idle` (nil: not stamped: show the state as before);
+    /// `reason` (waiting: permission, question, auth), `error` (your turn because it stopped with an error), and since when.
+    public var attention: String?
+    public var reason: String?
+    public var error: Bool?
+    public var since: Date?
 
     public static let maximumMessage = 300
     public static let maximumTitle = 100
@@ -465,9 +471,15 @@ public struct WebAgentStatus: Codable, Equatable, Sendable {
         kind = s.kind?.rawValue
         progress = s.progress
         app = s.app
-        message = s.message.map { Self.cap($0, Self.maximumMessage) }
-        title = s.title.map { Self.cap($0, Self.maximumTitle) }
+        // 859: a second guard after the daemon's (`SessionStatus.init`): the program's message reaches the page only while it
+        // is blocked (Claude's question — what you answer) or failed; never a `done` answer or a `working` line.
+        message = s.state == .blocked || s.state == .error ? s.message.map { Self.cap($0, Self.maximumMessage) } : nil
+        title = SessionStatus.textPrivate(app: s.app) ? nil : s.title.map { Self.cap($0, Self.maximumTitle) }
         updatedAt = s.updatedAt
+        attention = s.attention?.state.rawValue
+        reason = s.attention?.reason?.rawValue
+        error = s.attention?.error
+        since = s.attention?.since
     }
 
     static func cap(_ s: String, _ n: Int) -> String { s.count <= n ? s : String(s.prefix(n - 1)) + "…" }
@@ -489,6 +501,9 @@ public struct WebOverview: Codable, Equatable, Sendable {
     public var source: String
     /// 594 (D8): the store has an onboarding record (the page opens on the wizard until it has).
     public var onboarded: Bool?
+    /// 859: every session that waits on you (all places, longest first) and how many are your turn — the tab's title, the
+    /// sidebar's line, the desktop notification. A remote browser's leaves this Mac out unless `serve.mac_sessions` allows.
+    public var attention: AttentionSummary?
 
     public init(host: WebHost, sandboxes: [WebSandboxRow], source: String) {
         self.host = host

@@ -280,7 +280,7 @@ function tabElement(t, pane) {
     h('span', { class: 'tab-dot ph-' + phase + phaseMark(phase), 'aria-hidden': 'true' }), icon(t.mode === 'watch' ? 'eye' : 'terminal'), label,
     t.activity ? h('span', { class: 'tab-activity', 'data-tab-activity': '', title: 'Ready — it has drawn its screen', 'aria-label': 'ready' }) : null,
     t.mode === 'watch' ? h('span', { class: 'tag' }, 'watch') : null,
-    t.session && !t.bootlog ? agentChip(t.sandbox, t.session) : null,     // 612: what its agent is doing
+    t.session && !t.bootlog ? agentChip(t.sandbox, t.session, { tight: true }) : null,     // 612: what its agent is doing
     t.saved ? h('span', { class: 'tag saved', title: 'Its last saved screen (' + (t.saved.reason || 'saved') + ', ' + when(t.saved.savedAt) + ') — it goes live when the sandbox runs' }, 'saved') : null,
     shared);
   const move = v.split ? h('button', { type: 'button', class: 'tab-x', title: 'Move to the other pane', 'aria-label': 'Move ' + label + ' to the other pane',

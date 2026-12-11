@@ -92,6 +92,20 @@
 # (on | off; env DOZ_TERMINAL_FRAME_MOUSE; applies to the next doz command (a running doz ui keeps its store))
 # terminal_frame_mouse = "on"
 
+# While a session you are attached to waits on you, your terminal's title starts with ● waiting.
+# Only when ui.terminal_title is set.
+# (on | off; env DOZ_ATTENTION_TITLE; applies to the next doz command (a running doz ui keeps its store))
+# attention_title = "on"
+
+# One bell in your terminal when the attached session starts waiting on you.
+# (off | on; env DOZ_ATTENTION_BELL; applies to the next doz command (a running doz ui keeps its store))
+# attention_bell = "off"
+
+# One notification from your terminal (OSC 9) when the attached session starts waiting on you, and
+# on iTerm2 a request for attention.
+# (off | on; env DOZ_ATTENTION_NOTIFY; applies to the next doz command (a running doz ui keeps its store))
+# attention_notify = "off"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13
@@ -113,6 +127,11 @@
 # page lists every one this tab showed.
 # (cards | pills | bell; applies at once (the UI re-reads it))
 # notifications = "cards"
+
+# The dashboard shows a desktop notification when a session starts waiting on you while its tab is
+# hidden. Your browser asks once, when you turn this on.
+# (boolean; applies at once (the UI re-reads it))
+# desktop_notifications = false
 
 # A sandbox's page shows its details panel (restore points, network, keys) beside the terminals;
 # false: collapsed.
@@ -188,7 +207,8 @@
 # Animation in the terminal: auto (the not-running panel's wordmark grows from the ground and
 # dissolves, only while someone watches — the terminal has focus, the Mac is unlocked and in use,
 # and a key was pressed lately), always (whenever it shows — for a recording or a demo) or reduced
-# (it stands still). Never with colour off or in 16 colours.
+# (it stands still). Never with colour off or in 16 colours. reduced also stops the terminal
+# frame's blink and its working spinner.
 # (auto | always | reduced; env DOZ_MOTION; applies at once (the UI re-reads it))
 # motion = "auto"
 

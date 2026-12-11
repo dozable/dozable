@@ -188,9 +188,11 @@ struct SessionsResume: AsyncParsableCommand {
 /// Wait until a session's program says it is idle, done, blocked or in error (its own OSC 7501 reports).
 struct SessionsWait: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "wait",
-        abstract: "Wait until a session's program reports a state: idle, done, blocked or error (what doz sessions shows as AGENT).",
+        abstract: "Wait until a session's program reports a state: idle, done, blocked or error (what doz sessions shows as AGENT), or waits on you.",
         discussion: """
             doz sessions wait NAME SESSION --until idle,done,blocked,error --timeout 90 (has it stopped working?). \
+            --until waiting or your-turn waits for what doz sessions shows as ATTENTION: settled, so a blocked report \
+            that is gone in a moment (a sign-in check at start) never arrives. \
             --until takes a comma list, or is given again. Returns as soon as the program reports \
             one of them (now included), printing the state; exit 124 when --timeout seconds pass first (--json says \
             timedOut). Only programs that report their status (Claude Code, pi, Grok Build) ever arrive. The sandbox must be \
@@ -201,14 +203,14 @@ struct SessionsWait: AsyncParsableCommand {
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
     @Argument var session: String
-    @Option(name: .long, parsing: .upToNextOption, help: "The state(s) to wait for — idle, working, done, blocked, error — as a comma list (idle,done,blocked,error) or repeated.") var until: [String] = []
+    @Option(name: .long, parsing: .upToNextOption, help: "The state(s) to wait for — idle, working, done, blocked, error, waiting, your-turn — as a comma list (idle,done,blocked,error) or repeated.") var until: [String] = []
     @Option(name: .long, help: "Give up after this many seconds (exit 124). Default: none (a wait ends after a day at most).") var timeout: Int64 = 0
 
     func validate() throws {
         let words = until.flatMap { $0.split(separator: ",").map(String.init) }
         if words.isEmpty { throw ValidationError("--until which state? idle, done, blocked or error") }
-        for w in words where ProgramStatus.State(rawValue: w) == nil {
-            throw ValidationError("--until \(w): one of \(ProgramStatus.State.allCases.map(\.rawValue).joined(separator: ", "))")
+        for w in words where ProgramStatus.State(rawValue: w) == nil && w != "waiting" && w != "your-turn" {
+            throw ValidationError("--until \(w): one of \((ProgramStatus.State.allCases.map(\.rawValue) + ["waiting", "your-turn"]).joined(separator: ", "))")
         }
         if timeout < 0 { throw ValidationError("--timeout is a number of seconds") }
     }
@@ -223,7 +225,9 @@ struct SessionsWait: AsyncParsableCommand {
             Out.stderr("doz: \(session) \(MacCLI.inPlace(name)) did not become \(r.until!.joined(separator: " or ")) within \(timeout) s"
                        + (w.state.map { " (it is \($0))" } ?? "") + "\n")
         } else {
-            Out.stdout("\(session) \(MacCLI.inPlace(name)): \(w.status?.label ?? w.state ?? "?")\n")
+            // 859: an attention word arrived — said as ATTENTION says it.
+            let att = ["waiting", "your-turn"].contains(w.state ?? "") ? w.status?.attention?.words : nil
+            Out.stdout("\(session) \(MacCLI.inPlace(name)): \(att ?? w.status?.label ?? w.state ?? "?")\n")
         }
         if w.timedOut { throw ExitCode(DozableExitCode.timedOut) }
     }
@@ -539,11 +543,11 @@ struct SessionsList: AsyncParsableCommand {
             all.append(PlaceSessions(place: b, sessions: rows))
         }
         if g.json { Out.json(all); return }
-        var t = [["PLACE", "SESSION", "STATE", "AGENT", "COMMAND"]]
+        var t = [["PLACE", "SESSION", "STATE", "AGENT", "ATTENTION", "COMMAND"]]
         for p in all {
             for s in p.sessions {
                 let state = s.saved == true ? "screen saved" : s.ended ? "ended (exit \(s.exitCode.map(String.init) ?? "?"))" : "running"
-                t.append([p.place, s.name, state, s.status?.label ?? "—", s.command])
+                t.append([p.place, s.name, state, s.status?.label ?? "—", AttentionColumn.words(s.status), s.command])
             }
         }
         Out.stdout(t.count == 1 ? "no sessions — doz run NAME -- CMD, or doz run @mac -d --session NAME --folder DIR -- CMD\n" : Out.table(t))
@@ -644,7 +648,7 @@ struct SessionsList: AsyncParsableCommand {
             }
             return
         }
-        var t = [["SESSION", "PID", "SIZE", "CLIENTS", "STATE", "AGENT", "COMMAND"]]
+        var t = [["SESSION", "PID", "SIZE", "CLIENTS", "STATE", "AGENT", "ATTENTION", "COMMAND"]]
         for s in rows {
             let state: String
             if s.saved == true {
@@ -653,7 +657,7 @@ struct SessionsList: AsyncParsableCommand {
                 state = s.ended ? "ended (exit \(s.exitCode.map(String.init) ?? "?"))" : "running"
             }
             t.append([s.name, s.pid.map(String.init) ?? "—", s.cols.map { "\($0)×\(s.rows ?? 0)" } ?? "—", "\(s.clients)", state,
-                      s.status?.label ?? "—", s.command])
+                      s.status?.label ?? "—", AttentionColumn.words(s.status), s.command])
         }
         if rows.contains(where: { $0.saved == true }) {
             Out.stderr("\(name) is not running: its sessions as last saved (doz sessions \(name) --screen SESSION shows one)\n")

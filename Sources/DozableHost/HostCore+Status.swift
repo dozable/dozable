@@ -39,6 +39,9 @@ extension HostCore {
         }
         statusWatches[key] = conn
         statusWatchEpochs[key] = sessionRegistry.entry(name, session)?.epoch     // 635: what its `.ended` may remove
+        // 859: a program runs (again): an auth block is never "waiting" within the start grace of this.
+        statusWatchedSince[key] = Date()
+        if programEnded.remove(key) != nil { settleAttention(name, session: session) }
         Task.detached { [weak self] in
             var last: SessionOutput?
             for await out in conn.output {
@@ -88,6 +91,8 @@ extension HostCore {
         }
         statuses[name, default: [:]][session] = s
         if statuses[name]?.isEmpty == true { statuses[name] = nil }
+        // 859: what it needs from a person, kept on the record (every reader gets it stamped) — the event below carries it.
+        if s != nil { settleAttention(name, session: session) } else { attentionTimers.removeValue(forKey: Self.key(name, session))?.cancel() }
         statusTimes(name, session: session, from: old?.state, to: s?.state)
         // 685 M1: a Claude Code session on this Mac that turned idle may hold another conversation now.
         if MacPlace.isPlace(name), !readOnly { macStatusChanged(session, from: old?.state, to: s?.state) }
@@ -98,9 +103,10 @@ extension HostCore {
         }
         // A space's frames: its state may have changed (the label names the session and its activity, never its message).
         spaceFramesPoke(nil, "\(session): \(SpaceStateBuilder.activity(s))")
-        var e = HostEvent(kind: .sessionStatus, sandbox: name, text: s?.logLine ?? "session \(session): no status")
+        let now = statuses[name]?[session]
+        var e = HostEvent(kind: .sessionStatus, sandbox: name, text: now?.logLine ?? "session \(session): no status")
         e.session = session
-        e.sessionStatus = s
+        e.sessionStatus = now
         hub.yield(e)
         if !readOnly { HostLog.line(e.line) }
     }
@@ -118,8 +124,11 @@ extension HostCore {
                 return
             }
             if let e = epoch { sessionRegistry.ended(name, session, ifEpoch: e) }
+            // 859: no program runs: what it said is idle now (a done one's "your turn" with it).
+            programEnded.insert(key)
             // The program exited (or there is no such session): working/blocked end with it.
             if let s = statuses[name]?[session], s.state.endsWithProgram { setStatus(name, session: session, nil) }
+            else { refreshAttention(name, session: session) }
             // 749: a workspace agent's program on this Mac that exited non-zero, no end asked: its crash, in its log.
             if MacPlace.isPlace(name), case .ended(let code) = last { await macProgramEnded(session, exitCode: code) }
         case .detached(.sandboxStopped):
@@ -162,6 +171,7 @@ extension HostCore {
     func clearStatuses(_ name: String) {
         for (session, s) in statuses[name] ?? [:] where s.state == .working { statusTimes(name, session: session, from: .working, to: nil) }
         statuses[name] = nil
+        clearAttention(name)
         for k in statusUnsupported where k.hasPrefix(name + "\u{0}") { statusUnsupported.remove(k) }
         for k in statusRetries.keys where k.hasPrefix(name + "\u{0}") { statusRetries[k] = nil }
         for k in statusWatchEpochs.keys where k.hasPrefix(name + "\u{0}") { statusWatchEpochs[k] = nil }
@@ -184,8 +194,9 @@ extension HostCore {
             var r = row
             if let info = infos[row.name], !info.isEnded, r.saved != true {
                 r.status = info.status.map { SessionStatus(session: row.name, $0) }
-                // The host's own copy, when it has the same report, keeps its time.
+                // The host's own copy, when it has the same report, keeps its time (and its attention, 859).
                 if let kept = statuses[name]?[row.name], let now = r.status, kept.sameReport(as: now) { r.status = kept }
+                else { r.status = stampedStatus(name, session: row.name, r.status) }
             } else {
                 r.status = statuses[name]?[row.name]
             }

@@ -493,3 +493,23 @@ public struct WebMacPlan: Codable, Equatable, Sendable {
         return p
     }
 }
+
+// MARK: 859 — a look from the page
+
+/// 859: `POST /api/v1/looked` — `{place, session}`, strictly: a sandbox's name or `@mac`, and a session's name.
+public struct WebSessionLooked: Equatable, Sendable {
+    public var place: String
+    public var session: String
+
+    public static func decode(_ body: Data) throws -> WebSessionLooked {
+        guard let obj = try? JSONSerialization.jsonObject(with: body), let d = obj as? [String: Any],
+              Set(d.keys) == ["place", "session"], let p = d["place"] as? String, let s = d["session"] as? String else {
+            throw WebAction.Invalid("a look is {place, session}")
+        }
+        guard MacPlace.isPlace(p) || WebRoute.isSandboxName(p) else { throw WebAction.Invalid("place: a sandbox's name or @mac") }
+        guard MacPlace.isPlace(p) ? WebRoute.isMacSessionName(s) : (try? GuestCommand.validateSessionName(s)) != nil else {
+            throw WebAction.Invalid("session: a session's name")
+        }
+        return WebSessionLooked(place: p, session: s)
+    }
+}

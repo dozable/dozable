@@ -212,7 +212,7 @@ function sessionLine(s, x) {
   const active = shownSession(s.name) === x.name;
   const a = h('a', { href: '#/sandbox/' + s.name + '/' + x.name, class: 'nav-sess' + (x.saved ? ' saved' : '') + (active ? ' active' : ''),
     'data-session': x.name, title: x.program + ' · ' + x.name + (x.saved ? ' — its saved screen' : '') },
-    sessionGlyph(x), h('span', { class: 'ns-name' }, x.name), agentChip(s.name, x.name));
+    sessionGlyph(x), h('span', { class: 'ns-name' }, x.name), agentChip(s.name, x.name, { tight: true }));
   // ⋯ on hover: End and Restart — a running sandbox's (ending a program never wakes one).
   const menu = s.phase === 'running' && !s.busy
     ? moreMenu('More for ' + x.name, sessionMenuItems(s.name, x.name, null), { small: true, data: { navMore: x.name }, onClose: () => setTimeout(renderNavSandboxes, 0) }).el

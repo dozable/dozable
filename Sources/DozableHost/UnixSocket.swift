@@ -245,6 +245,20 @@ public enum ClientWire {
         }
     }
 
+    /// 859: the `attention` notice — a terminal that asked (`HostRequest.attention`) hears its session's attention and how
+    /// many others wait on you. Its text is one JSON object (`AttentionNotice`): kinds and dates only, never a program's text.
+    public static func attentionNotice(_ n: AttentionNotice) -> Data {
+        let json = (try? HostWire.encoder.encode(n)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let text = String(json.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F && !(0x80...0x9F).contains($0.value) })
+        return Data("\(noticePrefix)\(AttentionNotice.kind);\(text)\u{07}".utf8)
+    }
+
+    /// 859: the `AttentionNotice` a notice carries (nil: another kind, or text that does not decode).
+    public static func attention(_ n: BridgeNotice) -> AttentionNotice? {
+        guard n.kind == AttentionNotice.kind else { return nil }
+        return try? HostWire.decoder.decode(AttentionNotice.self, from: Data(n.text.utf8))
+    }
+
     /// 818: the most a `not-running` notice may be (`unfinishedNotice` looks back 1 KiB).
     public static let notRunningLimit = 900
 
