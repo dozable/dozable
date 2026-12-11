@@ -629,7 +629,8 @@ sets `AGENT_HOST_HANDOFF` in its terminals, and then `doz hold claude` (or `agy`
 - restarts it into the terminal's app with **Ctrl-] r** (or the panel's r) — a session started without the handoff is
   told so at attach.
 
-The app decides whom it lets in; Dozable only hands it the program's process number. A fenced session never takes a
+The app decides whom it lets in; Dozable only hands it the program's process number. The lines for the prompt are
+passed on the agent's command line, which other programs of yours can see (`ps`): an app must never put a secret there. A fenced session never takes a
 handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff off` turns it off.
 
 ## Sleep, logout, restart

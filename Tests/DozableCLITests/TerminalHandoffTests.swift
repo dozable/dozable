@@ -8,17 +8,24 @@ import DozableKit
 /// 861 — the terminal handoff: what a terminal's app hands a held program, checked; the one prompt; the file; the runner.
 final class TerminalHandoffTests: XCTestCase {
     private var root: URL!
+    /// The handoff's PATH folder: one that is there, yours, writable by no one else.
+    private var bin: String!
 
     override func setUpWithError() throws {
-        root = URL(fileURLWithPath: "/tmp/dzth-\(getpid())-\(UInt32.random(in: 0...UInt32.max))")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let r = URL(fileURLWithPath: "/tmp/dzth-\(getpid())-\(UInt32.random(in: 0...UInt32.max))")
+        try FileManager.default.createDirectory(at: r, withIntermediateDirectories: true)
+        root = URL(fileURLWithPath: realpath(r.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? r.path)
+        chmod(root.path, 0o755)
+        bin = root.appendingPathComponent("bin").path
+        try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+        chmod(bin, 0o755)
     }
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
     private func deck(_ env: [String: String] = ["DECKOSAURUS": "1", "DECKOSAURUS_SOCKET": "/s/agent.sock", "DECKOSAURUS_HOSTED": "1"],
                       prompt: String? = "You are in a deck.", argv: [String] = ["--model", "opus"]) -> TerminalHandoff {
-        TerminalHandoff(label: "Some App · workspace \"w\"", env: env, path: ["/Apps/deck/bin"], prompt: prompt,
+        TerminalHandoff(label: "Some App · workspace \"w\"", env: env, path: [bin], prompt: prompt,
                         promptInjectedVariable: "DECKOSAURUS_CONTEXT_INJECTED", argv: argv, connected: false, session: "w-claude")
     }
 
@@ -26,7 +33,7 @@ final class TerminalHandoffTests: XCTestCase {
 
     func testAWellFormedHandoffIsTaken() throws {
         XCTAssertEqual(try deck().validated(), deck())
-        let json = #"{"v":1,"label":"x","env":{"A_B":"1"},"path":["/b"],"prompt":"hi\nthere","argv":[],"connected":true}"#
+        let json = #"{"v":1,"label":"x","env":{"A_B":"1"},"path":["/usr/bin"],"prompt":"hi\nthere","argv":[],"connected":true}"#
         let h = try TerminalHandoff.parse(Data(json.utf8))
         XCTAssertEqual(h.env, ["A_B": "1"])
         XCTAssertEqual(h.prompt, "hi\nthere")
@@ -36,11 +43,45 @@ final class TerminalHandoffTests: XCTestCase {
     func testEveryNameTheSessionIsBuiltFromIsRefused() {
         for n in ["PATH", "HOME", "SHELL", "USER", "TMPDIR", "SSH_AUTH_SOCK", "DOZ_STORE", "AGENT_HOST_HANDOFF", "AGENT_HOST_HANDOFF_FILE",
                   "XDG_CONFIG_HOME", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "CLAUDECODE", "CLAUDE_CODE_X", "ANTHROPIC_API_KEY",
-                  "NODE_OPTIONS", "BASH_ENV", "ZDOTDIR", "HTTPS_PROXY", "LC_ALL", "lower", "1X", "A-B", ""] {
+                  "NODE_OPTIONS", "BASH_ENV", "ZDOTDIR", "HTTPS_PROXY", "LC_ALL",
+                  // 861 review: what runs code or chooses what runs
+                  "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS", "SSH_ASKPASS",
+                  "SUDO_ASKPASS", "PAGER", "GIT_PAGER", "MANPAGER", "LESSOPEN", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "NODE_PATH",
+                  "PERL5LIB", "PERL5OPT", "RUBYLIB", "RUBYOPT", "GEM_HOME", "GEM_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "SHELLOPTS",
+                  "BASHOPTS", "CDPATH", "FPATH", "RUSTC_WRAPPER", "CC", "CXX", "EDITOR", "VISUAL",
+                  "lower", "1X", "A-B", ""] {
             XCTAssertNotNil(TerminalHandoff.refusal(name: n), n)
             XCTAssertThrowsError(try deck([n: "x"]).validated(), n)
         }
         XCTAssertNil(TerminalHandoff.refusal(name: "DECKOSAURUS_SOCKET"))
+        XCTAssertNil(TerminalHandoff.refusal(name: "GITHUB_TOKEN_HINT"), "a denylist, not an allowlist")
+    }
+
+    /// 861 review: a PATH entry is a folder that is there (no link), yours or root's, writable by no one else.
+    func testPathEntriesAreRealFoldersNoOneElseWrites() throws {
+        func refused(_ p: String) -> Bool { var h = deck(); h.path = [p]; return (try? h.validated()) == nil }
+        XCTAssertFalse(refused(bin))
+        XCTAssertFalse(refused("/usr/bin"), "root's")
+        XCTAssertTrue(refused(root.appendingPathComponent("none").path), "not there")
+        let file = root.appendingPathComponent("file").path
+        FileManager.default.createFile(atPath: file, contents: Data())
+        XCTAssertTrue(refused(file), "not a folder")
+        let link = root.appendingPathComponent("binlink").path
+        symlink(bin, link)
+        XCTAssertTrue(refused(link), "a link")
+        let open = root.appendingPathComponent("open").path
+        try FileManager.default.createDirectory(atPath: open, withIntermediateDirectories: true)
+        for mode: mode_t in [0o775, 0o757, 0o1777] {
+            chmod(open, mode)
+            XCTAssertTrue(refused(open), String(mode, radix: 8))
+        }
+        XCTAssertTrue(refused("/private/tmp"), "writable by everyone")
+        // The file read back is checked again: a folder that became writable by others is refused then too.
+        let folder = root.appendingPathComponent("mac-sessions")
+        try TerminalHandoffFile.write(deck(), sessionsFolder: folder, session: "w-claude")
+        chmod(bin, 0o777)
+        XCTAssertNil(TerminalHandoffFile.read(sessionsFolder: folder, session: "w-claude"))
+        chmod(bin, 0o755)
     }
 
     func testValuesSizesPathsAndArgvAreChecked() {
@@ -77,7 +118,7 @@ final class TerminalHandoffTests: XCTestCase {
         XCTAssertEqual(env["PATH"], "/usr/bin:/bin")
         XCTAssertNil(h.environment(file: nil, injected: false)["DECKOSAURUS_CONTEXT_INJECTED"], "set only when the prompt went in")
         XCTAssertThrowsError(try MacSessionsEnvironment.build(host: host, path: "/p", handoff: ["PATH": "/x"]))
-        XCTAssertEqual(h.prependPath("/usr/bin:/Apps/deck/bin:/bin"), "/Apps/deck/bin:/usr/bin:/bin")
+        XCTAssertEqual(h.prependPath("/usr/bin:\(bin!):/bin"), "\(bin!):/usr/bin:/bin")
     }
 
     func testTheModel_onlyForClaude_onlyWithoutItsOwn() {
@@ -180,6 +221,20 @@ final class TerminalHandoffTests: XCTestCase {
         let link = root.appendingPathComponent("link").path
         symlink(ok, link)
         XCTAssertNotNil(TerminalHandoffRunner.executable(["AGENT_HOST_HANDOFF": link]).why, "a link is not run")
+        // 861 review: its folder — writable by others and not sticky, the program could be swapped.
+        let shared = root.appendingPathComponent("shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let inShared = shared.appendingPathComponent("h").path
+        try "#!/bin/sh\nexit 0\n".write(toFile: inShared, atomically: true, encoding: .utf8)
+        chmod(inShared, 0o755)
+        for mode: mode_t in [0o777, 0o775] {
+            chmod(shared.path, mode)
+            XCTAssertNotNil(TerminalHandoffRunner.executable(["AGENT_HOST_HANDOFF": inShared]).why, String(mode, radix: 8))
+        }
+        chmod(shared.path, 0o1777)
+        XCTAssertNil(TerminalHandoffRunner.executable(["AGENT_HOST_HANDOFF": inShared]).why, "sticky: only its owner replaces it")
+        chmod(shared.path, 0o755)
+        XCTAssertNil(TerminalHandoffRunner.executable(["AGENT_HOST_HANDOFF": inShared]).why)
     }
 
     func testTheRunnerPassesArgvAndParses() throws {
@@ -213,6 +268,59 @@ final class TerminalHandoffTests: XCTestCase {
         guard case .failed(let w3) = TerminalHandoffRunner.run(slow, []) else { return XCTFail() }
         XCTAssertTrue(w3.contains("longer"), w3)
         XCTAssertLessThan(Date().timeIntervalSince(t0), 8)
+    }
+
+    /// 861 review: what it leaves running holding its output open is killed with it, and an answer not read to its end
+    /// is a failure — never a handoff.
+    func testTheRunnerKillsItsWholeGroup() throws {
+        let pgFile = root.appendingPathComponent("pg").path
+        let lingers = try script("l", """
+            echo $$ > '\(pgFile)'
+            (sleep 30; echo late) &
+            printf '{"v":1,"label":"L","env":{}}'
+            exit 0
+            """)
+        let t0 = Date()
+        guard case .failed(let why) = TerminalHandoffRunner.run(lingers, []) else { return XCTFail("output not read to its end") }
+        XCTAssertTrue(why.contains("longer"), why)
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 8)
+        let pg = pid_t((try String(contentsOfFile: pgFile, encoding: .utf8)).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        XCTAssertGreaterThan(pg, 1)
+        // The group is gone (launchd reaps what was reparented to it).
+        var gone = false
+        for _ in 0..<100 { if kill(-pg, 0) != 0, errno == ESRCH { gone = true; break }; usleep(20_000) }
+        XCTAssertTrue(gone, "its process group was killed")
+        // A program that answers and exits is still a handoff, its group cleaned up.
+        let ok = try script("o", #"printf '{"v":1,"label":"L","env":{}}'"#)
+        guard case .handoff = TerminalHandoffRunner.run(ok, []) else { return XCTFail() }
+    }
+
+    // MARK: never a failed start (861 review)
+
+    func testABadHandoffOrFileNeverFailsTheStart() {
+        var wrote = 0
+        var t = HostCore.takeHandoff(deck()) { _ in wrote += 1 }
+        XCTAssertEqual(t.handoff, deck())
+        XCTAssertNil(t.note)
+        XCTAssertEqual(wrote, 1)
+        t = HostCore.takeHandoff(deck(["PATH": "/evil"])) { _ in wrote += 1 }
+        XCTAssertNil(t.handoff)
+        XCTAssertTrue(t.note?.contains("runs without it") == true, t.note ?? "")
+        XCTAssertEqual(wrote, 1, "a refused handoff writes no file")
+        t = HostCore.takeHandoff(deck()) { _ in throw HostError(.failed, "disk full") }
+        XCTAssertNil(t.handoff, "a file not written: without it (no AGENT_HOST_HANDOFF_FILE, no record)")
+        XCTAssertTrue(t.note?.contains("could not be written") == true && t.note?.contains("disk full") == true, t.note ?? "")
+    }
+
+    /// 861 review: an open records exactly its own handoff (none when it brought none); a restart keeps the session's.
+    func testAnOpenRecordsItsOwnHandoffARestartKeeps() {
+        let old = MacHandoffRef(deck())
+        var mine = MacHandoffRef(deck(["OTHER_APP": "1"]))
+        mine.label = "Other"
+        XCTAssertNil(MacSessions.handoffRecord(.set(nil), fenced: false, previous: old), "a plain re-open drops the old one")
+        XCTAssertEqual(MacSessions.handoffRecord(.set(mine), fenced: false, previous: old), mine)
+        XCTAssertEqual(MacSessions.handoffRecord(.preserve, fenced: false, previous: old), old)
+        XCTAssertNil(MacSessions.handoffRecord(.preserve, fenced: true, previous: old), "never fenced")
     }
 
     func testWhichProgramsAskForAHandoff() {

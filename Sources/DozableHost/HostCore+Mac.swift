@@ -851,7 +851,9 @@ extension HostCore {
         }
         // 861: a terminal's handoff — unfenced only, the setting on, checked whole.
         let handoffWanted = r.terminalHandoff != nil
-        let handoff: TerminalHandoff? = try r.macFence == nil && Self.terminalHandoffOn() ? r.terminalHandoff.map { try $0.validated() } : nil
+        // A handoff that is refused (or its file not written) never fails the start: it runs without it, said.
+        var handoffNotes: [String] = []
+        var handoff: TerminalHandoff?
         if let req = r.macFence {
             let name = try mac.sessionName(r.session, argv: r.argv)
             // A session of that name runs already: it is not opened twice (and its folder is not re-seeded under it).
@@ -899,11 +901,14 @@ extension HostCore {
         let preTrusted = trusted.note
         // 861: the handoff's file first (the program may read it at once), then the program with its variables and prompt.
         var handoffName: String?
-        if let h = handoff {
+        if Self.terminalHandoffOn(), let given = r.terminalHandoff {
             let n = try mac.sessionName(r.session, argv: r.argv)
             if !(await mac.isRunning(n)) {
-                try? TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: n)
-                handoffName = n
+                let folder = mac.folder
+                let t = Self.takeHandoff(given) { try TerminalHandoffFile.write($0, sessionsFolder: folder, session: n) }
+                handoff = t.handoff
+                handoffName = t.handoff != nil ? n : nil
+                if let w = t.note { handoffNotes.append(w) }
             }
         }
         let launch = Self.macHandoffArgv(trusted.argv, workdir: r.folder, handoff: handoffName != nil ? handoff : nil)
@@ -911,13 +916,13 @@ extension HostCore {
         do {
             o = try await mac.open(session: r.session, argv: launch.argv, workdir: r.folder, extra: r.environment,
                                    size: size, holder: holder, recordedArgv: r.argv, keep: keepOnOpen,
-                                   handoff: handoffName != nil ? handoff : nil, handoffInjected: launch.injected)
+                                   handoff: handoffName != nil ? handoff : nil, handoffInjected: launch.injected,
+                                   handoffRecord: .set(handoffName != nil ? handoff.map { MacHandoffRef($0) } : nil))
         } catch {
             if let n = handoffName, mac.records().sessions[n]?.handoff == nil { TerminalHandoffFile.remove(sessionsFolder: mac.folder, session: n) }
             throw error
         }
         if o.created, let h = handoff, handoffName == o.session {
-            await mac.updateRecord(o.session) { $0.handoff = MacHandoffRef(h) }
             note(MacPlace.name, "session \(o.session) on this Mac got \(h.label)'s handoff (\(h.names.count) variables)")
         }
         if o.created {
@@ -936,6 +941,7 @@ extension HostCore {
         s.pid = o.pid
         s.handoff = mac.records().sessions[o.session]?.handoff
         if handoffWanted, handoff == nil, !Self.terminalHandoffOn() { s.notice = [s.notice, "the terminal's handoff is off (mac.terminal_handoff)"].compactMap { $0 }.joined(separator: "\n") }
+        if o.created, !handoffNotes.isEmpty { s.notice = ([s.notice].compactMap { $0 } + handoffNotes).joined(separator: "\n") }
         if !inboxNotes.isEmpty { s.notice = ([s.notice].compactMap { $0 } + inboxNotes).joined(separator: "\n") }
         if o.created, let p = preTrusted { s.notice = [s.notice, p].compactMap { $0 }.joined(separator: "\n") }
         if o.created, given.keep == true { s.kept = true; await recordKeep(o.session, by: who); syncLoginItemForKeepers() }
@@ -945,15 +951,16 @@ extension HostCore {
 
     /// 861: the handoff an unfenced restart starts with: the one given (checked, its file rewritten), else the session's own
     /// file (checked again); gone or refused: none, said in a note. The setting off: none.
-    func macReopenHandoff(_ s: String, rec: MacSessionRecord, given: TerminalHandoff?, notes: inout [String]) throws -> TerminalHandoff? {
+    func macReopenHandoff(_ s: String, rec: MacSessionRecord, given: TerminalHandoff?, notes: inout [String]) -> TerminalHandoff? {
         guard Self.terminalHandoffOn() else {
             if given != nil || rec.handoff != nil { notes.append("the terminal's handoff is off (mac.terminal_handoff) — it runs without it") }
             return nil
         }
         if let g = given {
-            let h = try g.validated()
-            try TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: s)
-            return h
+            let folder = mac.folder
+            let t = Self.takeHandoff(g) { try TerminalHandoffFile.write($0, sessionsFolder: folder, session: s) }
+            if let w = t.note { notes.append(w) }
+            return t.handoff
         }
         guard let ref = rec.handoff else { return nil }
         if let h = TerminalHandoffFile.read(sessionsFolder: mac.folder, session: s) { return h }
@@ -984,6 +991,19 @@ extension HostCore {
 
     /// 790a: `--keep` with `-e`.
     public static let keepWithEnvironmentRefusal = HostError(.invalid, "a kept session restarts without -e values (they are never stored) — put them in the program's own config, or run it without --keep")
+
+    /// 861: a terminal's handoff checked whole and its file written — or, refused or not written, none and a note: a
+    /// handoff never fails a start or a restart, and nothing of one half-taken (its variables, its file) is ever applied.
+    nonisolated static func takeHandoff(_ given: TerminalHandoff, write: (TerminalHandoff) throws -> Void) -> (handoff: TerminalHandoff?, note: String?) {
+        let h: TerminalHandoff
+        do { h = try given.validated() } catch {
+            return (nil, "not connected to \(TerminalHandoff.hasControl(given.label) ? "its app" : given.label): \(HostError.from(error).message) — it runs without it")
+        }
+        do { try write(h) } catch {
+            return (nil, "not connected to \(h.label): its handoff file could not be written (\(HostError.from(error).message)) — it runs without it")
+        }
+        return (h, nil)
+    }
 
     /// 861: `mac.terminal_handoff` (on by default).
     nonisolated static func terminalHandoffOn() -> Bool { DozableSettings.load().string(SettingKey.macTerminalHandoff) != "off" }
@@ -1592,12 +1612,14 @@ extension HostCore {
             if let p = trusted.note { notes.append(p) }
             // 861: a restart from a terminal that hands off (Ctrl-] r there) takes ITS handoff; any other restart (the
             // keeper's, a command) applies the one the session runs with again, from its file.
-            let handoff = try macReopenHandoff(s, rec: rec, given: r.terminalHandoff, notes: &notes)
+            let handoff = macReopenHandoff(s, rec: rec, given: r.terminalHandoff, notes: &notes)
+            // The record: the one given when it was taken; else the session's own (kept — the file may come back).
+            let given = r.terminalHandoff != nil && handoff != nil
             let launch = Self.macHandoffArgv(trusted.argv, workdir: rec.workdir, handoff: handoff)
             o = try await mac.open(session: s, argv: launch.argv, workdir: rec.workdir, extra: extra, size: openSize,
                                    holder: holder, recordedArgv: base, claudeSessionID: carriedID, carried: carried,
-                                   handoff: handoff, handoffInjected: launch.injected)
-            if o.created, r.terminalHandoff != nil, let h = handoff { await mac.updateRecord(s) { $0.handoff = MacHandoffRef(h) } }
+                                   handoff: handoff, handoffInjected: launch.injected,
+                                   handoffRecord: given ? .set(handoff.map { MacHandoffRef($0) }) : .preserve)
         }
         // 790a: a restart that is not the keeper's (yours, a workspace's start or wake) clears the kept streak; not counted.
         if o.created, !Self.keeperRestarting, mac.records().sessions[s]?.keep != nil {

@@ -17,6 +17,8 @@ import DozableHost
 //  HO6. a handoff naming PATH: refused whole, started without it, said
 //  HO7. mac.terminal_handoff off: not asked
 //  HO8. unhold: the file goes with the record
+//  HO9. a plain re-open (the session ended, `doz run @mac` of its name from a terminal WITHOUT a handoff): none — no
+//       record, no file, no variables (an earlier open's handoff is never carried)
 let fakeHandoff = #"""
 #!/bin/sh
 printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
@@ -80,7 +82,7 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     let store = root
     func file(_ s: String) -> String { store.appendingPathComponent("mac-sessions/handoff/\(s).json").path }
     // No conversation id learned (the fake claude writes no pid file here): a restart starts it fresh, as asked.
-    for f in ["ho1", "ho4", "ho5", "ho6", "ho7"] { fm.createFile(atPath: folder(f).appendingPathComponent("no-pidfile").path, contents: Data()) }
+    for f in ["ho1", "ho4", "ho5", "ho6", "ho7", "ho9"] { fm.createFile(atPath: folder(f).appendingPathComponent("no-pidfile").path, contents: Data()) }
 
     // HO1
     var r = hold("ho1")
@@ -138,8 +140,24 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     t.run(["config", "unset", "mac.terminal_handoff"])
     // HO8
     r = t.run(["unhold", "claude", "--in", folder("ho1").path, "--yes"], timeout: 60)
-    check(r.code == 0 && !fm.fileExists(atPath: file(s1)), "HO8 unhold: the file goes with the record (\(r.code) \(r.err.prefix(200)))")
-    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude"] {
+    check(r.code == 0 && !fm.fileExists(atPath: file(s1)) && row(s1) == nil, "HO8 unhold: the file goes with the record (\(r.code) \(r.err.prefix(200)))")
+    // HO9
+    let s9 = "ho9-claude"
+    r = hold("ho9")
+    check(r.code == 0 && row(s9)?.handoff != nil && fm.fileExists(atPath: file(s9)), "HO9 held with a handoff (\(r.code) \(r.err.prefix(200)))")
+    r = t.run(["sessions", "end", "@mac", s9, "--yes"], timeout: 30)
+    check(r.code == 0 && t.waitFor(10) { row(s9)?.ended == true } && fm.fileExists(atPath: file(s9)),
+          "HO9 ended: its record and file kept (\(r.code) \(r.err.prefix(200)) \(row(s9).map { "\($0.ended)" } ?? "no row"))")
+    try? fm.removeItem(at: folder("ho9").appendingPathComponent("env.log")); try? fm.removeItem(atPath: log)
+    // `doz run @mac` under the same name, from a terminal without a handoff (the claude found first records its env).
+    r = t.run(["run", "@mac", "-d", "--unfenced", "--session", s9, "--folder", folder("ho9").path, "--", pathDir.appendingPathComponent("claude").path],
+              timeout: 60)
+    check(r.code == 0 && t.waitFor(10) { !envOf("ho9").isEmpty }, "HO9 re-opened without a handoff (\(r.code) \(r.err.prefix(300)))")
+    check(row(s9)?.handoff == nil, "HO9 …no handoff on its record (\(row(s9)?.handoff?.label ?? "none"))")
+    check(!fm.fileExists(atPath: file(s9)), "HO9 …its old file removed")
+    check(envOf("ho9")["FAKEAPP_SOCKET"] == nil && envOf("ho9")["AGENT_HOST_HANDOFF_FILE"] == nil && calls().isEmpty,
+          "HO9 …no variables from the earlier open, no AGENT_HOST_HANDOFF_FILE, nothing asked")
+    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho9-claude"] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }
 }

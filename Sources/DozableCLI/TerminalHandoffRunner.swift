@@ -26,6 +26,12 @@ enum TerminalHandoffRunner {
         guard st.st_uid == getuid() else { return "\(DisplayPath.tilde(p)) is not yours" }
         guard (st.st_mode & 0o022) == 0 else { return "\(DisplayPath.tilde(p)) may be changed by others" }
         guard access(p, X_OK) == 0 else { return "\(DisplayPath.tilde(p)) is not executable" }
+        // Its folder: one where others may write (and not sticky) lets them swap the program.
+        let parent = (p as NSString).deletingLastPathComponent
+        var pd = stat()
+        guard lstat(parent, &pd) == 0, (pd.st_mode & S_IFMT) == S_IFDIR else { return "\(DisplayPath.tilde(parent)) is not a folder" }
+        guard pd.st_uid == getuid() || pd.st_uid == 0 else { return "\(DisplayPath.tilde(parent)) is neither yours nor the system's" }
+        guard (pd.st_mode & 0o022) == 0 || (pd.st_mode & S_ISVTX) != 0 else { return "others may write in \(DisplayPath.tilde(parent))" }
         return nil
     }
 
@@ -34,52 +40,78 @@ enum TerminalHandoffRunner {
         case failed(String)
     }
 
-    /// Run it with `args`; its output parsed and checked.
+    /// Run it with `args`; its output parsed and checked. It runs in a process group of its own: at the deadline the whole
+    /// group is killed (what it started too), and output not read to its end by then is a failure, never half an answer.
     static func run(_ exe: String, _ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> Outcome {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
-        p.environment = environment
-        p.standardInput = FileHandle.nullDevice
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out
-        p.standardError = err
-        do { try p.run() } catch { return .failed("it did not start (\(error.localizedDescription))") }
-        final class Collected: @unchecked Sendable { let lock = NSLock(); var out = Data(); var err = Data(); var over = false }
-        let got = Collected()
-        let group = DispatchGroup()
-        for (h, isOut) in [(out.fileHandleForReading, true), (err.fileHandleForReading, false)] {
-            group.enter()
-            Thread.detachNewThread {
-                defer { group.leave() }
-                while true {
-                    let d = h.availableData
-                    if d.isEmpty { break }
-                    got.lock.lock()
-                    if isOut {
-                        if got.out.count + d.count > TerminalHandoff.maximumOutput { got.over = true } else { got.out.append(d) }
-                    } else if got.err.count < 2048 { got.err.append(d.prefix(2048 - got.err.count)) }
-                    got.lock.unlock()
-                }
+        var outP: [Int32] = [-1, -1], errP: [Int32] = [-1, -1]
+        guard pipe(&outP) == 0 else { return .failed("it did not start (no pipe)") }
+        guard pipe(&errP) == 0 else { close(outP[0]); close(outP[1]); return .failed("it did not start (no pipe)") }
+        var fa: posix_spawn_file_actions_t? = nil
+        posix_spawn_file_actions_init(&fa)
+        defer { posix_spawn_file_actions_destroy(&fa) }
+        posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&fa, outP[1], 1)
+        posix_spawn_file_actions_adddup2(&fa, errP[1], 2)
+        var attr: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        // Its own process group (killed whole), only stdin/stdout/stderr inherited.
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        posix_spawnattr_setpgroup(&attr, 0)
+        let argv = ([exe] + args).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, exe, &fa, &attr, argv, envp)
+        close(outP[1]); close(errP[1])
+        guard rc == 0 else { close(outP[0]); close(errP[0]); return .failed("it did not start (\(String(cString: strerror(rc))))") }
+        var out = Data(), err = Data(), over = false
+        var open: [Int32] = [outP[0], errP[0]]
+        let deadline = Date().addingTimeInterval(timeout)
+        var buf = [UInt8](repeating: 0, count: 16_384)
+        while !open.isEmpty {
+            let left = deadline.timeIntervalSinceNow
+            if left <= 0 { break }
+            var fds = open.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
+            let n = poll(&fds, nfds_t(fds.count), Int32(min(left, 1) * 1000))
+            if n < 0 { if errno == EINTR { continue } else { break } }
+            for f in fds where f.revents != 0 {
+                let got = read(f.fd, &buf, buf.count)
+                if got <= 0 { close(f.fd); open.removeAll { $0 == f.fd }; continue }
+                if f.fd == outP[0] {
+                    if out.count + got > TerminalHandoff.maximumOutput { over = true } else { out.append(contentsOf: buf[0..<got]) }
+                } else if err.count < 2048 { err.append(contentsOf: buf[0..<min(got, 2048 - err.count)]) }
             }
         }
-        let deadline = Date().addingTimeInterval(timeout)
-        while p.isRunning && Date() < deadline { usleep(10_000) }
-        if p.isRunning {
-            p.terminate(); usleep(200_000)
-            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
-            p.waitUntilExit()
+        let timedOut = !open.isEmpty
+        for fd in open { close(fd) }
+        var status: Int32 = 0
+        if timedOut {
+            killpg(pid, SIGTERM)
+            for _ in 0..<20 where waitpid(pid, &status, WNOHANG) == 0 { usleep(10_000) }
+            killpg(pid, SIGKILL)
+            _ = waitpid(pid, &status, 0)
             return .failed("it took longer than \(Int(timeout)) s")
         }
-        p.waitUntilExit()
-        _ = group.wait(timeout: .now() + 1)
-        got.lock.lock(); defer { got.lock.unlock() }
-        if got.over { return .failed("it printed more than \(TerminalHandoff.maximumOutput / 1024) KiB") }
-        guard p.terminationReason == .exit, p.terminationStatus == 0 else {
-            let why = String(decoding: got.err, as: UTF8.self).split(separator: "\n").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-            return .failed(why.isEmpty || TerminalHandoff.hasControl(why) ? "it exited \(p.terminationStatus)" : why)
+        // Its output ended: its exit, within the time left (a program that closed its output and lingers is killed). Seen
+        // WITHOUT reaping it (WNOWAIT), so its group id is still its own when what it left in the group is killed.
+        var info = siginfo_t()
+        while true {
+            info.si_pid = 0
+            if waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == pid { break }
+            if Date() >= deadline { killpg(pid, SIGKILL); _ = waitpid(pid, &status, 0); return .failed("it took longer than \(Int(timeout)) s") }
+            usleep(10_000)
         }
-        do { return .handoff(try TerminalHandoff.parse(got.out)) } catch {
+        killpg(pid, SIGKILL)        // anything it left in its group
+        _ = waitpid(pid, &status, 0)
+        if over { return .failed("it printed more than \(TerminalHandoff.maximumOutput / 1024) KiB") }
+        let exited = (status & 0x7f) == 0
+        let code = (status >> 8) & 0xff
+        guard exited, code == 0 else {
+            let why = String(decoding: err, as: UTF8.self).split(separator: "\n").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+            return .failed(why.isEmpty || TerminalHandoff.hasControl(why) ? "it exited \(exited ? code : 128 + (status & 0x7f))" : why)
+        }
+        do { return .handoff(try TerminalHandoff.parse(out)) } catch {
             return .failed((error as? HostError)?.message ?? "\(error)")
         }
     }

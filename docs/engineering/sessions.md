@@ -161,17 +161,27 @@ lets its own terminals' programs reach it — by asking the kernel who its calle
 convention lets such an app hand the program what it needs, and register it, without Dozable naming any app:
 
 - **The terminal** carries `AGENT_HOST_HANDOFF=<an executable>`. The CLI runs it only when it is absolute, a regular
-  file (no link), yours, executable and not writable by others; argv only (never a shell), stdin `/dev/null`, its
-  environment the terminal's, at most 5 s and 64 KiB. Verbs: `prepare --session S --program P --folder DIR -- ARGS`
+  file (no link), yours, executable and not writable by others, in a folder that is yours or root's and writable by no
+  one else unless sticky (else it could be swapped); argv only (never a shell), stdin `/dev/null`, its environment the
+  terminal's, in a process group of its own, at most 5 s and 64 KiB — at the deadline the whole group is killed, and
+  output not read to its end is a failure (`posix_spawn` with `POSIX_SPAWN_SETPGROUP`). Verbs: `prepare --session S --program P --folder DIR -- ARGS`
   (before a start; P is `claude`, `agy` or `codex` — other programs start as before), `connect --session S --pid N`
   (after a start and at each attach), `release --pid N`. Each prints ONE JSON object:
   `{"v":1,"label","env":{…},"path":[…],"prompt","promptInjectedVariable","argv":[],"connected","session"}`.
 - **Checked whole by the daemon** (`TerminalHandoff.validated`): names `^[A-Z][A-Z0-9_]{0,63}$`, never one the session
-  is built from or a loader's/shell's hook (`PATH`, `HOME`, `SHELL`, `USER`, `TMPDIR`, `LANG`, `LC_*`, `TERM`,
-  `SSH_AUTH_SOCK`, `DOZ_*`, `AGENT_HOST_*`, `XDG_*`, `DYLD_*`, `LD_*`, `CLAUDECODE`/`CLAUDE_*`, `ANTHROPIC_*`, proxies,
-  `NODE_OPTIONS`, `BASH_ENV`, `ZDOTDIR`, …); ≤ 32 variables, 16 KiB, 4 KiB a value, no control bytes; `path` absolute
-  folders (≤ 8, no `:` or `..`); the prompt ≤ 32 KiB; `argv` empty or `--model NAME`. Anything else refuses the whole
-  handoff (the session then starts without it, said).
+  is built from or a hook that runs code or chooses what runs (`TerminalHandoff.refusal(name:)`: `PATH`, `HOME`,
+  `SHELL`, `USER`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `SSH_AUTH_SOCK`, `DOZ_*`, `AGENT_HOST_*`, `XDG_*`, `DYLD_*`, `LD_*`,
+  `CLAUDECODE`/`CLAUDE_*`, `ANTHROPIC_*`, proxies; the shells' (`BASH_ENV`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `CDPATH`,
+  `FPATH`, …), the interpreters' (`NODE_*`, `PYTHON*`, `PERL5*`, `RUBY*`, `GEM_*`, `JAVA_TOOL_OPTIONS`, …), git's
+  (`GIT_CONFIG*`, `GIT_ASKPASS`, `GIT_SSH*`, …), askpass, pagers, editors and compilers (`CC`, `CXX`, `RUSTC_WRAPPER`));
+  ≤ 32 variables, 16 KiB, 4 KiB a value, no control bytes; `path` absolute folders (≤ 8, no `:` or `..`) that EXIST as
+  folders (no link), yours or root's, writable by no one else; the prompt ≤ 32 KiB; `argv` empty or `--model NAME`.
+  Anything else refuses the whole handoff, and a refused handoff — or a file that could not be written — never fails a
+  start or a restart: it runs without it, said (`HostCore.takeHandoff`). **What the list is:** a denylist against a
+  careless app, not an attacker — the handoff program is already the person's own code, run with their rights, so it
+  could do anything a variable could. It is kept a denylist (an app's own variables are open-ended).
+- **The prompt is argv** (`--append-system-prompt`): any process of the person's can read it (`ps`). An app must never
+  put a secret in it — a secret goes in a variable, or behind the file.
 - **Applied** (unfenced only — a fenced session never takes one, said as "fenced: not connected to …"; setting
   `mac.terminal_handoff`, default on): `MacSessionsEnvironment.build`'s `handoff` layer (after the vendor's, before the
   carried and the person's `-e`), `path` in front of the PATH, `AGENT_HOST_HANDOFF_FILE` (the file below), the prompt in
@@ -180,7 +190,8 @@ convention lets such an app hand the program what it needs, and register it, wit
   prompt file), and `--model` only for Claude Code with none of its own. The record keeps `handoff: MacHandoffRef`
   (label, NAMES, when) — never a value; the argv recorded is the person's.
 - **The file** `<store>/mac-sessions/handoff/<session>.json` (0600 in 0700, written by temp and rename) holds the checked
-  handoff. A restart (the keeper's, a command's) applies it again from there (`macReopenHandoff`); a restart from the
+  handoff. An OPEN (not a restart) records exactly its own handoff — none when it brought none, and then the file of an
+  earlier session of that name is removed (`MacSessions.HandoffOnOpen`; a restart `.preserve`s). A restart (the keeper's, a command's) applies it again from there (`macReopenHandoff`); a restart from the
   attach menu (Ctrl-] r, the panel's r) in a terminal that hands off takes THAT terminal's (`AttachHandoff.sendRestart`;
   an older daemon's "version" retried without), then connects the new pid. An attach from such a terminal connects the
   running program there and carries the answer, and the daemon rewrites the file (`macAttachHandoff`): the program's

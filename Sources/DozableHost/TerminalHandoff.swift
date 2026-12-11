@@ -63,17 +63,38 @@ public struct TerminalHandoff: Codable, Equatable, Sendable {
     public static let maximumOutput = 64 * 1024
 
     /// Variables a terminal may never set in a held program: what the session's own environment is built from, Dozable's
-    /// and the convention's own, the loaders' and shells' start-up hooks, and Claude Code's markers.
+    /// and the convention's own, the loaders', interpreters', shells', git's and the tools' start-up hooks (each runs code
+    /// or chooses what runs), and Claude Code's markers. NOT a security boundary: the handoff program is already the
+    /// person's own code — this list keeps a careless app from breaking or redirecting the session.
     public static func refusal(name k: String) -> String? {
         guard isName(k) else { return "\(k.isEmpty ? "an empty name" : k) is not a variable name" }
         if let why = MacSessionsEnvironment.refusal(k) { return why }
         let exact: Set<String> = ["PATH", "HOME", "SHELL", "USER", "LOGNAME", "TMPDIR", "LANG", "TERM", "COLORTERM", "SSH_AUTH_SOCK",
-                                  "NODE_OPTIONS", "BASH_ENV", "ENV", "ZDOTDIR", "PYTHONSTARTUP", "PYTHONPATH", "PERL5OPT", "RUBYOPT",
-                                  "IFS", "PS4", "PROMPT_COMMAND", "GIT_SSH_COMMAND", "EDITOR", "VISUAL", "BROWSER"]
-        let prefixes = ["DOZ_", "AGENT_HOST_", "XDG_", "LC_", "DYLD_", "LD_", "DECKHOLD_", "ANTHROPIC_", "CLAUDE_", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+                                  // shells
+                                  "BASH_ENV", "ENV", "ZDOTDIR", "IFS", "PS4", "PROMPT_COMMAND", "SHELLOPTS", "BASHOPTS", "CDPATH", "FPATH",
+                                  // interpreters
+                                  "NODE_OPTIONS", "NODE_PATH", "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME", "PERL5OPT", "PERL5LIB", "PERLLIB",
+                                  "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+                                  // git, ssh, sudo, pagers, editors, compilers
+                                  "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_EXEC_PATH", "GIT_EDITOR", "GIT_PAGER", "GIT_EXTERNAL_DIFF",
+                                  "SSH_ASKPASS", "SUDO_ASKPASS", "PAGER", "MANPAGER", "LESSOPEN", "LESSCLOSE", "EDITOR", "VISUAL", "BROWSER",
+                                  "RUSTC_WRAPPER", "RUSTC", "CC", "CXX", "LD", "CPP"]
+        let prefixes = ["DOZ_", "AGENT_HOST_", "XDG_", "LC_", "DYLD_", "LD_", "DECKHOLD_", "ANTHROPIC_", "CLAUDE_", "HTTP_PROXY", "HTTPS_PROXY",
+                        "ALL_PROXY", "NO_PROXY", "GIT_CONFIG", "GEM_", "BUNDLE_"]
         if exact.contains(k) || prefixes.contains(where: { k.hasPrefix($0) }) {
             return "\(k) is not something a terminal may set in a held program"
         }
+        return nil
+    }
+
+    /// Why `p` may not go in front of a held program's PATH: it must be a folder that is there (not a link), yours or the
+    /// system's (root), and writable by no one else — a folder others can write would let them choose what runs.
+    public static func folderRefusal(_ p: String) -> String? {
+        var st = stat()
+        guard lstat(p, &st) == 0 else { return "not there" }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { return (st.st_mode & S_IFMT) == S_IFLNK ? "a link" : "not a folder" }
+        guard st.st_uid == getuid() || st.st_uid == 0 else { return "neither yours nor the system's" }
+        guard (st.st_mode & 0o022) == 0 else { return "others may write in it" }
         return nil
     }
 
@@ -113,6 +134,7 @@ public struct TerminalHandoff: Codable, Equatable, Sendable {
         for p in path {
             guard p.hasPrefix("/"), !p.contains(":"), p.utf8.count <= 1024, !Self.hasControl(p),
                   !p.split(separator: "/").contains("..") else { throw no("PATH entry \(p) — an absolute folder") }
+            if let why = Self.folderRefusal(p) { throw no("PATH entry \(p): \(why)") }
         }
         if let p = prompt {
             guard p.utf8.count <= Self.maximumPrompt, !p.utf8.contains(0), !Self.hasControl(p, allowNewlines: true) else { throw no("its prompt") }
