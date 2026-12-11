@@ -53,6 +53,12 @@ public struct TerminalFrameFilter: Sendable {
     /// The frame needs drawing, the cursor is not known and DECSC/DECRC is the program's: the client asks the terminal
     /// (DSR 6).
     public var needsCursor: Bool { dirty && cursor == nil && programSaved && !saveRestoreFallback }
+    /// 859: the frame can be drawn NOW without asking the terminal anything — between sequences and characters, with the
+    /// cursor known or the saved-cursor slot free (or the fallback). The attention blink draws only then: it never sends a
+    /// DSR and never holds the program's output.
+    public var drawsWithoutAsking: Bool {
+        state == .ground && utf8Due == 0 && (cursor != nil || !programSaved || saveRestoreFallback)
+    }
     /// The terminal did not answer a cursor question: DECSC/DECRC even while the program's saved cursor is in use.
     public var saveRestoreFallback = false
     /// How many times the frame was drawn (the client's coalescing reads it).

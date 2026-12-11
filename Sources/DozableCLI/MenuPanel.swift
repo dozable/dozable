@@ -22,6 +22,8 @@ enum MenuPanel {
         var fenced: Bool? = nil
         /// 828: `doz hold` made it — its quit is an unhold (ended and forgotten).
         var held = false
+        /// 859: what it needs from you (the daemon's settled value; nil: none reported).
+        var attention: SessionAttention? = nil
 
         init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil,
              held: Bool = false) {
@@ -39,6 +41,14 @@ enum MenuPanel {
             kept = r.keep != nil
             fenced = r.fenced
             held = r.hold != nil
+            attention = r.status?.attention
+        }
+
+        /// 859: the row's state word — the attention word in place of the raw state ("◆ waiting on you", "◇ your turn",
+        /// "◇ stopped with an error", "working", "idle"); the program's own word from an older daemon; else "running".
+        var word: String {
+            if let a = attention { return FrameAttention(a)?.words ?? a.words }
+            return agent ?? "running"
         }
     }
 
@@ -128,6 +138,17 @@ enum MenuPanel {
 
     /// The colour of what a program says it is doing: working (warning), idle (success), done (strong), blocked or an
     /// error (error), nothing said (muted).
+    /// 859: a row's word colour — waiting amber, your turn the frame's green, stopped with an error red; else as before.
+    static func entryColour(_ e: Entry) -> RGB {
+        switch e.attention?.state {
+        case .waiting?: return NotRunningPanel.warning
+        case .yourTurn?: return e.attention?.error == true ? NotRunningPanel.error : TerminalFrame.Graphite.turn
+        case .working?: return agentColour("working")
+        case .idle?: return agentColour("idle")
+        case nil: return agentColour(e.agent)
+        }
+    }
+
     static func agentColour(_ a: String?) -> RGB {
         switch a {
         case "working": NotRunningPanel.warning
@@ -250,14 +271,15 @@ enum MenuPanel {
             let start = n > shown ? Swift.min(Swift.max(0, chosen - shown + 1), n - shown) : 0
             let hidden = n - shown
             var out = [boxed([Seg(m.listTitle, muted)] + (hidden > 0 ? [Seg("  (\(hidden) more: ↑↓)", muted)] : []))]
-            let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2, stW = 9
+            let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2
+            let stW = Swift.max(9, (m.sessions.map(\.word.count).max() ?? 0) + 2)
             let numW = String(n).count
             for i in start..<(start + shown) {
                 let s = m.sessions[i], picked = i == chosen
                 let num = String(i + 1)
                 var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true), Seg(num + String(repeating: " ", count: numW - num.count), strong, bold: true),
                             Seg("  "), Seg(s.name.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
-                            Seg((s.agent ?? "running").padding(toLength: stW, withPad: " ", startingAt: 0), agentColour(s.agent))]
+                            Seg(s.word.padding(toLength: stW, withPad: " ", startingAt: 0), entryColour(s), bold: s.attention?.state == .waiting)]
                 if let f = s.folder { segs.append(Seg(f, muted)) }
                 if s.name == m.session { segs.append(Seg("  ← here", muted)) }
                 hits.append(Hit(row: out.count, cols: nil, action: .switchTo(i)))

@@ -152,6 +152,97 @@ nonisolated(unsafe) private var frameToastGeneration = 0
 /// A watcher's key is answered at most this often.
 private let watchHintInterval: TimeInterval = 3
 
+// MARK: 859 — what the agent needs from you (the daemon's `attention` notice), under `outputLock`
+
+/// The attached session's attention as the frame says it (nil: working, idle or none), since when it waits, how many other
+/// sessions wait on you, whether the name is lit now (the blink — style only), and the blink chain's number.
+nonisolated(unsafe) private var frameAttention: FrameAttention?
+nonisolated(unsafe) private var frameAttentionSince: Date?
+nonisolated(unsafe) private var frameOthers = 0
+nonisolated(unsafe) private var frameNameLit = false
+nonisolated(unsafe) private var attentionBlinkGeneration = 0
+/// What reaches the terminal app on entering waiting (the settings, read once per attach).
+nonisolated(unsafe) private var attentionSignals = AttentionSignals()
+/// The blink's length: 10 s; a guarded test run may shorten it (`DOZ_TEST_ATTENTION_BLINK_SECONDS`).
+private let attentionBlinkSeconds: TimeInterval = {
+    let env = ProcessInfo.processInfo.environment
+    guard TestSafety.guarded(env), let s = env["DOZ_TEST_ATTENTION_BLINK_SECONDS"].flatMap(Double.init), s > 0 else { return AttentionBlink.seconds }
+    return s
+}()
+
+/// The daemon said what the session needs from you (on attach and at each change): the frame's words, the name's blink
+/// (10 s from when it began waiting, then lit; a late attach sees it lit), the title's prefix and — once, on entering
+/// waiting — the bell and the terminal's notification when turned on.
+private func attentionChanged(_ n: AttentionNotice) {
+    let place = outputLock.withLock { framePlace }
+    let session = outputLock.withLock { frameSession }
+    let (titleChanged, signal, gen): (Bool, String, Int) = outputLock.withLock {
+        let was = frameAttention
+        let now = FrameAttention(n.here)
+        frameAttention = now
+        frameOthers = n.others
+        if now == .waiting {
+            if was != .waiting || frameAttentionSince == nil { frameAttentionSince = n.here?.since ?? Date() }
+        } else {
+            frameAttentionSince = nil
+        }
+        frameNameLit = now == .waiting && AttentionBlink.lit(since: frameAttentionSince ?? Date(), now: Date(), reduced: motionReduced,
+                                                              seconds: attentionBlinkSeconds)
+        attentionBlinkGeneration += 1
+        let signal = outerRestored ? "" : attentionSignals.entering(was: was, now: now, session: session, place: place,
+                                                                    termProgram: ProcessInfo.processInfo.environment["TERM_PROGRAM"])
+        return ((was == .waiting) != (now == .waiting), signal, attentionBlinkGeneration)
+    }
+    if !signal.isEmpty { outputLock.withLock { if !outerRestored { UnixSocket.writeAll(STDOUT_FILENO, Data(signal.utf8)) } } }
+    if titleChanged { setTitle() }
+    refreshFrame()
+    scheduleBlink(gen)
+}
+
+/// `ui.motion reduced`: the name is lit at once, no blink.
+private var motionReduced: Bool { motionSetting == "reduced" }
+
+/// The blink's next step: the name's look swapped, drawn ONLY when that needs no question to the terminal
+/// (`TerminalFrameFilter.drawsWithoutAsking`) and nothing is over the row (the menu, the panel, a toast) — else the step is
+/// skipped (the program's output is never held for it). After the window it stays lit; the next redraw draws it so.
+private func scheduleBlink(_ gen: Int) {
+    let next: Date? = outputLock.withLock {
+        guard attentionBlinkGeneration == gen, frameAttention == .waiting, let since = frameAttentionSince else { return nil }
+        return AttentionBlink.nextStep(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds)
+    }
+    guard let next else { return }
+    DispatchQueue.global().asyncAfter(deadline: .now() + max(0.01, next.timeIntervalSinceNow)) {
+        let goOn: Bool = outputLock.withLock {
+            guard attentionBlinkGeneration == gen, frameAttention == .waiting, let since = frameAttentionSince else { return false }
+            let lit = AttentionBlink.lit(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds)
+            guard lit != frameNameLit else { return true }
+            guard var f = frameFilter, !outerRestored, !menuOpen, panel == nil, frameToast == nil, heldOutput == nil, f.drawsWithoutAsking else {
+                // Skipped; once the window is over it is lit for the next redraw whatever happened.
+                if AttentionBlink.nextStep(since: since, now: Date(), reduced: motionReduced, seconds: attentionBlinkSeconds) == nil { frameNameLit = true }
+                return true
+            }
+            frameNameLit = lit
+            f.lines = frameLinesLocked(terminalSize())
+            let out = f.markDirty()
+            frameFilter = f
+            if !out.isEmpty { lastFrameDraw = Date(); UnixSocket.writeAll(STDOUT_FILENO, Data(out)) }
+            return true
+        }
+        if goOn { scheduleBlink(gen) }
+    }
+}
+
+/// A new session is attached (the menu switched): what was said of the old one goes.
+private func resetAttention() {
+    outputLock.withLock {
+        frameAttention = nil
+        frameAttentionSince = nil
+        frameOthers = 0
+        frameNameLit = false
+        attentionBlinkGeneration += 1
+    }
+}
+
 private func isWatching() -> Bool { socketLock.withLock { watching } }
 private func frameShowing() -> Bool { outputLock.withLock { frameFilter != nil } }
 
@@ -177,7 +268,9 @@ private func frameReservedFor(rows: Int) -> Int {
 private func frameLinesLocked(_ size: TermSize) -> [[UInt8]] {
     let mode: TerminalFrame.Mode = socketLock.withLock { watching } ? .watch : .control
     let rows = max(Int(size.rows), TerminalFrame.minimumRows)
-    let lines = TerminalFrame.lines(session: frameSession, place: framePlace, mode: mode, cols: Int(size.cols), rows: rows,
+    // 859: the words — with what the agent needs from you, the others waiting, and the name lit (the blink).
+    let words = FrameWords(session: frameSession, place: framePlace, attention: frameAttention, others: frameOthers, lit: frameNameLit)
+    let lines = TerminalFrame.lines(words, mode: mode, cols: Int(size.cols), rows: rows,
                                     depth: frameDepth(), key: frameKey, oversize: mode == .watch ? frameOversize : nil, flash: frameFlash,
                                     theme: frameTheme, mouse: frameMouseStateLocked(),
                                     ended: panel.map { TerminalFrame.Ended(exitCode: $0.exitCode.map(Int.init)) }, border: frameBorder)
@@ -370,7 +463,10 @@ private func setTitle(session: String? = nil, image: String? = nil, phase: Strin
     if let phase { titleVars.phase = phase }
     var s = ""
     if !titlePushed { s += "\u{1B}[22;0t"; titlePushed = true }
-    s += "\u{1B}]2;" + TerminalTitle.render(t, sandbox: titleVars.sandbox, session: titleVars.session, image: titleVars.image, phase: titleVars.phase) + "\u{07}"
+    // 859: "● waiting · " in front while the session waits on you (`ui.attention_title`).
+    let title = attentionSignals.title(TerminalTitle.render(t, sandbox: titleVars.sandbox, session: titleVars.session, image: titleVars.image,
+                                                            phase: titleVars.phase), attention: frameAttention)
+    s += "\u{1B}]2;" + AttentionSignals.clean(title) + "\u{07}"
     UnixSocket.writeAll(STDOUT_FILENO, Data(s.utf8))
 }
 
@@ -1440,6 +1536,7 @@ enum AttachClient {
             frameBorder = settings.string(SettingKey.terminalFrameBorder) != "off"
         }
         frameMouseOn = settings.string(SettingKey.terminalFrameMouse) != "off"
+        outputLock.withLock { attentionSignals = AttentionSignals(settings: settings) }
         let startSize = terminalSize()
         winchSizes = WinchSizes(startSize)
         let frameOn = TerminalFrame.active(wanted: frameWanted, stdinTTY: rawMode, stdoutTTY: isatty(STDOUT_FILENO) != 0, rows: Int(startSize.rows))
@@ -1650,6 +1747,8 @@ enum AttachClient {
             // 617: no session named — its own, opened if needed (823: never for a watcher).
             if resolvedSession == nil, !watchingNow { req.openDefault = true }
             if watchingNow { req.watch = true }
+            // 859: the daemon tells this terminal what the agent needs from you (an older daemon never does).
+            req.attention = true
             let size = sessionSizeNow()                      // 823: 0×0 watching; one row fewer with the frame
             req.cols = size.cols
             req.rows = size.rows
@@ -1739,13 +1838,14 @@ enum AttachClient {
                     writeOut(step.screen[...])
                     // The session is over: the terminal is put back before the host's last word.
                     restoreTerminal()
-                    for n in step.notices where n.kind != NotRunning.kind { say(n.text) }
+                    for n in step.notices where n.kind != NotRunning.kind && n.kind != AttentionNotice.kind { say(n.text) }
                     if !quiet && !step.endingText.isEmpty { say(step.endingText) }
                     ending = e
                     break
                 }
                 writeOut(step.screen[...])
                 for n in step.notices {
+                    if n.kind == AttentionNotice.kind { if let a = ClientWire.attention(n) { attentionChanged(a) }; continue }
                     if n.kind == NotRunning.kind { if let p = ClientWire.notRunning(n) { showPanel(p) } } else { showNotice(n) }
                 }
                 let n = read(client.fd, &buf, buf.count)
@@ -1757,6 +1857,7 @@ enum AttachClient {
             if let e = takeEnd() { return e }
             // 599 (594.B4): the menu switched sessions — attach there (the same client, the same terminal).
             if ending == nil, let target = takeSwitch() {
+                if target != resolvedSession { resetAttention() }
                 resolvedSession = target
                 announcedHeld = false
                 continue

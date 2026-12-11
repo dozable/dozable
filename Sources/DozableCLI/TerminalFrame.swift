@@ -126,7 +126,7 @@ enum TerminalFrame {
     }
 
     /// What each piece of the row is (its colour depends on the theme).
-    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff }
+    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff, attention, others }
 
     /// 825: the mouse indicator at the row's right end (`ui.terminal_frame_mouse`): `on` — a click on the row reaches
     /// Dozable (the program has mouse reporting on); `off` — it does not. nil: the setting is off (no indicator).
@@ -140,6 +140,15 @@ enum TerminalFrame {
     /// the words instead of spaces and the hatch); the words and the order they go as the row narrows are the same.
     static func tokens(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
                        flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil, ended: Ended? = nil) -> [Tok] {
+        tokens(FrameWords(session: session, place: place), mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: rule,
+               mouse: mouse, ended: ended)
+    }
+    /// 859: the row's words as one `FrameWords` — with the attention piece after the place ("◆ waiting on you", "◇ your
+    /// turn") and "+N waiting" after it; the latter goes after "Dozable" and before the key hint as the row narrows, the
+    /// former only with the cut. Ended: neither (no program to wait on).
+    static func tokens(_ fw: FrameWords, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
+                       flash: String? = nil, rule: Bool = false, mouse: MouseState? = nil, ended: Ended? = nil) -> [Tok] {
+        let session = fw.session, place = fw.place
         let width = max(1, cols - 1)
         // 840: ended or crashed says so in place of the mode; no hint, no note, no mouse mark (no program to click).
         let modeText = ended?.words ?? flash ?? modeWords(mode)
@@ -151,11 +160,14 @@ enum TerminalFrame {
         let markT = Tok(text: "Dozable", kind: .mark), whoT = Tok(text: "\(session) · \(place)", kind: .who)
         let modeT = Tok(text: modeText, kind: .mode)
         var lefts: [[Tok]]
+        let att: [Tok] = ended == nil ? (fw.attention.map { sep + [Tok(text: $0.words, kind: .attention)] } ?? []) : []
+        let others: [Tok] = ended == nil && fw.others > 0 ? sep + [Tok(text: FrameWords.othersWords(fw.others), kind: .others)] : []
         if let note {
             let n = Tok(text: note, kind: .note)
-            lefts = [[n] + dot + [modeT] + dot + [whoT], [n] + dot + [modeT]]
+            lefts = [[n] + dot + [modeT] + dot + [whoT] + att, [n] + dot + [modeT]]
         } else {
-            lefts = [[markT] + sep + [whoT] + sep + [modeT], [whoT] + sep + [modeT]]
+            lefts = [[markT] + sep + [whoT] + att + others + sep + [modeT], [whoT] + att + others + sep + [modeT]]
+            if !others.isEmpty { lefts.append([whoT] + att + sep + [modeT]) }
         }
         let lead: [Tok] = rule ? [Tok(text: "──", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: " ", kind: .gap)]
         func w(_ ts: [Tok]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
@@ -212,15 +224,25 @@ enum TerminalFrame {
     static func line(session: String, place: String, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
                      oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
                      ended: Ended? = nil, fill: Bool = true) -> String {
+        line(FrameWords(session: session, place: place), mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
+             theme: theme, mouse: mouse, ended: ended, fill: fill)
+    }
+    /// 859: the row for `FrameWords`. `fw.lit`: the session's name lit (the attention blink's on step, and steady after it) —
+    /// a change of STYLE only: the same characters, the same kinds (a click on the name still finds it).
+    static func line(_ fw: FrameWords, mode: Mode, cols: Int, depth: NotRunningPanel.Depth, key: String?,
+                     oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                     ended: Ended? = nil, fill: Bool = true) -> String {
         typealias P = NotRunningPanel
         let t = depth == .none ? .plain : theme
+        let lit = fw.lit && ended == nil
         if t == .neutral {
-            let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+            let cells = neutralCells(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
                                      mouse: mouse, ended: ended)
-            return neutralInfo(cells, depth, fill: fill)
+            return neutralInfo(cells, depth, fill: fill, lit: lit)
         }
-        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
+        let toks = tokens(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash, rule: t == .rule,
                           mouse: mouse, ended: ended)
+        let attentionColour: P.RGB = fw.attention == .waiting ? Graphite.warning : fw.attention == .error ? P.error : Graphite.turn
         let crashed = ended?.crashed == true
         let amber = ended == nil && (mode == .watch || flash != nil)
         let modeColour = crashed ? P.error : ended != nil ? P.muted : flash != nil ? P.warning : mode == .control ? P.success : P.warning
@@ -232,7 +254,10 @@ enum TerminalFrame {
         // The token painters: plain and rule paint words; the bar themes paint each cell.
         func plainPaint(_ x: Tok) -> String {
             switch x.kind {
-            case .gap, .dot, .who: return x.text
+            case .gap, .dot: return x.text
+            case .who: return lit ? P.paint(Graphite.warning, x.text, depth, bold: true) : x.text
+            case .attention: return P.paint(attentionColour, x.text, depth, bold: fw.attention == .waiting)
+            case .others: return P.paint(Graphite.warning, x.text, depth)
             case .mark: return P.paint(P.strong, x.text, depth, bold: true)
             case .mode: return P.paint(modeColour, x.text, depth, bold: true)
             case .note: return P.paint(P.warning, x.text, depth)
@@ -283,7 +308,7 @@ enum TerminalFrame {
                 if let so = segOwners {
                     switch so[i] {
                     case .mark?, .hint?: c = Cell(bg: P.deep, fg: .white, bold: so[i] == .mark)
-                    case .who?: c = Cell(bg: P.strong, fg: .white)
+                    case .who?: c = Cell(bg: lit && k == .who ? P.warning : P.strong, fg: .white, bold: lit && k == .who)
                     case .mode?: c = Cell(bg: modeBG, fg: .white, bold: true)
                     case .note?: c = Cell(bg: P.warning, fg: .white)
                     default:
@@ -291,11 +316,13 @@ enum TerminalFrame {
                     }
                 } else if t == .gradient && depth != .basic {
                     let bg = P.RGB.mix(from, to, Double(i) / Double(n))
-                    c = Cell(bg: bg, fg: k == .hatch || k == .mouseOff ? P.RGB.mix(bg, .black, 0.3) : .white, bold: k == .mark || k == .mouseOn)
+                    c = Cell(bg: bg, fg: k == .hatch || k == .mouseOff ? P.RGB.mix(bg, .black, 0.3) : .white,
+                             bold: k == .mark || k == .mouseOn || (k == .who && lit) || (k == .attention && fw.attention == .waiting))
                 } else {
                     // inverse (and gradient and segments in 16 colours, or a cut row)
                     let dim = k == .hatch || k == .mouseOff
-                    c = Cell(bg: amber ? P.warning : P.strong, fg: dim ? (amber ? .amberHatch : P.deep) : .white, bold: k == .mark || k == .mouseOn,
+                    c = Cell(bg: amber ? P.warning : P.strong, fg: dim ? (amber ? .amberHatch : P.deep) : .white,
+                             bold: k == .mark || k == .mouseOn || (k == .who && lit) || (k == .attention && fw.attention == .waiting),
                              basicHatch: dim)
                 }
                 cells.append((ch, c))
@@ -391,11 +418,15 @@ extension TerminalFrame {
         static let warning = NotRunningPanel.warning           // #D98E1A
         static let warningLine = RGB(r: 0x82, g: 0x55, b: 0x10)
         static let crash = NotRunningPanel.error               // #E03E5E
+        /// 859: "◇ your turn" — a muted green, soft beside the amber of waiting.
+        static let turn = RGB(r: 0x8D, g: 0xBA, b: 0x86)
     }
 
     /// What each character of the neutral info row is.
     enum NeutralKind: Equatable, Sendable {
         case fill, gap, mark, who, dot, place, mode, ended, crash, flash, note, key, hint, mouseOn, mouseOff, cut, cutWarn
+        /// 859: the attention piece (waiting on you, your turn, stopped with an error) and "+N waiting".
+        case waiting, turn, stopped, others
         /// The warning's own cells: the border segment above them lights up.
         var warns: Bool { self == .flash || self == .note || self == .cutWarn }
     }
@@ -405,6 +436,14 @@ extension TerminalFrame {
     /// Watching a bigger session, the size comes first. Ended or crashed: that in place of the mode, no hint, no mark.
     static func neutralCells(session: String, place: String, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
                              flash: String? = nil, mouse: MouseState? = nil, ended: Ended? = nil) -> [(Character, NeutralKind)] {
+        neutralCells(FrameWords(session: session, place: place), mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+                     mouse: mouse, ended: ended)
+    }
+    /// 859: the cells for `FrameWords` — the attention piece after the place and "+N waiting" after it ("Dozable" goes first,
+    /// then "+N waiting", then the key hint, then the mouse mark; the attention word only with the cut).
+    static func neutralCells(_ fw: FrameWords, mode: Mode, cols: Int, key: String?, oversize: String? = nil,
+                             flash: String? = nil, mouse: MouseState? = nil, ended: Ended? = nil) -> [(Character, NeutralKind)] {
+        let session = fw.session, place = fw.place
         typealias T = (text: String, kind: NeutralKind)
         let width = max(1, cols - 1)
         let modeT: T = ended.map { ($0.words, $0.crashed ? .crash : .ended) } ?? (flash.map { ($0, .flash) } ?? (modeWords(mode), .mode))
@@ -412,8 +451,11 @@ extension TerminalFrame {
         let hintText = ended == nil ? hint(mode, key: key) : nil
         let sep: [T] = [("  ", .gap)]
         let who: [T] = [(session, .who), (" · ", .dot), (place, .place)]
-        let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who, [(n, .note)] + sep + [modeT]] }
-            ?? [[("Dozable", .mark)] + sep + who + sep + [modeT], who + sep + [modeT]]
+        let att: [T] = ended == nil ? (fw.attention.map { a in sep + [(a.words, a == .waiting ? .waiting : a == .error ? .stopped : .turn)] } ?? []) : []
+        let others: [T] = ended == nil && fw.others > 0 ? sep + [(FrameWords.othersWords(fw.others), .others)] : []
+        var plainLefts: [[T]] = [[("Dozable", .mark)] + sep + who + att + others + sep + [modeT], who + att + others + sep + [modeT]]
+        if !others.isEmpty { plainLefts.append(who + att + sep + [modeT]) }
+        let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who + att, [(n, .note)] + sep + [modeT]] } ?? plainLefts
         let indicator: [T] = ended == nil ? (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
         let keyParts: [T] = hintText.flatMap { h in key.map { k in [(k, .key), (String(h.dropFirst(k.count)), .hint)] } } ?? []
         func w(_ ts: [T]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
@@ -437,12 +479,17 @@ extension TerminalFrame {
 
     /// One neutral character's look: its colour, bold, and its SGR with 16 colours (no bar there: the quiet parts bright
     /// black, the warning yellow, the crash red, the rest the terminal's own colour).
-    static func neutralStyle(_ k: NeutralKind) -> (fg: NotRunningPanel.RGB?, bold: Bool, basic: String) {
+    static func neutralStyle(_ k: NeutralKind, lit: Bool = false) -> (fg: NotRunningPanel.RGB?, bold: Bool, basic: String) {
         typealias G = Graphite
         switch k {
         case .fill, .gap: return (nil, false, "")
         case .mark: return (G.mark, false, "90")
-        case .who: return (G.who, false, "")
+        // 859: lit — the blink's on step, then steady while it waits: the name in amber, bold (style only).
+        case .who: return lit ? (G.warning, true, "1;33") : (G.who, false, "")
+        case .waiting: return (G.warning, true, "1;33")
+        case .turn: return (G.turn, false, "32")
+        case .stopped: return (G.crash, false, "31")
+        case .others: return (G.warning, false, "33")
         case .dot: return (G.dot, false, "90")
         case .place: return (G.place, false, "90")
         case .mode, .ended, .cut: return (G.mode, false, "")
@@ -458,14 +505,14 @@ extension TerminalFrame {
 
     /// The neutral info row painted: on the `#262626` bar (to the last column with `fill`, by ESC[K under the bar's colour);
     /// with 16 colours no bar. Reset at the end.
-    static func neutralInfo(_ cells: [(Character, NeutralKind)], _ d: NotRunningPanel.Depth, fill: Bool = true) -> String {
+    static func neutralInfo(_ cells: [(Character, NeutralKind)], _ d: NotRunningPanel.Depth, fill: Bool = true, lit: Bool = false) -> String {
         typealias P = NotRunningPanel
         guard d != .none else { return String(cells.map(\.0)) }
         var out = "\u{1B}[0m"
         var last: NeutralKind?
         for (ch, k) in cells {
-            let s = neutralStyle(k)
-            let prev = last.map(neutralStyle)
+            let s = neutralStyle(k, lit: lit)
+            let prev = last.map { neutralStyle($0, lit: lit) }
             if last == nil || prev!.fg != s.fg || prev!.bold != s.bold || prev!.basic != s.basic {
                 if d == .basic {
                     out += "\u{1B}[0m" + (s.basic.isEmpty ? "" : "\u{1B}[\(s.basic)m")
@@ -504,12 +551,18 @@ extension TerminalFrame {
     static func lines(session: String, place: String, mode: Mode, cols: Int, rows: Int, depth: NotRunningPanel.Depth, key: String?,
                       oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
                       ended: Ended? = nil, border: Bool = true) -> [String] {
+        lines(FrameWords(session: session, place: place), mode: mode, cols: cols, rows: rows, depth: depth, key: key, oversize: oversize,
+              flash: flash, theme: theme, mouse: mouse, ended: ended, border: border)
+    }
+    static func lines(_ fw: FrameWords, mode: Mode, cols: Int, rows: Int, depth: NotRunningPanel.Depth, key: String?,
+                      oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                      ended: Ended? = nil, border: Bool = true) -> [String] {
         let n = reserved(theme: theme, depth: depth, rows: rows, border: border)
         guard n > 0 else { return [] }
-        let info = line(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
+        let info = line(fw, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize, flash: flash,
                         theme: theme, mouse: mouse, ended: ended)
         guard n == 2 else { return [info] }
-        return [borderLine(session: session, place: place, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize,
+        return [borderLine(fw, mode: mode, cols: cols, depth: depth, key: key, oversize: oversize,
                            flash: flash, theme: theme, mouse: mouse, ended: ended)]
             + [info]
     }
@@ -522,16 +575,22 @@ extension TerminalFrame {
     static func borderLine(session: String, place: String, mode: Mode, cols: Int, depth d: NotRunningPanel.Depth, key: String?,
                            oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
                            ended: Ended? = nil) -> String {
+        borderLine(FrameWords(session: session, place: place), mode: mode, cols: cols, depth: d, key: key, oversize: oversize,
+                   flash: flash, theme: theme, mouse: mouse, ended: ended)
+    }
+    static func borderLine(_ fw: FrameWords, mode: Mode, cols: Int, depth d: NotRunningPanel.Depth, key: String?,
+                           oversize: String? = nil, flash: String? = nil, theme: Theme = .plain, mouse: MouseState? = nil,
+                           ended: Ended? = nil) -> String {
         typealias P = NotRunningPanel
         let width = max(1, cols - 1)
         guard d != .none else { return String(repeating: "─", count: width) }
         if theme == .neutral {
-            let cells = neutralCells(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+            let cells = neutralCells(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
                                      mouse: mouse, ended: ended)
             return neutralBorder(cells, cols: cols, d)
         }
         // Which columns are the warning: the same layout every theme paints (`tokens`).
-        let toks = tokens(session: session, place: place, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
+        let toks = tokens(fw, mode: mode, cols: cols, key: key, oversize: oversize, flash: flash,
                           rule: theme == .rule, mouse: mouse, ended: ended)
         let warning = ended == nil && (flash != nil || (mode == .watch && oversize != nil))
         var warn: [Bool] = []
@@ -651,5 +710,118 @@ struct WinchSizes: Sendable {
     mutating func changed(_ size: TermSize) -> Bool {
         defer { last = size }
         return size != last
+    }
+}
+
+// MARK: 859 — what the agent needs from you, in the row
+
+/// 859: the words of the frame's row, as one value (so a feature adds a field, not a parameter to every function): the
+/// session, where it runs, its attention, how many OTHER sessions wait on you, and whether the name is lit (the blink —
+/// style only). The plan's seam with the folder (855): it is a field here when that lands.
+struct FrameWords: Equatable, Sendable {
+    var session: String
+    var place: String
+    var attention: FrameAttention? = nil
+    var others: Int = 0
+    var lit: Bool = false
+
+    /// "+2 waiting".
+    static func othersWords(_ n: Int) -> String { "+\(n) waiting" }
+}
+
+/// 859: what the frame says about the agent — words first (colour never carries it alone): waiting on you (amber, bold; the
+/// name blinks then stays lit), your turn (a muted green), stopped with an error (red, no blink). Working and idle say nothing.
+enum FrameAttention: Equatable, Sendable {
+    case waiting, yourTurn, error
+
+    var words: String {
+        switch self {
+        case .waiting: return "◆ waiting on you"
+        case .yourTurn: return "◇ your turn"
+        case .error: return "◇ stopped with an error"
+        }
+    }
+
+    /// From the daemon's value (nil: working, idle, or nothing reported — the row says nothing).
+    init?(_ a: SessionAttention?) {
+        switch a?.state {
+        case .waiting?: self = .waiting
+        case .yourTurn?: self = a?.error == true ? .error : .yourTurn
+        default: return nil
+        }
+    }
+}
+
+/// 859: the blink of the session's name while it waits — pure (`TerminalFrameTests`): lit and unlit every `step` for
+/// `seconds` from when it began waiting, then lit and steady. A late attach (past the window) sees it lit at once, and so
+/// does `ui.motion reduced`.
+enum AttentionBlink {
+    static let step: TimeInterval = 0.5
+    static let seconds: TimeInterval = 10
+
+    /// Whether the name is lit at `now` for a wait that began at `since`.
+    static func lit(since: Date, now: Date, reduced: Bool, seconds: TimeInterval = seconds) -> Bool {
+        let t = now.timeIntervalSince(since)
+        if reduced || t >= seconds || t < 0 { return true }
+        return Int((t / step).rounded(.down)) % 2 == 0
+    }
+
+    /// When the look next changes (nil: it is steady now).
+    static func nextStep(since: Date, now: Date, reduced: Bool, seconds: TimeInterval = seconds) -> Date? {
+        let t = now.timeIntervalSince(since)
+        if reduced || t >= seconds || t < 0 { return nil }
+        let next = (Double(Int((t / step).rounded(.down))) + 1) * step
+        return since.addingTimeInterval(min(next, seconds))
+    }
+}
+
+/// 859: what reaches the terminal app itself when the attached session starts waiting on you — once per entry, words
+/// only (never the agent's message): the title's prefix (on by default, only while doz sets the title), one bell (off by
+/// default), one OSC 9 notification and on iTerm2 a request for attention (off by default). Pure (`AttentionSignalsTests`).
+struct AttentionSignals: Equatable, Sendable {
+    var title = true
+    var bell = false
+    var notify = false
+
+    static let titlePrefix = "● waiting · "
+
+    init(title: Bool = true, bell: Bool = false, notify: Bool = false) {
+        self.title = title
+        self.bell = bell
+        self.notify = notify
+    }
+
+    /// From the settings (`ui.attention_title`, `ui.attention_bell`, `ui.attention_notify`).
+    init(settings: DozableSettings) {
+        title = settings.string(SettingKey.attentionTitle) != "off"
+        bell = settings.string(SettingKey.attentionBell) == "on"
+        notify = settings.string(SettingKey.attentionNotify) == "on"
+    }
+
+    /// "claude on @mac is waiting on you".
+    static func sentence(session: String, place: String) -> String { "\(session) on \(place) is waiting on you" }
+
+    /// The bytes for entering waiting (`was` → `now`): nothing unless the session just started waiting. `termProgram`:
+    /// `TERM_PROGRAM` (iTerm2 also gets OSC 1337 RequestAttention).
+    func entering(was: FrameAttention?, now: FrameAttention?, session: String, place: String, termProgram: String?) -> String {
+        guard now == .waiting, was != .waiting else { return "" }
+        var out = ""
+        if bell { out += "\u{07}" }
+        if notify {
+            let text = Self.clean(Self.sentence(session: session, place: place))
+            out += "\u{1B}]9;\(text)\u{07}"
+            if termProgram == "iTerm.app" { out += "\u{1B}]1337;RequestAttention=yes\u{07}" }
+        }
+        return out
+    }
+
+    /// The title with the prefix while waiting (and the setting on).
+    func title(_ base: String, attention: FrameAttention?) -> String {
+        title && attention == .waiting ? Self.titlePrefix + base : base
+    }
+
+    /// No control character and no `;` reaches an OSC (a session's name is already a plain word; this is the belt).
+    static func clean(_ s: String) -> String {
+        String(s.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F && !(0x80...0x9F).contains($0.value) }.map(Character.init))
     }
 }
