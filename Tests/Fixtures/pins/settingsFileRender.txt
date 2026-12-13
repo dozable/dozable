@@ -106,6 +106,12 @@
 # (off | on; env DOZ_ATTENTION_NOTIFY; applies to the next doz command (a running doz ui keeps its store))
 # attention_notify = "off"
 
+# on: the terminal frame also says when other sessions wait on you, naming the one that has waited
+# longest while there is room (NAME waiting, or +2 waiting: NAME), else +N waiting. off: the frame
+# shows only the attached session's own state.
+# (on | off; env DOZ_ATTENTION_OTHERS; applies to the next doz command (a running doz ui keeps its store))
+# attention_others = "on"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13

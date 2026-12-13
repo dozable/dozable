@@ -159,6 +159,8 @@ private let watchHintInterval: TimeInterval = 3
 nonisolated(unsafe) private var frameAttention: FrameAttention?
 nonisolated(unsafe) private var frameAttentionSince: Date?
 nonisolated(unsafe) private var frameOthers = 0
+/// 872: "PLACE/SESSION" of the other session that has waited longest (the frame names it while there is room).
+nonisolated(unsafe) private var frameFirstOther: String?
 nonisolated(unsafe) private var frameWaitingLit = false
 nonisolated(unsafe) private var attentionBlinkGeneration = 0
 /// What reaches the terminal app on entering waiting (the settings, read once per attach).
@@ -180,7 +182,9 @@ private func attentionChanged(_ n: AttentionNotice) {
         let was = frameAttention
         let now = FrameAttention(n.here)
         frameAttention = now
-        frameOthers = n.others
+        // 872: ui.attention_others off: other sessions' waiting is not shown (this session's own still is).
+        frameOthers = attentionSignals.others ? n.others : 0
+        frameFirstOther = attentionSignals.others ? n.firstOther : nil
         if now == .waiting {
             if was != .waiting || frameAttentionSince == nil { frameAttentionSince = n.here?.since ?? Date() }
         } else {
@@ -294,6 +298,7 @@ private func resetAttention() {
         frameAttention = nil
         frameAttentionSince = nil
         frameOthers = 0
+        frameFirstOther = nil
         frameWaitingLit = false
         attentionBlinkGeneration += 1
         spinnerGeneration += 1
@@ -325,7 +330,7 @@ private func frameReservedFor(rows: Int) -> Int {
 /// the waiting word lit (the blink). One value for the drawing and the click's hit test, so they always agree. Under `outputLock`.
 private func frameWordsLocked() -> FrameWords {
     FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameWaitingLit,
-               spinner: spinnerGlyphLocked())
+               spinner: spinnerGlyphLocked(), firstOther: frameFirstOther)
 }
 
 /// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
@@ -662,7 +667,7 @@ private func openMenu(store: DozableStore, sandbox: String, copyAt: Int? = nil) 
     // 855: the copy choices are made from the session's reference — read again now (its folder may have moved).
     fetchFrameReference(store: store, sandbox: sandbox)
     DispatchQueue.global().async {
-        let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+        let entries = MenuPanel.ordered(liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init), here: current ?? "")
         let still: Bool = outputLock.withLock {
             guard menuOpen, menuOpenGeneration == mine else { return false }
             menuEntries = entries
@@ -1166,7 +1171,8 @@ private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String,
         }
         switch step {
         case .keep, .unkeep:
-            let entries = liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init)
+            let entries = MenuPanel.ordered(liveSessionRows(store: store, sandbox: sandbox).map(MenuPanel.Entry.init),
+                                            here: attachedSession?.session ?? "")
             outputLock.withLock {
                 let chosenName = menuEntries.indices.contains(menuChosen) ? menuEntries[menuChosen].name : nil
                 if !entries.isEmpty { menuEntries = entries }

@@ -453,6 +453,8 @@ public enum SettingKey {
     public static let attentionTitle = "ui.attention_title"
     public static let attentionBell = "ui.attention_bell"
     public static let attentionNotify = "ui.attention_notify"
+    /// 872: the terminal frame shows other sessions that wait on you ("+N waiting", by name while there is room).
+    public static let attentionOthers = "ui.attention_others"
     /// 859: the dashboard's desktop notification when a session starts waiting on you while its tab is hidden.
     public static let desktopNotifications = "ui.desktop_notifications"
     public static let terminalFontSize = "ui.terminal_font_size"
@@ -876,6 +878,9 @@ public struct DozableSettings: Sendable {
             .init("ui", "attention_notify", .choice(["off", "on"]), .string("off"),
                   "One notification from your terminal (OSC 9) when the attached session starts waiting on you, and on iTerm2 a request for attention.",
                   env: "DOZ_ATTENTION_NOTIFY", applies: .nextCommand),
+            .init("ui", "attention_others", .choice(["on", "off"]), .string("on"),
+                  "on: the terminal frame also says when other sessions wait on you, naming the one that has waited longest while there is room (NAME waiting, or +2 waiting: NAME), else +N waiting. off: the frame shows only the attached session's own state.",
+                  env: "DOZ_ATTENTION_OTHERS", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),

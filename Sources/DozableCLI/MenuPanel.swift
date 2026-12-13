@@ -121,6 +121,26 @@ enum MenuPanel {
         return "this Mac · " + (c.fenced == true ? "fenced" : "no fence")
     }
 
+    /// 872: the list's order — what needs you first: the sessions that wait on you (longest first), then the attached one (so it
+    /// is on screen beside them — the list scrolls to the chosen row), then those that are your turn, then the rest, each group
+    /// in the daemon's order.
+    static func ordered(_ entries: [Entry], here: String) -> [Entry] {
+        func rank(_ e: Entry) -> Int {
+            switch e.attention?.state {
+            case .waiting?: return 0
+            case _ where e.name == here: return 1
+            case .yourTurn?: return 2
+            default: return 3
+            }
+        }
+        return entries.enumerated().sorted { a, b in
+            let ra = rank(a.element), rb = rank(b.element)
+            if ra != rb { return ra < rb }
+            if ra == 0, let sa = a.element.attention?.since, let sb = b.element.attention?.since, sa != sb { return sa < sb }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
     static func listTitle(sandbox: String) -> String {
         MacPlace.isPlace(sandbox) ? "Sessions on this Mac" : "Sessions in \(sandbox)"
     }

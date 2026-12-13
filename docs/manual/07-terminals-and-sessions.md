@@ -425,12 +425,15 @@ never carries it alone):
 - **⠋ working** (a calm blue): the agent is at work; the dots turn, four steps a second, only that one character drawn
   again (never the program's own output held, never a byte to the program). `ui.motion reduced` shows a still
   **⠿ working**, and with colour off the word alone. It is the first of these words to go on a narrow terminal.
-- **+2 waiting**: two other sessions are waiting on you. It is the first of these words to go on a narrow terminal
-  (after "Dozable"); the attention word itself goes only when the end of the row is cut.
+- **+2 waiting**: two other sessions are waiting on you. While there is room it names the one that has waited longest:
+  `misty-vault waiting` for one, `+2 waiting: misty-vault` for several. It is the first of these words to go on a narrow
+  terminal (after "Dozable" and the name); the attention word itself goes only when the end of the row is cut. Only the
+  attached session's own state shows with `doz config set ui.attention_others off`.
 
 While the agent sits idle, the frame adds nothing. A sign-in check that an agent makes by itself as it starts
 (agy does, for a moment) never shows as waiting; a sign-in left unanswered for a few seconds does. In the Ctrl-] menu's
-list of sessions, each row says the same words.
+list of sessions, each row says the same words, and the list puts what needs you first: the sessions waiting on you
+(longest first), then the one you are attached to, then those that are your turn, then the rest.
 
 **Your terminal app hears it too.** When the session you are attached to starts waiting on you, Dozable can tell your
 terminal app itself — once, with words only, never the agent's message:
@@ -750,6 +753,7 @@ Limits:
 | `ui.attention_title` | `on` | While the attached session waits on you, the title starts with `● waiting · `. |
 | `ui.attention_bell` | `off` | One bell when the attached session starts waiting on you. |
 | `ui.attention_notify` | `off` | One notification from your terminal (OSC 9; iTerm2 also asks for attention) when it starts waiting. |
+| `ui.attention_others` | `on` | The frame also says when other sessions wait on you, by name while there is room. `off`: only the attached session's own state. |
 | `sandbox.clipboard` | `write` | `write`: copies reach your Mac's clipboard, with a notice. `off`: never. Per sandbox too. |
 | `sandbox.open_files` | `on` | `on`: `xdg-open PATH` opens a `/workspace` document in its app, or a folder in the Finder, on your Mac, with a notice. `off`: never. Per sandbox too. |
 | `bridges.open_apps` | `""` | The apps a sandbox may name to open a file in (`doz-open --app NAME`). Empty: default apps only. |
