@@ -1368,7 +1368,7 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
 - **The frame** (`FrameWords`: session, place, attention, others, lit — one struct so a feature adds a field, not a
   parameter; the old `session:place:` signatures stay as wrappers): "◆ waiting on you" (amber, bold), "◇ your turn"
   (`Graphite.turn` #8DBA86), "◇ stopped with an error" (red) after the place, then "+N waiting" (amber); working and
-  idle add nothing; ended says neither. Drop order: "Dozable", then "+N waiting", then the hint, then the mouse mark;
+  idle add nothing; ended says neither. Drop order: "Dozable", then (872) the other session's name — `FrameWords.othersForms`: "NAME waiting" / "+N waiting: NAME" from the notice's `firstOther`, its place dropped when it is the frame's, every form carrying it tried first (`TerminalFrame.expandOthers`) —, then "+N waiting", then the hint, then the mouse mark;
   the attention word only with the cut. **The blink** (`AttentionBlink`, pure; owner: "the message itself should
   flash"): the cells of "◆ waiting on you" swap lit (amber — the block on a bar theme) and off (the bar's plain look)
   every 0.5 s for 10 s from `since`, then stay lit; a late attach is lit and steady; `ui.motion reduced` lit at once.

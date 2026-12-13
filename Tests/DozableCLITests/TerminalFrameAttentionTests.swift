@@ -88,6 +88,47 @@ extension TerminalFrameTests {
         }
     }
 
+    /// 872: the other session that waits is named while there is room — "NAME waiting" for one, "+N waiting: NAME" for several
+    /// (its place dropped when it is the frame's) — and the name goes before "+N waiting" does, in every theme.
+    func testTheOtherSessionThatWaitsIsNamedWhileThereIsRoom() {
+        var one = FrameWords(session: "claude", place: "@mac", attention: .working, others: 1)
+        one.firstOther = "@mac/misty-vault"
+        XCTAssertEqual(one.othersForms, ["misty-vault waiting", "+1 waiting"])
+        var several = one
+        several.others = 3
+        XCTAssertEqual(several.othersForms, ["+3 waiting: misty-vault", "+3 waiting"])
+        var elsewhere = one
+        elsewhere.firstOther = "box/main"
+        XCTAssertEqual(elsewhere.othersForms.first, "box/main waiting", "another place keeps its place")
+        var unnamed = one
+        unnamed.firstOther = nil
+        XCTAssertEqual(unnamed.othersForms, ["+1 waiting"], "an older daemon: the count alone")
+        XCTAssertEqual(FrameWords(session: "claude", place: "@mac").othersForms, [])
+        for theme in TerminalFrame.Theme.allCases {
+            let wide = Style.strip(row(one, cols: 160, theme: theme))
+            XCTAssertTrue(wide.contains("misty-vault waiting"), "\(theme): \(wide)")
+            XCTAssertFalse(wide.contains("+1 waiting"), "\(theme): one form only: \(wide)")
+            var sawShort = false
+            for cols in stride(from: 160, through: 40, by: -1) {
+                let text = Style.strip(row(one, cols: cols, theme: theme))
+                XCTAssertLessThanOrEqual(text.count, cols, "\(theme) \(cols)")
+                if text.contains("+1 waiting") { sawShort = true }
+                if sawShort { XCTAssertFalse(text.contains("misty-vault"), "\(theme) \(cols): once short, the name never comes back narrower: \(text)") }
+            }
+            XCTAssertTrue(sawShort, "\(theme): the count alone at some width")
+        }
+        // The neutral cells (what a click finds) carry the same words.
+        let cells = String(TerminalFrame.neutralCells(one, mode: .control, cols: 160, key: "Ctrl-]").map(\.0))
+        XCTAssertTrue(cells.contains("misty-vault waiting"), cells)
+    }
+
+    /// 872: `ui.attention_others` — on by default; off: the frame drops other sessions' waiting.
+    func testTheOthersSettingIsOnByDefault() {
+        XCTAssertTrue(AttentionSignals(settings: DozableSettings(text: "")).others)
+        XCTAssertFalse(AttentionSignals(settings: DozableSettings(text: "[ui]\nattention_others = \"off\"\n")).others)
+        XCTAssertEqual(DozableSettings.definition(SettingKey.attentionOthers)?.environment, "DOZ_ATTENTION_OTHERS")
+    }
+
     func testEndedSaysNoAttention() {
         let w = FrameWords(session: "claude", place: "@mac", attention: .waiting, others: 3)
         let s = Style.strip(TerminalFrame.line(w, mode: .control, cols: 120, depth: .truecolor, key: "Ctrl-]", theme: .neutral,

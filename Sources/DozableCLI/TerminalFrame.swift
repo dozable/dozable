@@ -177,6 +177,10 @@ enum TerminalFrame {
             } else if !others.isEmpty { lefts.append([whoT] + att + sep + [modeT]) }
             // 855: the folder after the place, in its shorter forms, before every form without it (the first piece to go).
             lefts = folderForms(folder).map { f in [markT] + sep + [whoT] + dot + [Tok(text: f, kind: .folder)] + att + others + sep + [modeT] } + lefts
+            // 872: the other session that waits, by name, while there is room.
+            if !others.isEmpty {
+                lefts = expandOthers(lefts, forms: fw.othersForms, isOthers: { $0.kind == .others }, with: { Tok(text: $1, kind: $0.kind) })
+            }
         }
         let lead: [Tok] = rule ? [Tok(text: "──", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: " ", kind: .gap)]
         func w(_ ts: [Tok]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
@@ -503,6 +507,10 @@ extension TerminalFrame {
         } else if !others.isEmpty { plainLefts.append(who + att + sep + [modeT]) }
         // 855: the folder after the place, in its shorter forms, first to go.
         plainLefts = folderForms(folder).map { f in [("Dozable", .mark)] + sep + who + [(" · ", .dot), (f, .folder)] + att + others + sep + [modeT] } + plainLefts
+        // 872: the other session that waits, by name, while there is room.
+        if !others.isEmpty {
+            plainLefts = expandOthers(plainLefts, forms: fw.othersForms, isOthers: { $0.kind == .others }, with: { ($1, $0.kind) })
+        }
         let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who + att, [(n, .note)] + sep + [modeT]] } ?? plainLefts
         let indicator: [T] = ended == nil ? (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
         let keyParts: [T] = hintText.flatMap { h in key.map { k in [(k, .key), (String(h.dropFirst(k.count)), .hint)] } } ?? []
@@ -848,8 +856,37 @@ struct FrameWords: Equatable, Sendable {
         return spinner.map { String($0) + " working" } ?? "working"
     }
 
+    /// 872: "PLACE/SESSION" of the other session that has waited longest (the daemon's `firstOther`); nil: not known.
+    var firstOther: String? = nil
+
     /// "+2 waiting".
     static func othersWords(_ n: Int) -> String { "+\(n) waiting" }
+
+    /// 872: the others piece's forms, longest first — the first that fits is drawn. With a name: "NAME waiting" (one) or
+    /// "+N waiting: NAME" (several, NAME the longest waiting), then "+N waiting". NAME drops its place when it is this
+    /// session's place. Empty: no others.
+    var othersForms: [String] {
+        guard others > 0 else { return [] }
+        let short = Self.othersWords(others)
+        guard let first = firstOther, !first.isEmpty else { return [short] }
+        let prefix = place + "/"
+        let name = first.hasPrefix(prefix) ? String(first.dropFirst(prefix.count)) : first
+        guard !name.isEmpty else { return [short] }
+        return [others == 1 ? "\(name) waiting" : "\(short): \(name)", short]
+    }
+}
+
+extension TerminalFrame {
+    /// 872: the left forms with the others piece in each of its forms: every form that carries the others piece, first with
+    /// its longer words (in order), then `lefts` as built with the short words — so the name goes before anything else does.
+    /// `isOthers` finds the piece in a form; `with` makes it with given words.
+    static func expandOthers<T>(_ lefts: [[T]], forms: [String], isOthers: (T) -> Bool, with: (T, String) -> T) -> [[T]] {
+        guard forms.count > 1 else { return lefts }
+        let longer = forms.dropLast().flatMap { words in
+            lefts.filter { $0.contains(where: isOthers) }.map { form in form.map { isOthers($0) ? with($0, words) : $0 } }
+        }
+        return longer + lefts
+    }
 }
 
 /// 859: what the frame says about the agent — words first (colour never carries it alone): waiting on you (amber, bold; the
@@ -920,20 +957,24 @@ struct AttentionSignals: Equatable, Sendable {
     var title = true
     var bell = false
     var notify = false
+    /// 872: the frame shows other sessions that wait on you (`ui.attention_others`).
+    var others = true
 
     static let titlePrefix = "● waiting · "
 
-    init(title: Bool = true, bell: Bool = false, notify: Bool = false) {
+    init(title: Bool = true, bell: Bool = false, notify: Bool = false, others: Bool = true) {
         self.title = title
         self.bell = bell
         self.notify = notify
+        self.others = others
     }
 
-    /// From the settings (`ui.attention_title`, `ui.attention_bell`, `ui.attention_notify`).
+    /// From the settings (`ui.attention_title`, `ui.attention_bell`, `ui.attention_notify`, `ui.attention_others`).
     init(settings: DozableSettings) {
         title = settings.string(SettingKey.attentionTitle) != "off"
         bell = settings.string(SettingKey.attentionBell) == "on"
         notify = settings.string(SettingKey.attentionNotify) == "on"
+        others = settings.string(SettingKey.attentionOthers) != "off"
     }
 
     /// "claude on @mac is waiting on you".

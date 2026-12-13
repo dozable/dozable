@@ -536,4 +536,22 @@ final class MenuPanelTests: XCTestCase {
         m.frameWords?.lit = false
         XCTAssertEqual(MenuPanel.PreviewState.waiting.words(m.frameWords!).lit, true)
     }
+
+    /// 872: the list puts what needs you first — waiting on you (longest first), the attached session, your turn, the rest
+    /// (each group in the daemon's order).
+    func testTheListPutsWhatNeedsYouFirst() {
+        func e(_ name: String, _ state: SessionAttention.State?, _ at: TimeInterval = 0) -> MenuPanel.Entry {
+            var x = MenuPanel.Entry(name: name)
+            x.attention = state.map { SessionAttention(state: $0, since: Date(timeIntervalSince1970: at)) }
+            return x
+        }
+        let rows = [e("alpha", .yourTurn), e("bravo", nil), e("charlie", .waiting, 50), e("delta", .idle), e("here", .working),
+                    e("echo", .waiting, 10), e("foxtrot", .yourTurn)]
+        XCTAssertEqual(MenuPanel.ordered(rows, here: "here").map(\.name),
+                       ["echo", "charlie", "here", "alpha", "foxtrot", "bravo", "delta"])
+        // The attached session waiting on you stays among the waiting, by its time.
+        XCTAssertEqual(MenuPanel.ordered([e("a", .waiting, 5), e("here", .waiting, 1)], here: "here").map(\.name), ["here", "a"])
+        // Nothing to say: the daemon's order, the attached session first.
+        XCTAssertEqual(MenuPanel.ordered([e("a", nil), e("b", nil), e("here", nil)], here: "here").map(\.name), ["here", "a", "b"])
+    }
 }
