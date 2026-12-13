@@ -74,7 +74,11 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
   daemon by design. No session keeps the daemon alive.
 - **The socket folder** is `confstr(_CS_DARWIN_USER_TEMP_DIR)` + `dh-<8 hex of sha256(store path)>` (never `$TMPDIR`):
   made 0700 and `lstat`-checked on every use (a folder, not a link, ours, 0700 — else nothing is read or made). Names
-  ≤ 32, every path < 104 bytes. `Workspace.refusal` refuses it (and anything holding it) as a workspace.
+  ≤ 32, every path < 104 bytes. `Workspace.refusal` refuses it (and anything holding it) as a workspace. It is made
+  only where a session or a fence is (`open`, `prepareFence`) — working out a fence's places (`fencePlaces`) makes
+  nothing. It lives OUTSIDE the store and is named by the store's path, so a store deleted and made again at that path
+  finds the old one's ended sessions: an ended session with no record in THIS store is not listed (`rows`) and its files
+  go at adoption (`MacSessionsRecordTests.testAnEndedSessionWithNoRecordIsAnotherStoresAndGoes`).
 - **The DeckholdSocket transport** speaks the frame protocol straight on the socket: one reader thread, a writer task,
   the descriptor closed ONCE by the reader after the writer let go. A socket that is gone answers as `deckhold pipe`:
   EXIT from `NAME.exit`, else NOSESSION.

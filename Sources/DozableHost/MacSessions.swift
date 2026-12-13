@@ -168,6 +168,9 @@ public actor MacSessions {
         var seen = Set<String>()
         for s in l.sessions {
             seen.insert(s.name)
+            // 874: an ended session this store has no record of is not this store's — the folder is named by the
+            // store's PATH and lives outside it, so a store deleted and made again there finds the old one's ends.
+            if s.isEnded, recs[s.name] == nil { continue }
             var row = SessionRow(s)
             if !s.isEnded { row.status = s.status.map { SessionStatus(session: s.name, $0) } }
             if let rec = recs[s.name] { Self.fill(&row, rec) }
@@ -284,8 +287,11 @@ public actor MacSessions {
         }
         guard let rh = MacFencePaths.resolve(home) else { throw HostError(.failed, "the home \(home) is not there") }
         let storeRoot = MacFencePaths.resolve(store.root.path) ?? store.root.standardizedFileURL.path
-        try? MacPlace.ensureFolder(directory)
-        let sockets = MacFencePaths.resolve(directory) ?? directory
+        // 874: working out the places makes nothing — the folder is made where a session or a fence is (`open`,
+        // `prepareFence`); a test that only asks left an empty folder per scratch store. Not there yet: its parent resolved.
+        let sockets = MacFencePaths.resolve(directory)
+            ?? ((MacFencePaths.resolve((directory as NSString).deletingLastPathComponent) ?? (directory as NSString).deletingLastPathComponent)
+                + "/" + (directory as NSString).lastPathComponent)
         var temp = MacFencePaths.resolve(MacPlace.userTempDirectory()) ?? MacPlace.userTempDirectory()
         if !temp.hasSuffix("/") { temp += "/" }
         let xdg = env["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? (home + "/.config")
@@ -331,6 +337,7 @@ public actor MacSessions {
         if loginPath == nil { loginPath = MacSessionsEnvironment.loginPath(host: hostEnvironment) }
         let person = personGit(home: places.home)
         ensureStoreFolder()
+        try MacPlace.ensureFolder(directory)     // 874: its doors live there (fencePlaces no longer makes it)
         try MacFenceHostFS.ensureDirectory(fenceState(session))
         var fence = try MacFence.make(session: session, workdir: workdir, request: request, places: places, path: loginPath!.path,
                                       fenceRead: fenceRead, hooksPathGlobal: person.hooksPath, scratch: fenceState(session))
@@ -410,6 +417,16 @@ public actor MacSessions {
             if MacPlace.isOwnSocket(p), case .stale = await DeckholdSocket.query(path: p, timeout: .milliseconds(500)) { unlink(p) }
         }
         var r = records()
+        // 874: an ended session with no record here is another store's that had this path (`rows` hides it): its
+        // holder's files go — only regular files of ours in our own folder.
+        for s in l.sessions where s.isEnded && r.sessions[s.name] == nil {
+            let sock = socket(s.name)
+            for p in [DeckholdSocket.exitFile(forSocket: sock), DeckholdSocket.finalFile(forSocket: sock),
+                      DeckholdSocket.finalVTFile(forSocket: sock), directory + "/" + s.name + ".log"] {
+                var st = stat()
+                if lstat(p, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_uid == getuid() { unlink(p) }
+            }
+        }
         var changed = false
         for s in l.sessions where !s.isEnded {
             if let pid = s.pid, r.sessions[s.name] != nil, r.sessions[s.name]?.pid != pid { r.sessions[s.name]?.pid = pid; changed = true }
