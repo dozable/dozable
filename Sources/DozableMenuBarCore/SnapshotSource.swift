@@ -102,7 +102,27 @@ public final class SnapshotSource: @unchecked Sendable {
             let w = runner.run(.workspaces, doz: doz)
             s.workspaces = w.ok ? DozWorkspaceListing.decode(w.stdout) : nil
         }
+        // 879: the sessions — read with the workspaces (while the menu is open), by a doz with the session picker.
+        if workspaces, MenuBarApp.supportsSessions(version) {
+            let r = runner.run(.sessions, doz: doz)
+            s.sessions = r.ok ? DozSessionListing.decode(r.stdout) : nil
+        }
         return s
+    }
+
+    /// 879: the script a terminal runs for Open in Terminal (`session`) or Sessions… (nil: the picker), written into
+    /// `directory` — this app's doz, with the dev flavour's settings and store. The AppKit layer opens it.
+    public func terminalScript(session: SessionRef?, directory: URL = FileManager.default.temporaryDirectory,
+                               env: [String: String] = ProcessInfo.processInfo.environment) -> (url: URL?, error: String?) {
+        if let session, !SessionRef.isValid(place: session.place, name: session.name) { return (nil, "Not a session's name") }
+        guard let doz = locator.locate() else { return (nil, "doz is not installed") }
+        guard let text = TerminalLaunch.script(doz: doz, arguments: TerminalLaunch.attachArguments(session),
+                                               environment: flavour.childEnvironment(env: env)) else {
+            return (nil, "Could not open a terminal: doz's path cannot be used")
+        }
+        do { return (try TerminalLaunch.write(text, in: directory), nil) } catch {
+            return (nil, "Could not open a terminal: \(error.localizedDescription)")
+        }
     }
 
     /// Forget the cached version (the next snapshot asks doz again).
@@ -136,7 +156,8 @@ public final class SnapshotSource: @unchecked Sendable {
         case .openWorkspace, .allWorkspaces: what = "Could not open the dashboard"
         case .sleepWorkspace: what = "Sleep failed"
         case .wakeWorkspace: what = "Wake failed"
-        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff, .restartApp: what = "Failed"
+        case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff, .restartApp, .openSession, .sessionPicker:
+            what = "Failed"
         }
         if r.timedOut { return "\(what): doz did not finish within \(Int(command.timeout)) seconds" }
         // The dashboard's output is never read: only its exit status is known.

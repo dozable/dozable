@@ -710,11 +710,13 @@ struct SessionsList: AsyncParsableCommand {
 
 struct Attach: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Attach this terminal to a session (a paused or sleeping sandbox is woken).",
-        discussion: "Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · w watch or c control · Esc back); Ctrl-] twice detaches (the session keeps running). --watch attaches read-only; w and c in the menu switch between watching and control. With ui.terminal_frame on (or --frame) the bottom row of the terminal is Dozable's: the session, where it runs, the mode and the menu's key, and the program gets one row fewer. The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.")
+        abstract: "Attach this terminal to a session (a paused or sleeping sandbox is woken). No name: choose one from a list.",
+        discussion: "doz attach (or doz a) with no name opens the session picker: every session, on this Mac (@mac) and in each sandbox, in the Ctrl-] menu's order — waiting on you first (longest wait at the top), then your turn, then the rest — with where it runs and how long it has waited. ↑/↓ (or Ctrl-P/Ctrl-N) choose, Enter attaches, typing filters by name (Backspace edits it), Esc or Ctrl-C leaves. With no session at all it offers to start one with doz hold. Not on a terminal it prints the list and exits 64; --json prints it as a document. doz attach --waiting (doz a -w) attaches straight to the session that has waited on you longest, and when none waits says so and exits 2. Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · w watch or c control · Esc back); Ctrl-] twice detaches (the session keeps running). --watch attaches read-only; w and c in the menu switch between watching and control. With ui.terminal_frame on (or --frame) the bottom row of the terminal is Dozable's: the session, where it runs, the mode and the menu's key, and the program gets one row fewer. The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.",
+        aliases: ["a"])
     @OptionGroup var g: GlobalOptions
-    @Argument var name: String
+    @Argument(help: "A sandbox, or @mac (none: choose a session from the picker).") var name: String?
     @Argument(help: "The session (default: the image's own — claude, pi or shell).") var session: String?
+    @Flag(name: [.short, .long], help: "Attach to the session that has waited on you longest, with no picker (none waiting: exit 2).") var waiting = false
     @Flag(name: .long, help: "Do not wake a sleeping sandbox; wait for it instead.") var noWake = false
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program and your terminal never resizes the session. Ctrl-] c takes control.") var watch = false
@@ -722,12 +724,51 @@ struct Attach: AsyncParsableCommand {
 
     func run() async throws {
         let key = try parseDetachKey(detachKey)
+        guard let name else { try await pick(key); return }
+        if waiting { throw fail(HostError(.usage, "--waiting chooses the session itself: give no name (doz attach --waiting)"), g) }
+        attach(name, session, key)
+    }
+
+    /// The ordinary attach (it never returns).
+    func attach(_ place: String, _ session: String?, _ key: UInt8?) -> Never {
         noteHostBuild(g)                // W33: before the terminal is taken over
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
         // 861: from a terminal that hands off, a session on this Mac is connected to its app.
-        if MacPlace.isPlace(name), let s = session, !watch { HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g) }
-        AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
+        if MacPlace.isPlace(place), let s = session, !watch { HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g) }
+        AttachClient.run(store: g.dozableStore, sandbox: place, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)
+    }
+
+    /// 879: no name — `--waiting`, the list (`--json`, not a terminal), or the picker.
+    func pick(_ key: UInt8?) async throws {
+        let rows = await SessionPicker.load(g)
+        if waiting {
+            guard let r = SessionPicker.firstWaiting(rows) else {
+                throw fail(HostError(.notFound, "nothing is waiting on you — doz attach to choose a session"), g)
+            }
+            attach(r.place, r.name, key)
+        }
+        if g.json { Out.json(SessionPicker.listing(rows)); return }
+        guard isatty(STDIN_FILENO) != 0, isatty(STDOUT_FILENO) != 0 else {
+            guard !rows.isEmpty else { throw fail(HostError(.notFound, "no sessions — start one: \(SessionPicker.startHints)"), g) }
+            Out.stdout(SessionPicker.plain(rows, now: Date()))
+            throw fail(HostError(.usage, "name the session to attach to: doz attach PLACE SESSION (on a terminal, doz attach alone opens a picker)"), g)
+        }
+        guard !rows.isEmpty else {
+            guard let words = SessionPicker.offerToStart() else { return }
+            // `doz hold` in this folder, by this same program (the store goes with it in DOZ_STORE).
+            if let s = g.store { setenv("DOZ_STORE", s, 1) }
+            let me = HostLauncher.executablePath
+            let argv = ["doz"] + words
+            var cargs = argv.map { strdup($0) } + [nil]
+            execv(me, &cargs)
+            throw fail(HostError(.failed, "could not start doz hold: \(String(cString: strerror(errno)))"), g)
+        }
+        let store = g.dozableStore
+        let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow()) {
+            store.hostIsRunning() ? await SessionPicker.load(g) : nil
+        }
+        if case .attach(let r) = picked { attach(r.place, r.name, key) }
     }
 }
 

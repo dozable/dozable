@@ -23,6 +23,8 @@ sandbox sleeps or hibernates.
 ## In the terminal
 
 ```sh
+doz attach                        # choose a session from every session you have (also: doz a)
+doz attach --waiting              # straight to the one that has waited on you longest (also: doz a -w)
 doz attach my-app                 # the sandbox's own session (opened first when it is not running)
 doz attach my-app server          # a session by name
 doz run my-app -- htop            # a NEW session running a program, attached
@@ -52,6 +54,28 @@ doz exec my-app -- ls /workspace  # a one-off command: no terminal, output and e
 - A program the sandbox does not have is said plainly — "`sudo` is not installed in this sandbox's
   image (not on its PATH)" — and `doz` exits `125`. There is no `sudo` in the lab; it isn't needed
   there: `exec` already runs as root unless `--user` names another user.
+
+### Choosing a session: `doz attach` with no name
+
+`doz attach` (or `doz a`) with no name fills the terminal with every session you have — on this Mac (`@mac`) and in
+each sandbox — in the same order as the Ctrl-] menu: the ones waiting on you first (the longest wait at the top), then
+the ones whose turn it is, then the rest. Each row says where the session runs, what it is doing, how long it has
+waited, and its folder.
+
+- **↑ / ↓** (or Ctrl-P / Ctrl-N) choose a row; **Enter** attaches to it, as `doz attach PLACE SESSION` would — the
+  Ctrl-] menu then works as always.
+- **Type** to keep only the sessions whose name has what you typed; **Backspace** edits it, Ctrl-U clears it.
+- **Esc** or **Ctrl-C** leaves, and your terminal is as it was.
+- A session in a sleeping sandbox is listed as asleep; choosing it wakes the sandbox. Ended sessions are not listed.
+- With no session at all it offers to start one in this folder: `h` for a shell (`doz hold`), `c` for Claude Code
+  (`doz hold claude`), any other key to leave.
+
+`doz attach --waiting` (`doz a -w`) skips the list and attaches to the session that has waited on you longest. When
+nothing is waiting it says so and exits 2.
+
+Not on a terminal (a pipe, a script), `doz attach` with no name prints the same list as a table and exits 64 — name the
+session to attach. `doz attach --json` prints it as a document (`{"sessions": [{"place", "session", "state", "words",
+"since", "folder"}]}`), in the same order.
 
 ### Copying files in and out: `doz get`, `doz put`, `doz cp`
 

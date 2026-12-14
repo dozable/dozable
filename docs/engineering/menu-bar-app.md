@@ -14,7 +14,7 @@ only gains fields).
 
 | Path | What |
 |---|---|
-| `Sources/DozableMenuBarCore/` — `DashboardWindow.swift` (791: the window's pages, routing, sign-in decision, `MenuJobGate`), `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)` → `MenuIcon`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`) |
+| `Sources/DozableMenuBarCore/` — `DashboardWindow.swift` (791: the window's pages, routing, sign-in decision, `MenuJobGate`), `DozStatus.swift`, `MenuModel.swift`, `SnapshotSource.swift`, `DozLocator.swift`, `CommandRunner.swift`, `Version.swift`, `LoginItem.swift`, `LaunchAgent.swift`, `Flavour.swift` (the dev flavour: `MenuBarFlavour`, `RefusingLoginItemService` — below) | the target `DozableMenuBarCore` (Foundation, Security and os only): the app's own all-optional types for `doz daemon status --json` and `doz app status --json`, the menu as a pure function (`MenuModel.items(for:)`, `loginItem(for:)`, `icon(for:)` → `MenuIcon`, `header(for:)`), the refresh and the actions (`SnapshotSource`), finding doz (`DozLocator`, `FileIdentity`, `MenuBarSeams`; the team check `DozSignature`), running it (`CommandRunner`, `DozCommand`), versions (`DozVersion`), Start at Login without SMAppService (`AgentPlist`, the `LoginItemService` protocol, `RecordingLoginItemService`, `LaunchdLook`, `LoginItemFlow`, `LoginPlace`), the login agent's mode (`LaunchAgent`), the constants (`MenuBarApp.minimumDoz` 0.50.5, `minimumDozForLogin` 0.50.8, `minimumDozForWorkspaces` 0.60.8, `workspaceCap` 10, 879: `minimumDozForSessions` 0.60.71, `sessionCap` 10); `workspace ls --json` read for name and state only (`DozWorkspaceListing`, `WorkspaceEntry`, `WorkspaceName`); 879: `Sessions.swift` — `doz attach --json` read for place, session, state and words (`DozSessionListing`, `SessionEntry`, `SessionRef`) and the terminal's script (`TerminalLaunch`) |
 | `Sources/DozableMenuBar/` — `main.swift`, `MenuBarController.swift`, `StatusIcon.swift` (802: the icon's images), `DashboardWindowController.swift` (791: the WebKit window, the only WebKit import), `LoginService.swift` | the executable target `DozableMenuBar`, product `Dozable` (AppKit + Core): the modes, `NSStatusItem` + `NSMenu` drawing the model, the timers, the Stop question; `LoginService.swift` is the ONE file that imports ServiceManagement (`SystemLoginItemService`: `SMAppService.agent(plistName:)` + `SMAppService.mainApp`) |
 | `Resources/MenuBar/Info.plist`, `Resources/MenuBar/com.dozable.app.daemon.plist`, `Resources/MenuBar/AppIcon.icns` + `StatusIcons/` + `PROVENANCE.md` (802), `Scripts/assemble-app.sh`, `Scripts/check-agent-plist.py` | the bundle's Info.plist template, the login agent's plist (copied as is to `Contents/Library/LaunchAgents/`), the app icon and the menu bar icon's images (copied to `Contents/Resources/`; "The icon" below), the assembly (no signing; every Info.plist value checked with `plutil -extract`, the agent plist with `check-agent-plist.py`: exactly its keys, its label doz's reserved one) |
 | `Sources/DozableCLI/AppCommands.swift` | `doz app install|status|uninstall` (`MenuBarAppInstall`: the bundled copy, the destination, verify, the swap, the running copies, the open seam); `doz uninstall` lists and removes an installed copy (`UninstallCommand.swift`) |
@@ -117,6 +117,7 @@ dependencies of both targets.
 | an older build runs (`executableChange`, or its version ≠ `doz --version`) | Dozable runs an older build (V) — Restart to update | as running | as running |
 | doz older than `MinimumDoz` (0.50.5) | the state above | doz V is older than this app needs (0.50.5 or later) — upgrade doz | everything that works on it: status, Start/Stop/Restart, the dashboard |
 | doz older than `minimumDozForWorkspaces` (0.60.8) | the state above | — | everything above; no workspace section, `workspace ls` never run |
+| doz older than `minimumDozForSessions` (0.60.71) | the state above | — | everything above; no Sessions section, `attach --json` never run |
 | an action under way | Starting… / Stopping… / Restarting… / Opening the dashboard… / Updating the menu bar app… | — | Quit only |
 
 Between Restart and Open Dashboard (separators around it): the Start at Login row (below). After Open Dashboard and the
@@ -193,6 +194,38 @@ Quit Dozable Menu
   closed-menu refresh keeps the last one (nothing shows it then) — the closed steady state stays one process.
 - **Drawing**: `MenuItem.submenu` → an `NSMenu` per row, updated in place like the top level (`sameShape` recurses);
   `MenuItem.workspace` rides with the action (`representedObject` = `[action, workspace]`).
+
+## Sessions (`MenuModel.sessionItems(for:)`, 879)
+
+Only with a doz of `minimumDozForSessions` (0.60.71 — the first with the session picker) or later whose version reads,
+and a listing that answered; otherwise no section and the list is never asked for. Drawn after Open Dashboard, before
+Workspaces.
+
+```
+──────────────
+Sessions                                     (header, disabled)
+claude · lab · waiting on you · permission ▸  Open in Terminal
+my-app · @mac · your turn                  ▸  Open in Terminal
+Sessions…                                    (a terminal on the picker)
+```
+
+- **The rows**: `doz attach --json --no-send-anonymous-usage-stats` (a refresh's look; no daemon started, nothing woken)
+  — the picker's own list in the picker's order (`MenuPanel.ordered`, sessions.md "The session picker"), so the menu
+  orders nothing itself. Read for place, session, state and words only (`DozSessionListing`, `SessionEntry`); a row whose
+  place is not `@mac` or a name starting with a letter or digit, or whose session is not 1–64 of `[A-Za-z0-9._-]`
+  (`SessionRef.isValid`), is left out. The first 10 (`sessionCap`), then "N more in Sessions…". None: "No sessions" —
+  Sessions… stays (the picker offers to start one). Asked for like the workspaces: while the menu is open and after an
+  action.
+- **Open in Terminal / Sessions…** (`MenuAction.openSession` with `MenuItem.session`, `.sessionPicker`): no doz command of
+  the menu's own (`command` nil, not a job — nothing waits on the terminal). `SnapshotSource.terminalScript` writes a
+  `.command` script (`TerminalLaunch`) into the temporary folder, 0700, named `dozable-attach-<uuid>.command`: it removes
+  itself, exports the flavour's child variables (`MenuBarFlavour.childEnvironment` — the dev app's `XDG_CONFIG_HOME`,
+  `DOZ_STORE`, `DO_NOT_TRACK`; none for the release app), then `exec`s THIS menu's doz by its absolute path:
+  `attach -- PLACE SESSION` or `attach` alone. Every word single-quoted (`shellQuote`), `--` so a name is never an
+  option. The AppKit layer opens it with `NSWorkspace.open` — the app that opens `.command` files, Terminal unless the
+  person chose another (no Apple Events, no Automation consent); a failure is the menu's error line.
+  `representedObject` = `[action, workspace, place, session]`. `SessionMenuTests` (the section, the cap, the version
+  gate, the listing's filter, the quoting, the script run with a stand-in doz in a scratch folder).
 
 ## Start at Login
 

@@ -79,6 +79,13 @@ The icon is drawn for a light and a dark menu bar, and follows when the menu bar
   is on by default: the first time you open the app from Applications (after `doz app install` or onboarding put it
   there), it adds itself to your login items, and macOS says so once. Click it to turn it off; that choice is kept,
   and so is removing Dozable in System Settings › Login Items. The dev build never adds itself.
+- **Sessions** — your sessions, on this Mac and in each sandbox, in the order `doz attach` shows them (the ones waiting
+  on you first), each as "NAME · WHERE · what it is doing". Under each: **Open in Terminal**, which opens a terminal
+  window attached to it (the same as `doz attach WHERE NAME`; the Ctrl-] menu works there as always). **Sessions…**
+  opens a terminal on the session picker (`doz attach` with no name — see
+  [Choosing a session](07-terminals-and-sessions.md#choosing-a-session-doz-attach-with-no-name)). The terminal is the app
+  that opens `.command` files — Terminal, unless you chose another. The menu lists the first ten. It needs doz 0.60.71
+  or later; with an older doz the section is not shown.
 - **Workspaces** — your workspaces, the ones waiting on you first, each with its state in the dashboard's words
   ("waiting on you", "working", "idle", "asleep", …). Under each: **Open** (its page in the dashboard's window — with
   an older doz, the same as `doz ui open NAME`) and **Sleep** or **Wake**, whichever its state allows (the same as
