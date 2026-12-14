@@ -55,6 +55,7 @@ sessions/send
 sessions/unkeep
 sessions/status
 sessions/wait
+sessions/watch
 attach
 run
 hold

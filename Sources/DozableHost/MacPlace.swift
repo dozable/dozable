@@ -23,6 +23,7 @@ public enum MacPlace {
     public static let operations: Set<HostOp> = [.openSession, .sessions, .sessionScreen, .sessionLive, .sessionSend, .sessionEnd,
                                                  .sessionRestart, .sessionWait, .attach, .sessionGrids, .sessionResume, .sessionFg, .sessionQuarantine,
                                                  .sessionBridges, .sessionTranscripts, .sessionForget, .sessionKeep, .sessionFindConversation, .sessionAnswer, .sessionLooked,
+                                                 .sessionsWatch,                                  // 883
                                                  // A FENCED session's network (`--session S`): its permissions, policy, log.
                                                  .netPermissions, .netPolicy, .netLog]
 
