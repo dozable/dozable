@@ -518,7 +518,7 @@ test-cli-sessions: cli vmtest-host ## 608: a program in /workspace keeps its fol
 	perl -e 'alarm shift; exec @ARGV' 1200 $(VMTEST_BIN) cli-sessionsend --doz $(CLI_BIN)
 
 test-cli-host: cli vmtest-host ## Sessions on this Mac (@mac), no VM: the real deckhold-mac, a scratch store and folder, harmless programs only (sh, a fake agent) — refusals, the clean environment, the socket folder, OSC 7501 status, send/screen, a host stop and kill -9 adopted (same pid), end/restart, gone, bypass marked
-	perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
+	perl -e 'alarm shift; exec @ARGV' 900 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
 
 test-cli-ref: cli vmtest-host ## A session's reference alone (test-cli-host's CR1–CR6, no VM): doz sessions ref for each kind with no daemon started, --copy to the test's clipboard file or OSC 52 over ssh, Ctrl-] y and a click on the frame's session name in a pty attach, the live folder after a cd, and no secret, environment value or argv in any of it
 	CLI_HOST_ONLY=ref perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)

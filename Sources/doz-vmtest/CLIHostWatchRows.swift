@@ -44,8 +44,9 @@ func cliHostWatchRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     func summary(_ ls: [[String: Any]]) -> String {
         ls.map { l in
             let t = l["type"] as? String ?? "?"
-            guard t == "status" else { return t }
-            return "status:" + (((l["status"] as? [String: Any])?["state"] as? String) ?? "null") + "@" + (((l["status"] as? [String: Any])?["updatedAt"] as? String)?.suffix(13).description ?? "")
+            let who = (l["session"] as? String).map { "(\($0))" } ?? ""
+            guard t == "status" else { return t + who }
+            return "status:" + (((l["status"] as? [String: Any])?["state"] as? String) ?? "null") + "@" + (((l["status"] as? [String: Any])?["updatedAt"] as? String)?.suffix(13).description ?? "") + who
         }.joined(separator: " ")
     }
     func requests() -> [String: Int] { t.json(["daemon", "status"], HostStatus.self)?.requests ?? [:] }
@@ -76,7 +77,7 @@ func cliHostWatchRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     let latency = Date().timeIntervalSince(t0)
     check(idleSeen && latency < 2, "SW1 a status line for idle, \(String(format: "%.2f", latency)) s after the report")
     got = lines(w)
-    let types = got.compactMap { $0["type"] as? String }
+    let types = got.filter { $0["session"] == nil || $0["session"] as? String == "sw" }.compactMap { $0["type"] as? String }   // sw's (the suite's other sessions may end meanwhile)
     check(types.prefix(2) == ["hello", "snapshot"] && types.dropFirst(2).allSatisfy { $0 == "status" }, "SW1 in order: \(types)")
     let idle = got.first { ($0["status"] as? [String: Any])?["state"] as? String == "idle" }?["status"] as? [String: Any]
     check(idle?["app"] as? String == "fake-agent" && idle?["updatedAt"] is String && idle?.keys.contains("kind") == true,
@@ -101,7 +102,8 @@ func cliHostWatchRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         check(w.wait(10) { lines($0).contains { $0["type"] as? String == "ended" && $0["session"] as? String == "sw" } },
               "SW2 one ended line: \(summary(lines(w)))")
         Thread.sleep(forTimeInterval: 1)
-        let all = lines(w)
+        // sw's lines only: in the whole suite the daemon also holds the earlier rows' sessions, which end too.
+        let all = lines(w).filter { $0["session"] as? String == "sw" || ($0["type"] as? String).map { ["hello", "snapshot"].contains($0) } == true }
         check(all.filter { $0["type"] as? String == "ended" }.count == 1, "SW2 …only one: \(summary(all))")
         let afterEnd = all.drop { $0["type"] as? String != "ended" }.dropFirst()
         check(afterEnd.isEmpty, "SW2 …and nothing told of the ended program after it: \(summary(all))")
