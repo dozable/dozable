@@ -64,6 +64,7 @@ extension HostCore {
         e.session = session
         e.sessionStatus = s
         hub.yield(e)
+        if MacPlace.isPlace(name) { sessionsWatch.status(session, s) }        // 883
         if !readOnly { HostLog.line(e.line) }
     }
 

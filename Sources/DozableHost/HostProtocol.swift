@@ -313,6 +313,10 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// 859: every session that waits on you, longest first, and how many are your turn (`AttentionSummary`) — all places,
     /// from the daemon's memory. Read-only (in-process: none).
     case attention
+    /// 883: `@mac`'s sessions PUSHED — a stream (like `events`): one snapshot, then one event per change, nothing while
+    /// nothing changes (`SessionsWatchHub`; each line a `HostMessage` whose `result` is a `SessionWatchEvent`). Read-only;
+    /// served by the daemon only (in-process there is nothing to push).
+    case sessionsWatch = "sessions-watch"
     /// 657: a sandbox's dotfiles (`DotfilesReport`: the source, the pinned commit, the plan, the last apply). Read-only.
     case dotfiles
     /// 657: fetch a dotfiles source on the Mac (`dotfilesSource`; nil: the setting) and say its head — `DotfilesResolved`

@@ -56,7 +56,7 @@ final class ActionClassTests: XCTestCase {
             }
         }
         XCTAssertEqual(own.count + Self.table.count, HostOp.allCases.count)
-        for op in [HostOp.attach, .exec, .keySet, .accountAdd, .chatToken, .botToken, .hostStop, .permissionsCeiling, .sandboxSettings, .ping, .workspaceList] {
+        for op in [HostOp.attach, .exec, .keySet, .accountAdd, .chatToken, .botToken, .hostStop, .permissionsCeiling, .sandboxSettings, .ping, .workspaceList, .sessionsWatch] {
             XCTAssertEqual(ActionClasses.classify(HostRequest(op)), .dozableOwn, op.rawValue)
         }
         // The read-only plans and the editing of a workspace with nothing named are Dozable's own too.

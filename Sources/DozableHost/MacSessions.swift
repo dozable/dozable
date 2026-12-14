@@ -197,8 +197,12 @@ public actor MacSessions {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
+    /// 883: told after every write of `sessions.json` (an open, an end, a keep, a restart, a forget) — the watch's poke.
+    public nonisolated let recordsWritten = ChangeSignal()
+
     func writeRecords(_ r: MacSessionRecords) {
         guard !readOnly else { return }
+        defer { recordsWritten.fire() }
         ensureStoreFolder()
         guard let data = try? HostWire.encoder.encode(r) else { return }
         let url = recordsURL
@@ -231,7 +235,8 @@ public actor MacSessions {
     /// Every session: live and ended ones from the folder, and the recorded ones whose holder is gone. `only`: that one
     /// session's row alone, or none (885 — the frame's folder asks for its own row every few seconds: one socket dialled,
     /// not every session's).
-    public func rows(only: String? = nil) async -> [SessionRow] {
+    /// `detail` false (883, the watch's computation): no live folder and no capabilities — what a watcher is never sent.
+    public func rows(only: String? = nil, detail: Bool = true) async -> [SessionRow] {
         let l = await listing(only: only)
         var recs = records().sessions
         if let only { recs = recs.filter { $0.key == only } }
@@ -246,7 +251,7 @@ public actor MacSessions {
             if !s.isEnded { row.status = s.status.map { SessionStatus(session: s.name, $0) } }
             if let rec = recs[s.name] { Self.fill(&row, rec) }
             // 855: a running program's folder now, when it is not the one it started in (read from the process only).
-            if !s.isEnded, let pid = s.pid { row.cwd = Self.liveFolder(pid: pid, started: row.folder) }
+            if detail, !s.isEnded, let pid = s.pid { row.cwd = Self.liveFolder(pid: pid, started: row.folder) }
             out.append(row)
         }
         for (name, rec) in recs where !seen.contains(name) {
@@ -259,7 +264,7 @@ public actor MacSessions {
         }
         // 683: what each can do — every session on this Mac, fenced or not, from one source.
         let home = fenceHome()
-        for i in out.indices {
+        for i in out.indices where detail {
             if let rec = recs[out[i].name] {
                 out[i].capabilities = MacFence.capabilities(MacCapabilityShape(session: out[i].name, record: rec, home: home))
             }

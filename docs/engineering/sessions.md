@@ -224,6 +224,44 @@ convention lets such an app hand the program what it needs, and register it, wit
   an older daemon refuses it whole and `Run.open` starts it without (said); an attach carries it at its usual version
   (an older daemon drops it). `SessionOpened.pid`/`.handoff` and `SessionRow.handoff` are additive.
 
+### Watching the sessions (`doz sessions watch`, 883)
+
+`Sources/DozableHost/SessionsWatch.swift` (`SessionWatchRow`, `SessionWatchEvent`, `SessionWatchDiff`, `SessionsWatchHub`,
+`SessionWatchReconnect`), `HostCore+SessionsWatch.swift`, `HostServer` (`.sessionsWatch`),
+`Sources/DozableCLI/SessionsWatchCommand.swift`; `SessionsWatchTests`.
+
+An app that shows its terminals' held agents (the handoff's other half) used to run `doz sessions ls @mac --json` every
+few seconds per window — a whole doz process and a full `.sessions` each time. The watch replaces that poll with ONE
+long-lived child per app: `doz sessions watch @mac --json`. A public, versioned convention, like the handoff:
+
+- **The wire** (one JSON object per line, written whole and at once): `{"v":1,"type":T,…}`. `snapshot` — `place`, `rows`
+  (every session, by name): it REPLACES what the client knew; first on every subscription, so after each reconnect.
+  `changed` — `row`, the whole row (new or changed). `removed` — `name`. `daemon` — `state` `stopped` (no daemon answers)
+  or `unsupported` (an older daemon cannot serve it): the CLI's own, never the daemon's, said once per outage. A row is
+  `sessions ls @mac --json`'s names and types — `name`, `pid` (live only), `ended`, `gone`, `status` (`session`, `state`,
+  `kind`, `app` = the agent, `updatedAt`, `attention` with `state`/`reason`/`error`/`since`) — so one parser reads both.
+  NOT carried: the program's `message`, `title` and `progress` (its own text changes as it works; `sessions status` has
+  it). Fields are only added; a new `type` is skipped by a client that does not know it; a change of meaning is `v` 2.
+- **The daemon** (`sessions-watch`, a stream like `events`: each socket line a `HostMessage` whose `result` is the
+  event; `@mac` only; classified Dozable's own — the owner's, read-only, never an agent's): every subscriber reads the
+  ONE `SessionsWatchHub` (`HostCore.sessionsWatch`). The rows are worked out ONCE per change and each event encoded once,
+  whatever the number of subscribers; the hub's loop runs only while one subscribes (the first starts it with one
+  computation and a snapshot; a later one gets the current snapshot with none; the last one's leaving stops it and
+  forgets the rows). Fed by: `setStatus` and `refreshAttention` (a report, an attention debounce, a look) — applied to
+  the row at once, no computation (`status(_:_:)`, numbered so a computation that already has it does not re-apply it);
+  a program's end (`statusWatchEnded`) and every `sessions.json` write (`MacSessions.recordsWritten`: open, end, keep,
+  restart, forget) — a computation (`poke`, coalesced). The safety net: a computation every 5 s while subscribed, sending
+  only differences (`SessionWatchDiff`: report times within 1.5 s are the same — a listing dates a report from its age
+  in whole seconds). A computation (`sessionWatchRows`) is one holder listing, `sessions.json` through its cache and the
+  statuses from memory (a watched session's is its watcher's) — no capabilities, live folders or workspaces — and it opens
+  a status watcher for each live session, as `sessions` does.
+- **The CLI** never starts a daemon (looking never does) and sends no build-comparing ping. `SessionWatchReconnect` (pure):
+  no daemon → `stopped` once, a try every 2 s; a subscription that ended (a restart, an upgrade) → 4 quick tries at
+  0.5 s before `stopped`; a refusal by an older daemon (`invalid`/`version`) → `unsupported` once, tries on. It exits on
+  stdin EOF when stdin is a pipe, socket or terminal (never `/dev/null`), on SIGTERM (default action), on a write to a
+  closed stdout, and when re-parented (`WatchExit.orphaned`, checked every 2 s) — an orphan never runs on. An open
+  subscription counts as a connection: it keeps an idle daemon up, as `events` and `attach` do.
+
 ### Kept agents (`--keep`, 790a)
 
 A kept session is one the daemon restarts when its program dies — any exit, `/exit`'s 0 included — and never when it is

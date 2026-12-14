@@ -37,6 +37,8 @@ public actor HostCore {
     /// 595: operations that touch the store's disks under way now (a deletion waits for none).
     var diskOpsInFlight = 0
     nonisolated let hub = HostEventHub()
+    /// 883: `@mac`'s sessions pushed to every `sessions-watch` subscriber — worked out once per change (`SessionsWatch.swift`).
+    public nonisolated let sessionsWatch = SessionsWatchHub()
     /// 747: the resource samples' helper lookups and their cost (`TimelineSampler`).
     nonisolated let sampler = ResourceSampler()
     /// 747: fills `timeline.sqlite` (the daemon only; a look in-process reads the file as it is).
@@ -1014,6 +1016,9 @@ public actor HostCore {
             return .null
         case .attention:                                                     // 859
             return try JSONValue(encoding: attentionSummary())
+        case .sessionsWatch:
+            // 883: a stream — `HostServer` serves it (in-process, nothing would push).
+            throw HostError(.unavailable, "sessions watch needs the doz daemon")
         case .filesTree:
             let m = try get(r.name)
             return try JSONValue(encoding: FileTreeState.read(store, m.name) ?? FileTreeState(expanded: []))
