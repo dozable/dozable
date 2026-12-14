@@ -526,6 +526,9 @@ test-cli-ref: cli vmtest-host ## A session's reference alone (test-cli-host's CR
 test-cli-agentfrom: cli vmtest-host ## 791n: doz agent new NAME --from claude:ID end to end against a FAKE Claude (no VM): the plan, the refusals, the move (a hang-up, the same conversation, argv and environment), kept, an agent moving itself, a failed start, binding an agent
 	CLI_HOST_ONLY=agentfrom perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
 
+test-cli-watch: cli vmtest-host ## doz sessions watch @mac alone (make test-cli-host's SW1–SW6, no VM): hello, snapshot, then a status line per change of a FAKE agent, never its message or title; requests.sessions still while it streams; an end; no daemon → 6 and none started; daemon stop → 6; stdin closed → 0; doz events unchanged
+	CLI_HOST_ONLY=watch perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
+
 test-cli-attention: cli vmtest-host ## What the agent needs from you, alone (make test-cli-host's AT1–AT9): a FAKE agent's OSC 7501 reports, the daemon's debounce, a look (an attach, a key, a focus-in; never a send), the frame's words and blink on a pty, the title/bell/OSC 9, the done message private
 	CLI_HOST_ONLY=attention perl -e 'alarm shift; exec @ARGV' 600 $(VMTEST_BIN) cli-host --doz $(CLI_BIN)
 

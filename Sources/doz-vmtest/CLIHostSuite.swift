@@ -162,6 +162,11 @@ func cliHostSuite(binary: String) async {
         cliHostSuspendRows(t, root: root, started: { started.insert($0) })
         return
     }
+    // 882: `CLI_HOST_ONLY=watch` (make test-cli-watch) runs the status stream's rows alone (SW1–SW6).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "watch" {
+        cliHostWatchRows(t, root: root, started: { started.insert($0) })
+        return
+    }
     // 859: `CLI_HOST_ONLY=attention` (make test-cli-attention) runs the attention rows alone (AT1–AT9).
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "attention" {
         cliHostAttentionRows(t, root: root, started: { started.insert($0) })
@@ -507,6 +512,8 @@ func cliHostSuite(binary: String) async {
     cliHostAttentionRows(t, root: root, started: { started.insert($0) })
     // 865: Ctrl-Z in a held session.
     cliHostSuspendRows(t, root: root, started: { started.insert($0) })
+    // SW1–SW6 (882): doz sessions watch @mac — the status stream (it stops the daemon at its end; the next row starts one).
+    cliHostWatchRows(t, root: root, started: { started.insert($0) })
     // SC1–SC8 (791f): schedules — typed when idle, collapsed while it works, quiet hours, kept by the store, a fake claude.
     cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
 

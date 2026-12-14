@@ -301,11 +301,12 @@ final class FolderRenameTests: XCTestCase {
         XCTAssertEqual(HostRequest(.ls).v, 3)
         // 790a: a keep carries keepVersion (4), which this daemon answers and an older one refuses; newer than that is refused.
         XCTAssertEqual(HostProtocol.keepVersion, 4)
-        // 828: doz hold's mark carries holdVersion (5); 861: a terminal's handoff carries handoffVersion (6), the newest
-        // this daemon answers.
+        // 828: doz hold's mark carries holdVersion (5); 861: a terminal's handoff carries handoffVersion (6); 882: a
+        // session-watch carries sessionWatchVersion (7), the newest this daemon answers.
         XCTAssertEqual(HostProtocol.holdVersion, 5)
         XCTAssertEqual(HostProtocol.handoffVersion, 6)
-        XCTAssertEqual(HostProtocol.accepted, HostProtocol.handoffVersion)
+        XCTAssertEqual(HostProtocol.sessionWatchVersion, 7)
+        XCTAssertEqual(HostProtocol.accepted, HostProtocol.sessionWatchVersion)
         let c = await core()
         for v in [1, 2, HostProtocol.accepted + 1] {
             var r = HostRequest(.create, name: "old")

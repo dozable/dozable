@@ -16,6 +16,8 @@ import DozableHost
 //  CR4. with the program's mouse on, a click on the session's name in the frame opens the copy choices; an Option (meta)
 //       click copies the agent paragraph at once
 //  CR5. the frame shows the session's folder, and its live folder after the program cd's (sessions --json: cwd)
+//  CR7. (882) attached with the frame for 30 s, the client asks the daemon for no session row (`requests.sessions` still —
+//       it was one every 5 s): the folder is read from the process
 //  CR6. a fenced session with -e SECRET=… and a launch secret: no value — nor its argv — in any kind, --json or the clipboard
 func cliHostRefRows(_ t: CLIHarness, root: URL, work: URL, started: (String) -> Void) {
     print("cli: a session's reference — doz sessions ref, Ctrl-] y, a click on the frame's name")
@@ -168,6 +170,20 @@ func cliHostRefRows(_ t: CLIHarness, root: URL, work: URL, started: (String) -> 
         _ = c.exited(within: 10)
         c.close()
     } catch { check(false, "CR5 pty: \(error)") }
+
+    // CR7
+    do {
+        let c = try PTYClient(t, ["attach", "@mac", "crf", "--frame"])
+        check(c.wait(20) { $0.text.contains("crf · @mac") }, "CR7 attached to crf, framed")
+        Thread.sleep(forTimeInterval: 3)                          // the attach's one read of the row
+        let before = t.json(["daemon", "status"], HostStatus.self)?.requests?["sessions"]
+        Thread.sleep(forTimeInterval: 30)
+        let after = t.json(["daemon", "status"], HostStatus.self)?.requests?["sessions"]
+        check(before != nil && before == after, "CR7 30 s attached: requests.sessions unchanged (\(before.map(String.init) ?? "-") → \(after.map(String.init) ?? "-"))")
+        c.type(byte: 0x1D); c.type(byte: 0x1D)
+        _ = c.exited(within: 10)
+        c.close()
+    } catch { check(false, "CR7 pty: \(error)") }
     t.env["NO_COLOR"] = priorNoColor
 
     // CR6 (a fenced session in a test needs a scratch home; the daemon reads it at its start)
