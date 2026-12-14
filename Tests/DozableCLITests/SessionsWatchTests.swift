@@ -239,6 +239,48 @@ final class SessionsWatchTests: XCTestCase {
         c.task.cancel()
     }
 
+    /// 890: a subscriber that never reads is dropped once it is `maxPending` events behind (its stream ends, `onDrop` runs),
+    /// while a reader keeps receiving every event.
+    func testASubscriberThatNeverReads_isDropped_whileOthersKeepReceiving() async throws {
+        let src = Source([row("a")])
+        let h = SessionsWatchHub(interval: .seconds(60), coalesce: .milliseconds(1), maxPending: 4)
+        h.setCompute { src.compute() }
+        let good = Inbox(h.subscribe())
+        let dropped = DropFlag()
+        let stuck = h.subscribe(onDrop: { dropped.set() })     // never iterated: nothing is taken from its buffer
+        await until { good.events.count == 1 }
+        XCTAssertEqual(h.subscriberCount, 2)
+        XCTAssertEqual(h.droppedCount, 0)
+        // Each change is one event to everyone: the stuck one is 4 deep after four, dropped on the fifth.
+        for i in 0..<8 {
+            src.rows = [row("a", .working, at: t0.addingTimeInterval(Double(10 * (i + 1))))]
+            h.poke()
+            await until { good.events.count == i + 2 }
+        }
+        XCTAssertEqual(good.events.count, 9, "the reader got the snapshot and every change")
+        XCTAssertEqual(h.droppedCount, 1)
+        XCTAssertEqual(h.subscriberCount, 1)
+        await until { dropped.value }
+        XCTAssertTrue(dropped.value, "its connection is told to close")
+        // Its stream ends (what was queued first, then nothing): a reader of it would see the end.
+        var n = 0
+        for await _ in stuck { n += 1 }
+        XCTAssertLessThanOrEqual(n, 4)
+        // The hub goes on for the others.
+        src.rows = [row("a", .done)]
+        h.poke()
+        await until { good.events.count == 10 }
+        XCTAssertEqual(good.events.count, 10)
+        good.task.cancel()
+    }
+
+    final class DropFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var v = false
+        var value: Bool { lock.withLock { v } }
+        func set() { lock.withLock { v = true } }
+    }
+
     // MARK: the CLI's reconnecting
 
     func testReconnect_saysStoppedOncePerOutage_andRetries() {
