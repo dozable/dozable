@@ -455,6 +455,8 @@ public enum SettingKey {
     public static let attentionNotify = "ui.attention_notify"
     /// 872: the terminal frame shows other sessions that wait on you ("+N waiting", by name while there is room).
     public static let attentionOthers = "ui.attention_others"
+    /// 894: what Enter and 1–9 do in the session picker (`doz attach` with no name): `control` or `watch`.
+    public static let pickerDefault = "ui.picker_default"
     /// 859: the dashboard's desktop notification when a session starts waiting on you while its tab is hidden.
     public static let desktopNotifications = "ui.desktop_notifications"
     public static let terminalFontSize = "ui.terminal_font_size"
@@ -881,6 +883,10 @@ public struct DozableSettings: Sendable {
             .init("ui", "attention_others", .choice(["on", "off"]), .string("on"),
                   "on: the terminal frame also says when other sessions wait on you, naming the one that has waited longest while there is room (NAME waiting, or +2 waiting: NAME), else +N waiting. off: the frame shows only the attached session's own state.",
                   env: "DOZ_ATTENTION_OTHERS", applies: .nextCommand),
+            // 894 (owner: "add a setting to toggle the default (ie keys without SHIFT)"): the session picker's default mode.
+            .init("ui", "picker_default", .choice(["control", "watch"]), .string("control"),
+                  "Enter and 1-9 in doz attach's picker: control or watch (read only); Shift-1-9 the other.",
+                  applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),
@@ -920,7 +926,8 @@ public struct DozableSettings: Sendable {
                   "Also serve the dashboard to the other browsers of your network (every network interface of this Mac and Tailscale, never a sandbox's network) on the same port: each gets in once with an invite (doz ui share). false (the default): this Mac only. Where it listens and your reverse proxy: the serve.* settings.",
                   env: "DOZ_UI_LAN", flag: "doz ui --lan | --no-lan", applies: .uiRestart, ui: false),
             .init("ui", "grid_live_tiles", .int(1...12), .int(12),
-                  "No longer used — every session picture is live (painted from its screen, no terminal per picture). Kept so that an older settings file still reads without a warning.",
+                  // 894: said in fewer words, to make room for ui.picker_default in the generated file's budget.
+                  "No longer used (kept so an older file reads without a warning).",
                   applies: .now),
             .init("ui", "grid_tile_size", .choice(["small", "medium", "large"]), .string("medium"),
                   "All sessions: the size of a tile.",

@@ -112,6 +112,10 @@
 # (on | off; env DOZ_ATTENTION_OTHERS; applies to the next doz command (a running doz ui keeps its store))
 # attention_others = "on"
 
+# Enter and 1-9 in doz attach's picker: control or watch (read only); Shift-1-9 the other.
+# (control | watch; applies to the next doz command (a running doz ui keeps its store))
+# picker_default = "control"
+
 # The browser terminal's font size, in points (a terminal opened from now on).
 # (integer 9–32; applies at once (the UI re-reads it))
 # terminal_font_size = 13
@@ -180,8 +184,7 @@
 # (boolean; env DOZ_UI_LAN; flag doz ui --lan | --no-lan; applies when doz ui starts again (doz ui restart))
 # lan = false
 
-# No longer used — every session picture is live (painted from its screen, no terminal per
-# picture). Kept so that an older settings file still reads without a warning.
+# No longer used (kept so an older file reads without a warning).
 # (integer 1–12; applies at once (the UI re-reads it))
 # grid_live_tiles = 12
 

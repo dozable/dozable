@@ -83,7 +83,8 @@ final class SettingsTests: XCTestCase {
         // 683: 36 KiB (the six mac.* settings of fenced sessions put it just over 32); 38 KiB with the chat server's three;
         // 39 KiB with chat.refusal_reasons; 40 KiB with the four of asks; 46 KiB with the timeline's fourteen (747: this Mac's
         // name, the samples, a retention per kept source); 47 KiB with ui.motion and ui.wordmark_animation (819, 820);
-        // 49 KiB with ui.terminal_frame_theme and ui.terminal_frame_mouse (825); 50 KiB with agent.agy_full_screen (857); 51 KiB with the four attention settings (859); 52 KiB with ui.attention_others (872). The reader's own limit is
+        // 49 KiB with ui.terminal_frame_theme and ui.terminal_frame_mouse (825); 50 KiB with agent.agy_full_screen (857); 51 KiB with the four attention settings (859); 52 KiB with ui.attention_others (872); 894's ui.picker_default fitted by
+        // saying ui.grid_live_tiles (no longer used) in fewer words. The reader's own limit is
         // the line below.
         XCTAssertLessThan(before.utf8.count, 52 * 1024)
         XCTAssertLessThan(before.utf8.count * 20, TOML.maximumBytes)
