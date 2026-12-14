@@ -770,11 +770,7 @@ public struct AgentRecipe: Codable, Sendable, Equatable {
     /// `2026-10-12`: a real calendar date.
     static func isISODate(_ s: String) -> Bool {
         guard s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: s).map { f.string(from: $0) == s } ?? false
+        return SharedDateFormats.date(s, format: "yyyy-MM-dd", locale: "en_US_POSIX", utc: true).map { SharedDateFormats.string($0, format: "yyyy-MM-dd", locale: "en_US_POSIX", utc: true) == s } ?? false
     }
 
     /// The verify checks with the version filled in.

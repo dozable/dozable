@@ -3049,10 +3049,8 @@ public enum HostLog {
     private static let lock = NSLock()
     public static func line(_ s: String) {
         guard enabled else { return }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         lock.lock()
-        FileHandle.standardOutput.write(Data("\(f.string(from: Date())) \(s)\n".utf8))
+        FileHandle.standardOutput.write(Data("\(ISODates.fractionalString(Date())) \(s)\n".utf8))
         lock.unlock()
     }
 }

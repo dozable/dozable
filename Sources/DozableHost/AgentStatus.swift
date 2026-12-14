@@ -1,4 +1,5 @@
 import Foundation
+import DozableKit
 
 // 791m: an agent's health in one row — what a manager (or you) reads to look after a worker: its state, whether it is kept
 // (or waits for consent), its restarts and last exit, the last line it left, what its last restart lost, its conversation
@@ -169,9 +170,7 @@ public enum AgentStatusRules {
     }
 
     static func clock(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "HH:mm")
     }
 }
 

@@ -132,9 +132,7 @@ public enum SavedScreens {
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         e.dateEncodingStrategy = .custom { d, enc in
             var c = enc.singleValueContainer()
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            try c.encode(f.string(from: d))
+            try c.encode(ISODates.fractionalString(d))
         }
         return e
     }()
@@ -143,11 +141,8 @@ public enum SavedScreens {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let v = f.date(from: s) { return v }
-            f.formatOptions = [.withInternetDateTime]
-            if let v = f.date(from: s) { return v }
+            if let v = ISODates.fractionalDate(s) { return v }
+            if let v = ISODates.date(s) { return v }
             throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "not an ISO 8601 date"))
         }
         return d

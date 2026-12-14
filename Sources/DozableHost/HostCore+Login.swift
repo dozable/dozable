@@ -197,7 +197,7 @@ extension HostCore {
         }
     }
 
-    static func hhmm(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) }
+    static func hhmm(_ d: Date) -> String { SharedDateFormats.string(d, format: "HH:mm") }
 
     /// 791m: the workspaces that keep an agent on this Mac (their rooms get the network's cards).
     func workspacesWithKeptAgents() -> [String] {

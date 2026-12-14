@@ -1,6 +1,7 @@
 import CryptoKit
 import DozableChat
 import Foundation
+import DozableKit
 
 // What is true about a space beside what its file says — the SpaceState document (version 1) the space editor renders as
 // its state layer, attention list, drift and runs strip. Shaped exactly on the editor's schema (`space-state-1.schema.json`,
@@ -265,10 +266,7 @@ public struct SpaceState: Codable, Equatable, Sendable {
 
     /// A time as the document writes it: `2026-11-20T09:30:00Z`.
     public static func time(_ d: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        f.timeZone = TimeZone(identifier: "UTC")
-        return f.string(from: d)
+        ISODates.string(d)
     }
 }
 
@@ -534,13 +532,9 @@ public enum SpaceStateBuilder {
     /// The same, with the asker's subject named by `subject` (751: a workspace with no space file names its record's agents).
     static func askItems(facts f: SpaceStateFacts, viewer: SpaceStateViewer, subject: (String) -> String) -> [SpaceState.Attention] {
         guard let asks = f.asks else { return [] }
-        let iso = ISO8601DateFormatter()
         func when(_ s: String?) -> String? {
             guard let s, !s.isEmpty else { return nil }
-            for o in [ISO8601DateFormatter.Options.withInternetDateTime, [.withInternetDateTime, .withFractionalSeconds]] {
-                iso.formatOptions = o
-                if let d = iso.date(from: s) { return SpaceState.time(d) }
-            }
+            if let d = ISODates.date(s) ?? ISODates.fractionalDate(s) { return SpaceState.time(d) }
             return nil
         }
         return asks.sorted { ($0.room, $0.at, $0.msgId) < ($1.room, $1.at, $1.msgId) }.map { a in

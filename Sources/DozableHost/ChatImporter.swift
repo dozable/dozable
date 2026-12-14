@@ -1,6 +1,7 @@
 import Darwin
 import DozableChat
 import Foundation
+import DozableKit
 
 // `doz chat import PATH`: another chat server's history brought into this store's chat (docs/engineering/chat.md,
 // "Importing a chat's history"). `ChatImport` (DozableChat) reads and checks the copy and stages it; this side compares
@@ -210,17 +211,11 @@ public enum ChatImporter {
     public static func refusedText(_ e: ChatImportRefusal) -> String { "the copy is refused, nothing was written: \(e.description)" }
 
     static func isoTime(_ d: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: d)
+        ISODates.string(d)
     }
 
     /// `20261117T231500Z`.
     static func compactTime(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "yyyyMMdd'T'HHmmss'Z'", locale: "en_US_POSIX", utc: true)
     }
 }

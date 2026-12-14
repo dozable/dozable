@@ -124,9 +124,7 @@ public enum OpenAIAccess {
     }
 
     static func iso8601(_ d: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: d)
+        ISODates.fractionalString(d)
     }
 
     // MARK: the proxy's answer to Codex's own refresh

@@ -150,7 +150,7 @@ public enum RecipeExtras {
 
     public static func sha256(_ d: Data) -> String { RecipeCatalogueManifest.sha256(d) }
 
-    static func now(_ d: Date = Date()) -> String { ISO8601DateFormatter().string(from: d) }
+    static func now(_ d: Date = Date()) -> String { ISODates.string(d) }
 
     /// `SHA256:<base64, no padding>` of a base64 Ed25519 public key (ssh's form); nil when it is not one.
     public static func fingerprint(_ keyBase64: String) -> String? {

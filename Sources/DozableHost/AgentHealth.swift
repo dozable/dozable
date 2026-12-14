@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import DozableKit
 
 /// 790b — "up means working": what the daemon probes to say an agent on this Mac can work, and what it does about each
 /// answer. The decision is pure (`decide` — `AgentHealthTests`); the probes are below, each through a seam.
@@ -180,8 +181,7 @@ public struct HealthReport: Codable, Equatable, Sendable {
     /// 791m: "network trouble since HH:MM: DNS does not answer — nothing is restarted" (nil: none).
     public var troubleLine: String? {
         guard verdict == "network-trouble" else { return nil }
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        return "network trouble since \(f.string(from: since ?? at)): " + words.replacingOccurrences(of: "network trouble: ", with: "")
+        return "network trouble since \(SharedDateFormats.string(since ?? at, format: "HH:mm")): " + words.replacingOccurrences(of: "network trouble: ", with: "")
     }
     public init(login: LoginGeneration.State, dns: AgentHealth.Probe, api: AgentHealth.Probe, verdict: AgentHealth.Verdict, at: Date) {
         self.login = login.rawValue; self.dns = dns.rawValue; self.api = api.rawValue

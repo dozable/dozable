@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import DozableKit
 
 // The run journal, journal/1 (767): each run of a workspace has one append-only, ordered list of entries. People and agents
 // write them (`doz workspace journal W add KIND …`); anything permitted reads (`journal W [RUN]`), follows (`--follow`) and
@@ -546,10 +547,7 @@ public final class RunJournalStore: @unchecked Sendable {
 /// `at` as the journal writes it: ISO 8601, UTC, milliseconds.
 public enum JournalTime {
     public static func string(_ d: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: d)
+        ISODates.fractionalString(d)
     }
 }
 

@@ -428,7 +428,7 @@ public enum Resources {
                 leaves.append(id)
                 let meta = StoreLayout(root: root, name: n).restorePoints().first { "point:\(n)/\($0.id)" == id }
                 children.append(ResourceItem(id: id, group: "sandboxes", parent: "sandbox:\(n)", name: "restore point \(meta?.name ?? String(id.split(separator: "/").last ?? ""))",
-                                             detail: meta.map { "taken " + ISO8601DateFormatter().string(from: $0.createdAt) }, sizeBytes: l.size, freedBytes: l.freed,
+                                             detail: meta.map { "taken " + ISODates.string($0.createdAt) }, sizeBytes: l.size, freedBytes: l.freed,
                                              usedBy: [n], link: "sandbox:\(n)", deletable: true, later: "gone for good (a restore point cannot be re-created)",
                                              warning: "a restore point cannot be re-created"))
             }

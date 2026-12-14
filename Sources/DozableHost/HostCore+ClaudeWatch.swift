@@ -124,9 +124,7 @@ extension HostCore {
         else if r.rcDropped { m.append("Remote Control disconnected") }
         else if r.rcUnavailable { m.append("Remote Control did not come back") }
         if let at = st.lastNudge {
-            let f = DateFormatter()
-            f.dateFormat = "HH:mm"
-            m.append("Remote Control turned back on \(f.string(from: at))")
+            m.append("Remote Control turned back on \(SharedDateFormats.string(at, format: "HH:mm"))")
         }
         return m
     }

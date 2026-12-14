@@ -81,10 +81,7 @@ public struct NpmRegistry: Sendable {
                 req.httpMethod = "HEAD"
                 let (_, response) = try await URLSession.shared.data(for: req)
                 let lm = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Last-Modified")
-                let f = DateFormatter()
-                f.locale = Locale(identifier: "en_US_POSIX")
-                f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-                return ReleaseInfo(released: lm.flatMap { f.date(from: $0) }, deprecated: nil)
+                return ReleaseInfo(released: lm.flatMap { SharedDateFormats.date($0, format: "EEE, dd MMM yyyy HH:mm:ss zzz", locale: "en_US_POSIX") }, deprecated: nil)
             }
             guard let package = r.install.package ?? AgentImages.package(r.id) else { return ReleaseInfo(released: nil, deprecated: nil) }
             let path = package.replacingOccurrences(of: "/", with: "%2F")
@@ -105,9 +102,7 @@ public struct NpmRegistry: Sendable {
     public static func parseReleaseInfo(_ data: Data, version: String) -> ReleaseInfo {
         guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ReleaseInfo(released: nil, deprecated: nil) }
         let time = (o["time"] as? [String: Any])?[version] as? String
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let released = time.flatMap { f.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+        let released = time.flatMap { ISODates.fractionalDate($0) ?? ISODates.date($0) }
         let dep = ((o["versions"] as? [String: Any])?[version] as? [String: Any])?["deprecated"] as? String
         return ReleaseInfo(released: released, deprecated: dep.map { String($0.prefix(300)) })
     }

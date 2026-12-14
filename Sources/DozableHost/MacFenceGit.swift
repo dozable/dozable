@@ -618,10 +618,7 @@ public final class MacFenceGitGuard: @unchecked Sendable {
     }
 
     static func timestamp() -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyyMMdd-HHmmss.SSS"
-        return f.string(from: Date())
+        SharedDateFormats.string(Date(), format: "yyyyMMdd-HHmmss.SSS", locale: "en_US_POSIX")
     }
 
     private func split(_ e: String) -> (String, String) {

@@ -46,10 +46,7 @@ public struct AgentCurrency: Codable, Sendable, Equatable {
 
     /// The day as a person reads it (`10 Oct 2026`).
     public static func day(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "d MMM yyyy"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "d MMM yyyy", locale: "en_GB")
     }
 
     /// How old, in plain words (`today`, `2 days ago`, `3 months ago`).
@@ -85,11 +82,7 @@ public struct AgentCurrency: Codable, Sendable, Equatable {
                                            deprecated: deprecated) }
     }
     static func isoDay(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "yyyy-MM-dd", locale: "en_US_POSIX", utc: true)
     }
 
     /// Every agent's, for the index and the lists.
