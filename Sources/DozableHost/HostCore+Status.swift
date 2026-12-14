@@ -129,6 +129,7 @@ extension HostCore {
         e.session = session
         e.sessionStatus = now
         hub.yield(e)
+        if MacPlace.isPlace(name) { sessionsWatch.status(session, now) }      // 883
         if !readOnly { HostLog.line(e.line) }
     }
 
@@ -145,6 +146,7 @@ extension HostCore {
                 return
             }
             if let e = epoch { sessionRegistry.ended(name, session, ifEpoch: e) }
+            if MacPlace.isPlace(name) { sessionsWatch.poke() }                // 883: its row ends
             // 859: no program runs: what it said is idle now (a done one's "your turn" with it).
             programEnded.insert(key)
             // The program exited (or there is no such session): working/blocked end with it.

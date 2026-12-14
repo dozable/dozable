@@ -118,6 +118,14 @@ final class PermissionGateTests: XCTestCase {
         XCTAssertEqual(((try? WorkspaceStore(store: store).log("demo")) ?? []).filter { $0.action == "permission-decided" }.count, 5)
     }
 
+    /// 883: the sessions' watch is Dozable's own — the owner's (read-only, like `sessions`), never an agent's.
+    func testTheSessionsWatchIsTheOwners() throws {
+        XCTAssertEqual(ActionClasses.classify(HostRequest(.sessionsWatch, name: MacPlace.name)), .dozableOwn)
+        XCTAssertNil(PermissionGate.refusal(HostRequest(.sessionsWatch, name: MacPlace.name), store: store))
+        let agent = PermissionGate.refusal(asAgent(.sessionsWatch, "demo/mira") { $0.name = MacPlace.name }, store: store)
+        XCTAssertEqual(agent?.message, "sessions-watch is Dozable's own: never for an agent (mira in demo)")
+    }
+
     /// A role in chat (decider) is the owner's alone to give: an agent's chat-set carrying roles is refused whatever it
     /// holds, even with every grant there is; the owner's passes; the directory's deciders are the facts' deciders.
     func testOnlyTheOwnerGivesTheDeciderRole() throws {

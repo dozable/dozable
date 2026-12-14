@@ -616,6 +616,32 @@ same signal you do. `doz sessions status @mac SESSION` says it with how long: `a
 `doz events` prints each change as it happens; `--json` on `ls`, `sessions` and `inspect` carries the
 full status.
 
+### Following this Mac's sessions from an app: `doz sessions watch`
+
+`doz sessions watch @mac --json` is for an app or a script that shows what your agents on this Mac are doing. Run it
+once and keep it running: the daemon pushes each change to it, so nothing polls. It prints every session first, then one
+line per change, and nothing while nothing changes:
+
+```
+{"v":1,"type":"snapshot","place":"@mac","rows":[{"name":"claude","pid":4242,"ended":false,"status":{"session":"claude","state":"working","app":"claude-code","updatedAt":"…","attention":{"state":"working","since":"…"}}}]}
+{"v":1,"type":"changed","place":"@mac","row":{"name":"claude","pid":4242,"ended":false,"status":{…,"state":"blocked","kind":"permission",…}}}
+{"v":1,"type":"removed","place":"@mac","name":"old-shell"}
+{"v":1,"type":"daemon","state":"stopped"}
+```
+
+- A row uses the same names as `doz sessions ls @mac --json`: `name`, `pid`, `ended`, `gone`, and `status` with `state`,
+  `kind`, `app` (the agent), `updatedAt` and `attention`. The agent's own words (its message and title) are not in it —
+  `doz sessions status @mac SESSION` shows them.
+- `snapshot` replaces everything you knew; `changed` carries the whole row; `removed` names a session no longer listed.
+- It never starts the daemon. While none runs it prints `{"v":1,"type":"daemon","state":"stopped"}` once and tries again
+  every few seconds; when one answers (started, restarted or upgraded) it prints a new snapshot. A daemon from before
+  this command says `"state":"unsupported"` instead, until it is restarted (`doz daemon stop`, and the next command
+  starts the new one).
+- It stops when its standard input closes (when it is a pipe or a terminal), on SIGTERM, or when the program that started
+  it ends. Each line is written whole, at once.
+- `"v"` is the format's version: a later version may add fields and types — skip what you do not know. Without `--json`
+  it prints a short line per change for people.
+
 Which agents say it:
 
 | agent | reports its status |

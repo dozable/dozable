@@ -618,6 +618,20 @@ public final class HostServer: @unchecked Sendable {
                 return core.subscribe().filter { (name == nil || $0.sandbox == name) && (statuses || $0.kind != .sessionStatus) }
                     .map { HostMessage(event: $0) }
             }
+        case .sessionsWatch:
+            // 883: `@mac`'s sessions pushed — one snapshot, then the changes. Every subscriber reads the ONE hub: the rows are
+            // worked out once per change and each event is encoded once, whatever the number of subscribers.
+            guard MacPlace.isPlace(req.name) else {
+                conn.send(.failure(HostError(.invalid, "sessions watch is for this Mac's sessions: @mac")))
+                finished(conn)
+                return
+            }
+            core.readySessionsWatch()
+            let lines = core.sessionsWatch.subscribe()
+            let task = Task.detached {
+                for await line in lines { if !conn.write(line) { break } }
+            }
+            watchHangup(conn, reader: reader) { task.cancel() }
         case .timelineSubscribe:
             stream(conn, reader: reader) { [core] in core.timelineBatches(req) }
         case .workspaceJournalFollow:

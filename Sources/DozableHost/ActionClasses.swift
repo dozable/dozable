@@ -191,6 +191,8 @@ public enum ActionClasses {
              .sessionGrids, .dotfiles, .dotfilesResolve, .dotfilesUpdate,
              // 859: a look is a watch attach's (a person at the session); the summary reads every place's status.
              .sessionLooked, .attention,
+             // 883: the sessions' status pushed — the owner's (read-only, like `sessions`).
+             .sessionsWatch,
              .chatSync, .chatToken, .chatMembers, .chatWebhookSet, .chatWebhookRemove, .chatWebhookStatus, .chatImport,
              .workspaceList, .workspaceAdopt, .workspaceRelease, .workspaceRename, .workspacePlan, .workspaceLifecyclePlan,
              .chatRoomPlan, .botList, .botShow, .botToken, .workerPlan, .workerReset, .workspaceUpPlan, .workspaceUp, .workspaceDownPlan, .workspaceDown, .chatRoomClose, .chatRoomOpen, .macsList, .permissionsCeiling,
