@@ -45,7 +45,7 @@ One row per area; each area's doc starts with the full table of its files.
 | The LAN option | `Sources/DozableWeb/WebServe*.swift`, `WebExposure`, `WebBonjour` | [lan.md](docs/engineering/lan.md) |
 | The terminal | `Sources/DozableTUI/` | [terminal-tui.md](docs/engineering/terminal-tui.md) |
 | Onboarding, projects | `Preparations`, `Onboarding`, `AgentPrompt`, `OnboardCommands`, `ProjectFile` | [onboarding.md](docs/engineering/onboarding.md) |
-| Sessions | `SavedScreens`, `BootLogs`, `SessionStatus`, `ScreenGrid`, the attach relay's bridges; sessions on this Mac (`MacSessions`, `MacPlace`, `DeckholdSocket`) | [sessions.md](docs/engineering/sessions.md) |
+| Sessions | `SavedScreens`, `BootLogs`, `SessionStatus`, `ScreenGrid`, the attach relay's bridges; sessions on this Mac (`MacSessions`, `MacPlace`, `DeckholdSocket`); their status as a stream, `doz sessions watch @mac` (`SessionWatch`, `SessionsWatch`: a public NDJSON wire, never a daemon started; `make test-cli-watch`) | [sessions.md](docs/engineering/sessions.md) |
 | Builds, statistics, updates, release | `Usage.swift`, `Updates.swift`, `Scripts/release.sh` | [updates-and-release.md](docs/engineering/updates-and-release.md) |
 | Folder rules (`.dozignore`, `.dozreadonly`) | `Guest/dozview/`, `DockerIgnore`, `WorkspaceRules`, `WorkspaceView` | [workspace-rules.md](docs/engineering/workspace-rules.md) |
 | Tools layer, tmux, dotfiles | `Guest/tmux/`, `Dotfiles.swift` | [tools-and-dotfiles.md](docs/engineering/tools-and-dotfiles.md) |

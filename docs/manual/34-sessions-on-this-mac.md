@@ -437,6 +437,7 @@ doz sessions send @mac agent --text 'run the tests' --enter
 doz sessions wait @mac agent --until idle,done,blocked,error --timeout 90   # has it stopped working?
 doz sessions wait @mac agent --until waiting,your-turn                      # does it need me (settled)?
 doz sessions status @mac agent               # … attention: waiting on you (question) for 2m
+doz sessions watch @mac --json               # every session's status, then one line each time it changes (no polling)
 doz sessions ref @mac agent --copy           # a paragraph another agent can act on, on the clipboard (Ctrl-] y in a terminal)
 doz sessions fg @mac agent                   # continue its program after Ctrl-Z, as a shell's fg would (Ctrl-] z attached)
 ```
@@ -453,6 +454,14 @@ with `doz sessions resume`. See [Terminals and sessions](07-terminals-and-sessio
 in (a shell that `cd`s) — read from the process only, nothing is run in the folder. The frame of an attached terminal
 shows that folder after the session's name ([Terminals and sessions](07-terminals-and-sessions.md)), and `doz sessions
 ref @mac S --as folder` gives it.
+
+**Following the status from a program.** `doz sessions watch @mac --json` prints a `hello` line, a `snapshot` of
+every session and its status, then a `status` line each time one changes and an `ended` line when one's program ends —
+never the program's own message or title. It stops when its standard input closes (exit 0). It never starts a daemon:
+with none running, or when it stops, it exits 6 — start it again later. A daemon too old for it exits 7; read
+`doz sessions @mac --json` until the daemon is replaced (`doz daemon stop`). Use it instead of running
+`doz sessions @mac --json` on a timer: each such poll asks every session's holder, the stream asks nothing between
+changes. `doz daemon status --json` counts the requests the daemon has served by kind (`requests`).
 
 `doz sessions @mac` has an ATTENTION column beside AGENT: **waiting on you** (with why), **your turn** (it finished
 and you have not looked yet), **working**, **idle**, or — for a program that says nothing. An attached terminal's

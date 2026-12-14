@@ -15,6 +15,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `Sources/DozableTUI/TerminalFrameFilter.swift` (`TerminalFrameFilter`, `CursorReplyTaker`); `Sources/DozableCLI/TerminalFrame.swift`, `AttachClient.swift`; `HostServer.AttachState` (`watch`, `admit`); `Tests/DozableCLITests/TerminalFrameTests.swift` | 823: the terminal frame (`ui.terminal_frame`, `doz attach --frame`) and watching (`--watch`, the menu's w / c) — see "The terminal frame and watching" |
 | `Guest/deckhold/deckhold.c` (`ctrlz_*`, `F_CONTINUE`); `Sources/DozableKit/DeckholdProtocol.swift` (`continueRequest`, `cont`), `SessionConnection.swift` (`.continued`); `Sources/DozableHost/HostCore+Mac.swift` (`macFg`), `HostCore+SessionInput.swift` (`sessionFg`), `HostCore+Status.swift` (`sessionContinued`), `HostServer.startContinuedPush`; `Sources/DozableCLI/SessionCommands.swift` (`SessionsFg`), `MenuPanel.swift` (`z`); `Tests/DozableCLITests/SessionFgTests.swift`; `Sources/doz-vmtest/CLIHostSuspendRows.swift` | 865: Ctrl-Z in a held session — see "Ctrl-Z in a held session"; `make test-cli-suspend` SZ1–SZ6, `make deckhold-mac-check` |
 | `Sources/DozableHost/SessionReference.swift`; `Sources/DozableCLI/SessionRefCommand.swift`, `CopyOut.swift`; `MacSessions.processFolder`/`liveFolder` (`SessionRow.cwd`); `Tests/DozableCLITests/SessionReferenceTests.swift`; `Sources/doz-vmtest/CLIHostRefRows.swift` | 855: a session's reference (`doz sessions ref`, Ctrl-] y, a click on the frame's name), its folder in the frame, the live folder — see "A session's reference" under "The terminal frame and watching" |
+| `Sources/DozableHost/SessionWatch.swift` (`SessionWatchSnapshot`, `SessionWatchFilter`, `SessionWatchWire`, `HostCore.sessionWatchStart`), `HostServer.sessionWatch`, `RequestCounts`; `Sources/DozableCLI/SessionWatchCommand.swift` (`SessionsWatch`); `Tests/DozableCLITests/SessionWatchTests.swift`; `Sources/doz-vmtest/CLIHostWatchRows.swift` | 882: `doz sessions watch @mac` — the status of this Mac's sessions as it changes, without polling; `daemon status`'s `requests` — see "Watching sessions" |
 
 ## Typing into a session and its screen now (`doz sessions send` / `screen`)
 
@@ -214,6 +215,60 @@ convention lets such an app hand the program what it needs, and register it, wit
 - **Protocol**: `HostRequest.terminalHandoff`; an open or restart carrying it is `HostProtocol.handoffVersion` (6) —
   an older daemon refuses it whole and `Run.open` starts it without (said); an attach carries it at its usual version
   (an older daemon drops it). `SessionOpened.pid`/`.handoff` and `SessionRow.handoff` are additive.
+
+### Watching sessions (`doz sessions watch @mac`, 882)
+
+A program that shows the status of sessions on this Mac (a terminal app's tab, a status bar) follows it with ONE
+long-lived `doz sessions watch @mac --json` instead of running `doz sessions @mac --json` on a timer. Each such poll
+cost the daemon a round trip to every holder (`DeckholdSocket.list`: a socket per session, its INFO frame, the record
+files read again), so its cost grew with the number of sessions; the stream costs nothing between changes.
+
+**The wire** — NDJSON on stdout, one object per line, at most 64 KiB a line, `type` first:
+
+```
+{"type":"hello","stream":"sessions-watch","v":1,"place":"@mac","daemon":"0.60.72"}
+{"type":"snapshot","sessions":[{"name":"S","ended":false,"status":{"state":"working","kind":null,"app":"claude","updatedAt":"2026-12-14T10:00:00.000Z"}}]}
+{"type":"status","session":"S","status":{"state":"idle","kind":null,"app":"claude","updatedAt":"2026-12-14T10:00:05.250Z"}}
+{"type":"status","session":"S","status":null}
+{"type":"ended","session":"S"}
+```
+
+- `hello` and `snapshot` come first, always in that order; then a `status` line each time a session's report changes
+  (`status: null` — it has none now), and an `ended` line when its program ends or its holder is gone for good. A
+  session the snapshot did not list appears with its first `status` line.
+- `status` carries the program's `state` (`idle`, `working`, `done`, `blocked`, `error`), `kind` (a blocked one's
+  `permission`, `question` or `auth`), `app` and `updatedAt` (ISO 8601, fractions) — **never the program's `message`
+  or `title`** (its own, untrusted text).
+- Fields and `type`s are only ever ADDED: a reader ignores a `type` and a field it does not know. `v` changes only for a
+  breaking change.
+- **Exit codes**: 0 — stdin reached EOF (the program that started it is gone; it reads stdin only for that); 6 — no
+  daemon runs, or the daemon went away (it NEVER starts one and respects `doz daemon stop`: a reader retries later);
+  7 — the running daemon is older than the stream (the last line is `{"type":"unsupported"}`): read
+  `doz sessions @mac --json` until it is replaced. An older doz has no `watch` and exits 64 (a usage error) before any
+  `hello` — the same fallback. Without `--json`, one line for people per change.
+- **A reader** keeps one process per doz (program, `DOZ_STORE`, `XDG_CONFIG_HOME`), applies the snapshot as the whole
+  state (a session not in it is gone), and on exit 6 waits and starts it again; nothing is lost across a reconnect,
+  because each start begins with a fresh snapshot.
+
+**The daemon** serves `session-watch` (`HostOp.sessionWatch`, `@mac` only; `HostProtocol.sessionWatchVersion` 7 — an
+older daemon cannot read the op and answers "invalid", one of an older protocol "version": both are the CLI's 7). It is
+a stream like `events`: it SUBSCRIBES first, then makes the snapshot from `macRows()` (the same rows as
+`sessions @mac`), answers it as one `result` line (`SessionWatchSnapshot`), then forwards the `@mac` `session-status`
+events through `SessionWatchFilter`: events that came while the snapshot was made are replayed after it, only when they
+say something newer (a report is told when its `updatedAt` is newer and it is not the same report — an attention-only
+change is not told; an `ended` once; a report older than an end is the ended program's and dropped). The end is an
+additive `HostEvent.ended` on a `session-status` event, emitted by the status watcher when the program ended
+(`statusWatchEnded`) or its holder could not be reached again; an `events` stream never carries it, so `doz events` is
+unchanged. `ActionClasses`: Dozable's own, as `sessions`.
+
+**`doz daemon status --json`'s `requests`** (`RequestCounts`, counted in `HostServer.serve` for every request it reads):
+the requests served since the daemon started, by op — `requests.sessions` per minute shows a poller without root.
+
+**The attach client reads its frame's folder locally** (882): while attached to a session on this Mac with the frame,
+the folder it shows after a `cd` is read from the program's process every 5 s (`MacSessions.processFolder`, by the pid
+the attach's row gave; `FrameFolderRefresh`) — the daemon is asked for the row only at attach, a switch, the Ctrl-]
+menu, and once when that process cannot be read (a restart). Before, each attached client asked for every session's
+row each 5 s. The not-running panel's two timers (its countdown and the wordmark's animation) run only while it shows.
 
 ### Kept agents (`--keep`, 790a)
 
