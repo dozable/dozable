@@ -68,7 +68,7 @@ waited, and its folder.
 - **Esc** or **Ctrl-C** leaves, and your terminal is as it was.
 - A session in a sleeping sandbox is listed as asleep; choosing it wakes the sandbox. Ended sessions are not listed.
 - On a terminal of at least 48 columns and 18 rows the list has the Dozable wordmark at the top, as the Ctrl-] menu
-  does. `doz attach --no-wordmark` leaves it off for one run; `doz config set ui.picker_wordmark off` always.
+  does. `doz attach --no-wordmark` leaves it off.
 - With no session at all it offers to start one in this folder: `h` for a shell (`doz hold`), `c` for Claude Code
   (`doz hold claude`), any other key to leave.
 
@@ -780,7 +780,6 @@ Limits:
 | `ui.attention_bell` | `off` | One bell when the attached session starts waiting on you. |
 | `ui.attention_notify` | `off` | One notification from your terminal (OSC 9; iTerm2 also asks for attention) when it starts waiting. |
 | `ui.attention_others` | `on` | The frame also says when other sessions wait on you, by name while there is room. `off`: only the attached session's own state. |
-| `ui.picker_wordmark` | `on` | The session picker (`doz attach` with no name) shows the Dozable wordmark at the top when there is room. `off`: a plain title line. |
 | `sandbox.clipboard` | `write` | `write`: copies reach your Mac's clipboard, with a notice. `off`: never. Per sandbox too. |
 | `sandbox.open_files` | `on` | `on`: `xdg-open PATH` opens a `/workspace` document in its app, or a folder in the Finder, on your Mac, with a notice. `off`: never. Per sandbox too. |
 | `bridges.open_apps` | `""` | The apps a sandbox may name to open a file in (`doz-open --app NAME`). Empty: default apps only. |

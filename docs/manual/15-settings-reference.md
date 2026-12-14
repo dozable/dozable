@@ -134,7 +134,6 @@ This table is generated from `doz config show` and checked against it on every b
 | `ui.attention_bell` | `off` | off \| on | next command | `$DOZ_ATTENTION_BELL` | One bell in your terminal when the attached session starts waiting on you. |
 | `ui.attention_notify` | `off` | off \| on | next command | `$DOZ_ATTENTION_NOTIFY` | One notification from your terminal (OSC 9) when the attached session starts waiting on you, and on iTerm2 a request for attention. |
 | `ui.attention_others` | `on` | on \| off | next command | `$DOZ_ATTENTION_OTHERS` | on: the terminal frame also says when other sessions wait on you, naming the one that has waited longest while there is room (NAME waiting, or +2 waiting: NAME), else +N waiting. off: the frame shows only the attached session's own state. |
-| `ui.picker_wordmark` | `on` | on \| off | next command | `$DOZ_PICKER_WORDMARK` | on: the session picker (doz attach with no name) shows the Dozable wordmark at the top, as the Ctrl-] menu does, when the terminal is at least 48 columns and 18 rows. off: a plain title line. doz attach --no-wordmark turns it off for one run. |
 | `ui.terminal_font_size` | `13` | integer 9–32 | at once | — | The browser terminal's font size, in points (a terminal opened from now on). |
 | `ui.theme` | `auto` | auto \| light \| dark | at once | — | The UI's colours: auto follows macOS. |
 | `ui.density` | `comfortable` | comfortable \| compact | at once | — | The UI's spacing: comfortable, or compact — tighter rows, tabs, controls and page margins; the text stays the same size. |
