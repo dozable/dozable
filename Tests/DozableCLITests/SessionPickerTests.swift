@@ -268,11 +268,11 @@ final class SessionPickerTests: XCTestCase {
         let rows = SessionPicker.rows([("@mac", [row("api"), row("web"), row("www")])])
         var s = SessionPicker.State(all: rows)
         var lines = SessionPicker.screen(s, cols: 100, rows: 20, now: t0)
-        XCTAssertEqual(lines.last, " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · / filter · esc quit")
+        XCTAssertEqual(lines.last, " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · / filter · tab details · esc quit")
         XCTAssertFalse(lines.contains { $0.contains("filter:") || $0.hasPrefix(" /") }, "no filter line until there is a filter")
         s.watchDefault = true
         XCTAssertEqual(SessionPicker.screen(s, cols: 100, rows: 20, now: t0).last,
-                       " ↑↓ move · 1-9 or w watch · ⇧1-9 or c attach · / filter · esc quit")
+                       " ↑↓ move · 1-9 or w watch · ⇧1-9 or c attach · / filter · tab details · esc quit")
         s.watchDefault = false
         // Narrow: the least needed parts go first, and nothing is wider than the terminal.
         let narrow = SessionPicker.screen(s, cols: 57, rows: 20, now: t0)
@@ -282,7 +282,7 @@ final class SessionPickerTests: XCTestCase {
         _ = SessionPicker.handle(.char("/"), &s)
         _ = SessionPicker.handle(.char("w"), &s)
         lines = SessionPicker.screen(s, cols: 100, rows: 20, now: t0)
-        XCTAssertEqual(lines.last, " type to filter · ⏎ done · ↑↓ move · esc clear")
+        XCTAssertEqual(lines.last, " type to filter · ⏎ done · ↑↓ move · tab details · esc clear")
         XCTAssertEqual(lines[lines.count - 3], " /w▏  2 of 3")
         XCTAssertEqual(lines[lines.count - 2], "")
         XCTAssertTrue(lines.contains { $0.hasPrefix(" ▸ 1  web") })
@@ -292,13 +292,145 @@ final class SessionPickerTests: XCTestCase {
         _ = SessionPicker.handle(.enter, &s)
         lines = SessionPicker.screen(s, cols: 100, rows: 20, now: t0)
         XCTAssertEqual(lines[lines.count - 3], " filter: w  2 of 3")
-        XCTAssertEqual(lines.last, " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · / edit filter · esc clear")
+        XCTAssertEqual(lines.last, " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · / edit filter · tab details · esc clear")
         // A short terminal: the keys line and the chosen row stay.
         let many = SessionPicker.State(all: SessionPicker.rows([("@mac", (0..<30).map { row("s\($0)") })]))
         let short = SessionPicker.screen(many, cols: 80, rows: 6, now: t0)
         XCTAssertEqual(short.count, 6)
         XCTAssertTrue(short.contains { $0.hasPrefix(" ▸ 1   s0") })
         XCTAssertTrue(short.last?.contains("attach") == true)
+    }
+
+    /// 894 step 2: Tab opens the detail box for the chosen row; ↑/↓ move it along; its keys are menu keys even in the
+    /// filter line; Esc steps back one level: box → filter → leave.
+    func testTheDetailBoxKeys() {
+        let rows = SessionPicker.rows([("@mac", [row("alpha"), row("cw1"), row("wc2")])])
+        var s = SessionPicker.State(all: rows)
+        XCTAssertEqual(SessionPicker.handle(.tab, &s), .stay)
+        XCTAssertTrue(s.box)
+        _ = SessionPicker.handle(.down, &s)
+        XCTAssertTrue(s.box, "the box follows the highlight")
+        XCTAssertEqual(s.current?.name, "cw1")
+        XCTAssertEqual(SessionPicker.handle(.char("/"), &s), .stay)
+        XCTAssertFalse(s.typing, "no filter while the box is open")
+        XCTAssertEqual(SessionPicker.handle(.enter, &s), .attach(rows[1], watch: false))
+        XCTAssertEqual(SessionPicker.handle(.char("w"), &s), .attach(rows[1], watch: true))
+        XCTAssertEqual(SessionPicker.handle(.char("3"), &s), .attach(rows[2], watch: false), "a digit jumps to its row and attaches")
+        XCTAssertEqual(SessionPicker.handle(.char("!"), &s), .attach(rows[0], watch: true))
+        XCTAssertEqual(SessionPicker.handle(.tab, &s), .stay)
+        XCTAssertFalse(s.box, "Tab closes it")
+        _ = SessionPicker.handle(.tab, &s)
+        XCTAssertEqual(SessionPicker.handle(.escape, &s), .stay)
+        XCTAssertFalse(s.box, "Esc closes the box first")
+        XCTAssertEqual(SessionPicker.handle(.escape, &s), .leave)
+
+        // In the filter line: Tab stops the typing while the box is open — c and w are menu keys, never filter text.
+        var f = SessionPicker.State(all: rows)
+        _ = SessionPicker.handle(.char("/"), &f)
+        _ = SessionPicker.handle(.char("c"), &f)
+        XCTAssertEqual(f.visible.map(\.name), ["cw1", "wc2"])
+        _ = SessionPicker.handle(.tab, &f)
+        XCTAssertTrue(f.box)
+        _ = SessionPicker.handle(.down, &f)
+        XCTAssertEqual(SessionPicker.handle(.char("c"), &f), .attach(rows[2], watch: false))
+        XCTAssertEqual(f.filter, "c", "nothing typed into the filter")
+        XCTAssertEqual(SessionPicker.handle(.backspace, &f), .stay)
+        XCTAssertEqual(f.filter, "c")
+        // Esc: the box, then the filter, then leave.
+        XCTAssertEqual(SessionPicker.handle(.escape, &f), .stay)
+        XCTAssertFalse(f.box)
+        XCTAssertTrue(f.typing, "back to typing")
+        _ = SessionPicker.handle(.char("2"), &f)
+        XCTAssertEqual(f.filter, "c2")
+        XCTAssertEqual(SessionPicker.handle(.escape, &f), .stay)
+        XCTAssertEqual(f.filter, "")
+        XCTAssertFalse(f.typing)
+        XCTAssertEqual(SessionPicker.handle(.escape, &f), .leave)
+
+        // No row: Tab opens nothing; a filter that leaves none closes it.
+        var none = SessionPicker.State(all: [])
+        _ = SessionPicker.handle(.tab, &none)
+        XCTAssertFalse(none.box)
+        var g = SessionPicker.State(all: rows)
+        _ = SessionPicker.handle(.char("/"), &g)
+        _ = SessionPicker.handle(.tab, &g)
+        _ = SessionPicker.handle(.tab, &g)
+        XCTAssertTrue(g.typing && !g.box)
+        _ = SessionPicker.handle(.char("z"), &g)
+        _ = SessionPicker.handle(.tab, &g)
+        XCTAssertFalse(g.box)
+    }
+
+    /// The box shows what the listing has, and leaves out what it has not.
+    func testTheDetailBoxFacts() {
+        var r = row("claude", .waiting, at: 0, folder: "/Users/x/app")
+        r.fenced = true
+        r.clients = 2
+        r.openedAt = t0.addingTimeInterval(-7200)
+        r.workspace = "team"
+        r.status?.updatedAt = t0.addingTimeInterval(-60)
+        let mac = SessionPicker.rows([("@mac", [r])])[0]
+        let facts = Dictionary(uniqueKeysWithValues: SessionPicker.details(mac, now: t0.addingTimeInterval(240)).map { ($0.label, $0.value) })
+        XCTAssertEqual(facts["state"], "◆ waiting on you · for 4 min", "the menu's word, and for how long")
+        XCTAssertEqual(facts["program"], "Claude Code")
+        XCTAssertEqual(facts["runs"], "this Mac (@mac)")
+        XCTAssertEqual(facts["fence"], "fenced")
+        XCTAssertEqual(facts["attached"], "2 terminals")
+        XCTAssertEqual(facts["started"], "2 h ago")
+        XCTAssertEqual(facts["last activity"], "5 min ago")
+        XCTAssertEqual(facts["workspace"], "team")
+        XCTAssertNil(facts["kept"])
+        // A sandbox's sleeping session: no start, no report, no folder.
+        var b = row("shell", saved: true)
+        b.savedAt = t0.addingTimeInterval(-180)
+        let box = SessionPicker.rows([("lab", [b])])[0]
+        let bf = Dictionary(uniqueKeysWithValues: SessionPicker.details(box, now: t0).map { ($0.label, $0.value) })
+        XCTAssertEqual(bf["state"], "running · asleep (saved 3 min ago)")
+        XCTAssertEqual(bf["runs"], "sandbox lab")
+        XCTAssertEqual(bf["fence"], "its sandbox")
+        XCTAssertEqual(bf["attached"], "no terminal")
+        XCTAssertNil(bf["started"])
+        XCTAssertNil(bf["last activity"])
+        XCTAssertNil(bf["folder"])
+        // Bypassed and unfenced: said.
+        var u = row("yolo")
+        u.fenced = false
+        u.bypassed = true
+        let uf = SessionPicker.details(SessionPicker.rows([("@mac", [u])])[0], now: t0)
+        XCTAssertEqual(uf.first { $0.label == "fence" }?.value, "No fence · bypasses its permissions")
+    }
+
+    /// The box under the list, framed, for the chosen row; too few rows: the box alone, with the keys line.
+    func testTheDetailBoxOnScreen() {
+        var r = row("claude", folder: "/tmp/app")
+        r.clients = 1
+        let rows = SessionPicker.rows([("@mac", [row("shell"), r])])
+        var s = SessionPicker.State(all: rows)
+        _ = SessionPicker.handle(.down, &s)
+        _ = SessionPicker.handle(.tab, &s)
+        let lines = SessionPicker.screen(s, cols: 80, rows: 24, now: t0)
+        XCTAssertLessThanOrEqual(lines.count, 24)
+        XCTAssertTrue(lines.allSatisfy { $0.count <= 79 })
+        let top = try? XCTUnwrap(lines.firstIndex { $0.hasPrefix("╭─ claude ") })
+        XCTAssertNotNil(top, "the box's title is the chosen session")
+        XCTAssertTrue(lines.contains { $0.hasPrefix(" ▸ 2  claude") }, "the list stays above it")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("│ attached") && $0.contains("1 terminal") && $0.hasSuffix("│") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("╰") && $0.contains("tab closes") && $0.hasSuffix("╯") })
+        XCTAssertEqual(lines.first { $0.hasPrefix("╭") }?.count, 79, "as wide as the screen")
+        XCTAssertEqual(lines.last, " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · tab close · esc back")
+        // Too short for both: the box takes the screen (the keys line stays).
+        let small = SessionPicker.screen(s, cols: 80, rows: 12, now: t0)
+        XCTAssertLessThanOrEqual(small.count, 12)
+        XCTAssertTrue(small[0].hasPrefix("╭─ claude "))
+        XCTAssertFalse(small.contains { $0.contains("▸") }, "no list")
+        XCTAssertTrue(small.last?.contains("tab close") == true)
+        // Very short: the facts are cut, the frame kept.
+        let tiny = SessionPicker.screen(s, cols: 80, rows: 6, now: t0)
+        XCTAssertLessThanOrEqual(tiny.count, 6)
+        XCTAssertTrue(tiny.contains { $0.hasPrefix("╰") })
+        // The main keys line names Tab.
+        s.box = false
+        XCTAssertTrue(SessionPicker.screen(s, cols: 100, rows: 24, now: t0).last?.contains("tab details") == true)
     }
 
     func testTheWordmarkHeaderOnlyWithRoomAndWhenAsked() {

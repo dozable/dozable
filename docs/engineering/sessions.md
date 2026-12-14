@@ -1128,7 +1128,10 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   never requested from the terminal) in the other, `c` / `w` always control / watch; `/` opens the filter line
   (`typing`: every printable character goes in, case- and diacritic-insensitive substring, order kept; Backspace /
   Ctrl-U edit; Enter closes it on the narrowed list, renumbered from 1); Esc clears a filter, else leaves; Ctrl-C /
-  Ctrl-D leave; `replace` keeps the chosen session chosen across a refresh (every 2 s, only while a daemon
+  Ctrl-D leave; Tab (`State.box`) opens the detail box for the chosen row (`details` + `detailBox`: drawn in the Ctrl-]
+  panel's frame colours, from `Row.detail` — only what the `sessions` row already carries: no daemon call; `clients` is
+  one count, control and watchers not told apart), under the list or, with under three list rows left, the whole screen;
+  while it is open every key is a menu key (even with the filter line open) and Esc closes it first; `replace` keeps the chosen session chosen across a refresh (every 2 s, only while a daemon
   runs). `screen` draws it (header with the waiting count, the filter, rows NAME · PLACE · the menu's word + how long it
   has waited (`waited`) + asleep · folder, a "more" line, the keys) on the alternate screen through `TTYChannel` raw
   mode; leaving restores the main screen, the cursor and the mode before `Attach.attach` runs the ordinary attach

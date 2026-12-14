@@ -10,7 +10,8 @@ import DozableTUI
 /// Ctrl-P/Ctrl-N), Home/End move; Enter and 1–9 attach in the DEFAULT mode (control, or watch with `ui.picker_default`
 /// `watch`), Shift-1–9 (and Shift-Enter where the terminal reports it) in the other; `c` always controls, `w` always
 /// watches. `/` opens a filter line at the bottom that takes every character typed; Enter closes it on the narrowed list
-/// (renumbered from 1), Esc clears it; Esc with no filter, or Ctrl-C, leaves. `--waiting` attaches to the first waiting
+/// (renumbered from 1), Esc clears it; Esc with no filter, or Ctrl-C, leaves. Tab opens a box of the chosen session's
+/// details (Esc or Tab closes it). `--waiting` attaches to the first waiting
 /// row with no picker. Everything here but `run` (the terminal) and `load` (the daemon) is pure (`SessionPickerTests`).
 enum SessionPicker {
     typealias Seg = MenuPanel.Seg
@@ -23,16 +24,55 @@ enum SessionPicker {
         var entry: MenuPanel.Entry
         /// Its sandbox is paused, asleep or hibernated (the row is its saved screen): attaching wakes it.
         var saved = false
+        /// 894: what the detail box (Tab) shows of it — only what the session listing already carries.
+        var detail = Detail()
 
         var name: String { entry.name }
         var id: String { place + "\u{0}" + entry.name }
+    }
+
+    /// 894: a session's details for the box, from its `sessions` row — nothing else is asked of the daemon.
+    struct Detail: Equatable {
+        var program: String?
+        /// A session on this Mac: fenced or not (nil: not said — an older record, or a sandbox's session).
+        var fenced: Bool?
+        /// Its own argv bypasses its permissions (say so wherever it shows).
+        var bypassed = false
+        /// The folder it runs in (with `~`), and where its program is now when that is another one.
+        var folder: String?
+        var cwd: String?
+        /// Terminals attached to it now (control and watchers alike: the listing does not tell them apart).
+        var clients = 0
+        var started: Date?
+        /// When its program last reported what it is doing.
+        var reported: Date?
+        /// When its screen was saved (its sandbox asleep).
+        var savedAt: Date?
+        var kept = false
+        var workspace: String?
+
+        init() {}
+
+        init(_ r: SessionRow) {
+            program = MenuPanel.Entry(r).program
+            fenced = r.fenced
+            bypassed = r.bypassed == true
+            folder = r.folder.map { DisplayPath.tilde($0) }
+            cwd = r.cwd.map { DisplayPath.tilde($0) }.flatMap { $0 == folder ? nil : $0 }
+            clients = r.clients
+            started = r.openedAt
+            reported = r.status?.updatedAt
+            savedAt = r.savedAt
+            kept = r.keep != nil
+            workspace = r.workspace
+        }
     }
 
     /// The rows from each place's sessions: none ended or gone (nothing to attach to), in the 872 order. The places in the
     /// order given — this Mac first (`load`) — so within each group this Mac's sessions come first.
     static func rows(_ places: [(place: String, sessions: [SessionRow])]) -> [Row] {
         let all = places.flatMap { p in
-            p.sessions.filter { !$0.ended && $0.gone != true }.map { Row(place: p.place, entry: MenuPanel.Entry($0), saved: $0.saved == true) }
+            p.sessions.filter { !$0.ended && $0.gone != true }.map { Row(place: p.place, entry: MenuPanel.Entry($0), saved: $0.saved == true, detail: Detail($0)) }
         }
         // No "here": nothing is attached yet.
         return MenuPanel.ordered(all, here: "", entry: \.entry)
@@ -81,6 +121,9 @@ enum SessionPicker {
         var typing = false
         /// 894: `ui.picker_default` is `watch` — Enter and 1–9 watch, Shift-1–9 and Shift-Enter control.
         var watchDefault = false
+        /// 894: the detail box (Tab) is open over the list, for the chosen row. While it is, the keys are menu keys even
+        /// with the filter line open; closing it goes back to typing.
+        var box = false
 
         init(all: [Row], watchDefault: Bool = false) {
             self.all = all
@@ -159,8 +202,10 @@ enum SessionPicker {
 
     /// What `input` does to `s`. Menu keys (the filter line closed): they act at once. The filter line open (`/`): every
     /// printable character goes into the filter; ↑/↓ still move; Enter closes the line; Esc clears the filter and closes it.
+    /// 894: Tab opens and closes the detail box; while it is open every key is a menu key, and Esc closes it first.
     static func handle(_ input: Input, _ s: inout State) -> Outcome {
         let n = s.visible.count
+        let typing = s.typing && !s.box
         func attach(_ watch: Bool) -> Outcome { s.current.map { .attach($0, watch: watch) } ?? .stay }
         switch input {
         case .up: s.chosen = Swift.max(0, s.chosen - 1)
@@ -168,6 +213,10 @@ enum SessionPicker {
         case .home: s.chosen = 0
         case .end: s.chosen = Swift.max(0, n - 1)
         case .quit: return .leave
+        case .escape where s.box:
+            s.box = false
+        case .tab:
+            s.box = !s.box && s.current != nil
         case .escape:
             if s.typing || !s.filter.isEmpty {
                 let id = s.current?.id
@@ -177,31 +226,32 @@ enum SessionPicker {
             } else {
                 return .leave
             }
-        case .enter where s.typing, .shiftEnter where s.typing:
+        case .enter where typing, .shiftEnter where typing:
             s.typing = false
         case .enter: return attach(s.watchDefault)
         case .shiftEnter: return attach(!s.watchDefault)
-        case .backspace where s.typing:
+        case .backspace where typing:
             guard !s.filter.isEmpty else { return .stay }
             s.filter.removeLast()
             s.chosen = 0
-        case .clear where s.typing:
+        case .clear where typing:
             s.filter = ""
             s.chosen = 0
-        case .char(let c) where s.typing:
+        case .char(let c) where typing:
             // Printable characters only, and a name's length at most.
             guard !c.isNewline, c.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }), s.filter.count < 64 else { return .stay }
             s.filter.append(c)
             s.chosen = 0
-        case .char("/"): s.typing = true
+        case .char("/") where !s.box: s.typing = true
         case .char("c"), .char("C"): return attach(false)
         case .char("w"), .char("W"): return attach(true)
         case .char(let c):
             guard let d = digit(c), s.visible.indices.contains(d.index) else { return .stay }
             s.chosen = d.index
             return attach(d.shifted != s.watchDefault)
-        case .backspace, .clear, .tab, .other: break
+        case .backspace, .clear, .other: break
         }
+        if s.current == nil { s.box = false }
         return .stay
     }
 
@@ -211,16 +261,19 @@ enum SessionPicker {
     /// first: `1-9 or c attach · ⇧1-9 or w watch`, swapped when watching is the default), the filter line's own while it
     /// is open. The first parts in `droppable` order go first when the terminal is too narrow (`keysLine`).
     static func keyParts(_ s: State) -> [(key: String, what: String)] {
-        if s.typing {
-            return [("type", "to filter"), ("⏎", "done"), ("↑↓", "move"), ("esc", "clear")]
+        if s.typing && !s.box {
+            return [("type", "to filter"), ("⏎", "done"), ("↑↓", "move"), ("tab", "details"), ("esc", "clear")]
         }
         let control = (s.watchDefault ? "⇧1-9 or c" : "1-9 or c", "attach"), watch = (s.watchDefault ? "1-9 or w" : "⇧1-9 or w", "watch")
+        if s.box {
+            return [("↑↓", "move"), s.watchDefault ? watch : control, s.watchDefault ? control : watch, ("tab", "close"), ("esc", "back")]
+        }
         return [("↑↓", "move"), s.watchDefault ? watch : control, s.watchDefault ? control : watch,
-                ("/", s.filter.isEmpty ? "filter" : "edit filter"), ("esc", s.filter.isEmpty ? "quit" : "clear")]
+                ("/", s.filter.isEmpty ? "filter" : "edit filter"), ("tab", "details"), ("esc", s.filter.isEmpty ? "quit" : "clear")]
     }
 
     /// Which parts go first when the line does not fit, by what they say.
-    static let droppable = ["move", "edit filter", "filter", "done"]
+    static let droppable = ["details", "close", "move", "edit filter", "filter", "done"]
 
     /// The keys line at most `width` wide: the parts joined by " · ", the least needed left out first (`droppable`), then cut.
     static func keysLine(_ s: State, width: Int, _ d: Depth) -> String {
@@ -276,6 +329,24 @@ enum SessionPicker {
 
         // The list between them — and a "more" line when it does not all fit.
         let room = Swift.max(1, rows - top.count - bottom.count)
+        // 894: the detail box under the list; with too few rows for both (three list rows), the whole screen is the box.
+        if s.box, let r = s.current {
+            let box = detailBox(r, width: width, maxRows: Swift.max(3, rows - bottom.count), now: now, depth: d)
+            if room - box.count < 3 {
+                return Array((Array(box.prefix(Swift.max(1, rows - bottom.count))) + bottom).suffix(Swift.max(1, rows)))
+            }
+            let above = Array((top + list(s, room: room - box.count, width: width, now: now, depth: d)).prefix(Swift.max(1, rows - bottom.count - box.count)))
+            return Array((above + box + bottom).suffix(Swift.max(1, rows)))
+        }
+        let above = Array((top + list(s, room: room, width: width, now: now, depth: d)).prefix(Swift.max(1, rows - bottom.count)))
+        return Array((above + bottom).suffix(Swift.max(1, rows)))
+    }
+
+    /// The numbered rows, at most `room` lines with the "more" line, the chosen one always among them.
+    static func list(_ s: State, room: Int, width: Int, now: Date, depth d: Depth) -> [String] {
+        let strong = NotRunningPanel.strong, muted = NotRunningPanel.muted
+        func line(_ segs: [Seg]) -> String { MenuPanel.render(segs, width, d).painted }
+        let v = s.visible
         var middle: [String] = []
         if v.isEmpty {
             middle.append(line([Seg(s.all.isEmpty ? "   no sessions — doz hold starts one here" : "   no session's name has \"\(s.filter)\"", muted)]))
@@ -302,8 +373,62 @@ enum SessionPicker {
             }
             if shown < v.count { middle.append(line([Seg("   (\(v.count - shown) more: ↑↓)", muted)])) }
         }
-        let above = Array((top + middle).prefix(Swift.max(1, rows - bottom.count)))
-        return Array((above + bottom).suffix(Swift.max(1, rows)))
+        return middle
+    }
+
+    /// 894: the detail box's facts, label and value, in order — only those the row has.
+    static func details(_ r: Row, now: Date) -> [(label: String, value: String)] {
+        let x = r.detail
+        func ago(_ t: Date) -> String { waited(t, now: now) + " ago" }
+        var out: [(String, String)] = []
+        var state = r.entry.word
+        if let a = r.entry.attention { state += " · for " + waited(a.since, now: now) }
+        if r.saved { state += " · asleep" + (x.savedAt.map { " (saved " + ago($0) + ")" } ?? "") }
+        out.append(("state", state))
+        if let p = x.program ?? r.entry.agent { out.append(("program", p)) }
+        out.append(("runs", MacPlace.isPlace(r.place) ? "this Mac (@mac)" : "sandbox " + r.place))
+        if MacPlace.isPlace(r.place) {
+            if let f = x.fenced { out.append(("fence", (f ? "fenced" : "No fence") + (x.bypassed ? " · bypasses its permissions" : ""))) }
+            else if x.bypassed { out.append(("fence", "bypasses its permissions")) }
+        } else {
+            out.append(("fence", "its sandbox"))
+        }
+        if let f = x.folder ?? r.entry.folder { out.append(("folder", f + (x.cwd.map { " (now in " + $0 + ")" } ?? ""))) }
+        out.append(("attached", x.clients == 0 ? "no terminal" : x.clients == 1 ? "1 terminal" : "\(x.clients) terminals"))
+        if let t = x.started { out.append(("started", ago(t))) }
+        if let t = x.reported { out.append(("last activity", ago(t))) }
+        if x.kept { out.append(("kept", "restarted whenever it exits")) }
+        if let w = x.workspace { out.append(("workspace", w)) }
+        return out
+    }
+
+    /// 894: the framed box of the chosen session's details, drawn as the Ctrl-] menu's panel (its frame colour, its title
+    /// in the top border): at most `maxRows` lines, the last facts left out when they do not fit.
+    static func detailBox(_ r: Row, width: Int, maxRows: Int, now: Date, depth d: Depth) -> [String] {
+        let frame = NotRunningPanel.frame, strong = NotRunningPanel.strong, muted = NotRunningPanel.muted
+        let inner = Swift.max(1, width - 4)
+        func boxed(_ segs: [Seg]) -> String {
+            let x = MenuPanel.render(segs, inner, d)
+            return NotRunningPanel.paint(frame, "│", d) + " " + x.painted + String(repeating: " ", count: Swift.max(0, inner - x.width)) + " "
+                + NotRunningPanel.paint(frame, "│", d)
+        }
+        let title = String(r.name.prefix(Swift.max(1, width - 6)))
+        let rule = Swift.max(0, width - title.count - 5)
+        let top = NotRunningPanel.paint(frame, "╭─ ", d) + NotRunningPanel.paint(strong, title, d, bold: true) + " "
+            + NotRunningPanel.paint(frame, String(repeating: "─", count: rule) + "╮", d)
+        let hint = "tab closes"
+        let n = Swift.max(0, width - 2)
+        let bottom = hint.count + 6 <= n
+            ? NotRunningPanel.paint(frame, "╰" + String(repeating: "─", count: n - hint.count - 3) + " ", d)
+                + NotRunningPanel.paint(muted, hint, d) + NotRunningPanel.paint(frame, " ─╯", d)
+            : NotRunningPanel.paint(frame, "╰" + String(repeating: "─", count: n) + "╯", d)
+        let facts = details(r, now: now)
+        let labelW = (facts.map(\.label.count).max() ?? 0) + 2
+        let body = facts.prefix(Swift.max(1, maxRows - 2)).map { f in
+            boxed([Seg(f.label.padding(toLength: labelW, withPad: " ", startingAt: 0), muted),
+                   Seg(f.value, f.label == "state" ? MenuPanel.entryColour(r.entry) : strong, bold: f.label == "state")])
+        }
+        return [top] + body + [bottom]
     }
 
     /// Not a terminal: the ordered list as a table (and what to type).

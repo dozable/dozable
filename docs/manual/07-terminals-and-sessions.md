@@ -74,7 +74,12 @@ The rows are numbered, as in the Ctrl-] menu, and each key acts at once:
 - **/** opens a filter line at the bottom: what you type (any character, digits and c and w too) keeps only the
   sessions whose name has it; Backspace edits it, Ctrl-U clears it. **Enter** goes back to the keys above on the
   narrowed list, numbered from 1; **/** edits the filter again.
-- **Esc** clears the filter; with no filter, **Esc** leaves. **Ctrl-C** always leaves, and your terminal is as it was.
+- **Tab** opens a box over the list with the highlighted session's details: its state and for how long, its program,
+  where it runs, its fence, its folder, how many terminals are attached, when it started and last reported what it was
+  doing (each only when known). ↑ / ↓ move the highlight and the box follows; Enter, c, w, 1–9 and Shift-1–9 act as
+  above (never typing into the filter); Tab closes it. On a short terminal the box takes the whole screen.
+- **Esc** steps back: it closes the box, then clears the filter; with neither, **Esc** leaves. **Ctrl-C** always leaves,
+  and your terminal is as it was.
 - A session in a sleeping sandbox is listed as asleep; choosing it wakes the sandbox. Ended sessions are not listed.
 - On a terminal of at least 48 columns and 18 rows the list has the Dozable wordmark at the top, as the Ctrl-] menu
   does. `doz attach --no-wordmark` leaves it off.
