@@ -455,6 +455,8 @@ public enum SettingKey {
     public static let attentionNotify = "ui.attention_notify"
     /// 872: the terminal frame shows other sessions that wait on you ("+N waiting", by name while there is room).
     public static let attentionOthers = "ui.attention_others"
+    /// 879: the session picker's wordmark header (on), or a plain title line (off).
+    public static let pickerWordmark = "ui.picker_wordmark"
     /// 859: the dashboard's desktop notification when a session starts waiting on you while its tab is hidden.
     public static let desktopNotifications = "ui.desktop_notifications"
     public static let terminalFontSize = "ui.terminal_font_size"
@@ -881,6 +883,9 @@ public struct DozableSettings: Sendable {
             .init("ui", "attention_others", .choice(["on", "off"]), .string("on"),
                   "on: the terminal frame also says when other sessions wait on you, naming the one that has waited longest while there is room (NAME waiting, or +2 waiting: NAME), else +N waiting. off: the frame shows only the attached session's own state.",
                   env: "DOZ_ATTENTION_OTHERS", applies: .nextCommand),
+            .init("ui", "picker_wordmark", .choice(["on", "off"]), .string("on"),
+                  "on: the session picker (doz attach with no name) shows the Dozable wordmark at the top, as the Ctrl-] menu does, when the terminal is at least 48 columns and 18 rows. off: a plain title line. doz attach --no-wordmark turns it off for one run.",
+                  env: "DOZ_PICKER_WORDMARK", applies: .nextCommand),
             .init("ui", "terminal_font_size", .int(9...32), .int(13),
                   "The browser terminal's font size, in points (a terminal opened from now on).",
                   applies: .now),

@@ -142,6 +142,30 @@ final class SessionPickerTests: XCTestCase {
         XCTAssertTrue(SessionPicker.screen(SessionPicker.State(all: []), cols: 80, rows: 12, now: t0).joined().contains("no sessions"))
     }
 
+    func testTheWordmarkHeaderOnlyWithRoomAndWhenAsked() {
+        let many = SessionPicker.rows([("@mac", (0..<30).map { row("s\($0)", $0 == 0 ? .waiting : nil) })])
+        var st = SessionPicker.State(all: many)
+        st.chosen = 29
+        let mark = NotRunningPanel.wordmark[1]
+        let big = SessionPicker.screen(st, cols: 80, rows: 24, now: t0, wordmark: true, version: "9.9.9")
+        let text = big.joined(separator: "\n")
+        XCTAssertTrue(text.contains(mark), "the wordmark, as the Ctrl-] menu draws it")
+        XCTAssertTrue(text.contains("Dozable™") && text.contains("v9.9.9"))
+        XCTAssertTrue(text.contains("╱"), "the hatch fields")
+        XCTAssertTrue(big.contains { $0.hasPrefix(" Sessions") && $0.contains("1 waiting on you") }, "the title under it")
+        XCTAssertLessThanOrEqual(big.count, 24)
+        XCTAssertTrue(big.allSatisfy { $0.count <= 79 })
+        XCTAssertTrue(big.contains { $0.hasPrefix(" ▸ s29") }, "the chosen row still on screen")
+        XCTAssertTrue(big.last?.contains("enter attach") == true)
+        // Off, or a terminal too small for it: the one-line title.
+        for lines in [SessionPicker.screen(st, cols: 80, rows: 24, now: t0, wordmark: false, version: "9.9.9"),
+                      SessionPicker.screen(st, cols: 47, rows: 24, now: t0, wordmark: true),
+                      SessionPicker.screen(st, cols: 80, rows: 17, now: t0, wordmark: true)] {
+            XCTAssertFalse(lines.joined().contains(mark))
+            XCTAssertTrue(lines[0].hasPrefix(" Dozable · sessions"))
+        }
+    }
+
     func testPlainListAndJSONListing() throws {
         let rows = SessionPicker.rows([("@mac", [row("shell")]), ("lab", [row("claude", .waiting, at: 0)])])
         let plain = SessionPicker.plain(rows, now: t0.addingTimeInterval(60))

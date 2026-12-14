@@ -717,6 +717,7 @@ struct Attach: AsyncParsableCommand {
     @Argument(help: "A sandbox, or @mac (none: choose a session from the picker).") var name: String?
     @Argument(help: "The session (default: the image's own — claude, pi or shell).") var session: String?
     @Flag(name: [.short, .long], help: "Attach to the session that has waited on you longest, with no picker (none waiting: exit 2).") var waiting = false
+    @Flag(name: .long, help: "The session picker without the Dozable wordmark at the top (the setting ui.picker_wordmark, for this run).") var noWordmark = false
     @Flag(name: .long, help: "Do not wake a sleeping sandbox; wait for it instead.") var noWake = false
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program and your terminal never resizes the session. Ctrl-] c takes control.") var watch = false
@@ -765,7 +766,8 @@ struct Attach: AsyncParsableCommand {
             throw fail(HostError(.failed, "could not start doz hold: \(String(cString: strerror(errno)))"), g)
         }
         let store = g.dozableStore
-        let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow()) {
+        let wordmark = !noWordmark && DozableSettings.load().string(SettingKey.pickerWordmark) != "off"
+        let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow(), wordmark: wordmark) {
             store.hostIsRunning() ? await SessionPicker.load(g) : nil
         }
         if case .attach(let r) = picked { attach(r.place, r.name, key) }

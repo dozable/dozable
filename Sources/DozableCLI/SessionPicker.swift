@@ -139,14 +139,21 @@ enum SessionPicker {
 
     /// The screen's lines, top to bottom (`rows` of them at most, each at most `cols - 1` wide without its SGR; `.none`:
     /// no escape at all).
-    static func screen(_ s: State, cols: Int, rows: Int, now: Date, depth d: Depth = .none) -> [String] {
+    /// `wordmark`: the Ctrl-] menu's header (meta row, wordmark, hatch) on top when the terminal has its room (48 × 18).
+    static func screen(_ s: State, cols: Int, rows: Int, now: Date, depth d: Depth = .none, wordmark: Bool = false,
+                       version: String? = nil) -> [String] {
         let width = Swift.max(10, cols - 1)
         let strong = NotRunningPanel.strong, muted = NotRunningPanel.muted
         func line(_ segs: [Seg]) -> String { MenuPanel.render(segs, width, d).painted }
         let v = s.visible
         let waiting = s.all.filter { $0.entry.attention?.state == .waiting }.count
         var out: [String] = []
-        var head = [Seg(" Dozable", strong, bold: true), Seg(" · sessions", muted)]
+        let header = wordmark && NotRunningPanel.showsWordmark(cols: cols, termRows: rows)
+        if header {
+            out += NotRunningPanel.header(width: width, version: version, d)
+            out.append("")
+        }
+        var head = header ? [Seg(" Sessions", strong, bold: true)] : [Seg(" Dozable", strong, bold: true), Seg(" · sessions", muted)]
         if waiting > 0 { head.append(Seg("  ·  \(waiting) waiting on you", NotRunningPanel.warning, bold: true)) }
         out.append(line(head))
         out.append("")
@@ -267,7 +274,7 @@ enum SessionPicker {
 
     /// The picker, full screen on the alternate screen, until a row is chosen or it is left. The terminal is put back
     /// (main screen, cursor, mode) before it returns. `refresh`: a fresh list, asked every 2 s (nil: keep the last).
-    static func run(_ initial: [Row], depth: Depth, refresh: () async -> [Row]?) async -> Outcome {
+    static func run(_ initial: [Row], depth: Depth, wordmark: Bool = false, refresh: () async -> [Row]?) async -> Outcome {
         guard let tty = TTYChannel(), tty.beginKeys() else { return .leave }
         let keys = Pushback(tty)
         tty.write("\u{1B}[?1049h\u{1B}[?25l")
@@ -282,7 +289,7 @@ enum SessionPicker {
         while true {
             let now = Date()
             let cols = Terminal.measureWidth(), rows = Terminal.measureHeight()
-            let lines = screen(s, cols: cols, rows: rows, now: now, depth: depth)
+            let lines = screen(s, cols: cols, rows: rows, now: now, depth: depth, wordmark: wordmark, version: DozableCommand.version)
             if lines != drawn || size != (cols, rows) {
                 var out = "\u{1B}[H"
                 for (i, l) in lines.enumerated() { out += "\u{1B}[\(i + 1);1H\u{1B}[2K" + l + "\u{1B}[0m" }
