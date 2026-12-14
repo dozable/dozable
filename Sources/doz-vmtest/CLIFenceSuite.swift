@@ -31,12 +31,14 @@ func cliFenceSuite(binary: String) async {
     t.env["DOZ_TEST_FENCE_UPSTREAMS"] = "allowed.doz.test=127.0.0.1:\(allowed.port),denied.doz.test=127.0.0.1:\(allowed.port),stream.doz.test=127.0.0.1:\(streamer.port),ports.doz.test=127.0.0.1:\(allowed.port)"
     let dozStore = DozableStore(root: URL(fileURLWithPath: store))
     let sockets = MacPlace.socketDirectory(store: dozStore)
+    cliTrackStoreForLeftovers("fence", store: dozStore)          // 887
     var started: Set<String> = []
     var bystanders: [Process] = []
     defer {
         for s in started { t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30) }
         t.run(["daemon", "stop"], timeout: 60)
         for b in bystanders where b.isRunning { b.terminate() }
+        cliEndStoreLeftovers("fence", store: dozStore)          // 887
         try? FileManager.default.removeItem(atPath: sockets)
         try? FileManager.default.removeItem(atPath: root)
         try? FileManager.default.removeItem(atPath: "/private/tmp/dzo-fence-escape-\(getpid())")

@@ -62,6 +62,7 @@ func cliDaemonSuite(binary: String) async {
     locked.env = h.env
     locked.env["DOZ_TEST_KEYCHAIN_LOCKED"] = "1"
     let store = DozableStore(root: root)
+    cliTrackStoreForLeftovers("login item", store: store)          // 887
     let label = DaemonLoginItem.label(store)
     let plist = DaemonLoginItem.plistURL(store, folder: agents)
     let uid = getuid()
@@ -119,6 +120,7 @@ func cliDaemonSuite(binary: String) async {
         if h.hostRunning { h.run(["daemon", "stop"], timeout: 120) }
         killDaemon()
         check(!h.hostRunning, "login item: no daemon of this suite left running")
+        cliEndStoreLeftovers("login item", store: store)          // 887
         try? fm.removeItem(at: base)
     }
 

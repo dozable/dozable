@@ -94,10 +94,12 @@ func cliHostSuite(binary: String) async {
     try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     let store = DozableStore(root: root)
     let dir = MacPlace.socketDirectory(store: store)
+    cliTrackStoreForLeftovers("host", store: store)          // 887
     var started: Set<String> = []
     defer {
         for s in started { t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30) }
         t.run(["daemon", "stop"], timeout: 60)
+        cliEndStoreLeftovers("host", store: store)          // 887
         try? FileManager.default.removeItem(atPath: dir)
         try? FileManager.default.removeItem(at: root)
         try? FileManager.default.removeItem(at: xdg)

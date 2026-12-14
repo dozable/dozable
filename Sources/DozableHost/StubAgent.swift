@@ -22,6 +22,25 @@ public enum StubAgent {
     public static let variable = "DOZ_TEST_STUB_AGENT"
     /// Set by the daemon on a re-open (a wake, a start after a stop): the stub says it is up again but not its task.
     public static let resumedVariable = "DOZ_TEST_STUB_AGENT_RESUMED"
+    /// 887: when a stub agent stops waiting for its chat server. A leaked stub (its test run over, its store gone) must not
+    /// retry for ever: it gives up once the folders it was started in are gone, or its chat server has not answered for
+    /// `giveUpAfter` seconds in a row (a `listen` that stays up longer than `healthyRun` seconds is an answer).
+    public static let giveUpAfter: TimeInterval = 600
+    public static let healthyRun: TimeInterval = 30
+    /// The pure decision: `failingFor` is how long listening has failed in a row (nil: it has not), `anchorsGone` whether a
+    /// folder it was started in (`anchorsGone`) no longer exists.
+    public static func shouldGiveUp(failingFor: TimeInterval?, anchorsGone: Bool) -> Bool {
+        if anchorsGone { return true }
+        guard let failingFor else { return false }
+        return failingFor >= giveUpAfter
+    }
+    /// The folders a stub was started in: the store's socket folder its holder gave it (`DECKHOLD_DIR`) and its own working
+    /// folder. One that is set and no longer there means the run that started it is over.
+    public static func anchorsGone(environment env: [String: String], workdir: String, exists: (String) -> Bool) -> Bool {
+        var paths = [workdir]
+        if let d = env["DECKHOLD_DIR"], d.hasPrefix("/") { paths.append(d) }
+        return paths.contains { !$0.isEmpty && !exists($0) }
+    }
     /// `doz debug stub-agent` — taken before anything of doz is read or made (it runs inside a fence).
     public static let words = ["debug", "stub-agent"]
     /// What `doz debug crash` sends the stub, and the code it then exits with.
