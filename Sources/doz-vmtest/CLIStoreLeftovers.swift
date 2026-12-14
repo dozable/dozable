@@ -16,15 +16,17 @@ struct StoreLeftover: Equatable {
     let command: String
 }
 
-/// The pure part: which lines of `ps -axE -ww -o pid=,command=` belong to the store. A path matches only whole (the next
-/// character ends a path word), so `/tmp/dzo-1-mh` never claims `/tmp/dzo-1-mhx`; `excluding` are never returned.
+/// The pure part: which lines of `ps -axE -ww -o pid=,command=` belong to the store. A path matches only whole (what follows
+/// it ends the path: "/", a space, a quote or a separator), so `/tmp/dzo-1` never claims `/tmp/dzo-1-mhx`; `excluding` never.
 func storeLeftovers(psOutput: String, storePath: String, socketDirectory: String, excluding: Set<Int32>) -> [StoreLeftover] {
     func names(_ line: String, _ path: String) -> Bool {
         guard !path.isEmpty, path != "/" else { return false }
         var from = line.startIndex
         while let r = line.range(of: path, range: from..<line.endIndex) {
             let next = r.upperBound == line.endIndex ? nil : line[r.upperBound]
-            if next == nil || !(next!.isLetter || next!.isNumber || next == "_") { return true }
+            // The path ends here: the end, its own subfolder ("/"), a space, a quote or a separator — never "-" or ".",
+            // so `/tmp/dzo-1` never claims `/tmp/dzo-1-other` or `/tmp/dzo-1.old` (another run's store).
+            if next == nil || next == "/" || next!.isWhitespace || "\"':;,=)".contains(next!) { return true }
             from = r.upperBound
         }
         return false
