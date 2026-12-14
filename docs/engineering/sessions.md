@@ -90,6 +90,15 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
   events under the place name `@mac`); a socket nothing answers is unlinked (only our own socket, in our folder); a
   record with no socket is ended (its `.exit`) or **gone** (rebooted, holder killed). Looking reads the folder
   in-process — no daemon.
+- **`sessions.json` is decoded once per version of the file** (885, `MacSessionRecordsCache`, process-wide): an entry is
+  the file's device, inode, size and mtime (ns) and what it decoded to; every `records()` (and `keptCount(store:)`)
+  `stat`s the path and decodes again only when one differs — another process's write (an atomic rename, a new inode) is
+  read at once. `writeRecords` puts in what it WROTE, decoded from the written bytes (never the writer's own values —
+  dates are milliseconds on disk), keyed by the written file's own `fstat` before the rename
+  (`SavedScreens.writePrivate(_:to:written:)`): the writer is never served the version before its write. A lock; the
+  records handed out are values. A request no longer decodes the file 3–5 times. `MacSessionRecordsCacheTests`.
+- **`sessions @mac` with `session` set** answers that one session's row alone (only its socket dialled); with none,
+  every row. `MacSessionsOneRowTests`, `DeckholdSocketTests.test_list_only`.
 - **The environment is an allowlist** (`MacSessionsEnvironment.build`), never the daemon's passed on; `PATH` from the
   login shell once (a guarded run never runs it: `DOZ_TEST_MAC_PATH`, else path_helper's list); `-e` refuses only
   `CLAUDECODE` / `CLAUDE_CODE_*`. `DOZ_TTY` in a session is deckhold's own.
@@ -267,7 +276,7 @@ the requests served since the daemon started, by op — `requests.sessions` per 
 **The attach client reads its frame's folder locally** (882): while attached to a session on this Mac with the frame,
 the folder it shows after a `cd` is read from the program's process every 5 s (`MacSessions.processFolder`, by the pid
 the attach's row gave; `FrameFolderRefresh`) — the daemon is asked for the row only at attach, a switch, the Ctrl-]
-menu, and once when that process cannot be read (a restart). Before, each attached client asked for every session's
+menu, and once when that process cannot be read (a restart) — then for that one row (`session` set). Before, each attached client asked for a
 row each 5 s. The not-running panel's two timers (its countdown and the wordmark's animation) run only while it shows.
 
 ### Kept agents (`--keep`, 790a)
@@ -1241,7 +1250,10 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     with no daemon, never starting one; missing → 2; an ended or gone session is fine) and the attach client.
     - **The folder in the frame**: after each attach answer (and every `frameFolderInterval`, 5 s, for `@mac`, off the
       keyboard's path — `fetchFrameReference`; and at each menu open) the client reads its session's row
-      (`.sessions`, `autostart: false`) into `frameRef`; `frameFolder` (with `~`) is a piece after the place in
+      (`.sessions`, `autostart: false`) into `frameRef` — asking for that ONE row (`oneSessionRequest`: `session` set;
+      the daemon dials that session's socket alone and answers its row alone — `MacSessions.rows(only:)`,
+      `DeckholdSocket.list(only:)`; 885: every open terminal asked for the whole list every 5 s, most of the daemon's
+      work; an older daemon ignores the field and sends every row, and the client always picks its row by name); `frameFolder` (with `~`) is a piece after the place in
       `TerminalFrame.tokens` and `neutralCells` (`Kind.folder`, `NeutralKind.folder`, the place's grey). Its forms
       (`folderForms`: as is, `…/parent/last`, `…/last`) come BEFORE every left without it, so it is the first piece to go
       and the drop order after it is the one before (`TerminalFrameTests.testTheFolderIsTheFirstPieceToGo`, 40–200 columns,

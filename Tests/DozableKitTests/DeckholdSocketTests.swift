@@ -271,6 +271,31 @@ final class DeckholdSocketTests: XCTestCase {
         XCTAssertEqual(l.stale, ["dead"])
     }
 
+    /// 885: one session alone — only its socket is dialled (the dead one beside it is never tried, so never stale).
+    func test_list_only() async throws {
+        let h = FakeHolder(path("live")) { p in
+            _ = p.frame()
+            p.send(DeckholdFrame.info("live\tpid=5\tsize=80x24\tclients=1\tscreen=primary\thistory=0\tbytes=0\tsh -l").encoded)
+            p.close()
+        }
+        defer { h.stop() }
+        try "0\n".write(toFile: dir + "/old.exit", atomically: true, encoding: .utf8)
+        let dead = FakeHolder(path("dead")) { $0.close() }
+        dead.stop()
+        var l = await DeckholdSocket.list(directory: dir, only: "live")
+        XCTAssertEqual(l.sessions.map(\.name), ["live"])
+        XCTAssertEqual(l.stale, [], "no other socket dialled")
+        l = await DeckholdSocket.list(directory: dir, only: "old")
+        XCTAssertEqual(l.sessions.map(\.name), ["old"])
+        l = await DeckholdSocket.list(directory: dir, only: "dead")
+        XCTAssertEqual(l.sessions.map(\.name), [])
+        XCTAssertEqual(l.stale, ["dead"])
+        l = await DeckholdSocket.list(directory: dir, only: "nope")
+        XCTAssertTrue(l.sessions.isEmpty && l.stale.isEmpty)
+        l = await DeckholdSocket.list(directory: dir, only: "liv")
+        XCTAssertTrue(l.sessions.isEmpty, "a name, never a prefix")
+    }
+
     func test_exitFileName() {
         XCTAssertEqual(DeckholdSocket.exitFile(forSocket: "/x/a.sock"), "/x/a.exit")
     }

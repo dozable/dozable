@@ -372,11 +372,19 @@ nonisolated(unsafe) private var menuCopy: Int?
 /// How often the frame's folder is read again while attached to a session on this Mac.
 private let frameFolderInterval: TimeInterval = 5
 
+/// 885: `sessions` for ONE session's rows (`session` set): the daemon dials that session's socket alone and sends its row
+/// alone. An older daemon ignores the field and answers every row, so the caller still picks its row by name.
+func oneSessionRequest(_ sandbox: String, _ session: String) -> HostRequest {
+    var r = HostRequest(.sessions, name: sandbox)
+    r.session = session
+    return r
+}
+
 /// The session's reference as the store says it now (nil: it cannot be read — no daemon, no such session), and its
 /// program's pid on this Mac (the frame's folder is then read locally — `FrameFolderRefresh`). A sandbox's folder is its
 /// folder on the Mac.
 private func readReference(store: DozableStore, sandbox: String, session: String) -> (input: SessionReference.Input, pid: Int?, started: String?)? {
-    guard let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false),
+    guard let m = try? HostClient.request(oneSessionRequest(sandbox, session), store: store, autostart: false),
           m.ok == true, let rows = try? m.result?.decode([SessionRow].self),
           let row = rows.first(where: { $0.name == session }) else { return nil }
     var folder: String?
@@ -623,7 +631,7 @@ private func watchKeyTyped(session: String) {
 private func checkWatchedSize(store: DozableStore, sandbox: String, session: String) {
     DispatchQueue.global().async {
         var size: TermSize?
-        if let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false), m.ok == true,
+        if let m = try? HostClient.request(oneSessionRequest(sandbox, session), store: store, autostart: false), m.ok == true,
            let rows = try? m.result?.decode([SessionRow].self), let row = rows.first(where: { $0.name == session && $0.saved != true }),
            let c = row.cols, let r = row.rows { size = TermSize(cols: c, rows: r) }
         outputLock.withLock { watchedSize = size }

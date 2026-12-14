@@ -43,6 +43,23 @@ A bare file name is in `Sources/DozableKit/`.
 
 ## Rules that each cost a bug to learn here
 
+- **A thread the daemon keeps drains an autorelease pool per item** (885): a `Thread.detachNewThread` that loops for
+  the daemon's life has no pool of its own that ever drains, so whatever Foundation autoreleases in it — a
+  `FileHandle.availableData` buffer, `JSONSerialization`'s strings and dictionaries — is kept forever. The fence's
+  refusals reader (`MacFenceDenials`, one `log stream` child while a fenced session lives) leaked ~18 KB a line this way,
+  ~4 lines a second from any program's sandbox refusals: 14 GB in under three days. It now reads with `read(2)` into one
+  buffer, splits lines with a cursor (`LineSplitter`), handles each read (`consume`) and each line (`take`) inside
+  `autoreleasepool`, and asks `log` only for the kernel's Sandbox lines that carry a fence tag (`predicate`: `processID
+  == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "doz-fence:"` — ANDs only, so it never drops a line `parse`
+  would keep; `parse` still decides). `MacFenceDenialsTests.testPerLineMemoryStaysFlat` (malloc'd bytes over 4000 lines,
+  fails without the pools), `testThePredicateIsNarrowButLosesNothing`, `testTheLineSplitter`. Any new long-lived
+  reader thread gets the same pool.
+- **A wire date never builds a formatter** (885): `HostWire`'s encoder and decoder used a new `ISO8601DateFormatter`
+  per date — ICU under a global lock, ~0.3 ms a date, most of the daemon's CPU. The encoder uses ONE configured
+  formatter (`isoFormatter()`; byte-identical: `…T00:23:30.117Z`); the decoder parses with `Date.ISO8601FormatStyle`
+  first, then exactly the two formatters it used before (fractions, then none), so everything read before is read.
+  `HostWireDateTests` (byte-identical output over 2000 dates, a round trip, every form read before, many threads).
+
 - **The container's PID 1 reaps** (775): `GuestCommand.reapingInit` — `/bin/sh -c 'while :; do sleep infinity & wait $!; done'`
   — not a bare `sleep infinity`, which never reaped: what an exec or a session left behind (re-parented to PID 1) stayed
   `<defunct>` (a render killed at its deadline left 20 zombie browsers). Every shell's `wait` reaps any child while it waits.

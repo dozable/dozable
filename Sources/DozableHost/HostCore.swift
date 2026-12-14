@@ -912,6 +912,7 @@ public actor HostCore {
         case .sessions:
             let m = try get(r.name)
             var rows = try await sessionRows(m)
+            if let only = r.session { rows = rows.filter { $0.name == only } }       // 885: one session's rows alone
             if let w = workspaces.membership()["sandbox:" + m.name] { for i in rows.indices { rows[i].workspace = w } }
             return try JSONValue(encoding: rows)
         case .sessionScreen:
