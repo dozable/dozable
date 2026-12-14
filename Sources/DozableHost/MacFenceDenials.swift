@@ -26,8 +26,8 @@ public struct FenceDenials: Codable, Equatable, Sendable {
     public var denials: [FenceDenial]
 }
 
-/// The fence's refusals: while at least one fenced session lives, ONE `log stream --style ndjson --predicate
-/// 'sender == "Sandbox"'` child of the host. Only KERNEL lines count (`processID` 0, `/kernel`), and a line belongs to a
+/// The fence's refusals: while at least one fenced session lives, ONE `log stream --style ndjson --predicate …` child of
+/// the host (`predicate`: the kernel's Sandbox lines carrying `doz-fence:` — 885). Only KERNEL lines count (`processID` 0, `/kernel`), and a line belongs to a
 /// session ONLY when its message ends with `\ndoz-fence:<that session's tag>` — the text every rule of the session's
 /// profile appends (`(with message …)`), always last; never a substring found elsewhere in the message, so a path a
 /// program chooses cannot put a line in another session's ring. Each session keeps the last 256.
@@ -84,7 +84,7 @@ final class MacFenceDenials: @unchecked Sendable {
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-        p.arguments = ["stream", "--style", "ndjson", "--predicate", "sender == \"Sandbox\""]
+        p.arguments = ["stream", "--style", "ndjson", "--predicate", Self.predicate]
         p.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
@@ -110,20 +110,36 @@ final class MacFenceDenials: @unchecked Sendable {
             sayUnavailable("\(error)")
             return
         }
+        // 885: this thread lives as long as the stream and never drains an autorelease pool of its own, so everything
+        // Foundation autoreleases per read and per line (`FileHandle.availableData`'s buffer, `JSONSerialization`'s
+        // strings) must go in a pool per read — without one it was kept forever (~18 KB a line, gigabytes a day).
+        // `read(2)` into one reused buffer instead of `availableData`, which made a 16 KB `NSData` per read.
+        // The handle is held by the thread (its fd closes with it), never only the fd number.
+        let h = out.fileHandleForReading
         Thread.detachNewThread { [weak self] in
-            var acc = Data()
-            let h = out.fileHandleForReading
+            let fd = h.fileDescriptor
+            var lines = LineSplitter()
+            var buf = [UInt8](repeating: 0, count: 16 << 10)
             while true {
-                let d = h.availableData
-                if d.isEmpty { break }
-                acc.append(d)
-                while let nl = acc.firstIndex(of: 10) {
-                    let line = acc[acc.startIndex..<nl]
-                    acc = Data(acc[(nl + 1)...])
-                    self?.take(Data(line))
-                }
-                if acc.count > 1 << 20 { acc.removeAll() }
+                let n = buf.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+                if n < 0, errno == EINTR { continue }
+                if n <= 0 { break }
+                guard let self else { break }
+                buf.withUnsafeBytes { self.consume(UnsafeRawBufferPointer(rebasing: $0[0..<n]), &lines) }
             }
+        }
+    }
+
+    /// The `log stream` predicate: only the KERNEL's Sandbox lines that carry a fence tag — `parse` keeps nothing else,
+    /// so everything else (any program's own sandbox refusals on this Mac, ~4 a second) is never sent to the host at
+    /// all. `parse` still checks every line in full: the predicate only saves work, it is never what decides.
+    static let predicate = #"processID == 0 AND sender == "Sandbox" AND eventMessage CONTAINS "doz-fence:""#
+
+    /// One read's bytes: each whole line to `take`, inside ONE autorelease pool (885 — the reader thread has none of its
+    /// own). The per-read handler, apart from the thread so a test can drive it.
+    func consume(_ bytes: UnsafeRawBufferPointer, _ lines: inout LineSplitter) {
+        autoreleasepool {
+            lines.feed(bytes) { take($0) }
         }
     }
 
@@ -147,7 +163,7 @@ final class MacFenceDenials: @unchecked Sendable {
 
     /// One ndjson line.
     func take(_ line: Data) {
-        guard let (tag, d) = Self.parse(line) else { return }
+        guard let (tag, d) = autoreleasepool(invoking: { Self.parse(line) }) else { return }
         lock.withLock {
             guard let s = tags[tag] else { return }
             var r = rings[s] ?? []
@@ -156,6 +172,15 @@ final class MacFenceDenials: @unchecked Sendable {
             rings[s] = r
         }
     }
+
+    /// `log stream`'s timestamps (`2026-12-14 16:07:39.810767+1100`) — ONE formatter (885: never one per line; a configured
+    /// `DateFormatter` is safe to share between threads for parsing).
+    private static let timestampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSSZ"
+        return f
+    }()
 
     /// A kernel Sandbox line → (tag, denial); nil for anything else (a user process's line, no tag, not a refusal).
     static func parse(_ line: Data, now: Date = Date()) -> (String, FenceDenial)? {
@@ -182,12 +207,36 @@ final class MacFenceDenials: @unchecked Sendable {
         let operation = words[0]
         let target = words.count > 1 ? words[1] : ""
         var time = now
-        if let ts = o["timestamp"] as? String {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSSSSZ"
-            time = f.date(from: ts) ?? now
-        }
+        if let ts = o["timestamp"] as? String { time = timestampFormatter.date(from: ts) ?? now }
         return (tag, FenceDenial(time: time, process: process, pid: pid, operation: operation, target: target))
+    }
+}
+
+/// 885: bytes in, whole lines out (`\n` dropped), with a cursor — never a copy of what is left per line. A line longer
+/// than `limit` is dropped whole (the rest of it too, up to its newline), as the reader always did.
+struct LineSplitter {
+    private var pending: [UInt8] = []
+    private var dropping = false
+    let limit: Int
+    init(limit: Int = 1 << 20) { self.limit = limit }
+
+    /// Bytes held for a line not yet ended.
+    var pendingCount: Int { pending.count }
+
+    mutating func feed(_ bytes: UnsafeRawBufferPointer, _ each: (Data) -> Void) {
+        var start = 0
+        while let nl = bytes[start...].firstIndex(of: 10) {
+            if dropping { dropping = false }
+            else if pending.isEmpty { each(Data(bytes[start..<nl])) }
+            else {
+                pending.append(contentsOf: bytes[start..<nl])
+                each(Data(pending))
+            }
+            pending.removeAll(keepingCapacity: true)
+            start = nl + 1
+        }
+        guard start < bytes.count, !dropping else { return }
+        pending.append(contentsOf: bytes[start...])
+        if pending.count > limit { pending.removeAll(); dropping = true }
     }
 }

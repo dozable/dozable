@@ -92,6 +92,65 @@ public struct MacSessionRecords: Codable, Equatable, Sendable {
     public static let maximum = 64
 }
 
+/// 885: `sessions.json` decoded once per version of the file, for every reader in this process (the daemon's many
+/// requests and timers, a read-only CLI). An entry is the file's device, inode, size and mtime (nanoseconds) and what it
+/// decoded to; every read `stat`s the path and decodes again when any of them differs — another process's write (an
+/// atomic rename: a new inode) is read at once. This process's own writes (`MacSessions.writeRecords`) put what they
+/// wrote in, keyed by the written file's own stat, so a writer is never served the version before its write. Thread-safe
+/// (a lock); what it hands out is a value.
+final class MacSessionRecordsCache: @unchecked Sendable {
+    static let shared = MacSessionRecordsCache()
+
+    struct Stamp: Equatable, Sendable {
+        var device: Int64, inode: UInt64, size: Int64, mtimeSeconds: Int, mtimeNanoseconds: Int
+        init(_ st: stat) {
+            device = Int64(st.st_dev); inode = UInt64(st.st_ino); size = Int64(st.st_size)
+            mtimeSeconds = st.st_mtimespec.tv_sec; mtimeNanoseconds = st.st_mtimespec.tv_nsec
+        }
+        static func of(_ path: String) -> Stamp? {
+            var st = stat()
+            return stat(path, &st) == 0 ? Stamp(st) : nil
+        }
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: (stamp: Stamp, records: MacSessionRecords)] = [:]
+    private var decodes = 0
+    /// How many times a file was decoded, in all (tests).
+    var decodeCount: Int { lock.withLock { decodes } }
+
+    func records(at url: URL) -> MacSessionRecords {
+        let path = url.path
+        if let now = Stamp.of(path), let hit = lock.withLock({ entries[path] }), hit.stamp == now { return hit.records }
+        // Read through ONE descriptor and stamp it from that descriptor, so the entry is exactly what was read.
+        let fd = open(path, O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else { forget(url); return MacSessionRecords() }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0, let d = try? h.readToEnd(),
+              let r = try? HostWire.decoder.decode(MacSessionRecords.self, from: d) else { forget(url); return MacSessionRecords() }
+        put(path, Stamp(st), r)
+        return r
+    }
+
+    /// This process wrote `data` there; `stamp` is the written file's.
+    func wrote(_ data: Data, stamp: Stamp, at url: URL) {
+        // What a fresh read would give (dates as the wire keeps them), never the writer's own values.
+        guard let r = try? HostWire.decoder.decode(MacSessionRecords.self, from: data) else { forget(url); return }
+        put(url.path, stamp, r)
+    }
+
+    func forget(_ url: URL) { lock.withLock { _ = entries.removeValue(forKey: url.path) } }
+
+    private func put(_ path: String, _ stamp: Stamp, _ r: MacSessionRecords) {
+        lock.withLock {
+            decodes += 1
+            if entries.count >= 32, entries[path] == nil { entries.removeAll() }   // a test process's many scratch stores
+            entries[path] = (stamp, r)
+        }
+    }
+}
+
 /// The sessions held on THIS Mac (`@mac`) — an actor owned by `HostCore`; never a `Managed`, never a `Sandbox`.
 ///
 /// Each session is a `deckhold-mac serve` holder, a process of its own (its parent is launchd once `serve` returns), in
@@ -127,9 +186,10 @@ public actor MacSessions {
 
     // MARK: records
 
+    /// `sessions.json`, decoded once per version of the file (885: `MacSessionRecordsCache` — it was decoded 3 times per
+    /// `.sessions` and 4–5 times per ping).
     public nonisolated func records() -> MacSessionRecords {
-        guard let d = try? Data(contentsOf: recordsURL), let r = try? HostWire.decoder.decode(MacSessionRecords.self, from: d) else { return MacSessionRecords() }
-        return r
+        MacSessionRecordsCache.shared.records(at: recordsURL)
     }
 
     /// `<store>/mac-sessions`, 0700.
@@ -141,7 +201,14 @@ public actor MacSessions {
         guard !readOnly else { return }
         ensureStoreFolder()
         guard let data = try? HostWire.encoder.encode(r) else { return }
-        try? SavedScreens.writePrivate(data, to: recordsURL)
+        let url = recordsURL
+        do {
+            // 885: the cache takes what was written, keyed by the written file's own stat — a reader never sees the
+            // version before this one.
+            try SavedScreens.writePrivate(data, to: url) { st in MacSessionRecordsCache.shared.wrote(data, stamp: .init(st), at: url) }
+        } catch {
+            MacSessionRecordsCache.shared.forget(url)
+        }
     }
 
     func record(_ s: String, _ rec: MacSessionRecord?) {
@@ -155,15 +222,19 @@ public actor MacSessions {
     // MARK: looking
 
     /// What the socket folder holds now (nothing when it is not there, or not ours to read).
-    public func listing() async -> DeckholdSocket.Listing {
+    /// `only`: one session's alone (885).
+    public func listing(only: String? = nil) async -> DeckholdSocket.Listing {
         guard MacPlace.folderProblem(directory) == nil else { return DeckholdSocket.Listing(sessions: [], stale: []) }
-        return await DeckholdSocket.list(directory: directory)
+        return await DeckholdSocket.list(directory: directory, only: only)
     }
 
-    /// Every session: live and ended ones from the folder, and the recorded ones whose holder is gone.
-    public func rows() async -> [SessionRow] {
-        let l = await listing()
-        let recs = records().sessions
+    /// Every session: live and ended ones from the folder, and the recorded ones whose holder is gone. `only`: that one
+    /// session's row alone, or none (885 — the frame's folder asks for its own row every few seconds: one socket dialled,
+    /// not every session's).
+    public func rows(only: String? = nil) async -> [SessionRow] {
+        let l = await listing(only: only)
+        var recs = records().sessions
+        if let only { recs = recs.filter { $0.key == only } }
         var out: [SessionRow] = []
         var seen = Set<String>()
         for s in l.sessions {

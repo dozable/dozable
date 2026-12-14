@@ -331,8 +331,10 @@ public enum DeckholdSocket {
         public init(sessions: [SessionInfo], stale: [String]) { self.sessions = sessions; self.stale = stale }
     }
 
-    public static func list(directory: String, timeout: Duration = .seconds(3)) async -> Listing {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+    /// `only`: that one session alone (885 — its socket is the only one dialled; nothing when it is not there).
+    public static func list(directory: String, only: String? = nil, timeout: Duration = .seconds(3)) async -> Listing {
+        var names = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        if let only { names = names.filter { $0 == only + ".sock" || $0 == only + ".exit" } }
         var lines: [String] = []
         var stale: [String] = []
         for n in names.sorted() {

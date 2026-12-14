@@ -12,7 +12,9 @@ extension HostCore {
         if buildFlavor.isHelper { throw HostError(.notImplemented, BuildFlavor.helperLeavesOut("sessions on this Mac")) }
         switch r.op {
         case .sessions:
-            return try JSONValue(encoding: await macRows())
+            // 885: `session` asks for that one row alone (an older daemon ignores it and answers every row — a client
+            // always picks its row by name).
+            return try JSONValue(encoding: await macRows(only: r.session))
         case .openSession:
             // 691: this Mac's ports are a fenced session's (its fence request carries them) — never an unfenced one's.
             if r.hostPorts?.isEmpty == false {
@@ -788,8 +790,8 @@ extension HostCore {
         return (o, f, prep.notes, secretLines)
     }
 
-    func macRows() async -> [SessionRow] {
-        var rows = await mac.rows()
+    func macRows(only: String? = nil) async -> [SessionRow] {
+        var rows = await mac.rows(only: only)
         // 790b: a holder still in a login that has ended (797: not merely another login than this daemon's — `HolderLogin`);
         // a kept agent's standing consent (when it needs one).
         let loginRecs = mac.records().sessions

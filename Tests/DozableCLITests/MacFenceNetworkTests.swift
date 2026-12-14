@@ -263,6 +263,71 @@ final class MacFenceDenialsTests: XCTestCase {
         d.take(line("Sandbox: cat(9) deny(1) file-read-data /y\ndoz-fence:cccccccccccccccc"))
         XCTAssertEqual(d.denials("a").count + d.denials("b").count, MacFenceDenials.ringSize, "an unknown tag goes nowhere")
     }
+
+    /// 885: the predicate asks `log` for no more than `parse` can keep — and keeps every line `parse` keeps (the kernel's,
+    /// pid 0, carrying `doz-fence:`): it is never what decides.
+    func testThePredicateIsNarrowButLosesNothing() {
+        let p = MacFenceDenials.predicate
+        XCTAssertTrue(p.contains(#"sender == "Sandbox""#))
+        XCTAssertTrue(p.contains("processID == 0"))
+        XCTAssertTrue(p.contains(#"eventMessage CONTAINS "doz-fence:""#))
+        XCTAssertFalse(p.contains(" OR "), "only ANDs: it can only narrow")
+        // What parse keeps is exactly within it: pid 0 and a message carrying the tag.
+        let kept = line("Sandbox: cat(1) deny(1) file-read-data /x\ndoz-fence:0123456789abcdef")
+        XCTAssertNotNil(MacFenceDenials.parse(kept))
+        let o = try! JSONSerialization.jsonObject(with: kept) as! [String: Any]
+        XCTAssertEqual(o["processID"] as? Int, 0)
+        XCTAssertTrue((o["eventMessage"] as! String).contains("doz-fence:"))
+    }
+
+    /// 885: lines out of reads, wherever the reads split them; an over-long line dropped whole.
+    func testTheLineSplitter() {
+        func lines(_ chunks: [String], limit: Int = 1 << 20) -> [String] {
+            var s = LineSplitter(limit: limit), out: [String] = []
+            for c in chunks { Array(c.utf8).withUnsafeBytes { s.feed($0) { out.append(String(decoding: $0, as: UTF8.self)) } } }
+            return out
+        }
+        XCTAssertEqual(lines(["a\nb\n"]), ["a", "b"])
+        XCTAssertEqual(lines(["a", "b\nc", "d\n", "\n"]), ["ab", "cd", ""])
+        XCTAssertEqual(lines(["abc"]), [], "no newline yet: nothing")
+        XCTAssertEqual(lines(["0123456789", "ab\nok\n"], limit: 8), ["ok"], "over the limit: dropped up to its newline")
+        XCTAssertEqual(lines(["0123456789ab", "cd\nok\n"], limit: 8), ["ok"])
+        var s = LineSplitter()
+        Array("x\nhalf".utf8).withUnsafeBytes { s.feed($0) { _ in } }
+        XCTAssertEqual(s.pendingCount, 4)
+    }
+
+    /// 885 — the leak: the reader thread has no autorelease pool of its own, and every line used to leave ~18 KB behind
+    /// (14 GB in 2.7 days). Thousands of real-sized lines, matching and not, through the per-read handler on THIS thread
+    /// (whose pool does not drain during the test either): the process's malloc'd bytes stay within a small bound once
+    /// the ring is full.
+    func testPerLineMemoryStaysFlat() {
+        let d = MacFenceDenials(environment: ["DOZ_TEST_GUARD": "1", "DOZ_TEST_FENCE_LOG": "unavailable"])
+        d.watch(session: "a", tag: "aaaaaaaaaaaaaaaa")
+        let pad = String(repeating: "/very/long/path/segment", count: 30)
+        func chunk(_ i: Int) -> [UInt8] {
+            var o: [String: Any] = ["processID": 0, "processImagePath": "/kernel", "timestamp": "2026-11-13 09:49:09.318022+1100",
+                                    "subsystem": "com.apple.sandbox.reporting", "category": "violation", "senderImagePath": "/System/Library/Extensions/Sandbox.kext"]
+            o["eventMessage"] = i % 3 == 0 ? "Sandbox: other(\(i)) deny(1) mach-lookup com.apple.x\(pad)"
+                : "Sandbox: cat(\(i)) deny(1) file-read-data \(pad)/\(i)\ndoz-fence:aaaaaaaaaaaaaaaa"
+            return Array(try! JSONSerialization.data(withJSONObject: o)) + [10]
+        }
+        let chunks = (0..<64).map(chunk)
+        var lines = LineSplitter()
+        func run(_ n: Int, from: Int) { for i in from..<(from + n) { chunks[i % chunks.count].withUnsafeBytes { d.consume($0, &lines) } } }
+        func inUse() -> Int {
+            var st = malloc_statistics_t()
+            malloc_zone_statistics(nil, &st)
+            return Int(st.size_in_use)
+        }
+        run(1000, from: 0)                      // the ring fills (256), every formatter and cache is made
+        let before = inUse()
+        run(4000, from: 1000)
+        let grew = inUse() - before
+        XCTAssertEqual(d.denials("a").count, MacFenceDenials.ringSize)
+        // Without the pools this grows by several MB (4000 lines × ≥ 1.5 KB); with them it is noise.
+        XCTAssertLessThan(grew, 1 << 20, "malloc'd bytes grew \(grew) over 4000 lines")
+    }
 }
 
 /// A first-run bug: an allowed HTTPS site failed every tool's certificate check inside the fence (curl 60) — the session's
