@@ -158,6 +158,7 @@ done
   echo '  (global-name "com.apple.FSEvents"))'
   echo '(allow user-preference-read (preference-domain "kCFPreferencesAnyApplication") (preference-domain-prefix "com.apple."))'
   echo '(allow ipc-posix-shm* ipc-posix-sem)'
+  echo '(allow network-outbound (literal "/private/var/run/syslog"))'
   echo '(allow sysctl-read (sysctl-name "hw.activecpu") (sysctl-name "hw.busfrequency_compat") (sysctl-name "hw.byteorder")'
   echo '  (sysctl-name "hw.cacheconfig") (sysctl-name "hw.cachelinesize_compat") (sysctl-name "hw.cpufamily")'
   echo '  (sysctl-name "hw.cpufrequency_compat") (sysctl-name "hw.cputype") (sysctl-name "hw.l1dcachesize_compat")'

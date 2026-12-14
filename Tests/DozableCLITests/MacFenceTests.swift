@@ -89,8 +89,11 @@ final class MacFenceProfileTests: XCTestCase {
         // 794: the one network rule with no proxy: binding and accepting a Unix socket in the session's own Claude socket
         // folder (Claude Code's inbox) — never a connect out, never TCP.
         let sockRule = "(allow network-bind network-inbound (local unix-socket (subpath \"\(f.runtime)/cc-socks\")))"
-        XCTAssertEqual(lines.filter { $0.contains("network-") }, [sockRule], "no other network rule without a proxy")
-        XCTAssertFalse(p.contains("network*") || p.contains("network-outbound"))
+        // 892: and sending to the system logger's socket — libSystem's own reports (sessions.md, "The system logger").
+        let logRule = "(allow network-outbound (literal \"/private/var/run/syslog\"))"
+        XCTAssertEqual(lines.filter { $0.contains("network-") }, [sockRule, logRule], "no other network rule without a proxy")
+        XCTAssertFalse(p.contains("network*"))
+        XCTAssertEqual(lines.filter { $0.contains("network-outbound") }, [logRule], "no other outbound rule without a proxy")
         XCTAssertFalse(p.contains("SecurityServer"))
         XCTAssertTrue(MacFenceProfile.render(try w.fence(keychain: true)).contains("com.apple.SecurityServer"))
         XCTAssertFalse(p.contains("kern.proc"), "another process's argv and environment stay closed")
