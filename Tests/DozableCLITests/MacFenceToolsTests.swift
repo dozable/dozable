@@ -215,7 +215,9 @@ final class MacFenceToolsProfileTests: XCTestCase {
 
     func testTheDoorsAndDozItself() throws {
         var f = try w.fence()
-        XCTAssertFalse(MacFenceProfile.render(f).contains("network-outbound (literal"))
+        // No doors: the system logger's socket (send only, 892) is the ONE outbound socket literal.
+        let outbound = MacFenceProfile.render(f).components(separatedBy: "\n").filter { $0.contains("network-outbound (literal") }
+        XCTAssertEqual(outbound, ["(allow network-outbound (literal \"\(MacFenceProfile.systemLogSocket)\"))"])
         f.agentSocket = w.root + "/sock/s1.agent"
         f.ghSocket = w.root + "/sock/s1.gh"
         f.dozExecutable = "/opt/homebrew/bin/doz"
