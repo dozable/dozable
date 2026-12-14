@@ -196,7 +196,7 @@ enum MenuBarAppInstall {
         n = pids.withUnsafeMutableBufferPointer { proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size)) }
         guard n > 0 else { return [] }
         let me = getuid()
-        return pids.prefix(Int(n)).filter { pid in
+        let found = pids.prefix(Int(n)).filter { pid in
             guard pid > 1, pid != getpid(), owner(of: pid) == me else { return false }
             var buf = [CChar](repeating: 0, count: 4096)
             if proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 {
@@ -205,13 +205,16 @@ enum MenuBarAppInstall {
             // Its file is gone (or unreadable): how it was started.
             return matches(nil, ProcessArguments.startedAs(pid))
         }
+        return Array(found)
     }
 
     /// Whether a process is a copy of the app at `inside` (its path with a trailing `/`): by its program's path when that
     /// can be read; otherwise by how it was started (`started`: the path it was executed from and argv[0]) — under the
     /// bundle, or under the staged name (`staged`, with a trailing `/`) an install passes the old copy through. Pure.
     static func isCopy(path: String?, started: [String], inside: String, staged: String) -> Bool {
-        if let path { return path.hasPrefix(inside) }
+        // 891: a readable path does not decide alone — a copy whose bundle was swapped away is reported under the staged
+        // name an install passes it through (the kernel's name for its vnode), which is still the old copy.
+        if let path { return path.hasPrefix(inside) || path.hasPrefix(staged) }
         return started.contains { $0.hasPrefix(inside) || $0.hasPrefix(staged) }
     }
 
@@ -251,7 +254,16 @@ enum MenuBarAppInstall {
 
     /// SIGTERM each, then wait up to `seconds` for them to go. The ones still running.
     @discardableResult
-    static func quit(_ pids: [pid_t], seconds: Double = 5) -> [pid_t] {
+    static func quit(_ pids: [pid_t], seconds: Double = 5, askPolitely: Bool = false,
+                     env: [String: String] = ProcessInfo.processInfo.environment) -> [pid_t] {
+        // 891: ask the way `tell application … to quit` does (a terminate request the app handles), then SIGTERM after a
+        // short wait — an app may take the one and not the other. The release bundle id only (the dev app is
+        // com.dozable.app.dev); never in a guarded test run, which asks macOS to do nothing.
+        if askPolitely, !TestSafety.guarded(env), !pids.isEmpty {
+            _ = runTool("/usr/bin/osascript", ["-e", "tell application id \"\(identifier)\" to quit"])
+            let grace = Date().addingTimeInterval(min(2, seconds / 2))
+            while Date() < grace, pids.contains(where: { kill($0, 0) == 0 }) { usleep(100_000) }
+        }
         for p in pids { kill(p, SIGTERM) }
         let deadline = Date().addingTimeInterval(seconds)
         var left = pids
@@ -271,6 +283,9 @@ enum MenuBarAppInstall {
         var opened: Bool
         /// 792 (U-F1): copies that did not quit (their pids) — then nothing was opened, and the person is told.
         var stillRunning: [Int]? = nil
+        /// 891: the pid and version of the copy that is running after --open (nil: not seen yet).
+        var newPid: Int? = nil
+        var newVersion: String? = nil
     }
 
     /// Install `bundled` into `dest`: verified, copied beside its place (`ditto`), the quarantine mark removed, verified
@@ -324,14 +339,23 @@ enum MenuBarAppInstall {
         registerWithLaunchServices(target, env: env)
         var opened = false
         var left: [pid_t] = []
+        var newPid: Int?
         if open {
             // 792 (U-F1): as Restart to Update — the older copy quits first; one that does not is never "opened" over
             // (macOS would only bring the old one forward): the person is told it still runs.
-            left = quit(running, seconds: quitSeconds)
+            left = quit(running, seconds: quitSeconds, askPolitely: true, env: env)
             if left.isEmpty { opened = opener(target) }
+            if opened, !TestSafety.guarded(env) {
+                let deadline = Date().addingTimeInterval(quitSeconds)
+                let old = Set(running.map { pid_t($0) })
+                while newPid == nil, Date() < deadline {
+                    newPid = runningCopies(target, env: env).first { !old.contains($0) }.map(Int.init)
+                    if newPid == nil { usleep(200_000) }
+                }
+            }
         }
         return Installed(path: target.path, version: version, previousVersion: previous, quit: running.count - left.count, opened: opened,
-                         stillRunning: left.isEmpty ? nil : left.map(Int.init))
+                         stillRunning: left.isEmpty ? nil : left.map(Int.init), newPid: newPid, newVersion: newPid == nil ? nil : version)
     }
 
     /// 804: `lsregister -f` on the installed bundle (an argv — no shell; best effort: a failure changes nothing the install
@@ -392,7 +416,7 @@ struct AppInstall: AsyncParsableCommand {
             if open, let left = r.stillRunning {
                 Out.stdout("the older menu bar app still runs (pid \(left.map(String.init).joined(separator: ", "))) and did not quit, so the new one was not opened — "
                            + "choose Quit in its menu, then open it: open \(DisplayPath.tilde(r.path))\n")
-            } else if open { Out.stdout(r.opened ? "opened it\(r.quit > 0 ? " (the older copy was quit first)" : "")\n" : "could not open it — open it from Finder\n") }
+            } else if open { Out.stdout(r.opened ? "opened it\(r.quit > 0 ? " (the older copy was quit first)" : "")\(r.newPid.map { " — running \(r.version), pid \($0)" } ?? "")\n" : "could not open it — open it from Finder\n") }
             else if !MenuBarAppInstall.runningCopies(URL(fileURLWithPath: r.path)).isEmpty {
                 Out.stdout("the menu bar app that is running is still the old copy: restart it to use \(r.version) — choose Restart to Update in its menu, or doz app install --open (quits it and opens the new one)\n")
             } else if r.previousVersion != nil { Out.stdout("a running copy keeps its version until it is opened again (doz app install --open restarts it)\n") }
