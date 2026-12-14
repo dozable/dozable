@@ -1,4 +1,3 @@
-import AppKit
 import ArgumentParser
 import Darwin
 import Foundation
@@ -191,15 +190,8 @@ enum MenuBarAppInstall {
                 isCopy(path: path, started: started, inside: inside, staged: staged) || (path.map(isApp) ?? started.contains(where: isApp))
             }
         }
-        // 891: Launch Services knows the running release app by its bundle id whatever happened to its file.
-        var byID: Set<pid_t> = []
-        if anywhere, !TestSafety.guarded(env) {
-            for a in NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-            where a.processIdentifier != getpid() && owner(of: a.processIdentifier) == getuid()
-                && isReleasePlace(a.bundleURL?.path, target: app.path) { byID.insert(a.processIdentifier) }
-        }
         var n = proc_listallpids(nil, 0)
-        guard n > 0 else { return Array(byID) }
+        guard n > 0 else { return [] }
         var pids = [pid_t](repeating: 0, count: Int(n) + 64)
         n = pids.withUnsafeMutableBufferPointer { proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size)) }
         guard n > 0 else { return [] }
@@ -213,18 +205,7 @@ enum MenuBarAppInstall {
             // Its file is gone (or unreadable): how it was started.
             return matches(nil, ProcessArguments.startedAs(pid))
         }
-        return Array(Set(found).union(byID)).sorted()
-    }
-
-    /// 891: whether a running release copy's bundle is somewhere a release copy lives — /Applications, ~/Applications, beside
-    /// `target` — or is gone from disk (swapped away by an install). Never the dev app (its own identifier is not
-    /// `identifier`, and its bundle is under ~/.local/doz-dev). Pure apart from the existence check.
-    static func isReleasePlace(_ bundlePath: String?, target: String, home: String = NSHomeDirectory()) -> Bool {
-        guard let b = bundlePath else { return true }
-        if b.contains("/.local/doz-dev/") || b.hasSuffix("Dozable Dev.app") { return false }
-        let dir = (b as NSString).deletingLastPathComponent
-        let places = ["/Applications", home + "/Applications", (target as NSString).deletingLastPathComponent]
-        return places.contains(dir) || !FileManager.default.fileExists(atPath: b)
+        return Array(found)
     }
 
     /// Whether a process is a copy of the app at `inside` (its path with a trailing `/`): by its program's path when that
@@ -273,13 +254,17 @@ enum MenuBarAppInstall {
 
     /// SIGTERM each, then wait up to `seconds` for them to go. The ones still running.
     @discardableResult
-    static func quit(_ pids: [pid_t], seconds: Double = 5) -> [pid_t] {
-        // 891: ask the way Quit in the menu / `tell application … to quit` does (a terminate request the app handles), then
-        // SIGTERM — an app may take the one and not the other. Only a real release app is asked politely.
-        for p in pids {
-            if let a = NSRunningApplication(processIdentifier: p), a.bundleIdentifier == identifier { a.terminate() }
-            kill(p, SIGTERM)
+    static func quit(_ pids: [pid_t], seconds: Double = 5, askPolitely: Bool = false,
+                     env: [String: String] = ProcessInfo.processInfo.environment) -> [pid_t] {
+        // 891: ask the way `tell application … to quit` does (a terminate request the app handles), then SIGTERM after a
+        // short wait — an app may take the one and not the other. The release bundle id only (the dev app is
+        // com.dozable.app.dev); never in a guarded test run, which asks macOS to do nothing.
+        if askPolitely, !TestSafety.guarded(env), !pids.isEmpty {
+            _ = runTool("/usr/bin/osascript", ["-e", "tell application id \"\(identifier)\" to quit"])
+            let grace = Date().addingTimeInterval(min(2, seconds / 2))
+            while Date() < grace, pids.contains(where: { kill($0, 0) == 0 }) { usleep(100_000) }
         }
+        for p in pids { kill(p, SIGTERM) }
         let deadline = Date().addingTimeInterval(seconds)
         var left = pids
         while !left.isEmpty, Date() < deadline {
@@ -358,13 +343,13 @@ enum MenuBarAppInstall {
         if open {
             // 792 (U-F1): as Restart to Update — the older copy quits first; one that does not is never "opened" over
             // (macOS would only bring the old one forward): the person is told it still runs.
-            left = quit(running, seconds: quitSeconds)
+            left = quit(running, seconds: quitSeconds, askPolitely: true, env: env)
             if left.isEmpty { opened = opener(target) }
             if opened, !TestSafety.guarded(env) {
                 let deadline = Date().addingTimeInterval(quitSeconds)
                 let old = Set(running.map { pid_t($0) })
                 while newPid == nil, Date() < deadline {
-                    newPid = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).map(\.processIdentifier).first { !old.contains($0) }.map(Int.init)
+                    newPid = runningCopies(target, env: env).first { !old.contains($0) }.map(Int.init)
                     if newPid == nil { usleep(200_000) }
                 }
             }

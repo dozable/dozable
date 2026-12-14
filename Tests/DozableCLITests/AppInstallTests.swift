@@ -147,18 +147,6 @@ final class AppInstallTests: XCTestCase {
         XCTAssertFalse(ProcessArguments.startedAs(getpid()).isEmpty)
     }
 
-    /// 891: which running bundles count as a release copy: the Applications folders, beside the target, or gone from disk;
-    /// never the dev app.
-    func testWhichBundlesAreReleaseCopies() {
-        let t = "/Applications/Dozable.app"
-        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/Applications/Dozable.app", target: t, home: "/Users/x"))
-        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/Users/x/Applications/Dozable.app", target: t, home: "/Users/x"))
-        XCTAssertTrue(MenuBarAppInstall.isReleasePlace(nil, target: t, home: "/Users/x"))
-        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/gone/Dozable.app", target: t, home: "/Users/x"), "gone from disk")
-        XCTAssertFalse(MenuBarAppInstall.isReleasePlace("/Users/x/.local/doz-dev/Dozable Dev.app", target: t, home: "/Users/x"))
-        XCTAssertFalse(MenuBarAppInstall.isReleasePlace("/Applications/Dozable Dev.app", target: t, home: "/Users/x"))
-    }
-
     /// The incident's shape with the test seam (a stand-in outside any bundle — never a program inside one): the stand-in
     /// runs, then its file is replaced by rename; it is still found (and only it), and quit.
     func testAStandInWhoseFileWasReplacedIsStillFoundAndQuit() throws {
