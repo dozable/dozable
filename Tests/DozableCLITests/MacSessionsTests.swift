@@ -458,6 +458,40 @@ final class MacSessionsRecordTests: XCTestCase {
         XCTAssertEqual(byName["gone"]?.command, "sleep 9")
     }
 
+    /// 874: the folder is named by the store's PATH, so a store deleted and made again there finds the old one's ended
+    /// sessions — one this store has no record of is not listed, and adoption removes its files (only those).
+    func testAnEndedSessionWithNoRecordIsAnotherStoresAndGoes() async throws {
+        let store = DozableStore(root: root.appendingPathComponent("store"))
+        let m = MacSessions(store: store, readOnly: false, environment: ["HOME": "/tmp"], directory: dir)
+        for f in ["old.exit", "old.final", "old.log", "mine.exit"] {
+            try "0\n".write(toFile: dir + "/" + f, atomically: true, encoding: .utf8)
+        }
+        await m.record("mine", MacSessionRecord(argv: ["true"], workdir: "/tmp", openedAt: Date()))
+
+        let looked = MacSessions(store: store, readOnly: true, directory: dir)
+        let seen = await looked.rows()
+        XCTAssertEqual(seen.map(\.name), ["mine"], "a look lists only this store's ends")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/old.exit"), "a look removes nothing")
+
+        await m.adopt()
+        for f in ["old.exit", "old.final", "old.log"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/" + f), "\(f): another store's end goes")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/mine.exit"), "this store's end stays")
+        let rows = await m.rows()
+        XCTAssertEqual(rows.map(\.name), ["mine"])
+    }
+
+    /// 874: working out a fence's places makes no folder (tests left one per scratch store — thousands).
+    func testTheFencePlacesMakeNoSocketFolder() throws {
+        let store = DozableStore(root: root.appendingPathComponent("store-\(UInt32.random(in: 0...UInt32.max))"))
+        let m = MacSessions(store: store, readOnly: true, environment: ["HOME": "/tmp", "DOZ_TEST_GUARD": "1", "DOZ_TEST_FENCE_HOME": "/tmp"])
+        let places = try m.fencePlaces()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: m.directory), "nothing made")
+        XCTAssertEqual((places.socketDirectory as NSString).lastPathComponent, (m.directory as NSString).lastPathComponent)
+        XCTAssertTrue(places.socketDirectory.hasPrefix("/private/"), "the temp folder resolved (/var is /private/var)")
+    }
+
     func testRecords_are0600_andAReadOnlyLookWritesNothing() async throws {
         let store = DozableStore(root: root.appendingPathComponent("store"))
         let m = MacSessions(store: store, readOnly: false, directory: dir)
