@@ -567,8 +567,6 @@ public final class LoginWatcher: @unchecked Sendable {
 
 public enum CredentialVaultClock {
     public static func hm(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "HH:mm")
     }
 }

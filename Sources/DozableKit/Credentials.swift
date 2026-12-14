@@ -750,9 +750,7 @@ public final class CredentialVault: @unchecked Sendable {
     }
 
     static func clock(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "HH:mm")
     }
 
     static func canonical(_ name: String) -> String {

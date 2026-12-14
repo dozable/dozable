@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import DozableKit
 
 // The Agent / Bot record (`<store>/bots/bots.json`, version 1): each lasting identity — its name in chat, the agent program
 // it runs, its account, model and avatar, where it runs (its isolation), how the chat server reaches it, its skills, its
@@ -230,10 +231,7 @@ public enum BotName {
 
     /// A day as `2026-11-19`.
     public static func day(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "yyyy-MM-dd", locale: "en_US_POSIX")
     }
 }
 

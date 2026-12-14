@@ -85,22 +85,28 @@ public struct ChatNotice: Sendable, Equatable {
     public static let maximumDedupe = 200
     public static let maximumTTL = 30 * 24 * 3600
 
-    /// Now, as `at` is written.
-    public static func now(_ d: Date = Date()) -> String {
+    /// 893: made once (a configured ISO8601DateFormatter is safe to share across threads).
+    nonisolated(unsafe) private static let utcFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         f.timeZone = TimeZone(identifier: "UTC")
-        return f.string(from: d)
+        return f
+    }()
+    nonisolated(unsafe) private static let utcFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    /// Now, as `at` is written.
+    public static func now(_ d: Date = Date()) -> String {
+        utcFormatter.string(from: d)
     }
 
     /// Whether `s` is an RFC 3339 time in UTC (`Z`), with or without fractional seconds.
     public static func isUTCTime(_ s: String) -> Bool {
         guard s.hasSuffix("Z") else { return false }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        if f.date(from: s) != nil { return true }
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: s) != nil
+        return utcFormatter.date(from: s) != nil || utcFractionalFormatter.date(from: s) != nil
     }
 
     /// `^[a-z][a-z0-9._-]*$`, at most 96 bytes, no trailing dot: a family, then what happened.

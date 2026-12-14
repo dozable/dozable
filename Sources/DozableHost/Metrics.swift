@@ -513,12 +513,10 @@ public final class MetricsStore: @unchecked Sendable {
     public func csv(_ f: MetricsFilter = MetricsFilter()) -> String { Self.csv(events(f)) }
 
     public static func csv(_ events: [MetricsEvent]) -> String {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var lines = [csvHeader.joined(separator: ",")]
         for e in events {
             let fields: [String?] = [String(e.id), String(e.run), e.appVersion, e.machine, e.macOS, e.kind.rawValue, e.sandbox, e.image,
-                                     e.action, e.parent.map(String.init), e.phaseBefore, e.phaseAfter, iso.string(from: e.startedAt),
+                                     e.action, e.parent.map(String.init), e.phaseBefore, e.phaseAfter, ISODates.fractionalString(e.startedAt),
                                      e.durationMs.map { String(format: "%.3f", $0) }, e.ok.map { $0 ? "1" : "0" }, e.error,
                                      e.bytes.map(String.init), e.detailJSON]
             lines.append(fields.map { csvField($0 ?? "") }.joined(separator: ","))

@@ -311,7 +311,7 @@ public enum RecipeCatalogueSelection {
             if let n = cache.next { s += " · catalogue \(n.serial) is downloaded and applies at the next daemon start (doz daemon restart)" }
             let st = cache.state
             if let p = st.problem { s += " · last problem: \(p)" }
-            if let c = st.lastCheck { s += " · last checked \(ISO8601DateFormatter().string(from: c))" }
+            if let c = st.lastCheck { s += " · last checked \(ISODates.string(c))" }
         }
         return s
     }

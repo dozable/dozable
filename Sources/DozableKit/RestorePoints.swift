@@ -85,11 +85,7 @@ public struct RestorePoint: Sendable, Codable, Equatable, Identifiable {
 
     /// Sortable, unique: `rp-20260925-171103-482-a3f9` (UTC, to the millisecond).
     public static func newID(at date: Date = Date()) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        return "rp-\(f.string(from: date))-\(String(UInt16.random(in: 0...UInt16.max), radix: 16))"
+        return "rp-\(SharedDateFormats.string(date, format: "yyyyMMdd-HHmmss-SSS", locale: "en_US_POSIX", utc: true))-\(String(UInt16.random(in: 0...UInt16.max), radix: 16))"
     }
 }
 

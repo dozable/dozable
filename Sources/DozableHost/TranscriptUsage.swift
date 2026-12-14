@@ -1,4 +1,5 @@
 import Foundation
+import DozableKit
 
 // What an agent's conversations say it used, read from the archived copies only (never a live file): per model the
 // calls, the tokens — new input, cache write, cache read, output — and the active minutes (the gaps between its lines
@@ -55,14 +56,11 @@ public enum TranscriptUsage {
         var seen = Set<String>()
         var times: [Date] = []
         var turns = 0
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoPlain = ISO8601DateFormatter()
         for data in files {
             for line in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
                 guard let o = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] else { continue }
                 var at: Date?
-                if let t = o["timestamp"] as? String { at = iso.date(from: t) ?? isoPlain.date(from: t) }
+                if let t = o["timestamp"] as? String { at = ISODates.fractionalDate(t) ?? ISODates.date(t) }
                 if let at, let since, at < since { continue }
                 if let at, let until, at > until { continue }
                 if let at { times.append(at) }

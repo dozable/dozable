@@ -110,10 +110,7 @@ public struct SystemKeychain: KeychainAccess {
             var modified: Date?
             if let r = block.range(of: "\"mdat\"<timedate>=") , let q = block[r.upperBound...].range(of: "\"") {
                 let s = block[q.upperBound...].prefix(15)       // 20260926205953Z
-                let f = DateFormatter()
-                f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC")
-                f.dateFormat = "yyyyMMddHHmmss'Z'"
-                modified = f.date(from: String(s))
+                modified = SharedDateFormats.date(String(s), format: "yyyyMMddHHmmss'Z'", locale: "en_US_POSIX", utc: true)
             }
             if !out.contains(where: { $0.service == svc }) { out.append(KeychainItemInfo(service: svc, account: attr("acct"), modified: modified)) }
         }

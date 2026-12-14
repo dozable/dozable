@@ -135,12 +135,10 @@ public enum LoginStart {
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > DaemonLoginItem.logLimit {
             _ = truncate(url.path, 0)
         }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
         let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard fd >= 0 else { return }
         defer { close(fd) }
-        let d = Data("\(f.string(from: now)) \(CommandName.current) daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
+        let d = Data("\(ISODates.string(now)) \(CommandName.current) daemon start --login-item (pid \(getpid())): \(line)\n".utf8)
         _ = d.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
     }
 

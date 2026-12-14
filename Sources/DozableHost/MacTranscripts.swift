@@ -197,11 +197,7 @@ public enum MacTranscripts {
 
     /// The archive folder's name for an end at `date` (UTC, sortable).
     public static func stamp(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        return f.string(from: date)
+        SharedDateFormats.string(date, format: "yyyyMMdd'T'HHmmss'Z'", locale: "en_US_POSIX", utc: true)
     }
 
     /// The end message's words for an outcome (nil: nothing to say).

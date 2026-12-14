@@ -1,4 +1,5 @@
 import Foundation
+import DozableKit
 
 // 747: the timeline's answers from `timeline.sqlite` — the catalogue, a query (rows by scope and depth, the parsed
 // search compiled to SQL, filters, bins in the owner's time zone, rollups, pages, retention) and the live feed's batches
@@ -486,7 +487,7 @@ public final class TimelineQueryEngine: @unchecked Sendable {
         return (bins, spans)
     }
 
-    static func iso(_ t: Int64) -> String { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double(t) / 1000)) }
+    static func iso(_ t: Int64) -> String { ISODates.string(Date(timeIntervalSince1970: Double(t) / 1000)) }
 
     // MARK: metrics
 

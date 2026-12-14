@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import DozableKit
 
 /// The workspaces of a store: `<store>/workspaces/<name>/` holding `workspace.json`, `brief.md` and `log.jsonl`.
 ///
@@ -274,11 +275,6 @@ public struct WorkspaceStore: Sendable {
             default: break
             }
         }
-        let f = ISO8601DateFormatter()
-        if let d = f.date(from: t) { return d }
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: t) { return d }
-        f.formatOptions = [.withFullDate]
-        return f.date(from: t)
+        return ISODates.date(t) ?? ISODates.fractionalDate(t) ?? ISODates.fullDate(t)
     }
 }

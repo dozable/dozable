@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import DozableChat
 import Foundation
+import DozableKit
 
 // What every export doz writes passes through before a byte of it reaches its folder (a chat export, a transcript
 // export): no chat token, ever. A live token is found WITHOUT its plaintext — every run of 16 to 256 characters that
@@ -245,14 +246,8 @@ public enum ChatTime {
             return now.timeIntervalSince1970 - n * unit
         }
         if !s.isEmpty, s.allSatisfy({ $0.isNumber || $0 == "." }), let n = Double(s) { return n }
-        for opts in [ISO8601DateFormatter.Options.withInternetDateTime, [.withInternetDateTime, .withFractionalSeconds]] {
-            let f = ISO8601DateFormatter()
-            f.formatOptions = opts
-            if let d = f.date(from: s) { return d.timeIntervalSince1970 }
-        }
-        let day = ISO8601DateFormatter()
-        day.formatOptions = [.withFullDate]
-        return day.date(from: s)?.timeIntervalSince1970
+        if let d = ISODates.date(s) ?? ISODates.fractionalDate(s) ?? ISODates.fullDate(s) { return d.timeIntervalSince1970 }
+        return nil
     }
 
     public static let help = "ISO 8601 (2026-11-20T09:00:00Z, or a day), Unix seconds, or a time ago (30m, 2h, 7d)"

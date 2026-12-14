@@ -338,9 +338,7 @@ extension HostCore {
     }
 
     nonisolated static func clock(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        SharedDateFormats.string(d, format: "HH:mm")
     }
 
     func serviceRemove(_ s: ServiceRecord) async throws -> ServiceDone {

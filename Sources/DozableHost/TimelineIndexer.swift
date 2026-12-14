@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import DozableKit
 
 // 747: fills `timeline.sqlite` from the primary records — primary first, derived second. Every source is read from a
 // cursor (metrics rows past the last rowid and every row still open; a log by its creation time, inode and byte offset;
@@ -623,7 +624,7 @@ public final class TimelineIndexer: @unchecked Sendable {
         var a = TimelineAttrs.Builder(), s = TimelineAttrs.Builder()
         a.set("action", e.action); a.set("by", e.by); a.set("subject", e.subject); a.set("perm", e.perm); a.set("role", e.role)
         a.set("answer", e.answer); a.set("scope", e.scope); a.set("op", e.op); a.set("grant", e.id)
-        if let u = e.until { a.set("until", ISO8601DateFormatter().string(from: u)) }
+        if let u = e.until { a.set("until", ISODates.string(u)) }
         s.set("reason", e.reason)
         // Where: the workspace the line is about (its subject's, or its scope's), else the host.
         var w: String?
@@ -670,7 +671,7 @@ public final class TimelineIndexer: @unchecked Sendable {
                 for f in frameNames where f > seen || f == SpaceStateRecorder.lastName {
                     guard let d = try? MacFenceHostFS.readRegular(folder + "/" + f, maximum: 16 << 20),
                           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                          let atS = o["at"] as? String, let when = ISO8601DateFormatter.frame.date(from: atS) ?? ISO8601DateFormatter().date(from: atS) else { continue }
+                          let atS = o["at"] as? String, let when = ISODates.fractionalDate(atS) ?? ISODates.date(atS) else { continue }
                     var fa = TimelineAttrs.Builder()
                     fa.set("label", (o["label"] as? String).map { HostEventSummary.scrub(DisplayPath.tildeIn($0)) })
                     let n = f == SpaceStateRecorder.lastName ? "last" : String(f.dropLast(5))
@@ -803,9 +804,4 @@ public final class TimelineIndexer: @unchecked Sendable {
         try? t.upsert(out)
         if let d = try? JSONEncoder().encode(c) { try? t.setCursor(key, String(decoding: d, as: UTF8.self)) }
     }
-}
-
-extension ISO8601DateFormatter {
-    /// A frame's `at`: with fractions.
-    nonisolated(unsafe) static let frame: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
 }

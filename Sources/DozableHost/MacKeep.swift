@@ -1,4 +1,5 @@
 import Foundation
+import DozableKit
 
 // 790a: kept agents — an agent on this Mac that Dozable restarts when its program dies, never when it is quiet.
 // docs/engineering/sessions.md ("Kept agents"). The policy is pure (`KeepPolicy`, KeepPolicyTests); the daemon's part is
@@ -158,10 +159,8 @@ public struct MacKeepRow: Codable, Equatable, Sendable {
         default: t = "kept"
         }
         if total > 0, state != "stopped-restarting" {
-            let f = DateFormatter()
-            f.dateFormat = "HH:mm"
             var last: [String] = []
-            if let at = lastRestartAt { last.append("last \(f.string(from: at))") }
+            if let at = lastRestartAt { last.append("last \(SharedDateFormats.string(at, format: "HH:mm"))") }
             if let e = lastExit { last.append("after exit \(e)") }
             t += " · restarted \(total)×" + (last.isEmpty ? "" : " (\(last.joined(separator: ", ")))")
         }

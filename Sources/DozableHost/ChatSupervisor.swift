@@ -1,6 +1,7 @@
 import Darwin
 import DozableChat
 import Foundation
+import DozableKit
 
 // The daemon runs the chat server as its child, on this Mac only (docs/engineering/chat.md, "Under the daemon").
 //
@@ -1061,9 +1062,7 @@ public final class ChatSupervisor: @unchecked Sendable {
     }
 
     static func timestamp() -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: Date())
+        ISODates.string(Date())
     }
 }
 
