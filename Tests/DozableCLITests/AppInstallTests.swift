@@ -138,11 +138,25 @@ final class AppInstallTests: XCTestCase {
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: "/Applications/Other.app/Contents/MacOS/Other", started: [inside + "Contents/MacOS/Dozable"],
                                                 inside: inside, staged: staged), "a readable path decides alone")
         XCTAssertTrue(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/Dozable.app/Contents/MacOS/Dozable"], inside: inside, staged: staged))
+        // 891: a swapped-away copy whose path IS readable, but under the staged name, is still the old copy
+        XCTAssertTrue(MenuBarAppInstall.isCopy(path: "/Applications/.Dozable.app.new/Contents/MacOS/Dozable", started: [], inside: inside, staged: staged))
         XCTAssertTrue(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/.Dozable.app.new/Contents/MacOS/Dozable"], inside: inside, staged: staged))
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/Dozable.app.bak/Contents/MacOS/Dozable", "Dozable"], inside: inside, staged: staged))
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: nil, started: [], inside: inside, staged: staged))
         XCTAssertEqual(MenuBarAppInstall.owner(of: getpid()), getuid())
         XCTAssertFalse(ProcessArguments.startedAs(getpid()).isEmpty)
+    }
+
+    /// 891: which running bundles count as a release copy: the Applications folders, beside the target, or gone from disk;
+    /// never the dev app.
+    func testWhichBundlesAreReleaseCopies() {
+        let t = "/Applications/Dozable.app"
+        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/Applications/Dozable.app", target: t, home: "/Users/x"))
+        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/Users/x/Applications/Dozable.app", target: t, home: "/Users/x"))
+        XCTAssertTrue(MenuBarAppInstall.isReleasePlace(nil, target: t, home: "/Users/x"))
+        XCTAssertTrue(MenuBarAppInstall.isReleasePlace("/gone/Dozable.app", target: t, home: "/Users/x"), "gone from disk")
+        XCTAssertFalse(MenuBarAppInstall.isReleasePlace("/Users/x/.local/doz-dev/Dozable Dev.app", target: t, home: "/Users/x"))
+        XCTAssertFalse(MenuBarAppInstall.isReleasePlace("/Applications/Dozable Dev.app", target: t, home: "/Users/x"))
     }
 
     /// The incident's shape with the test seam (a stand-in outside any bundle — never a program inside one): the stand-in
