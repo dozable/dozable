@@ -616,8 +616,7 @@ extension MacSessions {
     /// The same, read from `store`'s own record file (no daemon asked; only this store).
     public static func keptCount(store: DozableStore) -> Int {
         let url = store.root.appendingPathComponent("mac-sessions").appendingPathComponent("sessions.json")
-        guard let d = try? Data(contentsOf: url), let r = try? HostWire.decoder.decode(MacSessionRecords.self, from: d) else { return 0 }
-        return keptCount(r)
+        return keptCount(MacSessionRecordsCache.shared.records(at: url))
     }
 }
 

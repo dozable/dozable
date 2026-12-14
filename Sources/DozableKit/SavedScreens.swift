@@ -331,7 +331,9 @@ public enum SavedScreens {
 
     /// Atomically, 0600 from the first byte (the temporary file is created 0600, then renamed). (Also
     /// the host's boot logs.)
-    public static func writePrivate(_ data: Data, to url: URL) throws {
+    /// `written`: the written file's `stat`, taken through its own descriptor before it is renamed into place (the same
+    /// device, inode, size and mtime the path has after the rename) — 885's cache of `sessions.json` keys on it.
+    public static func writePrivate(_ data: Data, to url: URL, written: ((stat) -> Void)? = nil) throws {
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(getpid()).\(UInt32.random(in: 0...UInt32.max)).tmp")
         let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: tmp.path]) }
@@ -345,10 +347,13 @@ public enum SavedScreens {
             }
         }
         fchmod(fd, 0o600)
+        var st = stat()
+        let stamped = ok && fstat(fd, &st) == 0
         close(fd)
         guard ok, rename(tmp.path, url.path) == 0 else {
             unlink(tmp.path)
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
         }
+        if stamped { written?(st) }
     }
 }
