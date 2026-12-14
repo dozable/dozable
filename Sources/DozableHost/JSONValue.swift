@@ -66,12 +66,31 @@ public enum HostWire {
         return e
     }()
 
+    /// 885: the formatters are made ONCE. A new `ISO8601DateFormatter` per date (as before) opened ICU under its global
+    /// lock each time, ~0.3 ms a date — most of the daemon's CPU. Both are configured here and never changed after, and
+    /// a configured `ISO8601DateFormatter` is safe to use from many threads at once.
+    nonisolated(unsafe) private static let fractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) private static let plainFormatter = ISO8601DateFormatter()
+    /// The fast parse (a value type, no ICU): every date this wire writes, with or without fractions.
+    private static let parseStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+    /// A wire date: the fast parse first, then exactly what was accepted before (the fractional formatter, then the plain
+    /// one) — so nothing accepted before is refused now.
+    static func parseDate(_ s: String) -> Date? {
+        if let d = try? parseStyle.parse(s) { return d }
+        return fractionalFormatter.date(from: s) ?? plainFormatter.date(from: s)
+    }
+
     public static let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
             let c = try dec.singleValueContainer()
             let s = try c.decode(String.self)
-            if let date = isoFormatter().date(from: s) ?? ISO8601DateFormatter().date(from: s) { return date }
+            if let date = parseDate(s) { return date }
             throw DecodingError.dataCorruptedError(in: c, debugDescription: "not an ISO-8601 date: \(s)")
         }
         return d
@@ -85,9 +104,6 @@ public enum HostWire {
         return e
     }()
 
-    static func isoFormatter() -> ISO8601DateFormatter {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }
+    /// The wire's date formatter (ISO-8601 with milliseconds, UTC `Z`) — the shared one (885: never made per date).
+    static func isoFormatter() -> ISO8601DateFormatter { fractionalFormatter }
 }
