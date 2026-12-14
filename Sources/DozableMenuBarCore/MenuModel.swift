@@ -28,6 +28,17 @@ public enum MenuBarApp {
     public static let minimumDozForWindow = "0.60.10"
     /// How many workspaces the menu lists (in the dashboard's order); the rest are on the Workspaces page.
     public static let workspaceCap = 10
+    /// 879: the oldest doz with the session picker (`doz attach` with no name, and its `--json` list). An older doz (or
+    /// one whose version cannot be read): no Sessions section, and the list is never asked for.
+    public static let minimumDozForSessions = "0.60.71"
+    /// How many sessions the menu lists (in the picker's order); Sessions… shows them all.
+    public static let sessionCap = 10
+
+    /// The doz at `version` has the session picker.
+    public static func supportsSessions(_ version: String?) -> Bool {
+        guard let version, DozVersion(version) != nil else { return false }
+        return !DozVersion.isOlder(version, than: minimumDozForSessions)
+    }
 
     /// 791 (W-F2): the oldest doz whose `doz ui` and `doz ui open` take `--for-app PID` (the dashboard watches the app).
     public static let minimumDozForAppWatch = "0.60.10"
@@ -88,13 +99,16 @@ public struct Snapshot: Equatable, Sendable {
     public var workspaces: [WorkspaceEntry]?
     /// The workspace a Sleep or Wake under way is for.
     public var busyWorkspace: String?
+    /// 879: `doz attach --json`'s sessions, in the picker's order (nil: not read — a doz too old for it, or no answer: no
+    /// section).
+    public var sessions: [SessionEntry]?
 
     public init(doz: Doz, status: DozStatus? = nil, statusProblem: String? = nil, busy: Busy? = nil, appVersion: String? = nil,
                 bundledAppVersion: String? = nil, lastError: String? = nil, login: LoginSnapshot? = nil, installedAppVersion: String? = nil,
-                flavour: MenuBarFlavour = .release, workspaces: [WorkspaceEntry]? = nil) {
+                flavour: MenuBarFlavour = .release, workspaces: [WorkspaceEntry]? = nil, sessions: [SessionEntry]? = nil) {
         self.doz = doz; self.status = status; self.statusProblem = statusProblem; self.busy = busy; self.appVersion = appVersion
         self.bundledAppVersion = bundledAppVersion; self.lastError = lastError; self.login = login
-        self.installedAppVersion = installedAppVersion; self.flavour = flavour; self.workspaces = workspaces
+        self.installedAppVersion = installedAppVersion; self.flavour = flavour; self.workspaces = workspaces; self.sessions = sessions
     }
 
     public var dozPath: String? { if case .found(let p, _) = doz { return p }; return nil }
@@ -116,6 +130,9 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
     case allWorkspaces = "all-workspaces"
     /// 791: the dashboard in the default browser — the way Open Dashboard went before the app had its own window.
     case openInBrowser = "open-in-browser"
+    /// 879: a terminal attached to a session (the item's `session`: `doz attach PLACE SESSION`), and one on the session
+    /// picker (`doz attach`). No doz command of the menu's own: the terminal runs doz (`TerminalLaunch`).
+    case openSession = "open-session", sessionPicker = "session-picker"
 
     /// 791 (DASH-WINDOW): the items whose page opens in the app's own window (with a doz that can sign it in) — Open
     /// Dashboard and Needs you ▸ Open (Home), a workspace's Open, All Workspaces. Their `command` stays the browser's
@@ -135,7 +152,7 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .updateApp: .updateApp
         case .allWorkspaces: .openWorkspaces
         case .installHelp, .quit, .loginOn, .loginOff, .loginSettings, .appLoginOn, .appLoginOff, .restartApp, .openWorkspace, .sleepWorkspace,
-             .wakeWorkspace: nil
+             .wakeWorkspace, .openSession, .sessionPicker: nil
         }
     }
 
@@ -162,7 +179,7 @@ public enum MenuAction: String, Equatable, Sendable, Encodable {
         case .openWorkspace, .allWorkspaces: .openingDashboard
         case .sleepWorkspace: .sleepingWorkspace
         case .wakeWorkspace: .wakingWorkspace
-        case .installHelp, .quit, .loginSettings, .restartApp: nil
+        case .installHelp, .quit, .loginSettings, .restartApp, .openSession, .sessionPicker: nil
         }
     }
 }
@@ -188,13 +205,15 @@ public struct MenuItem: Equatable, Sendable, Encodable {
     public var workspace: String?
     /// The items under it (a workspace's row: Open, then Sleep or Wake). nil: none.
     public var submenu: [MenuItem]?
+    /// 879: the session the action is for (Open in Terminal).
+    public var session: SessionRef?
 
     public static let separator = MenuItem(kind: .separator, title: "", enabled: false)
 
     public init(kind: Kind, title: String, enabled: Bool, action: MenuAction? = nil, confirm: Confirmation? = nil, checked: Bool = false,
-                workspace: String? = nil, submenu: [MenuItem]? = nil) {
+                workspace: String? = nil, submenu: [MenuItem]? = nil, session: SessionRef? = nil) {
         self.kind = kind; self.title = title; self.enabled = enabled; self.action = action; self.confirm = confirm; self.checked = checked
-        self.workspace = workspace; self.submenu = submenu
+        self.workspace = workspace; self.submenu = submenu; self.session = session
     }
 
     static func line(_ s: String) -> MenuItem { MenuItem(kind: .line, title: s, enabled: false) }
@@ -371,6 +390,7 @@ public enum MenuModel {
                     items.append(MenuItem(kind: .action, title: "Update Menu Bar App (\(mine) → \(bundled))", enabled: idle, action: .updateApp))
                 }
             }
+            items.append(contentsOf: sessionItems(for: s))
             items.append(contentsOf: workspaceItems(for: s))
         } else {
             items.append(MenuItem(kind: .action, title: "How to Install doz…", enabled: true, action: .installHelp))
@@ -426,6 +446,24 @@ extension MenuModel {
             items.append(MenuItem(kind: .action, title: "\(w.name) · \(words)", enabled: true, workspace: w.name, submenu: under))
         }
         items.append(MenuItem(kind: .action, title: "All Workspaces…", enabled: idle, action: .allWorkspaces))
+        return items
+    }
+
+    /// 879: the Sessions section (empty: none — doz too old, or no listing): a "Sessions" header; the first
+    /// `MenuBarApp.sessionCap` in the picker's order, each "NAME · PLACE · STATE" with Open in Terminal under it; "No
+    /// sessions" when there are none; then "Sessions…" — a terminal on the picker (which offers to start one when there is
+    /// none). Opening a terminal runs nothing in the menu's own jobs, so neither waits on one.
+    public static func sessionItems(for s: Snapshot) -> [MenuItem] {
+        guard let list = s.sessions, MenuBarApp.supportsSessions(s.dozVersion) else { return [] }
+        var items: [MenuItem] = [.separator, MenuItem(kind: .header, title: "Sessions", enabled: false)]
+        if list.isEmpty { items.append(.line("No sessions")) }
+        for e in list.prefix(MenuBarApp.sessionCap) {
+            let title = [e.ref.name, e.ref.place, e.words].filter { !$0.isEmpty }.joined(separator: " · ")
+            let open = MenuItem(kind: .action, title: "Open in Terminal", enabled: true, action: .openSession, session: e.ref)
+            items.append(MenuItem(kind: .action, title: title, enabled: true, submenu: [open], session: e.ref))
+        }
+        if list.count > MenuBarApp.sessionCap { items.append(.line("\(list.count - MenuBarApp.sessionCap) more in Sessions…")) }
+        items.append(MenuItem(kind: .action, title: "Sessions…", enabled: true, action: .sessionPicker))
         return items
     }
 

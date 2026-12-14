@@ -129,6 +129,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     private func adopt(_ new: Snapshot, workspaces: Bool) {
         var s = new
         if !workspaces, MenuBarApp.supportsWorkspaces(s.dozVersion) { s.workspaces = snapshot.workspaces }
+        if !workspaces, MenuBarApp.supportsSessions(s.dozVersion) { s.sessions = snapshot.sessions }
         snapshot = s
     }
 
@@ -239,7 +240,7 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
             item.title = m.title
             item.isEnabled = m.enabled
             item.state = m.checked ? .on : .off
-            item.representedObject = m.action.map { [$0.rawValue, m.workspace ?? ""] as [String] }
+            item.representedObject = m.action.map { [$0.rawValue, m.workspace ?? "", m.session?.place ?? "", m.session?.name ?? ""] as [String] }
             item.target = m.action == nil ? nil : self
             item.action = m.action == nil ? nil : #selector(choose(_:))
             if let sub = item.submenu, let under = m.submenu { fill(sub, under) }
@@ -249,9 +250,14 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
     // MARK: actions
 
     @objc private func choose(_ sender: NSMenuItem) {
-        guard let chosen = sender.representedObject as? [String], chosen.count == 2, let action = MenuAction(rawValue: chosen[0]) else { return }
+        guard let chosen = sender.representedObject as? [String], chosen.count == 4, let action = MenuAction(rawValue: chosen[0]) else { return }
         let workspace = chosen[1].isEmpty ? nil : chosen[1]
         switch action {
+        case .openSession:
+            guard !chosen[2].isEmpty, !chosen[3].isEmpty else { return }
+            openTerminal(SessionRef(place: chosen[2], name: chosen[3]))
+        case .sessionPicker:
+            openTerminal(nil)
         case .quit:
             // This app only — the daemon keeps running.
             NSApp.terminate(nil)
@@ -290,6 +296,24 @@ final class MenuBarController: NSObject, NSMenuDelegate, NSApplicationDelegate {
                 return
             }
             run(action, workspace: workspace)
+        }
+    }
+
+    // MARK: 879 — a terminal on a session, or on the picker
+
+    /// Write the script (`SnapshotSource.terminalScript`) and open it with the app that opens `.command` files — Terminal
+    /// unless the person chose another. Not a menu job: nothing waits on the terminal.
+    private func openTerminal(_ session: SessionRef?) {
+        let r = source.terminalScript(session: session)
+        guard let url = r.url else {
+            lastError = r.error
+            draw()
+            return
+        }
+        if !NSWorkspace.shared.open(url) {
+            try? FileManager.default.removeItem(at: url)
+            lastError = "Could not open a terminal for \(session.map { "\($0.name)" } ?? "the sessions")"
+            draw()
         }
     }
 

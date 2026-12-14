@@ -124,7 +124,10 @@ enum MenuPanel {
     /// 872: the list's order — what needs you first: the sessions that wait on you (longest first), then the attached one (so it
     /// is on screen beside them — the list scrolls to the chosen row), then those that are your turn, then the rest, each group
     /// in the daemon's order.
-    static func ordered(_ entries: [Entry], here: String) -> [Entry] {
+    static func ordered(_ entries: [Entry], here: String) -> [Entry] { ordered(entries, here: here, entry: { $0 }) }
+
+    /// 879: the same order for anything that carries an `Entry` (the session picker's rows, each with its place).
+    static func ordered<T>(_ items: [T], here: String, entry: (T) -> Entry) -> [T] {
         func rank(_ e: Entry) -> Int {
             switch e.attention?.state {
             case .waiting?: return 0
@@ -133,12 +136,12 @@ enum MenuPanel {
             default: return 3
             }
         }
-        return entries.enumerated().sorted { a, b in
-            let ra = rank(a.element), rb = rank(b.element)
+        return items.enumerated().map { ($0.offset, $0.element, entry($0.element)) }.sorted { a, b in
+            let ra = rank(a.2), rb = rank(b.2)
             if ra != rb { return ra < rb }
-            if ra == 0, let sa = a.element.attention?.since, let sb = b.element.attention?.since, sa != sb { return sa < sb }
-            return a.offset < b.offset
-        }.map(\.element)
+            if ra == 0, let sa = a.2.attention?.since, let sb = b.2.attention?.since, sa != sb { return sa < sb }
+            return a.0 < b.0
+        }.map(\.1)
     }
 
     static func listTitle(sandbox: String) -> String {

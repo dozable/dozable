@@ -1043,6 +1043,24 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   reattaches THAT session in the same client. `MenuKey.decode` reads keys in plain, kitty CSI-u (a
   release is not a press) and modifyOtherKeys form. The web pane's tab renders the same template
   (`terminalTitle(t)` in `components/terminal.js`).
+- **The session picker (879)** — `doz attach` with no name (alias `doz a`; `Attach.pick`). `SessionPicker`
+  (`Sources/DozableCLI/SessionPicker.swift`, pure but `run`/`load`/`offerToStart`; `SessionPickerTests`): `load` reads
+  `ls` then `sessions` for `@mac` and each sandbox through `queryMessage` (nothing woken or started — no daemon: the
+  read-only core, as `doz sessions`); `rows` drops ended and gone sessions, keeps a sleeping sandbox's saved ones
+  (marked asleep) and orders them with the Ctrl-] menu's OWN order — `MenuPanel.ordered(_:here:entry:)`, the 872 rank
+  made generic over anything carrying an `Entry`, with no `here` — never a copy of it. `firstWaiting` is `--waiting`/`-w`
+  (the first waiting row = the longest wait; none: `not-found`, exit 2, no picker). `State` + `handle(Input)` are the
+  keys: ↑/↓ and Ctrl-P/Ctrl-N move (j/k are NOT read — letters filter, and a name may have them), Enter → `.attach(row)`,
+  printable characters filter by name (case- and diacritic-insensitive substring, order kept), Backspace / Ctrl-U edit,
+  Esc / Ctrl-C / Ctrl-D leave; `replace` keeps the chosen session chosen across a refresh (every 2 s, only while a daemon
+  runs). `screen` draws it (header with the waiting count, the filter, rows NAME · PLACE · the menu's word + how long it
+  has waited (`waited`) + asleep · folder, a "more" line, the keys) on the alternate screen through `TTYChannel` raw
+  mode; leaving restores the main screen, the cursor and the mode before `Attach.attach` runs the ordinary attach
+  (`HoldHandoff.beforeAttach` + `AttachClient.run`), so Ctrl-] works as ever. Not a terminal: `plain` (a table) and
+  exit 64 (`usage`); `--json`: `listing` (`{"sessions":[{place, session, state, words, since, folder, saved}]}`, exit 0)
+  — the menu bar app's Sessions section reads exactly this (menu-bar-app.md, "Sessions"). No session at all on a
+  terminal: `offerToStart` — `h` execs this program as `doz hold`, `c` as `doz hold claude` (the store kept in
+  `DOZ_STORE`), any other key leaves.
 - **The menu's panel (824)** — owner-approved mockup: the menu is a PANEL that grows up from the bottom, in the
   not-running panel's style. `MenuPanel` (pure, `MenuPanelTests`): `rows(model, cols:, termRows:, depth:, version:,
   atLeast:)` — the static wordmark `header` (cols ≥ 48, rows ≥ 18), a rounded frame titled with the session and its

@@ -64,6 +64,9 @@ public struct DozCommand: Equatable, Sendable {
 
     /// 789: the workspaces, each with its state — a refresh's look (not counted), answered with no daemon too.
     public static let workspaces = DozCommand(["workspace", "ls", "--json", notCounted], timeout: 10, label: "workspace ls")
+    /// 879: every session, in the session picker's order — a refresh's look (not counted); answered with no daemon too,
+    /// nothing woken or started.
+    public static let sessions = DozCommand(["attach", "--json", notCounted], timeout: 10, label: "attach --json")
     /// The Workspaces page in the dashboard — as `dashboard`: doz opens it itself, both outputs to /dev/null, unread.
     public static let openWorkspaces = DozCommand(["ui", "open", "--workspaces", "-q"], timeout: 30, output: .discard,
                                                   label: "ui open --workspaces")
