@@ -138,6 +138,8 @@ final class AppInstallTests: XCTestCase {
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: "/Applications/Other.app/Contents/MacOS/Other", started: [inside + "Contents/MacOS/Dozable"],
                                                 inside: inside, staged: staged), "a readable path decides alone")
         XCTAssertTrue(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/Dozable.app/Contents/MacOS/Dozable"], inside: inside, staged: staged))
+        // 891: a swapped-away copy whose path IS readable, but under the staged name, is still the old copy
+        XCTAssertTrue(MenuBarAppInstall.isCopy(path: "/Applications/.Dozable.app.new/Contents/MacOS/Dozable", started: [], inside: inside, staged: staged))
         XCTAssertTrue(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/.Dozable.app.new/Contents/MacOS/Dozable"], inside: inside, staged: staged))
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: nil, started: ["/Applications/Dozable.app.bak/Contents/MacOS/Dozable", "Dozable"], inside: inside, staged: staged))
         XCTAssertFalse(MenuBarAppInstall.isCopy(path: nil, started: [], inside: inside, staged: staged))

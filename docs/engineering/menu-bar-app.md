@@ -324,7 +324,7 @@ shape changes).
   of the older build says so in the header until restarted (an always-on daemon restarts itself in place when idle).
   The copy of the app that came with the new doz is offered as "Update Menu Bar App".
 - **The app replaced by `doz app install`**: the running copy keeps its files (its inode) until it is opened again;
-  `--open` quits it (SIGTERM to this user's processes whose program is inside the bundle) and opens the new one. A copy
+  `--open` quits it (`osascript … tell application id "com.dozable.app" to quit` — release id only, never run in a guarded test run — then SIGTERM after a short wait, to this user's processes whose program is inside the bundle, or under the staged name a swapped-away copy keeps — 891: the kernel reports that name for a copy whose bundle an earlier install replaced, which the old matcher did not count) and opens the new one. A copy
   whose program file is gone — an earlier install swapped the bundle and removed the old one, so `proc_pidpath` fails
   (ENOENT; lsof names the staged `.Dozable.app.new`) — is found by how it was started (KERN_PROCARGS2's executable path or
   argv[0], under the bundle or under the staged name: `MenuBarAppInstall.isCopy`, `ProcessArguments.startedAs`); before
@@ -357,7 +357,7 @@ shape changes).
   runs a program inside a scratch bundle that is not the whole, signed app: LaunchServices registers what it opens and
   Gatekeeper judges it — a stand-in inside a bundle claiming `com.dozable.app` broke its seal and put "“Dozable” is
   damaged and can't be opened" on a person's screen. A "running copy" in a guarded run is ONLY a process running the
-  stand-in file `DOZ_TEST_APP_STANDIN` (outside any bundle). Running the real app's modes in a test is fine: a whole,
+  stand-in file `DOZ_TEST_APP_STANDIN` (outside any bundle); the `osascript` polite quit is skipped in a guarded run. Running the real app's modes in a test is fine: a whole,
   signed copy is allowed by Gatekeeper without a word.
 - `doz uninstall` lists an installed copy, runs its `--unregister`, quits it and removes it with the rest; so does
   `doz app uninstall`.
