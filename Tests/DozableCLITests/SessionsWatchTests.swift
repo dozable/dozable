@@ -138,7 +138,9 @@ final class SessionsWatchTests: XCTestCase {
         for s in subs { XCTAssertEqual(s.events, [SessionWatchEvent.snapshot([row("a"), row("b", .idle)])]) }
         XCTAssertEqual(src.calls, 1, "five subscribers, ONE computation")
         XCTAssertEqual(h.computationCount, 1)
-        XCTAssertEqual(h.eventCount, 1, "the snapshot was made once for all five")
+        // A subscriber that arrives after the first computation is handed the current snapshot (no computation), and that
+        // hand-over is counted as an event — so the count depends on timing; what never does is the ONE computation above.
+        XCTAssertLessThanOrEqual(h.eventCount, 5, "one snapshot per subscriber at most")
         // A late subscriber gets the snapshot of what is known — no computation.
         let late = Inbox(h.subscribe())
         await until { late.events.count == 1 }
