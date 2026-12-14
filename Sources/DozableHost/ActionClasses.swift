@@ -177,7 +177,7 @@ public enum ActionClasses {
             let p = r.permissionsRequest
             return needs(["grant.give"], .workspace(p?.workspace ?? p?.room?.split(separator: "/").first.map(String.init)))
         // Dozable's own: never for an agent.
-        case .ping, .create, .reset, .ls, .inspect, .sessions, .attach, .exec,
+        case .ping, .create, .reset, .ls, .inspect, .sessions, .sessionWatch, .attach, .exec,
              .pointTake, .pointList, .pointRevert, .pointFork, .pointSaveImage, .imageList, .imageBake,
              .netLog, .netPermissions, .keySet, .keyRm, .keyList, .keyPolicy,
              .accountList, .accountAdd, .accountRemove, .accountDefault, .accountVerify, .accountRefresh, .accountEdit, .accountKeepalive,

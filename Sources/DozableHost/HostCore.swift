@@ -1206,7 +1206,7 @@ public actor HostCore {
             return try JSONValue(encoding: try await access(r))
         case .accessGithubKey:
             return try JSONValue(encoding: try setAccessGithubKey(r))
-        case .attach, .events, .hostStop:
+        case .attach, .events, .sessionWatch, .hostStop:
             throw HostError(.invalid, "\(r.op.rawValue) is handled by the server")
         }
     }

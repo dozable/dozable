@@ -150,6 +150,8 @@ extension HostCore {
             // The program exited (or there is no such session): working/blocked end with it.
             if let s = statuses[name]?[session], s.state.endsWithProgram { setStatus(name, session: session, nil) }
             else { refreshAttention(name, session: session) }
+            // 882: a `session-watch` stream's `ended` line (after the status the end cleared).
+            sessionEnded(name, session: session)
             // 749: a workspace agent's program on this Mac that exited non-zero, no end asked: its crash, in its log.
             if MacPlace.isPlace(name), case .ended(let code) = last { await macProgramEnded(session, exitCode: code) }
         case .detached(.sandboxStopped):
@@ -162,7 +164,11 @@ extension HostCore {
             // The pipe died under a running sandbox: once more, a moment later.
             let tries = (statusRetries[key] ?? 0) + 1
             statusRetries[key] = tries
-            guard tries <= 3 else { return }
+            guard tries <= 3 else {
+                // 882: its holder is gone for good — a `session-watch` stream's `ended` line.
+                if MacPlace.isPlace(name) { sessionEnded(name, session: session) }
+                return
+            }
             try? await Task.sleep(for: .seconds(1))
             await watchStatus(name, session: session)
         case .detached(.sandboxSleeping), .detached(.closedByClient), .status, .continued, .snapshot, .data, nil:

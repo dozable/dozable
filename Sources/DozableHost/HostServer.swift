@@ -31,6 +31,8 @@ public final class HostServer: @unchecked Sendable {
 
     private let lock = NSLock()
     private var connections = 0
+    /// 882: the requests served since this daemon started, by operation (`HostStatus.requests`).
+    let requestCounts = RequestCounts()
     private var idleSince: Date?
     private var listenFD: Int32 = -1
     private var lockFD: Int32 = -1
@@ -594,6 +596,7 @@ public final class HostServer: @unchecked Sendable {
             finished(conn)
             return
         }
+        requestCounts.count(req.op)                                          // 882: `daemon status`'s `requests`
         // The streaming operations below bypass `HostCore.handle`: the protocol's range is checked here too.
         if let refused = HostProtocol.refusal(req) {
             conn.send(.failure(refused))
@@ -615,9 +618,12 @@ public final class HostServer: @unchecked Sendable {
                 let name = req.name
                 // 612: `session-status` only to a client that asked (an older one cannot decode the kind).
                 let statuses = req.sessionStatus == true
-                return core.subscribe().filter { (name == nil || $0.sandbox == name) && (statuses || $0.kind != .sessionStatus) }
+                // 882: an `ended` event is a `session-watch` stream's alone (`doz events` is unchanged).
+                return core.subscribe().filter { (name == nil || $0.sandbox == name) && (statuses || $0.kind != .sessionStatus) && $0.ended != true }
                     .map { HostMessage(event: $0) }
             }
+        case .sessionWatch:
+            sessionWatch(conn, reader: reader, request: req)
         case .timelineSubscribe:
             stream(conn, reader: reader) { [core] in core.timelineBatches(req) }
         case .workspaceJournalFollow:
@@ -677,6 +683,7 @@ public final class HostServer: @unchecked Sendable {
                 st.preparations = await core.runningPreparations()
                 st.chat = await chat.status()
                 st = await core.withLogin(st)                                   // 790b
+                st.requests = requestCounts.snapshot                           // 882
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)
             }
@@ -824,6 +831,31 @@ public final class HostServer: @unchecked Sendable {
         if let d = try? HostWire.encoder.encode(end) { _ = conn.write(CopyFrame.encode(CopyFrame.end, d)) }
         HostLog.line("\(req.name ?? "?"): \(direction.rawValue) \(ready.path) — \(end.ok ? "copied" : "FAILED: \(end.error ?? "")") (\(counted.value) bytes)")
         finished(conn)
+    }
+
+    /// 882 `session-watch` (`@mac` only): subscribe, then the snapshot (one `result` line), then the events it forwards
+    /// (`SessionWatchFilter`: those that came while the snapshot was made replayed after it, only when newer), until the
+    /// client hangs up. A request older than `sessionWatchVersion` is refused ("version").
+    private func sessionWatch(_ conn: HostConnection, reader: LineReader, request req: HostRequest) {
+        func refuse(_ e: HostError) { conn.send(.failure(e)); finished(conn) }
+        guard req.v >= HostProtocol.sessionWatchVersion else {
+            return refuse(HostError(.version, "session-watch needs protocol \(HostProtocol.sessionWatchVersion), the request is \(req.v)"))
+        }
+        guard MacPlace.isPlace(req.name) else {
+            return refuse(HostError(.usage, "session-watch is for this Mac's sessions: doz sessions watch @mac"))
+        }
+        if BuildFlavor.current.isHelper { return refuse(HostError(.notImplemented, BuildFlavor.helperLeavesOut("sessions on this Mac"))) }
+        let task = Task.detached { [core] in
+            let (snapshot, events) = await core.sessionWatchStart()
+            guard let first = try? JSONValue(encoding: snapshot), conn.send(HostMessage(result: first)) else { return }
+            var filter = SessionWatchFilter(snapshot)
+            for await e in events {
+                if Task.isCancelled { return }
+                guard let out = filter.pass(e) else { continue }
+                if !conn.send(HostMessage(event: out)) { return }
+            }
+        }
+        watchHangup(conn, reader: reader) { task.cancel() }
     }
 
     /// Stream messages until the client hangs up.
@@ -1497,4 +1529,17 @@ final class FollowFlag: @unchecked Sendable {
     private var value = false
     func set() { lock.lock(); value = true; lock.unlock() }
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+/// 882: how many requests of each operation a daemon has served since it started — `doz daemon status --json`'s
+/// `requests` (a poller seen without root: `requests.sessions` per minute).
+public final class RequestCounts: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [String: Int] = [:]
+
+    public init() {}
+
+    public func count(_ op: HostOp) { lock.withLock { counts[op.rawValue, default: 0] += 1 } }
+
+    public var snapshot: [String: Int] { lock.withLock { counts } }
 }

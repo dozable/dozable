@@ -39,8 +39,11 @@ public enum HostProtocol {
     /// daemon refuses it ("version") rather than start the program without what the terminal handed over; the CLI then
     /// starts it without (and says so). An attach carries the field at its usual version: an older daemon drops it.
     public static let handoffVersion = 6
+    /// 882: `session-watch` (`doz sessions watch @mac`) carries it — an older daemon refuses it ("version", or "invalid": it
+    /// cannot read the op) and the CLI exits 7 (not implemented), so a reader falls back to `doz sessions @mac --json`.
+    public static let sessionWatchVersion = 7
     /// The newest request this host answers.
-    public static let accepted = 6
+    public static let accepted = 7
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -516,6 +519,12 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// member workspace — their records only (the same sessions, conversations and tokens), invited to its room, their
     /// grants moved, an intent file first (`pending.json`), replayed at a daemon's start.
     case helperPromote = "helper-promote", helperDemote = "helper-demote", groupSplitPlan = "group-split-plan", groupSplit = "group-split"
+    /// 882: `session-watch` (`@mac` only, `HostProtocol.sessionWatchVersion`) — a STREAM, like `events`: the daemon subscribes
+    /// first, then answers one `result` line (`SessionWatchSnapshot`: every session on this Mac and its status), then the
+    /// `@mac` `session-status` events whose report changed since (those that came while the snapshot was made replayed
+    /// after it, only when newer — `SessionWatchFilter`), and an event with `ended` when a session's program ends, until
+    /// the client hangs up. `doz sessions watch` turns it into the public NDJSON (`SessionWatchWire`).
+    case sessionWatch = "session-watch"
 
     /// Operations that only read — answered from the store in-process when no host is running.
     public var isReadOnly: Bool {
@@ -1048,6 +1057,9 @@ public struct HostEvent: Codable, Equatable, Sendable {
     public var sessionStatus: SessionStatus?
     /// 865: a `note` that the session's attached terminals are told too, as a notice of this kind (`continued`).
     public var notice: String?
+    /// 882: a `session-status` event that says the session's program ENDED (or its holder is gone) — sent only to a
+    /// `session-watch` stream (an `events` stream never carries it, so `doz events` is unchanged). nil: not an end.
+    public var ended: Bool?
 
     public init(kind: Kind, sandbox: String?, text: String? = nil, phase: String? = nil, milliseconds: Double? = nil,
                 completedBytes: Int64? = nil, totalBytes: Int64? = nil, connection: ConnectionRecord? = nil, time: Date = Date()) {
@@ -1983,6 +1995,9 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
     /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
     public var needsYou: [FeedNeedsYou]? = nil
+    /// 882: the requests this daemon has served since it started, by operation (`sessions`, `ping`, `session-watch` …) — a
+    /// poller is seen without root (`requests.sessions` per minute). nil: an older daemon.
+    public var requests: [String: Int]? = nil
 }
 
 /// What a `chat-*` request carries.
