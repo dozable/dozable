@@ -182,6 +182,7 @@ func cliWorkspaceOneShotRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     check(r.code == 0 && ids == ["solo", "solo-sandbox", "build-review", "fix-it", "video"], "N5 doz workspace templates: the five (\(ids))")
     // N6: a workspace from a template (One agent: fenced, the stub agent) — its files in <projects_dir>/NAME, set up and started.
     r = h.run(["workspace", "new", "tsolo", "--template", "solo", "--json"], timeout: 180)
+    sessions.append("tsolo-agent")          // 887: ended by the defer whatever a later row does (a daemon stop never ends a holder)
     let madeW6 = object(r)
     let file = madeW6["file"] as? String ?? ""
     check(r.code == 0 && ws.exists("tsolo") && file.hasSuffix("/tsolo/tsolo.workspace.yaml") && FileManager.default.fileExists(atPath: file),
@@ -229,6 +230,7 @@ func cliWorkspaceOneShotRows(_ h: CLIHarness, root: URL, store: DozableStore, st
     h.env["DOZ_TEST_BRIEF_HOME"] = home7
     h.env["DOZ_TEST_HOME"] = home7
     r = h.run(["workspace", "new", "tsolo2", "--template", "solo", "--json"], timeout: 180)
+    sessions.append("tsolo2-agent")         // 887: see N6
     let file7 = object(r)["file"] as? String ?? ""
     let expected7 = WorkspaceStore.resolved(home.appendingPathComponent("doz-workspaces/tsolo2/tsolo2.workspace.yaml").path)
     let file7Resolved = WorkspaceStore.resolved(file7)

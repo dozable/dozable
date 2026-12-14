@@ -61,6 +61,7 @@ func cliWorkspaceSuite(binary: String) async {
     let ws = WorkspaceStore(store: store)
     let paths = ChatPaths(store: store)
     var started: Set<String> = []
+    cliTrackStoreForLeftovers("workspace", store: store)          // 887
 
     func freePort() -> Int {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -102,6 +103,7 @@ func cliWorkspaceSuite(binary: String) async {
         h.run(["chat", "off"], timeout: 30)
         stopDaemon()
         for p in serversOfStore() { kill(p, SIGKILL) }
+        cliEndStoreLeftovers("workspace", store: store)          // 887
         check(serversOfStore().isEmpty && !h.hostRunning, "workspace: no daemon or chat server of this suite left running")
         try? fm.removeItem(atPath: MacPlace.socketDirectory(store: store))
         try? fm.removeItem(at: root)

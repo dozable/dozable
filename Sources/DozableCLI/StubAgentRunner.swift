@@ -22,7 +22,7 @@ enum StubAgentRunner {
             FileHandle.standardError.write(Data("doz: the stub agent needs dozchat-mac beside doz\n".utf8))
             return ExitCodes.failed
         }
-        return Stub(o, dozchat: chat, resumed: env[StubAgent.resumedVariable] == "1").run()
+        return Stub(o, dozchat: chat, resumed: env[StubAgent.resumedVariable] == "1", environment: env).run()
     }
 
     /// dozchat-mac beside this doz, else `dozchat` on the PATH.
@@ -41,12 +41,14 @@ private final class Stub: @unchecked Sendable {
     let o: StubAgent.Options
     let dozchat: String
     let resumed: Bool
+    let environment: [String: String]
     let workdir = FileManager.default.currentDirectoryPath
     private let lock = NSLock()
     private var children: Set<pid_t> = []
     private var sources: [DispatchSourceSignal] = []
 
-    init(_ o: StubAgent.Options, dozchat: String, resumed: Bool) {
+    init(_ o: StubAgent.Options, dozchat: String, resumed: Bool, environment: [String: String]) {
+        self.environment = environment
         self.o = o
         self.dozchat = dozchat
         self.resumed = resumed
@@ -71,16 +73,32 @@ private final class Stub: @unchecked Sendable {
                 say(room, StubAgent.done)
             }
         }
+        // 887: a stub whose test run is over (its folders gone) or whose chat server never comes back ends itself. A
+        // watchdog covers a dozchat that retries inside one `listen`; the loop below covers one that keeps exiting.
+        let watchdog = Thread { [self] in
+            while true {
+                sleep(30)
+                if anchorsGone() { leave(0) }
+            }
+        }
+        watchdog.start()
         var backoff: UInt32 = 1
+        var failingSince: Date?
         while true {
             let began = Date()
             listen()
+            if Date().timeIntervalSince(began) > StubAgent.healthyRun { failingSince = nil } else if failingSince == nil { failingSince = began }
+            if StubAgent.shouldGiveUp(failingFor: failingSince.map { Date().timeIntervalSince($0) }, anchorsGone: anchorsGone()) { leave(0) }
             // dozchat listen retries on its own while the server does not answer; an exit is a refusal (a token revoked):
             // again, a moment later.
             if Date().timeIntervalSince(began) > 30 { backoff = 1 }
             sleep(backoff)
             backoff = min(backoff * 2, 8)
         }
+    }
+
+    private func anchorsGone() -> Bool {
+        StubAgent.anchorsGone(environment: environment, workdir: workdir) { FileManager.default.fileExists(atPath: $0) }
     }
 
     /// Ends this process with `code`, its children first.
