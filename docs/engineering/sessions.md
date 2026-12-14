@@ -748,6 +748,24 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   change that. So `--local-port N` has always meant "N on every address", and the any-port setting is off until the
   owner decides; the capability and the setting's text say the limit. `MacFenceNetworkTests`, `make test-cli-fence`. sandbox-exec sits between the holder (unfenced) and the program; the
   holder puts its pty in `TTY` (only in sandbox-exec's own arguments).
+- **The system logger's socket is open to send to** (892, `MacFenceProfile.systemLogSocket`: `(allow network-outbound
+  (literal "/private/var/run/syslog"))`). What wrote there was never the program — dozchat.c has no logging call, and a
+  fenced `doz` (a workspace's stub agent) was refused the same way. At every process start libxpc checks the main
+  executable's bundle; the profile lets the program read doz and dozchat-mac only as ONE file each (never their folder),
+  so the check ends "bundle … tainted with reason "missing root"" (`com.apple.xpc.bundle`, a debug line), and that
+  early in the process libSystem sends it through `_os_log_simple` (libsystem_platform), a datagram socket connected
+  to `/private/var/run/syslog`. Refused, the line was lost and the kernel logged one refusal per process: on 14 Dec ten
+  stub agents leaked by a test run each ran `dozchat-mac listen` every 8 s, ~35,000 `doz-fence:` lines in eight hours.
+  Reproduced with a profile that reads the binary only by literal: refused; with this rule: no refusal, the taint line
+  delivered. Stopping the write would mean opening the program's folder to reads (libexec/doz and everything beside
+  doz) — wider than this — so the fence allows the send, as Apple's own `system.sb` (imported by every App Sandbox
+  profile) does with exactly this rule. Why it is safe under the principle above: it is connect-and-send to one
+  datagram socket — no file rule names it or `/private/var/run`, and nothing comes back; what is sent lands in the
+  system log, which nothing unfenced executes or loads; the program could already write that log through the logger's
+  Mach services (`com.apple.system.logger`, `com.apple.logd`), so nothing widens; and a line sent there is syslogd's,
+  never the kernel's Sandbox line `MacFenceDenials` reads (`processID == 0`), so a fenced program cannot forge or hide a
+  refusal. Every other socket under `/private/var/run` (mDNSResponder's included) stays shut.
+  `MacFenceNetworkTests.testTheSystemLoggerSocketIsSendOnly`, `testTheProfilesNetworkRules`, `MacFenceTests`.
 - **The Mach lists are PROVISIONAL** (`MacFenceProfile.agentMachServices`, `xcodeMachServices`): set from probes with
   a scratch Claude Code and a scratch Xcode build; they are frozen only from a person's live runs
   (`Scripts/fence-freeze.sh`, and `--xcode`/`--simulator --run '…'`) — the versions recorded beside them then. The

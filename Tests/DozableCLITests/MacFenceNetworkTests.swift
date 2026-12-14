@@ -52,8 +52,9 @@ final class MacFenceNetworkTests: XCTestCase {
     func testTheProfilesNetworkRules() throws {
         var f = try w.fence()
         let sockRule = "(allow network-bind network-inbound (local unix-socket (subpath \"\(f.claudeSockets)\")))"
-        XCTAssertEqual(MacFenceProfile.render(f).split(separator: "\n").filter { $0.contains("network-") }.map(String.init), [sockRule],
-                       "no proxy: no network at all — only its own Claude Code inbox socket (794)")
+        let logRule = "(allow network-outbound (literal \"/private/var/run/syslog\"))"
+        XCTAssertEqual(MacFenceProfile.render(f).split(separator: "\n").filter { $0.contains("network-") }.map(String.init), [sockRule, logRule],
+                       "no proxy: no network at all — only its own Claude Code inbox socket (794) and the system logger (892)")
         f.proxyPort = 41234
         f.localPorts = [3000, 8765]
         let p = MacFenceProfile.render(f)
@@ -65,7 +66,8 @@ final class MacFenceNetworkTests: XCTestCase {
             "(allow network-bind network-inbound (local tcp \"localhost:8765\"))",
             "(allow network-outbound (remote tcp \"localhost:8765\"))",
             sockRule,
-        ], "the proxy's port and its own ports — nothing else (no DNS, no other bind but its inbox socket)")
+            logRule,
+        ], "the proxy's port and its own ports — nothing else (no DNS, no other bind but its inbox socket, no other send but the logger's)")
         XCTAssertTrue(p.contains("com.apple.trustd"))
         f.trust = false
         let locked = MacFenceProfile.render(f)
@@ -87,6 +89,7 @@ final class MacFenceNetworkTests: XCTestCase {
         XCTAssertEqual(net.filter { $0.contains("network-outbound") }, [
             "(allow network-outbound (remote tcp \"localhost:41234\"))",
             "(allow network-outbound (remote tcp \"localhost:3000\"))",
+            "(allow network-outbound (literal \"/private/var/run/syslog\"))",
         ], "outbound unchanged")
         XCTAssertFalse(net.contains { $0.contains("udp") || $0.contains("local ip") }, "TCP only")
         XCTAssertTrue(f.line().contains("it may listen on any port"))
@@ -215,6 +218,27 @@ final class MacFenceNetworkTests: XCTestCase {
                           "any other port")
         XCTAssertNotEqual(sandboxed(p, ["/usr/bin/python3", "-c", "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', 9))"]).code, 0,
                           "UDP")
+    }
+
+    /// 892: the system logger's socket — a fenced program may connect to it (libSystem's own reports go there) and do
+    /// nothing else with it: no file rule names it or its folder, and no other socket beside it (mDNSResponder's stays shut —
+    /// the control: unfenced, that connect succeeds).
+    /// Connect only — the test sends nothing to the real log.
+    func testTheSystemLoggerSocketIsSendOnly() throws {
+        var f = try w.fence()
+        _ = try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        let (proxyFD, proxyPort) = try MacFenceNetwork.bindLoopback()
+        defer { close(proxyFD) }
+        f.proxyPort = proxyPort
+        let p = MacFenceProfile.render(f)
+        let env = ["xcrun_db": f.cache + "/xcrun_db", "TMPDIR": f.tmp + "/", "PYTHONPYCACHEPREFIX": f.cache + "/python"]
+        func py(_ code: String) -> Int32 { w.sandboxed(p, ["/usr/bin/python3", "-c", code], env: env).code }
+        let connect = { (path: String) in "import socket; s=socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.connect('\(path)')" }
+        XCTAssertEqual(py(connect(MacFenceProfile.systemLogSocket)), 0, "the system logger's socket: connect")
+        XCTAssertFalse(p.split(separator: "\n").contains { $0.contains("file-") && $0.contains("/private/var/run") },
+                       "no file rule reaches it or its folder: send only")
+        XCTAssertNotEqual(py("import socket; s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect('/private/var/run/mDNSResponder')"), 0,
+                          "another system socket stays shut")
     }
 
     func testTheSeamIsGuarded() {

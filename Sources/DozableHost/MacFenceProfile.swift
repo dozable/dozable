@@ -85,6 +85,22 @@ public enum MacFenceProfile {
     public static let chromeMachPrefixes = ["org.chromium."]
     public static let simulatorMachPrefixes = ["com.apple.CoreSimulator.", "com.apple.testmanagerd", "com.apple.dt.testmanagerd"]
 
+    /// 892: the system logger's socket, the one path a fenced program may SEND to besides its proxy, its own ports and the
+    /// doors. libSystem writes there, not the program: at every start libxpc checks the main executable's bundle, and a
+    /// program the profile lets read only as ONE file (`dozExecutable`, `dozchatExecutable` — never their folder) is
+    /// "tainted with reason \"missing root\"" (`com.apple.xpc.bundle`, a debug line); so early in the process the line
+    /// goes through `_os_log_simple` (libsystem_platform), which connects a datagram socket to this path. Refused, the
+    /// line was lost and the kernel logged one refusal per process (a fenced `dozchat-mac` or `doz` printed nothing).
+    /// Stopping the write would mean opening the program's folder to reads (libexec/doz, every file beside doz): wider
+    /// than this. Apple's own `system.sb`, which every App Sandbox profile imports, allows exactly this rule. Safe
+    /// against the fence's rules: a `network-outbound` literal is connect-and-send to that one socket — no file read or
+    /// write (no file rule names /private/var/run; `MacFenceNetworkTests.testTheSystemLoggerSocketIsSendOnly`), nothing
+    /// comes back (syslogd never answers a datagram), and what is sent lands in the system log, which nothing unfenced
+    /// executes or loads. The program could already write the same log through the logger's Mach services
+    /// (`com.apple.system.logger`, `com.apple.logd`, above), so this widens nothing; and a line it writes is syslogd's,
+    /// never the kernel's Sandbox line `MacFenceDenials` reads (`processID == 0`), so it cannot forge a refusal.
+    public static let systemLogSocket = "/private/var/run/syslog"
+
     /// `--keychain`: the Keychain's services.
     public static let keychainMachServices = ["com.apple.SecurityServer", "com.apple.securityd.xpc", "com.apple.secd", "com.apple.security.agent"]
 
@@ -214,7 +230,7 @@ public enum MacFenceProfile {
         s.append("(allow system-info)")
         // 9. Network: ONLY its proxy's port on this Mac's loopback (its holder holds that socket); per --local-port, that
         // port to listen on and connect to. Nothing else: no other bind, no DNS (mDNSResponder's socket), no UDP, no
-        // other unix socket — all closed by the default.
+        // other unix socket (but the doors and the system logger's, sent to only — below) — all closed by the default.
         if let p = f.proxyPort { s.append("(allow network-outbound (remote tcp \"localhost:\(p)\"))") }
         for p in f.localPorts {
             s.append("(allow network-bind network-inbound (local tcp \"localhost:\(p)\"))")
@@ -240,6 +256,8 @@ public enum MacFenceProfile {
         for sock in [f.agentSocket, f.ghSocket].compactMap({ $0 }) {
             s.append("(allow network-outbound (literal \(lit(sock))))")
         }
+        // 892: the system logger's datagram socket — sending to it, nothing else (see `systemLogSocket`).
+        s.append("(allow network-outbound (literal \(lit(systemLogSocket))))")
         // 10. Protection: git's execution paths, at any depth, and what a rename could expose.
         for root in f.writableRoots {
             let r = regexEscape(root)
