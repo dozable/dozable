@@ -255,6 +255,13 @@ long-lived child per app: `doz sessions watch @mac --json`. A public, versioned 
   in whole seconds). A computation (`sessionWatchRows`) is one holder listing, `sessions.json` through its cache and the
   statuses from memory (a watched session's is its watcher's) — no capabilities, live folders or workspaces — and it opens
   a status watcher for each live session, as `sessions` does.
+- **A subscriber that falls behind is dropped (890).** Each subscriber's queue holds at most
+  `SessionsWatchHub.defaultMaxPending` (256) events — never unbounded. The hub only ever does a non-blocking `yield`
+  into it under its lock; a subscriber whose queue is full is removed, its stream finished and `onDrop` run (off the
+  lock, on its own task), which makes `HostServer` shut the connection's socket down — that also frees a writer blocked
+  in `conn.write` on a client that stopped reading without hanging up. A stuck client therefore never grows the
+  daemon's memory nor delays the other subscribers. It loses nothing: the CLI sees the stream end, reconnects
+  (`SessionWatchReconnect`) and is sent a fresh `snapshot`, which replaces what it knew.
 - **The CLI** never starts a daemon (looking never does) and sends no build-comparing ping. `SessionWatchReconnect` (pure):
   no daemon → `stopped` once, a try every 2 s; a subscription that ended (a restart, an upgrade) → 4 quick tries at
   0.5 s before `stopped`; a refusal by an older daemon (`invalid`/`version`) → `unsupported` once, tries on. It exits on

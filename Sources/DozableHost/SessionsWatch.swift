@@ -170,7 +170,17 @@ public final class SessionsWatchHub: @unchecked Sendable {
 
     private let lock = NSLock()
     private var compute: Compute?
-    private var subscribers: [UUID: AsyncStream<Data>.Continuation] = [:]
+    private var subscribers: [UUID: Subscriber] = [:]
+    private struct Subscriber {
+        let continuation: AsyncStream<Data>.Continuation
+        let onDrop: (@Sendable () -> Void)?
+    }
+    /// 890: how many events one subscriber may have waiting (made, not yet taken by its connection's writer). A watcher
+    /// that falls further behind is dropped. An event is a few hundred bytes; a healthy reader has none waiting, so this
+    /// is minutes of an exceptionally busy daemon — never a reader that is merely slow for a moment.
+    public static let defaultMaxPending = 256
+    public let maxPending: Int
+    private var dropped = 0
     private var current: [String: SessionWatchRow]?
     /// The running loop and its identity (a loop that is no longer the current one ends at its next step).
     private var loop: Task<Void, Never>?
@@ -183,7 +193,8 @@ public final class SessionsWatchHub: @unchecked Sendable {
     private var computations = 0
     private var sent = 0
 
-    public init(interval: Duration = .seconds(5), coalesce: Duration = .milliseconds(30)) {
+    public init(interval: Duration = .seconds(5), coalesce: Duration = .milliseconds(30), maxPending: Int = SessionsWatchHub.defaultMaxPending) {
+        self.maxPending = max(1, maxPending)
         self.interval = interval
         self.coalesce = coalesce
     }
@@ -195,6 +206,8 @@ public final class SessionsWatchHub: @unchecked Sendable {
     public var computationCount: Int { lock.withLock { computations } }
     /// How many events were made (each one encoded once, whatever the number of subscribers).
     public var eventCount: Int { lock.withLock { sent } }
+    /// How many subscribers were dropped for falling behind (890).
+    public var droppedCount: Int { lock.withLock { dropped } }
     public var subscriberCount: Int { lock.withLock { subscribers.count } }
     public var isRunning: Bool { lock.withLock { loop != nil } }
 
@@ -203,12 +216,18 @@ public final class SessionsWatchHub: @unchecked Sendable {
 
     /// A new subscriber: its events, as whole socket lines (each `SessionWatchEvent.wireLine`, made once for all). Its first is the
     /// snapshot — at once when the loop runs, else after the first computation.
-    public func subscribe() -> AsyncStream<Data> {
-        let (stream, c) = AsyncStream<Data>.makeStream(bufferingPolicy: .unbounded)
+    ///
+    /// 890: at most `maxPending` events wait for the reader. A subscriber that falls behind past it is DROPPED: its stream
+    /// finishes (after what is already queued) and `onDrop` runs — the server closes the connection with it, which also
+    /// frees a writer blocked on a client that stopped reading. The CLI reconnects and is sent a fresh snapshot, so
+    /// nothing is lost. The hub only ever does a non-blocking `yield` under its lock; `finish` and `onDrop` run on a
+    /// separate task, never under the lock, so a stuck subscriber cannot delay the others.
+    public func subscribe(onDrop: (@Sendable () -> Void)? = nil) -> AsyncStream<Data> {
+        let (stream, c) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(maxPending))
         let id = UUID()
         c.onTermination = { [weak self] _ in self?.unsubscribe(id) }
         lock.withLock {
-            subscribers[id] = c
+            subscribers[id] = Subscriber(continuation: c, onDrop: onDrop)
             if let current {
                 c.yield(SessionWatchEvent.snapshot(Array(current.values)).wireLine)
                 sent += 1
@@ -348,7 +367,12 @@ public final class SessionsWatchHub: @unchecked Sendable {
         for e in events {
             let line = e.wireLine
             sent += 1
-            for c in subscribers.values { c.yield(line) }
+            for (id, sub) in subscribers {
+                guard case .dropped = sub.continuation.yield(line) else { continue }
+                subscribers[id] = nil
+                dropped += 1
+                Task.detached { sub.continuation.finish(); sub.onDrop?() }
+            }
         }
     }
 }
