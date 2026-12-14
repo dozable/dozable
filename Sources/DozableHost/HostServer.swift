@@ -627,7 +627,9 @@ public final class HostServer: @unchecked Sendable {
                 return
             }
             core.readySessionsWatch()
-            let lines = core.sessionsWatch.subscribe()
+            // 890: a watcher that stops reading is dropped by the hub; its connection is closed here, which also frees a writer
+            // blocked on it (the hangup read below then ends).
+            let lines = core.sessionsWatch.subscribe(onDrop: { conn.shutdownIO() })
             let task = Task.detached {
                 for await line in lines { if !conn.write(line) { break } }
             }
