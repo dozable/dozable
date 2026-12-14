@@ -372,9 +372,10 @@ nonisolated(unsafe) private var menuCopy: Int?
 /// How often the frame's folder is read again while attached to a session on this Mac.
 private let frameFolderInterval: TimeInterval = 5
 
-/// The session's reference as the store says it now (nil: it cannot be read — no daemon, no such session). A sandbox's
-/// folder is its folder on the Mac.
-private func readReference(store: DozableStore, sandbox: String, session: String) -> SessionReference.Input? {
+/// The session's reference as the store says it now (nil: it cannot be read — no daemon, no such session), and its
+/// program's pid on this Mac (the frame's folder is then read locally — `FrameFolderRefresh`). A sandbox's folder is its
+/// folder on the Mac.
+private func readReference(store: DozableStore, sandbox: String, session: String) -> (input: SessionReference.Input, pid: Int?, started: String?)? {
     guard let m = try? HostClient.request(HostRequest(.sessions, name: sandbox), store: store, autostart: false),
           m.ok == true, let rows = try? m.result?.decode([SessionRow].self),
           let row = rows.first(where: { $0.name == session }) else { return nil }
@@ -387,25 +388,80 @@ private func readReference(store: DozableStore, sandbox: String, session: String
             folder = boxes.first { $0.name == sandbox }?.folder
         }
     }
-    return SessionReference.Input(place: sandbox, row: row, sandboxFolder: folder)
+    let pid = MacPlace.isPlace(sandbox) && !row.ended && row.gone != true ? row.pid : nil
+    return (SessionReference.Input(place: sandbox, row: row, sandboxFolder: folder), pid, row.folder)
 }
+
+/// 882: the attached session's program on this Mac — its pid and the folder it started in, from the last row read
+/// (`readReference`); and the pid whose local read last failed (it is not read again until a row names another).
+/// Under `outputLock`.
+nonisolated(unsafe) private var framePid: Int?
+nonisolated(unsafe) private var frameStartFolder: String?
+nonisolated(unsafe) private var frameFailedPid: Int?
 
 /// Read the attached session's reference off the keyboard's path; the frame shows its folder when it changed.
 private func fetchFrameReference(store: DozableStore, sandbox: String) {
     let session = outputLock.withLock { frameSession }
     guard !session.isEmpty else { return }
     DispatchQueue.global().async {
-        guard let input = readReference(store: store, sandbox: sandbox, session: session) else { return }
+        guard let read = readReference(store: store, sandbox: sandbox, session: session) else { return }
+        let (input, pid, started) = read
         let changed: Bool = outputLock.withLock {
             guard frameSession == session else { return false }
             let folder = input.folder.map { DisplayPath.tilde($0) }
             let moved = folder != frameFolder
             frameRef = input
             frameFolder = folder
+            if pid != framePid { frameFailedPid = nil }
+            framePid = pid
+            frameStartFolder = started
             return moved
         }
         if changed { refreshFrame() }
         if outputLock.withLock({ menuOpen && menuCopy != nil }) { drawMenu() }
+    }
+}
+
+/// 882: the frame's folder now, read LOCALLY from the program's process (`MacSessions.processFolder` — no daemon asked;
+/// before, every attached client asked the daemon for every session's row each 5 s). A row is asked for again only when
+/// the process cannot be read (a restart: its new pid comes with the reattach, or with this one fetch).
+private func refreshFrameFolderLocally(store: DozableStore, sandbox: String) {
+    let (session, pid, failed, started) = outputLock.withLock { (frameSession, framePid, frameFailedPid, frameStartFolder) }
+    guard !session.isEmpty else { return }
+    switch FrameFolderRefresh.decide(rowPid: pid, failedPid: failed) {
+    case .keep:
+        return
+    case .local(let p):
+        guard let now = MacSessions.processFolder(p) else {
+            outputLock.withLock { if framePid == p { frameFailedPid = p } }
+            fetchFrameReference(store: store, sandbox: sandbox)              // once for this pid
+            return
+        }
+        // As the daemon's row says it: the live folder when it moved, else the one it started in.
+        let folder = MacSessions.liveFolder(pid: p, started: started, reader: { _ in now }) ?? started ?? now
+        let changed: Bool = outputLock.withLock {
+            guard frameSession == session, framePid == p else { return false }
+            let shown = DisplayPath.tilde(folder)
+            guard shown != frameFolder else { return false }
+            frameFolder = shown
+            frameRef?.folder = folder
+            return true
+        }
+        if changed { refreshFrame() }
+    }
+}
+
+/// 882: what the frame's folder tick does — pure. `rowPid`: the program's pid as the last row said (nil: none known —
+/// a sandbox's session, or not running); `failedPid`: the pid whose local read failed since that row.
+enum FrameFolderRefresh: Equatable {
+    /// Read the folder of this process locally (when it cannot be read, the tick asks the daemon for the row ONCE).
+    case local(Int)
+    /// Nothing to read: keep what the frame shows (the next attach, switch or Ctrl-] menu reads the row again).
+    case keep
+
+    static func decide(rowPid: Int?, failedPid: Int?) -> FrameFolderRefresh {
+        guard let rowPid, rowPid > 0 else { return .keep }
+        return rowPid == failedPid ? .keep : .local(rowPid)
     }
 }
 
@@ -1383,6 +1439,7 @@ private func showPanel(_ n: NotRunning) {
         // 819: focus reports while the panel shows (the animation freezes when the terminal loses focus).
         if rawMode, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004h".utf8)) }
     }
+    startPanelTicks()                                        // 882: only while it shows
     drawPanel()
 }
 
@@ -1404,6 +1461,7 @@ private func dropPanel() {
         return panel != nil
     }
     if had, isatty(STDOUT_FILENO) != 0 { UnixSocket.writeAll(STDOUT_FILENO, Data("\u{1B}[?1004l".utf8)) }   // 819: ours off
+    stopPanelTicks()                                         // 882
     if had { clearBothScreens() }
 }
 
@@ -1443,7 +1501,33 @@ private func panelRows(_ size: TermSize) -> Int { outputLock.withLock { panelRow
 /// The countdown this terminal is drawing (its due time) and when it first drew it.
 nonisolated(unsafe) private var countdownSeen: (due: Date, from: Date)?
 
-nonisolated(unsafe) private var retainedAnimTick: DispatchSourceTimer?
+/// 882: the panel's two timers — its countdown (818, 4 a second: a countdown's seconds and its bar) and the wordmark's
+/// animation (819, 10 a second) — made when the panel shows and cancelled when it goes (`panelTicksLock`).
+nonisolated(unsafe) private var panelTicks: (countdown: DispatchSourceTimer, animation: DispatchSourceTimer)?
+private let panelTicksLock = NSLock()
+
+/// 882: the panel shows — its timers run (once).
+private func startPanelTicks() {
+    panelTicksLock.withLock {
+        guard panelTicks == nil else { return }
+        let countdown = DispatchSource.makeTimerSource(queue: .global())
+        countdown.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        countdown.setEventHandler { if currentPanel()?.dueAt != nil { drawPanel() } }
+        let animation = DispatchSource.makeTimerSource(queue: .global())
+        animation.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        animation.setEventHandler { animationTick() }
+        countdown.resume(); animation.resume()
+        panelTicks = (countdown, animation)
+    }
+}
+
+/// 882: the panel went (or the attach ended) — its timers stop.
+private func stopPanelTicks() {
+    panelTicksLock.withLock {
+        panelTicks?.countdown.cancel(); panelTicks?.animation.cancel()
+        panelTicks = nil
+    }
+}
 nonisolated(unsafe) private var retainedFolderTick: DispatchSourceTimer?
 
 /// The top row the panel was last drawn from (nil: not drawn since it showed, or the screen was cleared).
@@ -1720,10 +1804,7 @@ enum AttachClient {
         retained.removeAll()
         retainedTimer?.cancel()
         retainedTimer = nil
-        retainedPanelTick?.cancel()
-        retainedPanelTick = nil
-        retainedAnimTick?.cancel()
-        retainedAnimTick = nil
+        stopPanelTicks()
         retainedFolderTick?.cancel()
         retainedFolderTick = nil
         retainedWinch?.cancel()
@@ -1771,6 +1852,7 @@ enum AttachClient {
             framePlace = MacPlace.isPlace(sandbox) ? MacPlace.name : sandbox
             attachPlace = sandbox
             frameRef = nil; frameFolder = nil; menuCopy = nil
+            framePid = nil; frameStartFolder = nil; frameFailedPid = nil
             frameOversize = nil
             watchedSize = nil
             cursorAsks = []
@@ -1834,23 +1916,13 @@ enum AttachClient {
             retainedTimer = tick
         }
 
-        // 818: the panel's countdown (`dueAt`), drawn each second while a kept restart is due.
-        let panelTick = DispatchSource.makeTimerSource(queue: .global())
-        panelTick.schedule(deadline: .now() + 0.25, repeating: 0.25)   // a countdown's seconds and its bar (818)
-        panelTick.setEventHandler { if currentPanel()?.dueAt != nil { drawPanel() } }
-        panelTick.resume()
-        retainedPanelTick = panelTick
-        // 819: the wordmark's animation (only while someone watches; still otherwise).
-        let animTick = DispatchSource.makeTimerSource(queue: .global())
-        animTick.schedule(deadline: .now() + 0.1, repeating: 0.1)
-        animTick.setEventHandler { animationTick() }
-        animTick.resume()
-        retainedAnimTick = animTick
+        // 818/819: the panel's countdown and the wordmark's animation tick only while the panel shows (882:
+        // `startPanelTicks` in `showPanel`, `stopPanelTicks` when it goes) — an attached client is otherwise still.
         // 855: the folder a program on this Mac is in now (a shell that cd's), read again now and then — off the keyboard's path.
         if MacPlace.isPlace(sandbox) {
             let folderTick = DispatchSource.makeTimerSource(queue: .global())
             folderTick.schedule(deadline: .now() + frameFolderInterval, repeating: frameFolderInterval)
-            folderTick.setEventHandler { if frameShowing(), !panelShowing() { fetchFrameReference(store: store, sandbox: sandbox) } }
+            folderTick.setEventHandler { if frameShowing(), !panelShowing() { refreshFrameFolderLocally(store: store, sandbox: sandbox) } }
             folderTick.resume()
             retainedFolderTick = folderTick
         }
@@ -2019,7 +2091,7 @@ enum AttachClient {
             // 823: the frame says the session, where and the mode; a watcher hears it is one (and its session's size).
             outputLock.withLock {
                 // 855: another session's reference is never shown or copied for this one.
-                if frameSession != (resolvedSession ?? "") { frameRef = nil; frameFolder = nil }
+                if frameSession != (resolvedSession ?? "") { frameRef = nil; frameFolder = nil; framePid = nil; frameStartFolder = nil; frameFailedPid = nil }
                 frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil; frameFlash = nil
             }
             refreshFrame()
@@ -2054,6 +2126,7 @@ enum AttachClient {
                 announcedHeld = false
             }
             outputLock.withLock { panel = nil; panelNote = nil }
+            stopPanelTicks()                                 // 882: the panel's timers go with it
             setSocket(client.fd)
             if !watchingNow { UnixSocket.writeAll(client.fd, Data(ClientWire.resize(sessionSizeNow()))) }
             // 609: the host → client stream as every viewer reads it (`ClientWire.ViewerStream`, shared with
@@ -2122,7 +2195,6 @@ enum AttachClient {
 
     nonisolated(unsafe) private static var retained: [DispatchSourceSignal] = []
     nonisolated(unsafe) private static var retainedTimer: DispatchSourceTimer?
-    nonisolated(unsafe) private static var retainedPanelTick: DispatchSourceTimer?
 
     private static func writeOut(_ bytes: ArraySlice<UInt8>) { writeSession(bytes) }
 
