@@ -782,7 +782,8 @@ struct Attach: AsyncParsableCommand {
         let store = g.dozableStore
         // 894: what Enter and 1–9 do — watch with --watch or ui.picker_default watch; control otherwise.
         let watchDefault = watch || DozableSettings.load().string(SettingKey.pickerDefault) == "watch"
-        let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow(), wordmark: !noWordmark, watchDefault: watchDefault) {
+        let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow(), wordmark: !noWordmark, watchDefault: watchDefault,
+                                             back: backPlace.flatMap { p in backSession.map { (p, $0) } }) {
             store.hostIsRunning() ? await SessionPicker.load(g) : nil
         }
         if case .attach(let r, let w) = picked { attach(r.place, r.name, key, watch: w) }

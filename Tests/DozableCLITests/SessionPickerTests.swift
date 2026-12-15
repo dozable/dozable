@@ -278,6 +278,11 @@ final class SessionPickerTests: XCTestCase {
         XCTAssertEqual(SessionPicker.screen(s, cols: 100, rows: 20, now: t0).last,
                        " ↑↓ move · 1-9 or w watch · ⇧1-9 or c attach · / filter · tab details · esc quit")
         s.watchDefault = false
+        // 899: opened from the Ctrl-] menu, Esc goes back to the session it came from.
+        var b = SessionPicker.State(all: rows, back: true)
+        XCTAssertEqual(SessionPicker.screen(b, cols: 100, rows: 20, now: t0).last,
+                       " ↑↓ move · 1-9 or c attach · ⇧1-9 or w watch · / filter · tab details · esc back")
+        XCTAssertEqual(SessionPicker.handle(.escape, &b), .leave, "leaving is what goes back")
         // Narrow: the least needed parts go first, and nothing is wider than the terminal.
         let narrow = SessionPicker.screen(s, cols: 57, rows: 20, now: t0)
         XCTAssertEqual(narrow.last, " 1-9 or c attach · ⇧1-9 or w watch · / filter · esc quit")
