@@ -711,7 +711,7 @@ struct SessionsList: AsyncParsableCommand {
 struct Attach: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Attach this terminal to a session (a paused or sleeping sandbox is woken). No name: choose one from a list.",
-        discussion: "doz attach (or doz a) with no name opens the session picker: every session, on this Mac (@mac) and in each sandbox, in the Ctrl-] menu's order — waiting on you first (longest wait at the top), then your turn, then the rest — with where it runs and how long it has waited. The rows are numbered as in the Ctrl-] menu. ↑/↓ (or Ctrl-P/Ctrl-N) choose; Enter or 1-9 attaches in control, Shift-1-9 (the characters !@#$%^&*( on a US keyboard) watches, c always takes control and w always watches — the setting ui.picker_default watch (or --watch) swaps what Enter and 1-9 do. / opens a filter line at the bottom: what you type keeps the sessions whose name has it, Enter goes back to the keys on the narrowed list, Esc clears the filter; Esc with no filter, or Ctrl-C, leaves. Tab opens a box with the highlighted session's details (state, program, fence, folder, terminals attached, started, last activity); its keys stay the menu's, and Esc or Tab closes it. With no session at all it offers to start one with doz hold. Not on a terminal it prints the list and exits 64; --json prints it as a document. doz attach --waiting (doz a -w) attaches straight to the session that has waited on you longest, and when none waits says so and exits 2. Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · w watch or c control · Esc back); Ctrl-] twice detaches (the session keeps running). --watch attaches read-only; w and c in the menu switch between watching and control. With ui.terminal_frame on (or --frame) the bottom row of the terminal is Dozable's: the session, where it runs, the mode and the menu's key, and the program gets one row fewer. The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.",
+        discussion: "doz attach (or doz a) with no name opens the session picker: every session, on this Mac (@mac) and in each sandbox, in the Ctrl-] menu's order — waiting on you first (longest wait at the top), then your turn, then the rest — with where it runs and how long it has waited. The rows are numbered as in the Ctrl-] menu. ↑/↓ (or Ctrl-P/Ctrl-N) choose; Enter or 1-9 attaches in control, Shift-1-9 (the characters !@#$%^&*( on a US keyboard) watches, c always takes control and w always watches — the setting ui.picker_default watch (or --watch) swaps what Enter and 1-9 do. / opens a filter line at the bottom: what you type keeps the sessions whose name has it, Enter goes back to the keys on the narrowed list, Esc clears the filter; Esc with no filter, or Ctrl-C, leaves. Tab opens a box with the highlighted session's details (state, program, fence, folder, terminals attached, started, last activity); its keys stay the menu's, and Esc or Tab closes it. With no session at all it offers to start one with doz hold. Not on a terminal it prints the list and exits 64; --json prints it as a document. doz attach --waiting (doz a -w) attaches straight to the session that has waited on you longest, and when none waits says so and exits 2. Ctrl-] opens a one-line menu (d detach · n next · p prev · s sessions · a all · w watch or c control · Esc back); Ctrl-] twice detaches (the session keeps running). Its a opens this picker again: choosing a session attaches to it, and Esc comes back to the session you left, in the same mode. --watch attaches read-only; w and c in the menu switch between watching and control. With ui.terminal_frame on (or --frame) the bottom row of the terminal is Dozable's: the session, where it runs, the mode and the menu's key, and the program gets one row fewer. The terminal's title is ui.terminal_title while attached. Hibernating disconnects you; the client waits and reattaches when the sandbox runs again. A session on this Mac whose program is not running keeps the terminal: a panel says why and offers r restart, e end, k keep running and d detach; its next program appears in the same terminal.",
         aliases: ["a"])
     @OptionGroup var g: GlobalOptions
     @Argument(help: "A sandbox, or @mac (none: choose a session from the picker).") var name: String?
@@ -722,6 +722,10 @@ struct Attach: AsyncParsableCommand {
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program and your terminal never resizes the session. Ctrl-] c takes control. With no name: the picker's Enter and 1-9 watch.") var watch = false
     @Flag(inversion: .prefixedNo, help: "Keep the bottom row of the terminal for a frame (the session, the mode, the menu's key) — overrides ui.terminal_frame for this attach.") var frame: Bool?
+    // The Ctrl-] menu's a: the picker, and where its Esc goes back to (set by the attach itself, never typed).
+    @Option(name: .long, help: .hidden) var backPlace: String?
+    @Option(name: .long, help: .hidden) var backSession: String?
+    @Flag(name: .long, help: .hidden) var backWatch = false
 
     func run() async throws {
         let key = try parseDetachKey(detachKey)
@@ -737,6 +741,12 @@ struct Attach: AsyncParsableCommand {
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
         // 861: from a terminal that hands off, a session on this Mac is connected to its app.
         if MacPlace.isPlace(place), let s = session, !watch { HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g) }
+        // 899: the Ctrl-] menu's a opens this command's picker again (the store goes with it), on a terminal only.
+        if isatty(STDIN_FILENO) != 0, isatty(STDOUT_FILENO) != 0 {
+            if let s = g.store { setenv("DOZ_STORE", s, 1) }
+            AttachClient.pickerCommand = ["doz", "attach", "--detach-key", detachKey] + (self.watch ? ["--watch"] : [])
+                + (noWordmark ? ["--no-wordmark"] : []) + (frame.map { [$0 ? "--frame" : "--no-frame"] } ?? []) + (g.quiet ? ["--quiet"] : [])
+        }
         AttachClient.run(store: g.dozableStore, sandbox: place, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)
     }
@@ -744,6 +754,8 @@ struct Attach: AsyncParsableCommand {
     /// 879: no name — `--waiting`, the list (`--json`, not a terminal), or the picker.
     func pick(_ key: UInt8?) async throws {
         let rows = await SessionPicker.load(g)
+        // 899: opened from the Ctrl-] menu — leaving the picker goes back to the session it was opened from.
+        let back: (() -> Void)? = backPlace.flatMap { p in backSession.map { s in { attach(p, s, key, watch: backWatch) } } }
         if waiting {
             guard let r = SessionPicker.firstWaiting(rows) else {
                 throw fail(HostError(.notFound, "nothing is waiting on you — doz attach to choose a session"), g)
@@ -757,6 +769,7 @@ struct Attach: AsyncParsableCommand {
             throw fail(HostError(.usage, "name the session to attach to: doz attach PLACE SESSION (on a terminal, doz attach alone opens a picker)"), g)
         }
         guard !rows.isEmpty else {
+            back?()
             guard let words = SessionPicker.offerToStart() else { return }
             // `doz hold` in this folder, by this same program (the store goes with it in DOZ_STORE).
             if let s = g.store { setenv("DOZ_STORE", s, 1) }
@@ -773,6 +786,7 @@ struct Attach: AsyncParsableCommand {
             store.hostIsRunning() ? await SessionPicker.load(g) : nil
         }
         if case .attach(let r, let w) = picked { attach(r.place, r.name, key, watch: w) }
+        back?()
     }
 }
 

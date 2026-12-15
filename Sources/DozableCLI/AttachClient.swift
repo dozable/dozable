@@ -652,7 +652,22 @@ nonisolated(unsafe) private var restartFollow = RestartFollow.none
 private var menuLine: String {
     let w = isWatching()
     let mode = frameShowing() ? "" : TerminalFrame.modeWords(w ? .watch : .control) + " · "
-    return mode + "d detach · n next · p prev · s sessions · " + (w ? "c control" : "w watch") + " · Esc back"
+    return mode + "d detach · n next · p prev · s sessions · " + (AttachClient.pickerCommand != nil ? "a all · " : "")
+        + (w ? "c control" : "w watch") + " · Esc back"
+}
+
+/// 899: the menu's `a` asked for the session picker — the attach ends and `doz attach` is run again with where to come
+/// back to (`pickerExec`). Under `outputLock`.
+nonisolated(unsafe) private var pickerAsked = false
+
+/// 899: replace this process with the session picker, told how to come back here (the session now, its place and mode).
+/// Returns only when it could not be started (the detach then ends as usual).
+private func pickerExec(sandbox: String) {
+    guard outputLock.withLock({ pickerAsked }), let base = AttachClient.pickerCommand,
+          let session = attachedSession?.session else { return }
+    let argv = base + ["--back-place", sandbox, "--back-session", session] + (isWatching() ? ["--back-watch"] : [])
+    var cargs = argv.map { strdup($0) } + [nil]
+    execv(HostLauncher.executablePath, &cargs)
 }
 
 private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
@@ -703,7 +718,7 @@ private func menuModelLocked() -> MenuPanel.Model {
     let session = attachedSession?.session ?? frameSession
     return MenuPanel.Model(session: session, place: MenuPanel.place(sandbox: attachPlace, current: menuEntries.first { $0.name == session }),
                            listTitle: MenuPanel.listTitle(sandbox: attachPlace), sessions: menuEntries, chosen: menuChosen,
-                           watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), confirm: menuConfirm,
+                           watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), canPick: AttachClient.pickerCommand != nil, confirm: menuConfirm,
                            note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace, frameWords: frameWordsLocked(),
                            border: menuChooser != nil ? menuBorder : frameBorder, preview: menuPreview, copy: menuCopy,
                            copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [])
@@ -1053,6 +1068,9 @@ private func menuPerform(_ action: MenuPanel.Action, _ m: MenuPanel.Model, store
         menuAction(on ? .keep : .unkeep, store: store, sandbox: sandbox, session: m.session)
     case .detach:
         return true
+    case .picker:
+        outputLock.withLock { pickerAsked = true }
+        return true
     case .close:
         closeMenu()
     case .themes:
@@ -1233,6 +1251,9 @@ private func menuLineKey(_ bytes: [UInt8], store: DozableStore, sandbox: String)
     case .release:
         return false
     case .char("d"), .char("D"):
+        return true
+    case .char("a") where listed == nil && AttachClient.pickerCommand != nil:
+        outputLock.withLock { pickerAsked = true }
         return true
     case .char(let c) where listed == nil && ((c == "w" && !isWatching()) || (c == "c" && isWatching())):
         // 823: the same session again, in the other mode (the reattach path n/p/s use).
@@ -1702,6 +1723,9 @@ func describeKey(_ k: UInt8) -> String {
 }
 
 enum AttachClient {
+    /// 899: `doz attach`'s own command line for its session picker (the menu's `a`); nil: not offered (`doz run`, `up`, …).
+    nonisolated(unsafe) static var pickerCommand: [String]?
+
     /// Attach to `session` in `sandbox` and relay until it ends or the user detaches. Never returns.
     /// `stay` (818, `doz attach`): a session on this Mac whose program is not running keeps this terminal — the
     /// not-running panel, then its next program — instead of ending it (sent only with a terminal on stdin and stdout).
@@ -1868,6 +1892,7 @@ enum AttachClient {
             if fd >= 0, !before.isEmpty { UnixSocket.writeAll(fd, Data(before)) }
             eraseMenuForEnd()                                // 824: the menu's panel is not left on the screen
             restoreTerminal()
+            pickerExec(sandbox: sandbox)                     // 899: the menu's a — returns only if it could not start
             if !quiet {
                 // 594 (W17): the shortest command that reattaches from here.
                 let again = attachedSession.map { reattachCommand(sandbox: sandbox, session: $0.session, defaultSession: $0.defaultSession) }
