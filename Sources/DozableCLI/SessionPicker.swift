@@ -218,14 +218,12 @@ enum SessionPicker {
         case .tab:
             s.box = !s.box && s.current != nil
         case .escape:
-            if s.typing || !s.filter.isEmpty {
-                let id = s.current?.id
-                s.filter = ""
-                s.typing = false
-                s.keep(id)
-            } else {
-                return .leave
-            }
+            // Owner: one step back at a time — the box (above), then what is typed (the filter line stays open), then
+            // the filter line itself, then a filter left applied, then the picker.
+            if s.filter.isEmpty && !s.typing { return .leave }
+            let id = s.current?.id
+            if s.typing && s.filter.isEmpty { s.typing = false } else { s.filter = "" }
+            s.keep(id)
         case .enter where typing, .shiftEnter where typing:
             s.typing = false
         case .enter: return attach(s.watchDefault)
@@ -262,7 +260,7 @@ enum SessionPicker {
     /// is open. The first parts in `droppable` order go first when the terminal is too narrow (`keysLine`).
     static func keyParts(_ s: State) -> [(key: String, what: String)] {
         if s.typing && !s.box {
-            return [("type", "to filter"), ("⏎", "done"), ("↑↓", "move"), ("tab", "details"), ("esc", "clear")]
+            return [("type", "to filter"), ("⏎", "done"), ("↑↓", "move"), ("tab", "details"), ("esc", s.filter.isEmpty ? "close" : "clear")]
         }
         let control = (s.watchDefault ? "⇧1-9 or c" : "1-9 or c", "attach"), watch = (s.watchDefault ? "1-9 or w" : "⇧1-9 or w", "watch")
         if s.box {
@@ -300,7 +298,7 @@ enum SessionPicker {
     /// 894: each row numbered as in the Ctrl-] menu (1 for the first visible row); the filter line, while it is open or a
     /// filter is applied, above the keys at the bottom.
     static func screen(_ s: State, cols: Int, rows: Int, now: Date, depth d: Depth = .none, wordmark: Bool = false,
-                       version: String? = nil) -> [String] {
+                       version: String? = nil, command: String = CommandName.current) -> [String] {
         let width = Swift.max(10, cols - 1)
         let strong = NotRunningPanel.strong, muted = NotRunningPanel.muted
         func line(_ segs: [Seg]) -> String { MenuPanel.render(segs, width, d).painted }
@@ -309,10 +307,12 @@ enum SessionPicker {
         var top: [String] = []
         let header = wordmark && NotRunningPanel.showsWordmark(cols: cols, termRows: rows)
         if header {
-            top += NotRunningPanel.header(width: width, version: version, d)
+            top += NotRunningPanel.header(width: width, version: version, d, command: command)
             top.append("")
         }
-        var head = header ? [Seg(" Sessions", strong, bold: true)] : [Seg(" Dozable", strong, bold: true), Seg(" · sessions", muted)]
+        // 894 (owner): doz-dev (any install beside doz) says so in the one-line title too.
+        let which = command == "doz" ? [] : [Seg(" " + command, muted, bold: true)]
+        var head = header ? [Seg(" Sessions", strong, bold: true)] : [Seg(" Dozable", strong, bold: true)] + which + [Seg(" · sessions", muted)]
         if waiting > 0 { head.append(Seg("  ·  \(waiting) waiting on you", NotRunningPanel.warning, bold: true)) }
         top.append(line(head))
         top.append("")

@@ -196,10 +196,14 @@ final class SessionPickerTests: XCTestCase {
         _ = SessionPicker.handle(.char("/"), &t); _ = SessionPicker.handle(.char("2"), &t)
         _ = SessionPicker.handle(.down, &t)
         XCTAssertEqual(t.current?.name, "cw-2", "↑/↓ still move while typing")
+        // Owner: Esc while typing clears what is typed and keeps the line open; Esc again closes the line.
         XCTAssertEqual(SessionPicker.handle(.escape, &t), .stay)
-        XCTAssertFalse(t.typing)
+        XCTAssertTrue(t.typing, "the filter line stays open")
         XCTAssertEqual(t.filter, "")
         XCTAssertEqual(t.current?.name, "cw-2", "the chosen session stays chosen")
+        XCTAssertEqual(SessionPicker.handle(.escape, &t), .stay)
+        XCTAssertFalse(t.typing, "the second Esc closes the line")
+        XCTAssertEqual(SessionPicker.handle(.escape, &t), .leave, "the third leaves")
         // Ctrl-C leaves from anywhere.
         _ = SessionPicker.handle(.char("/"), &t)
         XCTAssertEqual(SessionPicker.handle(.quit, &t), .leave)
@@ -344,6 +348,8 @@ final class SessionPickerTests: XCTestCase {
         XCTAssertEqual(f.filter, "c2")
         XCTAssertEqual(SessionPicker.handle(.escape, &f), .stay)
         XCTAssertEqual(f.filter, "")
+        XCTAssertTrue(f.typing, "what was typed is cleared; the line stays open")
+        XCTAssertEqual(SessionPicker.handle(.escape, &f), .stay)
         XCTAssertFalse(f.typing)
         XCTAssertEqual(SessionPicker.handle(.escape, &f), .leave)
 
@@ -438,7 +444,7 @@ final class SessionPickerTests: XCTestCase {
         var st = SessionPicker.State(all: many)
         st.chosen = 29
         let mark = NotRunningPanel.wordmark[1]
-        let big = SessionPicker.screen(st, cols: 80, rows: 24, now: t0, wordmark: true, version: "9.9.9")
+        let big = SessionPicker.screen(st, cols: 80, rows: 24, now: t0, wordmark: true, version: "9.9.9", command: "doz")
         let text = big.joined(separator: "\n")
         XCTAssertTrue(text.contains(mark), "the wordmark, as the Ctrl-] menu draws it")
         XCTAssertTrue(text.contains("Dozable™") && text.contains("v9.9.9"))
@@ -455,6 +461,13 @@ final class SessionPickerTests: XCTestCase {
             XCTAssertFalse(lines.joined().contains(mark))
             XCTAssertTrue(lines[0].hasPrefix(" Dozable · sessions"))
         }
+        // An install beside doz (doz-dev) says which one, in the wordmark's title and in the one-line title.
+        let dev = SessionPicker.screen(st, cols: 80, rows: 24, now: t0, wordmark: true, version: "9.9.9", command: "doz-dev")
+        XCTAssertTrue(dev.contains { $0.contains("Dozable™ doz-dev") && $0.contains("v9.9.9") })
+        XCTAssertTrue(dev.allSatisfy { $0.count <= 79 })
+        let small = SessionPicker.screen(st, cols: 80, rows: 17, now: t0, wordmark: true, command: "doz-dev")
+        XCTAssertTrue(small[0].hasPrefix(" Dozable doz-dev · sessions"))
+        XCTAssertFalse(big.joined().contains("doz-dev"), "plain doz: no name added")
     }
 
     func testPlainListAndJSONListing() throws {
