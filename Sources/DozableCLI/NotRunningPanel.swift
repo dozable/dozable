@@ -175,13 +175,14 @@ enum NotRunningPanel {
     }
 
     static func header(width: Int, version: String?, _ d: Depth, progress: Double? = nil, animation: Double? = nil,
-                       style: String = "rotate") -> [String] {
+                       style: String = "rotate", command: String = CommandName.current) -> [String] {
         let left = 4, mark = wordmark[0].count
         let right = max(0, width - left - mark - 2)
-        let label = "Dozable™", ver = version.map { "v" + $0 } ?? ""
-        let gap = max(1, mark - label.count - ver.count)
-        let meta = String(repeating: " ", count: left + 1) + paint(strong, label, d, bold: true) + String(repeating: " ", count: gap)
-            + paint(strong, ver, d)
+        // 894 (owner): a second install beside doz (doz-dev) says which one this is, after the name.
+        let label = "Dozable™", which = command == "doz" ? "" : " " + command, ver = version.map { "v" + $0 } ?? ""
+        let gap = max(1, mark - label.count - which.count - ver.count)
+        let meta = String(repeating: " ", count: left + 1) + paint(strong, label, d, bold: true) + paint(muted, which, d, bold: true)
+            + String(repeating: " ", count: gap) + paint(strong, ver, d)
         // 820: animating — the cycle's style's grid, painted cell by cell (the countdown's bar keeps its row's right hatch).
         if let t = animation {
             let grid = WordmarkAnimation.frame(at: t, width: width, setting: style)

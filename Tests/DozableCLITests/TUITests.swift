@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-import DozableTUI
+@testable import DozableTUI
 @testable import DozableCLI
 @testable import DozableHost
 
@@ -287,5 +287,21 @@ final class TUITests: XCTestCase {
         XCTAssertEqual(p.choose("Q", ["a", "b"], preferred: 1), 1)
         XCTAssertEqual(p.text("Q", default: "d"), "d")
         XCTAssertTrue(p.yesNo("Q", default: true))
+    }
+
+    /// 894: a read with a timeout waits only that long (select, never poll — macOS's poll refuses a device such as
+    /// /dev/tty at once, which turned every timed read into one that waited for the next key). A pipe stands in here.
+    func testAReadWithATimeoutWaitsOnlyThatLong() {
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(pipe(&fds), 0)
+        defer { close(fds[0]); close(fds[1]) }
+        let t0 = Date()
+        XCTAssertFalse(TTYChannel.readable(fds[0], milliseconds: 60), "nothing to read")
+        let waited = Date().timeIntervalSince(t0)
+        XCTAssertGreaterThanOrEqual(waited, 0.05)
+        XCTAssertLessThan(waited, 1.0)
+        var b: UInt8 = 0x1B
+        XCTAssertEqual(write(fds[1], &b, 1), 1)
+        XCTAssertTrue(TTYChannel.readable(fds[0], milliseconds: 60), "a byte waits")
     }
 }

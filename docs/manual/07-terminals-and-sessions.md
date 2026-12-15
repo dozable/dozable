@@ -62,10 +62,24 @@ each sandbox — in the same order as the Ctrl-] menu: the ones waiting on you f
 the ones whose turn it is, then the rest. Each row says where the session runs, what it is doing, how long it has
 waited, and its folder.
 
-- **↑ / ↓** (or Ctrl-P / Ctrl-N) choose a row; **Enter** attaches to it, as `doz attach PLACE SESSION` would — the
-  Ctrl-] menu then works as always.
-- **Type** to keep only the sessions whose name has what you typed; **Backspace** edits it, Ctrl-U clears it.
-- **Esc** or **Ctrl-C** leaves, and your terminal is as it was.
+The rows are numbered, as in the Ctrl-] menu, and each key acts at once:
+
+- **↑ / ↓** (or Ctrl-P / Ctrl-N, Home / End) choose a row.
+- **Enter** or **c** attaches to it in control, as `doz attach PLACE SESSION` would — the Ctrl-] menu then works as
+  always. **w** attaches to it watching (read only, as `--watch`).
+- **1–9** attach to that row in control; **Shift-1–9** watch it. A terminal sends Shift-1–9 as `!@#$%^&*(` on a US
+  keyboard; with another layout, use **w**. Shift-Enter watches too, where the terminal tells it apart from Enter.
+- `doz config set ui.picker_default watch` (or `doz attach --watch`) swaps them: Enter and 1–9 watch, Shift-1–9 take
+  control. **c** and **w** always mean control and watch.
+- **/** opens a filter line at the bottom: what you type (any character, digits and c and w too) keeps only the
+  sessions whose name has it; Backspace edits it, Ctrl-U clears it. **Enter** goes back to the keys above on the
+  narrowed list, numbered from 1; **/** edits the filter again.
+- **Tab** opens a box over the list with the highlighted session's details: its state and for how long, its program,
+  where it runs, its fence, its folder, how many terminals are attached, when it started and last reported what it was
+  doing (each only when known). ↑ / ↓ move the highlight and the box follows; Enter, c, w, 1–9 and Shift-1–9 act as
+  above (never typing into the filter); Tab closes it. On a short terminal the box takes the whole screen.
+- **Esc** steps back: it closes the box, then clears the filter; with neither, **Esc** leaves. **Ctrl-C** always leaves,
+  and your terminal is as it was.
 - A session in a sleeping sandbox is listed as asleep; choosing it wakes the sandbox. Ended sessions are not listed.
 - On a terminal of at least 48 columns and 18 rows the list has the Dozable wordmark at the top, as the Ctrl-] menu
   does. `doz attach --no-wordmark` leaves it off.

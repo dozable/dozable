@@ -28,10 +28,7 @@ public final class TTYChannel: PromptChannel {
     public func write(_ s: String) { _ = s.withCString { Darwin.write(fd, $0, strlen($0)) } }
 
     public func read(timeout: Int?) -> UInt8? {
-        if let timeout {
-            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            guard poll(&p, 1, Int32(timeout)) > 0 else { return nil }
-        }
+        if let timeout, !Self.readable(fd, milliseconds: timeout) { return nil }
         var c: UInt8 = 0
         while true {
             let n = Darwin.read(fd, &c, 1)
@@ -43,6 +40,26 @@ public final class TTYChannel: PromptChannel {
 
     public func beginKeys() -> Bool { RawMode.enter(fd) }
     public func endKeys() { RawMode.leave() }
+
+    /// A byte can be read from `fd` within `milliseconds`. 894: `select`, never `poll` — macOS's `poll` does not support
+    /// a device such as `/dev/tty`: it answers at once with POLLNVAL, so every "read with a timeout" became a read that
+    /// waited for the next key (the session picker never refreshed, and a lone Esc waited for a key after it).
+    static func readable(_ fd: Int32, milliseconds: Int) -> Bool {
+        guard fd >= 0, fd < Int32(FD_SETSIZE) else { return true }
+        var set = fd_set()
+        withUnsafeMutableBytes(of: &set) { raw in
+            let words = raw.bindMemory(to: Int32.self)
+            words[Int(fd) / 32] |= Int32(bitPattern: UInt32(1) << UInt32(fd % 32))
+        }
+        let ms = max(0, milliseconds)
+        var tv = timeval(tv_sec: ms / 1000, tv_usec: Int32((ms % 1000) * 1000))
+        while true {
+            var s = set
+            let n = select(fd + 1, &s, nil, nil, &tv)
+            if n < 0 && errno == EINTR { continue }
+            return n > 0
+        }
+    }
 }
 
 /// A script of input bytes and a record of what was written (tests).
