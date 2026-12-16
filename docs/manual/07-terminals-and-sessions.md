@@ -585,6 +585,62 @@ into a program that didn't ask for bracketed paste, or one over 64 KiB, asks fir
 refused. **Cmd-C** copies a selection, **Cmd-V** pastes; other Cmd shortcuts belong to the browser
 (Cmd-W closes the tab — the session runs on).
 
+## From another computer: ssh
+
+The sessions belong to the doz daemon on the Mac, not to the terminal that started them, so you can attach to them
+from another computer over ssh, with the same picker, frame and Ctrl-] menu as on the Mac. Your other computer
+needs only ssh; doz runs on the Mac you connect to.
+
+```sh
+ssh -t studio doz a                              # the session picker on the Mac named studio
+ssh -t studio doz attach @mac my-app-claude      # one session by name (doz attach --watch … to only watch)
+ssh -t studio doz hold claude --in ~/src/my-app  # doz hold for that folder: attach, or start it
+ssh -t studio doz attach my-app                  # a sandbox's session: the same, and a sleeping sandbox wakes
+```
+
+The picker lists both kinds, sessions on the Mac (`@mac`) and sessions in sandboxes, and a sandbox's agent still
+signs in through the Mac's daemon, so nothing about its keys changes when you attach over ssh.
+
+- **`-t`** gives the command a terminal. Without it ssh runs `doz` with no terminal, and attaching needs one.
+- **Leaving.** Ctrl-] Ctrl-] detaches and the ssh command ends; the session keeps running, as it does when you close
+  the connection or the other computer sleeps. Ctrl-] reaches doz through ssh unchanged (ssh's own escape is `~`, at
+  the start of a line).
+- **On the Mac, once:** turn on Remote Login (System Settings › General › Sharing › Remote Login). ssh then lets in
+  the accounts it lists, with your password or, better, your ssh key.
+
+### `command not found: doz`
+
+`ssh MAC doz a` runs `doz` in a zsh that is not a login shell, so zsh never reads `~/.zprofile`, where Homebrew's
+installer put its folder on your `PATH`. Put Homebrew on the `PATH` of every zsh instead, in `~/.zshenv` **on the Mac you
+connect to**:
+
+```sh
+# ~/.zshenv: read by every zsh, including the one ssh starts for a command
+eval "$(/opt/homebrew/bin/brew shellenv)"
+```
+
+On an Intel Mac, Homebrew's folder is `/usr/local`: `eval "$(/usr/local/bin/brew shellenv)"`. Without `~/.zshenv`,
+name the command in full (`ssh -t studio /opt/homebrew/bin/doz a`) or ask for a login shell
+(`ssh -t studio zsh -lc 'doz\ a'`).
+
+### The daemon and your Keychain
+
+Attach to a daemon that the Mac's own login started: the menu bar app starts it at login, and so does a `doz` command
+run in a terminal on the Mac. When no daemon is running, the first `doz` you run over ssh starts one there, outside
+your logged-in session, where your Keychain is locked, so sessions that need it (an agent's sign-in) cannot reach
+it. `doz doctor` says so, and `doz daemon restart` in a terminal on the Mac itself puts it right. See
+[The Keychain, and a daemon started over ssh](34-sessions-on-this-mac.md#the-keychain-and-a-daemon-started-over-ssh).
+
+### Away from home
+
+ssh needs the Mac's address. On your home network that is its `.local` name (`ssh -t studio.local doz a`). From
+anywhere else, a private network such as Tailscale gives the Mac a name that works wherever you are, without opening
+a port to the internet. On a connection that drops (a phone, a train), `mosh` keeps the session through sleep and
+network changes: `mosh studio -- doz a`.
+
+The dashboard reaches the same sessions in a browser, with an invite for each device instead of ssh: see
+[The dashboard on your other computers](25-doz-serve.md) and its setting `serve.mac_sessions`.
+
 ## What the agent is doing
 
 Claude Code and pi say what they are doing — **working**, **blocked** (waiting for you), **done**, or
