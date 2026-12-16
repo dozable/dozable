@@ -88,6 +88,8 @@ enum MenuPanel {
         var watching = false
         /// Keep running is offered (a session on this Mac).
         var canKeep = false
+        /// 899: the session picker is offered (`doz attach`, which has one).
+        var canPick = false
         var confirm: Confirm? = nil
         /// An action under way, or the refusal it got.
         var note: String? = nil
@@ -232,6 +234,7 @@ enum MenuPanel {
         }
         out.append(("y", "copy", "a reference to \(name) for another agent: its commands, its name, its folder"))
         out.append(("t", "frame theme", "how the frame's row is drawn: each theme previewed here"))
+        if m.canPick { out.append(("a", "all sessions", "the session picker (doz a): every session, everywhere; Esc comes back to \(name)")) }
         out.append(("d", "detach", "back to your shell; \(name) keeps running"))
         out.append(("esc", "back", "back to \(name)"))
         return out
@@ -619,7 +622,9 @@ enum MenuPanel {
              copies, chooseCopy(Int), copyOut(Int), closeCopies,
              keep(Bool), detach, close,
              /// 865: SIGCONT to the session's program (`session-fg`).
-             continueProgram
+             continueProgram,
+             /// 899: leave for the session picker (`doz a`); its Esc comes back.
+             picker
     }
 
     /// The key's action for the panel's state. Unknown keys do nothing (the panel stays). ↑/↓ choose a row (j/k are not
@@ -679,6 +684,7 @@ enum MenuPanel {
             case "z": return m.watching ? .none : .continueProgram          // 865
             case "t": return .themes
             case "y": return .copies
+            case "a": return m.canPick ? .picker : .none
             case "d", "D": return .detach
             default: return .none
             }

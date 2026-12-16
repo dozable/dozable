@@ -386,6 +386,23 @@ final class MenuPanelTests: XCTestCase {
             .map { MenuPanel.Copy($0.kind, $0.text) }
     }
 
+    /// 899: a opens doz attach's session picker — offered only where there is one (doz attach), watching too.
+    func testAOpensThePickerOnlyWhereThereIsOne() {
+        var m = model()
+        XCTAssertEqual(MenuPanel.action(.char("a"), m), .none, "doz run and the others have no picker")
+        XCTAssertFalse(MenuPanel.keys(m).contains { $0.key == "a" })
+        m.canPick = true
+        XCTAssertEqual(MenuPanel.action(.char("a"), m), .picker)
+        XCTAssertTrue(MenuPanel.keys(m).contains { $0.key == "a" && $0.name == "all sessions" && $0.what.hasSuffix("Esc comes back to \(m.session)") })
+        var w = model(watching: true); w.canPick = true
+        XCTAssertEqual(MenuPanel.action(.char("a"), w), .picker, "a watcher may open it too")
+        // At a confirmation a does nothing.
+        var c = model(confirm: .end); c.canPick = true
+        XCTAssertEqual(MenuPanel.action(.char("a"), c), .none)
+        // The panel still fits on a large terminal with the extra key.
+        XCTAssertNotNil(MenuPanel.rows(m, cols: 120, termRows: 40, depth: .truecolor, version: "0.60.83"))
+    }
+
     func testYOpensTheCopyChoicesForAWatcherToo() {
         XCTAssertEqual(MenuPanel.action(.char("y"), model()), .copies)
         XCTAssertEqual(MenuPanel.action(.char("y"), model(watching: true)), .copies, "a watcher may copy")

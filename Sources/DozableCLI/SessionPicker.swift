@@ -124,10 +124,13 @@ enum SessionPicker {
         /// 894: the detail box (Tab) is open over the list, for the chosen row. While it is, the keys are menu keys even
         /// with the filter line open; closing it goes back to typing.
         var box = false
+        /// 899: opened from the Ctrl-] menu — leaving goes back to that session (Esc says "back", not "quit").
+        var back = false
 
-        init(all: [Row], watchDefault: Bool = false) {
+        init(all: [Row], watchDefault: Bool = false, back: Bool = false) {
             self.all = all
             self.watchDefault = watchDefault
+            self.back = back
         }
 
         var visible: [Row] { SessionPicker.filtered(all, filter) }
@@ -267,7 +270,7 @@ enum SessionPicker {
             return [("↑↓", "move"), s.watchDefault ? watch : control, s.watchDefault ? control : watch, ("tab", "close"), ("esc", "back")]
         }
         return [("↑↓", "move"), s.watchDefault ? watch : control, s.watchDefault ? control : watch,
-                ("/", s.filter.isEmpty ? "filter" : "edit filter"), ("tab", "details"), ("esc", s.filter.isEmpty ? "quit" : "clear")]
+                ("/", s.filter.isEmpty ? "filter" : "edit filter"), ("tab", "details"), ("esc", s.filter.isEmpty ? (s.back ? "back" : "quit") : "clear")]
     }
 
     /// Which parts go first when the line does not fit, by what they say.
@@ -538,8 +541,10 @@ enum SessionPicker {
     /// The picker, full screen on the alternate screen, until a row is chosen or it is left. The terminal is put back
     /// (main screen, cursor, mode) before it returns. `refresh`: a fresh list, asked every 2 s (nil: keep the last).
     /// `watchDefault`: `ui.picker_default` is `watch`.
+    /// 899: `back` — opened from the Ctrl-] menu of the session `back` names (place, name): it is chosen at the start,
+    /// and leaving goes back to it.
     static func run(_ initial: [Row], depth: Depth, wordmark: Bool = false, watchDefault: Bool = false,
-                    refresh: () async -> [Row]?) async -> Outcome {
+                    back: (place: String, name: String)? = nil, refresh: () async -> [Row]?) async -> Outcome {
         guard let tty = TTYChannel(), tty.beginKeys() else { return .leave }
         let keys = Pushback(tty)
         tty.write("\u{1B}[?1049h\u{1B}[?25l")
@@ -547,7 +552,8 @@ enum SessionPicker {
             tty.write("\u{1B}[0m\u{1B}[?25h\u{1B}[?1049l")
             tty.endKeys()
         }
-        var s = State(all: initial, watchDefault: watchDefault)
+        var s = State(all: initial, watchDefault: watchDefault, back: back != nil)
+        if let b = back { s.keep(b.place + "\u{0}" + b.name) }
         var lastFetch = Date()
         var drawn: [String] = []
         var size = (0, 0)

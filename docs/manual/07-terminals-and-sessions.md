@@ -279,6 +279,7 @@ the one you are on is marked "← here" — and the keys:
 | **z** | continue its program after Ctrl-Z — what a shell's `fg` would do (see "Ctrl-Z in a session", below); not while watching |
 | **y** | copy a reference to this session — for another agent, its commands, its name, its folder (see "Copying a session's reference", below) |
 | **t** | the frame's theme: each one previewed with this session's words; ↑/↓ choose, **Enter** saves it, **Esc** goes back (see "The frame", below) |
+| **a** | all sessions: the session picker of `doz attach` (see "Choosing a session", above) — every session on this Mac and in each sandbox; choosing one attaches to it, and **Esc** comes back to this session, in the same mode. Only in `doz attach` |
 | **Ctrl-]** again (or **d**) | detach — the session keeps running |
 | **Esc** | back to the session |
 
@@ -294,10 +295,10 @@ and says how many more there are). The program always keeps at least four rows o
 even the smallest panel does not fit, the menu is the one line it has always been, over the bottom row:
 
 ```
- doz: d detach · n next · p prev · s sessions · w watch · Esc back
+ doz: d detach · n next · p prev · s sessions · a all · w watch · Esc back
 ```
 
-(there **s** lists the sessions on that line, and a number switches). The panel slides up as it opens unless colour is
+(there **s** lists the sessions on that line, and a number switches; **a** opens the picker). The panel slides up as it opens unless colour is
 off or `ui.motion` is `reduced`.
 
 While the menu shows, the screen is held; when it goes, the screen is redrawn cleanly from the
