@@ -217,36 +217,38 @@
       <span class="ag-chip ag-idle" data-sg-attention="idle"><span class="ag-mark"></span><span class="ag-word">idle</span></span>
       <span class="ag-chip ag-wait" data-sg-attention="waiting-tight"><span class="ag-mark"></span><span class="ag-word">waiting</span></span>
     </div>
-    <div class="sg-row" title="859: the sidebar's line, hidden at zero — a click opens the session that has waited longest; its ⋯ the desktop notifications (components/attention.js)">
-      <div class="nav-waiting" data-sg-waitline style="width: 240px"><button type="button" class="nav-waiting-go"><span class="nw-mark" aria-hidden="true"></span><span class="nw-words">2 waiting on you</span></button><span class="nav-waiting-more"><button type="button" class="btn quiet icon-only sm" aria-label="Notifications for sessions waiting on you"><i data-i="ellipsis-vertical"></i></button></span></div>
+    <div class="sg-row" title="902: a card when a session starts waiting on you (sticky while it waits), and a quieter one when a turn ends (goes by itself) — components/attention.js tellCards, drawn by components/notes.js">
+      <div style="width: 360px" data-sg-attention-card>
+        <div class="callout warn compact banner"><i data-i="triangle-alert"></i><div class="c-body"><div class="c-title">claude is waiting on you</div>On m1max — it has a question.</div><div class="c-acts"><button class="btn sm quiet" type="button">Open</button></div></div>
+        <div class="callout info compact banner" style="margin-top: 8px"><i data-i="circle-check"></i><div class="c-body"><div class="c-title">review finished — your turn</div>On sb-1.</div><div class="c-acts"><button class="btn sm quiet" type="button">Open</button></div></div>
+      </div>
     </div>
   </div></div>
 </section>
 
 <section>
-  <h2>This Mac — the sessions with no isolation</h2>
-  <p>The sessions on this Mac (<code>doz run @mac</code>; views/mac.js, This Mac › On this Mac, <code>#/mac/here</code>) run as the person — an unfenced one with their files, Keychain and network. Every view of an unfenced one says so: the <b>No isolation</b> chip on its tile and pane (the server's chip, below; <code>noIsolationChip</code> in the All sessions section), the callout at the top, the sidebar’s entry tag (only while one runs: “N no isolation”; a new session is fenced by default); a session whose own command line bypasses its permissions carries <b>permissions bypassed</b> (<code>bypassedChip</code>). The pane opens <b>Watching</b> (nothing typed reaches it); its two-state toggle (<code>.segmented.mac-mode-toggle</code>, <code>aria-pressed</code>) switches to <b>Controlling</b> — offered only to a browser that may type and while the session runs, else disabled with the reason in its title; the tile’s <b>Control</b> does the same. Below: the first pane Watching, the fenced one Controlling. All sessions ends with an On this Mac section (<code>macSection</code>).</p>
+  <h2>Sessions — every session in one list</h2>
+  <p>902: Sessions (views/sessions.js, <code>#/sessions</code>) lists every session — the Mac's (<code>doz hold</code>, <code>doz run @mac</code>, a workspace's agents there) and every sandbox's — attention first. A row (<code>.ss-row</code>): a small painted picture, the name with its chip, its program and where it runs (the Mac's name · its folder, or its sandbox — never “this Mac”), ONE isolation chip (<b>No isolation</b> — <code>noIsolationChip</code> —, <b>Fenced</b>, <b>Sandbox</b>; <b>permissions bypassed</b> beside it when its own command line bypasses them — <code>bypassedChip</code>), who made it, its ⋯. A session waiting on you has a warning edge; the open one the accent. The pane (views/mac.js's for the Mac's, moved into the page; a sandbox session's watch terminal) opens <b>Watching</b> (nothing typed reaches it); its two-state toggle (<code>.segmented.mac-mode-toggle</code>, <code>aria-pressed</code>) switches to <b>Controlling</b> — offered only to a browser that may type and while the session runs, else disabled with the reason in its title. Ended sessions fold into <b>Recently ended</b> (closed). The “Not sandboxes” banner is one line under the title.</p>
   <div class="pair"><div class="scheme">
     <div class="sg-row">
       <span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span>
+      <span class="cap-chip tone-ok ss-iso"><i data-i="shield"></i>Fenced</span>
+      <span class="cap-chip tone-info ss-iso"><i data-i="box"></i>Sandbox</span>
       <span class="mac-chip mac-bypassed">permissions bypassed</span>
-      <span class="nav-mac-tag">1 no isolation</span>
     </div>
-    <div class="callout warn mac-callout"><i data-i="triangle-alert"></i><div class="c-body"><div class="c-title">Not sandboxes</div>Sessions on this Mac run as you. A fenced one — the default for a new doz run @mac — is held to its folder and Dozable’s proxy, your Keychain closed; each tile says which, and “What it can do” says exactly. An unfenced one (doz run @mac --unfenced) has no isolation: your files, Keychain and network.</div></div>
+    <div class="ss-list" role="list" data-sg-session-row>
+      <div class="ss-row" data-rank="0" role="listitem"><button type="button" class="ss-thumb" tabindex="-1"></button><span class="ss-main"><span class="ss-title"><span class="ss-glyph"><i data-i="monitor"></i></span><button type="button" class="ss-name">claude</button><span class="ag-chip ag-wait"><span class="ag-mark"></span><span class="ag-word">waiting on you</span></span></span><span class="ss-sub"><span class="ss-program">claude</span><span class="ss-where">m1max · ~/src/my-app</span></span></span><span class="ss-isobox"><span class="cap-chip tone-ok ss-iso"><i data-i="shield"></i>Fenced</span></span><span class="ss-made">doz hold</span><span class="ss-acts"><button class="btn sm quiet icon-only" type="button" aria-label="More"><i data-i="ellipsis-vertical"></i></button></span></div>
+      <div class="ss-row is-open" data-rank="3" role="listitem"><button type="button" class="ss-thumb" tabindex="-1"></button><span class="ss-main"><span class="ss-title"><span class="ss-glyph"><i data-i="monitor"></i></span><button type="button" class="ss-name">build</button><span class="ag-chip ag-working"><span class="ag-mark"></span><span class="ag-word">working</span></span></span><span class="ss-sub"><span class="ss-program">zsh</span><span class="ss-where">m1max · ~/src/app</span></span></span><span class="ss-isobox"><span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span><span class="mac-chip mac-bypassed">permissions bypassed</span></span><span class="ss-made">doz run</span><span class="ss-acts"><button class="btn sm quiet icon-only" type="button" aria-label="More"><i data-i="ellipsis-vertical"></i></button></span></div>
+      <div class="ss-row" data-rank="3" role="listitem"><button type="button" class="ss-thumb" tabindex="-1"></button><span class="ss-main"><span class="ss-title"><span class="ss-glyph"><i data-i="terminal"></i></span><button type="button" class="ss-name">shell</button><span class="ss-state">asleep</span></span><span class="ss-sub"><span class="ss-program">bash</span><span class="ss-where">sb-1</span></span></span><span class="ss-isobox"><span class="cap-chip tone-info ss-iso"><i data-i="box"></i>Sandbox</span></span><span class="ss-made">workspace demo</span><span class="ss-acts"><button class="btn sm quiet icon-only" type="button" aria-label="More"><i data-i="ellipsis-vertical"></i></button></span></div>
+    </div>
     <div class="mac-pane">
-      <div class="mac-pane-head"><span class="mac-pane-title"><i data-i="monitor"></i>agent</span><span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span><span class="mac-chip mac-bypassed">permissions bypassed</span>
-        <span class="segmented mac-mode-toggle" role="group" aria-label="Watching or controlling"><button type="button" class="seg active" aria-pressed="true" data-mac-mode="watch"><i data-i="eye"></i>Watching</button><button type="button" class="seg" aria-pressed="false" data-mac-mode="interactive"><i data-i="terminal"></i>Controlling</button></span>
-        <span class="mac-pane-mode">what you type does not reach it</span>
-        <span class="mac-pane-acts"><button class="btn sm quiet icon-only" type="button" aria-label="Close"><i data-i="x"></i></button></span></div>
+      <div class="mac-pane-head"><span class="mac-pane-title"><i data-i="monitor"></i>build</span><span class="mac-pane-where">m1max · ~/src/app</span><span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span><span class="mac-chip mac-bypassed">permissions bypassed</span>
+        <span class="mac-pane-acts"><button class="btn sm quiet icon-only" type="button" aria-label="More"><i data-i="ellipsis-vertical"></i></button><button class="btn sm quiet icon-only" type="button" aria-label="Close"><i data-i="x"></i></button></span></div>
+      <div class="mac-tabs-row"><span class="mac-mode-box"><span class="mac-pane-mode">what you type does not reach it</span><span class="segmented mac-mode-toggle" role="group" aria-label="Watching or controlling"><button type="button" class="seg active" aria-pressed="true" data-mac-mode="watch"><i data-i="eye"></i>Watching</button><button type="button" class="seg" aria-pressed="false" data-mac-mode="interactive"><i data-i="terminal"></i>Controlling</button></span></span></div>
     </div>
-    <div class="tile mac-tile" data-state="running" style="max-width: 300px">
-      <div class="tile-head"><i data-i="monitor"></i><span class="tile-title">build</span><span class="ag-chip ag-working"><span class="ag-mark"></span>working</span><span class="tile-phase">running</span><span class="mac-marks"><span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span></span></div>
-      <div class="tile-body"></div>
-      <div class="mac-folder">~/src/my-app</div>
-      <div class="mac-acts"><button class="btn sm quiet" type="button"><i data-i="eye"></i>Watch</button><button class="btn sm quiet" type="button"><i data-i="terminal"></i>Control</button><button class="btn sm quiet" type="button">Restart…</button><button class="btn sm quiet danger" type="button">End…</button></div>
-    </div>
-    <section class="mac-section"><h2><i data-i="monitor"></i>On this Mac<span class="mac-chip"><i data-i="triangle-alert"></i>No isolation</span></h2>
-      <ul class="mac-list"><li><a href="#">build</a> <span class="mac-list-state">running</span></li><li><a href="#">agent</a> <span class="mac-list-state">gone</span> <span class="mac-chip mac-bypassed">permissions bypassed</span></li></ul></section>
+    <details class="ss-ended" open><summary>Recently ended (3)</summary><div class="ss-ended-body"><div class="ss-ended-list" role="list">
+      <div class="ss-ended-row" role="listitem"><span class="ss-ended-name"><i data-i="monitor"></i>old-run</span><span class="ss-state">ended (exit 0)</span><span class="ss-where">m1max · ~/src/app</span><span class="ss-made">doz run</span><span class="ss-ended-acts"><button class="btn sm quiet" type="button"><i data-i="rotate-ccw"></i>Restart…</button><button class="btn sm quiet danger" type="button"><i data-i="trash-2"></i>Forget…</button></span></div>
+    </div><div class="ss-ended-foot"><button class="btn sm quiet" type="button"><i data-i="trash-2"></i>Clear ended…</button></div></div></details>
   </div></div>
 </section>
 
@@ -263,11 +265,6 @@
       <button type="button" class="cap-mark tone-bad"><i data-i="pause"></i>Stopped: git config</button>
       <span class="cap-mark tone-warn"><i data-i="hourglass"></i>network waiting</span>
       <button type="button" class="cap-mark tone-info"><i data-i="ban"></i>3 refused</button>
-    </div>
-    <div class="tile mac-tile" data-state="running" data-fenced="true" style="max-width: 360px">
-      <div class="tile-head"><i data-i="monitor"></i><span class="tile-title">agent</span><span class="tile-phase">running</span><span class="mac-marks"><span class="cap-chips"><span class="cap-chip tone-ok"><i data-i="shield"></i>Fenced</span><button type="button" class="cap-more">+12</button></span></span></div>
-      <div class="tile-body"></div>
-      <div class="mac-folder">~/src/app</div>
     </div>
     <div class="mac-pane is-fenced">
       <div class="mac-pane-head"><span class="mac-pane-title"><i data-i="monitor"></i>agent</span><span class="cap-chips"><span class="cap-chip tone-ok"><i data-i="shield"></i>Fenced</span><button type="button" class="cap-more">+12</button></span>
@@ -942,7 +939,7 @@ name: todo-app</pre></details>
     its name, what its program says (the chip and its message), when it started and which tab shows it, and its verbs — <strong>Open</strong> (the view’s one primary), <strong>End…</strong> in sight,
     ⋯ for Watch, Open in Terminal, Restart. Then the other sessions, a row each (<code>.home-row</code>: a picture, Open + ⋯), an ended one quietly with Restart; then Logs and the Folder.
     <strong>The pictures</strong> (<code>.home-thumb</code> holding a <code>canvas.thumb-paint</code>, <code>components/session-thumb.js</code>): 648 — PAINTED from the screen’s grid
-    (<code>components/screen-paint.js</code>, the same as All sessions’ and All sandboxes’ tiles; no terminal engine, no frame, no socket). Every session has a live one: with a tab here, mirrored from the
+    (<code>components/screen-paint.js</code>, the same as Sessions’ and All sandboxes’ pictures; no terminal engine, no frame, no socket). Every session has a live one: with a tab here, mirrored from the
     tab’s own frame; without, from the host’s feed (<code>components/grid-feed.js</code>), asked only while the picture is on screen; asleep, the saved screen (<code>.saved</code>: dimmed). The badge says
     <em>live</em>, <em>saved N ago</em> or <em>last screen</em> (the live one could not be had); the specimens below are painted by the real module from sample grids. Closing the agent’s tab
     marks the card (<code>.just-closed</code>) and says it goes on, every time until “Don’t say this again” (<code>ui.explain_tab_close</code>). Shut down: no sessions — the agent’s Start (<code>.home-empty</code>).
@@ -978,7 +975,7 @@ name: todo-app</pre></details>
           <div class="home-row"><i data-i="history"></i><span class="nm">Boot logs</span><span class="cmd-t">its last boots: the steps and the console</span><span class="st"></span><div class="row-acts"><button class="btn sm quiet" type="button"><i data-i="eye"></i>Show</button></div></div>
         </div></section>
         <section class="home-sect"><div class="head has-title"><h2>Folder</h2></div>
-          <dl class="home-facts"><dt>On this Mac</dt><dd><code>~/doz-workspaces/todo-app</code></dd><dt>In the sandbox</dt><dd><code>/workspace</code> — live, both ways</dd><dt>Dotfiles</dt><dd><span data-dotfiles="applied"><code>https://github.com/you/dotfiles</code> at <code>3f2a9c41d0be</code> — applied — 9 linked, 1 kept (yours: .gitconfig)</span></dd></dl></section>
+          <dl class="home-facts"><dt>On m1max</dt><dd><code>~/doz-workspaces/todo-app</code></dd><dt>In the sandbox</dt><dd><code>/workspace</code> — live, both ways</dd><dt>Dotfiles</dt><dd><span data-dotfiles="applied"><code>https://github.com/you/dotfiles</code> at <code>3f2a9c41d0be</code> — applied — 9 linked, 1 kept (yours: .gitconfig)</span></dd></dl></section>
       </div>
     </section>
   </div></div>
@@ -1013,7 +1010,7 @@ name: todo-app</pre></details>
   </div></div>
   <p>The current page, sandbox or session is <strong>selected</strong>, one way everywhere: <code>--state-selected</code> and the 2 px <code>--indicator</code> on its leading
     edge (<code>#nav a[data-view].active</code>, <code>a.nav-child.active</code>, <code>a.nav-sess.active</code>) — never a raised card. A hover is <code>--state-hover</code>
-    (here on Settings). Sandboxes: <strong>All sessions</strong>, then <strong>All sandboxes</strong> heading the tree (<code>.nav-all</code>): a click on it while its page is
+    (here on Settings). <strong>Sessions</strong> (902) sits near the top with the count of sessions waiting on you. Sandboxes: <strong>All sandboxes</strong> heads the tree (<code>.nav-all</code>): a click on it while its page is
     shown, or its caret (<code>.nav-tree-caret</code>), folds the tree (<code>#nav.tree-folded</code>); its ⋯ (Expand all, Collapse all — <code>.nav-sbx-more</code>) shows on
     its hover or focus (here). A folded sandbox is one line with its session count (api-tests). The <strong>status bar</strong> (<code>footer.statusbar</code>, 647 — owner: “move the bottom status bar to only appear (also fixed) in the sidebar”: the sidebar never scrolls itself — its head stays at the top, the status bar at its foot, only <code>#nav</code> between them scrolls; in the rail, the two dots over the two switches, the card beside the rail)
     is <code>--status-h</code> tall. At its left one line (<code>.foot-status</code>): a dot for
@@ -1024,8 +1021,8 @@ name: todo-app</pre></details>
   <div class="pair"><div class="scheme">
     <aside class="side" style="position:static;height:auto;width:220px;padding-bottom:var(--sp-3)">
       <nav id="nav" aria-label="Pages">
+        <a href="#" data-view="sessions" data-sg-sessions-count title="902: Sessions, near the top, with how many wait on you (hidden at zero; its title names the longest-waiting) — components/attention.js"><i data-i="square-terminal"></i><span class="lbl">Sessions</span><span class="trail"><span class="nav-badge count warn">2</span></span></a>
         <div class="nav-group"><span class="ng-label">Sandboxes</span><button type="button" class="btn sm quiet icon-only nav-quick" aria-label="Quick add a sandbox"><i data-i="plus"></i></button></div>
-        <a href="#" data-view="sessions"><i data-i="layout-grid"></i><span class="lbl">All sessions</span></a>
         <div class="nav-all menu-hover"><a href="#" data-view="overview"><i data-i="box"></i><span class="lbl">All sandboxes</span><span class="trail">3</span></a>
           <button type="button" class="nav-tree-caret" aria-label="Fold the sandboxes"><i data-i="chevron-down"></i></button>
           <span class="nav-sbx-more"><span class="menu-wrap"><button type="button" class="btn quiet icon-only sm" aria-label="More for All sandboxes"><i data-i="ellipsis-vertical"></i></button></span></span></div>

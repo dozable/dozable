@@ -83,18 +83,19 @@ The sidebar starts with the menu button, the Dozable mark, its name with this Ma
 name is the machine picker (see [Your other Macs](#your-other-macs-the-machine-picker)). The top
 right corner of the window is where notifications appear (see [Notifications](#notifications)). Each
 page's title stays at the top as the page scrolls, and a table's column headings stay under it. The
-sidebar has four parts, top to bottom: **Home** (your workspaces — the page the dashboard opens on), **Chat** (while
-chat is on), **Agents** (with how many there are), then **Workspaces** — one line per workspace; the heading itself
-opens [the Workspaces page](#the-workspaces-page) — and
-**This Mac**, which holds every page that every workspace shares: **Overview**, **Sessions**, **Sandboxes** (each sandbox
-under it), **On this Mac**, **Loose agents**, **Templates** (**Installed**, **Browse**, **Quick try** — its **+** opens Quick
+sidebar has five parts, top to bottom: **Home** (your workspaces — the page the dashboard opens on), **Sessions** (every
+session, with how many wait on you — see [Sessions](#sessions)), **Chat** (while chat is on), **Agents** (with how many
+there are), then **Workspaces** — one line per workspace; the heading itself opens [the Workspaces
+page](#the-workspaces-page) — and
+**This Mac**, which holds every page that every workspace shares: **Overview**, **Sandboxes** (each sandbox
+under it), **Loose agents**, **Templates** (**Installed**, **Browse**, **Quick try** — its **+** opens Quick
 try too), **Images**, **Accounts & keys**, **Resources**, **Devices**, **Logs** (**Operations**, **Activity**,
 **Notifications**, **Metrics**), **Doctor**, **Setup**, **Settings** and **Debug**. The **+** beside the **This Mac** heading is
 Quick add. The page, sandbox or session you are on is tinted, with a line at its left edge.
 
 A workspace's line in the sidebar shows its state as a dot (a ring while it is setting up), its name, and a caret. Its
 name opens the workspace's page at its **Home** (below, [A workspace's page](#a-workspaces-page)); the caret unfolds it into its rooms (**#
-review**, each opening that room on the workspace's **Room** tab) and its agents — a sandbox's opens the sandbox's page, a session on this Mac opens it under **On this Mac**, an
+review**, each opening that room on the workspace's **Room** tab) and its agents — a sandbox's opens the sandbox's page, a session on the Mac opens its pane on **Sessions**, an
 agent elsewhere is its name only; every workspace shows a small picture of itself first (see [The workspace
 drawn](39-space-files.md#the-workspace-drawn); `ui.nav_thumbnails` turns it off). Asleep workspaces fold into one line, **Asleep (2)**, and finished and archived ones into
 **Finished & archived (5)**; this browser remembers what you unfolded. Click **Sandboxes** while its page is shown (or
@@ -107,16 +108,15 @@ sidebar as a drawer, the machine picker, a key button while a key needs you, and
 
 | page | what it's for |
 |---|---|
-| **Home** | Every workspace, one row each: its state in the words `doz workspace ls` uses (**waiting on you** first, then **working**, **starting**, **idle**, **setting up**, **asleep**; finished and archived fold into one line below), the workspace — drawn small from its space file, or from its record for one made without a file — and its folders, who drives it (**you**), its manager (**mira (fenced)**; an unfenced one says **acts as you** in the warning colour), who is working (for a workspace waiting on you, why — an agent blocked, in error, or a sandbox that failed), its room, the room's last line (while the chat server runs) and one next action: **Sleep**, **Wake**, **Reopen** or **Restore** (the same dialog as on its page) and **Open room** (the workspace's **Room** tab), or for a workspace still setting up what it lacks and the command that starts it, `doz workspace start NAME`, to copy; asleep workspaces fold into **Asleep (N)** above the finished and archived ones. **New workspace** (also the **+** beside **Workspaces** in the sidebar) opens the New workspace wizard over the page, `#/new-workspace` — always fresh, on a gallery of six templates (**Admin** — one agent with your full access, marked **Unfenced — acts as you**, its screen asking the tick **Yes, admin acts as me** —, **One agent**, **One agent in a Sandbox**, **Build & review**, **Fix-it team**, **Remotion video**), each card a drawing of the workspace it makes with **⤢** for the full view, and **Custom**: five short steps, name, manager, workers, how they chat, confirm; only in this Mac's own browser (see [The New workspace wizard](37-workspaces.md#the-new-workspace-wizard)). With no workspace yet, Home says what one is — "A workspace is an environment set up for getting work done: its agents, its rooms, the brief that says what the work is for, and any folders it works on (usually projects). Work starts only once it is fully set up." — offers **Just try an agent** (Quick try), counts the sandboxes and sessions on this Mac that are not in any workspace (**Put them in workspaces…** opens **Loose agents**) and points to **Agents** for an agent elsewhere. See [Workspaces](37-workspaces.md). |
+| **Home** | Every workspace, one row each: its state in the words `doz workspace ls` uses (**waiting on you** first, then **working**, **starting**, **idle**, **setting up**, **asleep**; finished and archived fold into one line below), the workspace — drawn small from its space file, or from its record for one made without a file — and its folders, who drives it (**you**), its manager (**mira (fenced)**; an unfenced one says **acts as you** in the warning colour), who is working (for a workspace waiting on you, why — an agent blocked, in error, or a sandbox that failed), its room, the room's last line (while the chat server runs) and one next action: **Sleep**, **Wake**, **Reopen** or **Restore** (the same dialog as on its page) and **Open room** (the workspace's **Room** tab), or for a workspace still setting up what it lacks and the command that starts it, `doz workspace start NAME`, to copy; asleep workspaces fold into **Asleep (N)** above the finished and archived ones. **New workspace** (also the **+** beside **Workspaces** in the sidebar) opens the New workspace wizard over the page, `#/new-workspace` — always fresh, on a gallery of six templates (**Admin** — one agent with your full access, marked **Unfenced — acts as you**, its screen asking the tick **Yes, admin acts as me** —, **One agent**, **One agent in a Sandbox**, **Build & review**, **Fix-it team**, **Remotion video**), each card a drawing of the workspace it makes with **⤢** for the full view, and **Custom**: five short steps, name, manager, workers, how they chat, confirm; only in this Mac's own browser (see [The New workspace wizard](37-workspaces.md#the-new-workspace-wizard)). With no workspace yet, Home says what one is — "A workspace is an environment set up for getting work done: its agents, its rooms, the brief that says what the work is for, and any folders it works on (usually projects). Work starts only once it is fully set up." — offers **Just try an agent** (Quick try), counts the sandboxes and sessions on the Mac that are not in any workspace (**Put them in workspaces…** opens **Loose agents**) and points to **Agents** for an agent elsewhere. See [Workspaces](37-workspaces.md). |
 | **Agents** | Every agent, as `doz agent ls` lists them: its avatar and name, its program, how it runs (**acts as you** when unfenced), how the chat server reaches it, the workspaces it manages or works in, who keeps its key, and what it is doing; **Show retired** lists the retired ones. **New agent** makes one; an agent's page (`#/agents/NAME`) shows it across its workspaces, its rooms and what it said last, and its tabs edit it; its ⋯ duplicates it, includes it in a room as a voice, gives it a new token or retires it. Only this Mac's own browser changes an agent, and no page ever shows an agent's token — an agent elsewhere gets its token in a terminal. See [Agents](38-agents-and-bots.md). |
-| **This Mac › Overview** | One line for each of This Mac's pages, saying what it holds now: what runs (sandboxes running, sessions on this Mac fenced and unfenced), the loose agents, a key that does not work, the disk Dozable uses (once Resources has measured it), a failed operation, the chat server's state, and the daemon with **Restart daemon** (or **Start daemon**). Nothing is measured or checked when you open it. |
+| **Sessions** | Every session in one list — the Mac's (`doz hold`, `doz run @mac` fenced or not, a workspace's agents there) and every sandbox's, as `doz a` lists them. See [Sessions](#sessions) below. |
+| **This Mac › Overview** | One line for each of This Mac's pages, saying what it holds now: what runs (sandboxes running, sessions on the Mac fenced and unfenced — the line opens **Sessions**), the loose agents, a key that does not work, the disk Dozable uses (once Resources has measured it), a failed operation, the chat server's state, and the daemon with **Restart daemon** (or **Start daemon**). Nothing is measured or checked when you open it. |
 | **This Mac › Your Macs** | The other Macs the machine picker opens, as `doz ui macs ls` lists them: each one's name, address (**plain HTTP** when it is), when it was last seen, what the last check found, **Open**, and the command that removes it, `doz ui macs rm NAME`, to copy; then how to add one, `doz ui macs add NAME ADDRESS`. The list is changed in a terminal on this Mac only. |
-| **This Mac › Loose agents** | The sandboxes and sessions on this Mac that are not in any workspace, each with its kind (**Sandbox** or **on this Mac**), its state, **Open**, and the command that adopts it, `doz workspace adopt WORKSPACE NAME`, to copy. Nothing moves by itself: adopting changes only the workspace's record. |
-| **This Mac › On this Mac** | The sessions on this Mac (`doz run @mac`), fenced or not. Its sidebar line says **N no isolation** while unfenced sessions run. See [Sessions on this Mac](34-sessions-on-this-mac.md). |
+| **This Mac › Loose agents** | The sandboxes and sessions on this Mac that are not in any workspace, each with its kind (**Sandbox**, or **on** and the Mac's name), its state, **Open**, and the command that adopts it, `doz workspace adopt WORKSPACE NAME`, to copy. Nothing moves by itself: adopting changes only the workspace's record. |
 | **This Mac › Sandboxes** | Every sandbox: state, RAM held, disk, network, account. Each row has the one likely next action (**Start**, **Resume**, **Wake** or **Pause**) and **⋯** for the state's other actions; click a row to open the sandbox. Under each running or sleeping sandbox, a row of its sessions' pictures (live, or the saved screen), each one opening its session; **Thumbnails under each sandbox** above the table turns these rows off (this browser remembers): the pictures are then small, in a **Sessions** column — a grid in a 4:3 box, smaller the more sessions there are. Rest on any picture for half a second to see it larger. Every picture of a running sandbox is live: it follows its session within about a second while it is on screen (pictures you have scrolled past are not asked for, and keep their last screen until you scroll back). A picture marked **last screen** is one the daemon could not give live (a session started before an update of Dozable, for instance): it shows the session's last saved screen instead. Tick sandboxes in the left margin and the controls above the table — **Start** (start, resume or wake), **Pause**, **Sleep**, **Hibernate**, **Shut down** (asks first) — act on those; with none ticked they act on every sandbox, and each says how many it applies to. They do not all run at once — every start or wake would be slower: at most `ui.batch_concurrency` (3) starts, wakes, resumes, sleeps, hibernations and shut-downs run at a time, and the others wait their turn, each row saying **queued — 2 ahead** (or **queued — next**) with a small **Cancel**, and the controls **N queued · Cancel all**. A cancelled one did nothing. One you start yourself on a single sandbox, or by typing in its terminal, goes ahead of them; a pause, and a resume from a pause, never wait. **Quick add** (every default, started and opened — also the **+** beside the **This Mac** heading in the sidebar; see [The quickest way](05-sandboxes-and-lifecycle.md#the-quickest-way-quick-add-and-doz-new)) and **New sandbox** (a wizard: every choice, step by step, written to the project folder's `doz_project.yaml` — see [Projects](04-projects.md#in-the-dashboard)). Under it in the sidebar, each sandbox has its own entry that opens **its page** at its Home; its dot is filled while the sandbox holds memory (running, paused, asleep), a crescent moon when it is hibernated, a ring when it is shut down, a square when it failed; a second dot at the right says what its agent is doing (see [What the agent is doing](07-terminals-and-sessions.md#what-the-agent-is-doing)). Under each sandbox, all its **sessions** (each with its agent's mark, or a terminal for a shell), in the order of the tabs on its page (then any without a tab: the agent's first), each with what it is doing; click one — or its screen icon — to open it; **⋮** (on hover) has **Restart session** and **End session**, and the screen icon beside it shows the session's live picture when you rest on it for half a second (then another session's line shows its picture at once). A sleeping sandbox lists the sessions it wakes back into. The caret beside a sandbox (or a click on the sandbox while its Home is shown) folds it to one line with its number of sessions (a session that needs you or failed still shows); this browser remembers the fold. **⋮** on the **Sandboxes** line (on hover) has **Expand all** and **Collapse all**. |
 | **A sandbox's page** | See [A sandbox's page](#a-sandboxs-page) below. |
 | **Chat** | Shown while chat is on (`doz chat on`): the rooms you share with your agents, a room's messages as they come, who is here, and a composer. React, edit your own messages (the pencil, or **Up** in an empty composer), delete any message (with a box to tick), reveal a direct message between agents, and attach files by the clip, a paste or a drop (at most 20 MB each). A badge counts what is unread in other rooms. While chat is off, **Turn chat on** here (this Mac's own browser) does what `doz chat on` does; turning it off is a terminal's. See [Chat](36-chat.md). |
-| **This Mac › Sessions** | A grid of live, read-only tiles: every session of every running sandbox, each with what its agent is doing. Click a tile to open it. Every tile is live while it is on screen, however many there are; a sleeping sandbox's tiles show its saved screens, and a tile marked **last screen** shows its session's last saved screen because the daemon could not give the live one. Rest on a tile's picture for half a second to see it larger; **Larger on hover** turns that off (this browser remembers). |
 | **This Mac › Templates › Installed** | The recipes in use (a sandbox runs the agent) and installed (a baked image of it is here), each with its sandboxes, baked images and the values you set. A recipe's page has its settings (each with where its value came from), its baked images, its sandboxes and **Uninstall**. |
 | **This Mac › Templates › Browse** | Every recipe in the catalogue, with a search (a name, a vendor, what it is); one on this Mac says **in use** or **installed**. Open one for its page. |
 | **This Mac › Images** | The images and saved disks, each image's agent version, what's out of date (**Rebuild** — **Remove…** is under **⋯**), disk shared and own, and the **Lineage** tree. |
@@ -128,6 +128,38 @@ sidebar as a drawer, the machine picker, a key button while a key needs you, and
 | **This Mac › Setup** | The setup wizard, again (in a window over the page, as **New sandbox** is). |
 | **This Mac › Doctor** | `doz doctor`'s checks, with **Run onboarding again**. |
 | **This Mac › Settings** | Laid out like VS Code's settings: the search across the top, then every setting as a block — its name (with its key, `ui.theme`), its description, and the control under them (a checkbox before the description for an on/off one) — with where its value came from (a badge: recipe · default · Mac · project · sandbox · env · flag); change it in place. A value set on this Mac, by the environment or by a flag has a bar at its left; **Default** puts this Mac's back. A recipe's own settings are on its page under **Templates**. The search finds a setting by its key, its name, its section or a word of its description, across every section. When the page is wide enough, the sections are listed on the left (Access first), the one you are reading marked; a click jumps to it — narrower, the list is not shown. Folders on your Mac are never typed here: the projects folder has **Choose…**, your Mac's own folder picker; the others are set with `doz config set`. A new sandbox's permissions (`defaults.permissions`) are a table of what **Locked**, **Standard** and **Open** each allow, the current one marked, with the choice under it; **Custom** shows a switch for each permission. A sandbox's own values are on its page, **Config › Settings** (what it overrides, with **Follow the Mac**). |
+
+### Sessions
+
+**Sessions** (`#/sessions`, near the top of the sidebar) lists every session in one place, as `doz a` does in a terminal:
+the ones on the Mac — held by `doz hold`, started by `doz run @mac` (fenced or not), a workspace's agents there — and
+every sandbox's. The sidebar's **Sessions** entry carries a count while sessions wait on you.
+
+- **The order is what needs you first**, as the picker and the Ctrl-] menu: the sessions waiting on you (the one that has
+  waited longest first), then the turns that are yours, then the ones working, then the rest, the most recently active
+  first. While any needs you, a **Needs you** group heads the page and the rest follow under **Everything else**.
+- **A row** shows a small live picture of the session's screen, its name with what it needs (**waiting on you**, **your
+  turn**, …), its program and where it runs — the Mac's name and its folder (`m1max · ~/src/my-app`), or its sandbox
+  (`sb-1`) —, one isolation chip (**No isolation**, **Fenced** or **Sandbox**; a session whose own command bypasses its
+  permissions also says **permissions bypassed**) and what made it (**doz hold**, **doz run**, **workspace W** or
+  **sandbox**). **List | Tiles** switches to a grid of larger pictures (`ui.sessions_view`; the tile size is
+  `ui.grid_tile_size`).
+- **Filter** with **All**, **Needs you**, **Mac** or **Sandboxes** (each with its count), and by name: type in the box, or
+  press **/** to go to it (**Esc** clears it).
+- **Click a row** (its name or its picture) to open its pane at the top of the page: **Watching** first — what you type
+  does not reach it — and **Controlling** on a click, while it runs and this browser may type. Everything that changes
+  it is under the pane's **⋯** (and the row's): for a session on the Mac **Restart…**, **End…**, **Keep running**,
+  **Forget…** (an ended one) and **Put in a workspace…**, and its pane's tabs say **What it can do** (and, fenced, its
+  **Network** and **Conversations**); for a sandbox's **Restart session**, **End session**, **Wake** while it sleeps (its
+  pane shows the screen it saved — nothing is woken to show it) and **Open its sandbox's page**. The address follows
+  the pane: `#/sessions/mac/NAME`, `#/sessions/SANDBOX/NAME`.
+- **Ended sessions are not in the list.** The Mac's ended ones fold into **Recently ended** under it (closed until you
+  open it): the newest few, each with **Restart…** and **Forget…**, and **Clear ended…**, which forgets every ended one
+  that is in no workspace (their conversations are carried back first). Nothing is forgotten by itself, a workspace's
+  sessions are never forgotten from here, and forgetting is only in the Mac's own browser — another computer is told
+  the command, `doz sessions @mac --forget-ended`.
+- **New session on** the Mac's name **…** (the Mac's own browser) shows the command for a new session; see [Sessions on
+  this Mac](34-sessions-on-this-mac.md).
 
 ### Your other Macs (the machine picker)
 
@@ -243,8 +275,8 @@ address bar shows the new one):
 | old address | opens now |
 |---|---|
 | `#/` (or none), `#/overview` | `#/home` (Home), `#/mac/sandboxes` (This Mac › Sandboxes) |
-| `#/sessions` | `#/mac/sessions` |
-| `#/mac/SESSION` | `#/mac/here/SESSION` (On this Mac) |
+| `#/mac/sessions`, `#/mac/here`, `#/terminals` | `#/sessions` (Sessions) |
+| `#/mac/here/SESSION`, `#/mac/SESSION` | `#/sessions/mac/SESSION` (that session's pane on Sessions) |
 | `#/recipes`, `#/recipes/VENDOR/PRODUCT`, `#/browse` | `#/mac/templates`, `#/mac/templates/VENDOR/PRODUCT`, `#/mac/templates/browse` |
 | `#/images`, `#/resources`, `#/accounts`, `#/devices`, `#/doctor`, `#/settings`, `#/debug` | `#/mac/images` and so on |
 | `#/operations`, `#/activity`, `#/notifications`, `#/metrics` | `#/mac/logs/operations` and so on |
@@ -253,9 +285,9 @@ address bar shows the new one):
 workspace wizard (`#/new-workspace?bot=NAME` with that agent chosen as its manager). A workspace's page is `#/w/NAME` (its
 Home; `#/w/NAME/` and `#/w/NAME/home` lead there), its Room tab `#/w/NAME/room` (its main room) and `#/w/NAME/room/LABEL`
 (another of its rooms, by its short label); the Workspaces page is `#/workspaces`; its Agents tab is `#/w/NAME/agents` and an
-agent's screen `#/w/NAME/agent/AGENT` (with `/SESSION` for one of its sandbox's sessions). `#/mac` alone is now This Mac's overview
-(its first line leads to On this Mac), and a session on this Mac named like one of This Mac's pages (`images`, `logs`, …)
-is reached from On this Mac rather than by its old address.
+agent's screen `#/w/NAME/agent/AGENT` (with `/SESSION` for one of its sandbox's sessions). `#/mac` alone is now This Mac's overview, and a session on the Mac named like one of This Mac's pages (`images`, `logs`, …)
+is reached from Sessions rather than by its old address. **Sessions** is `#/sessions`; a session's pane on it is
+`#/sessions/mac/NAME` for one on the Mac and `#/sessions/SANDBOX/NAME` for one of a sandbox's.
 
 ### A sandbox's page
 
@@ -388,20 +420,25 @@ you can see how each looks in each style. Nothing on it asks the daemon or chang
 The dashboard says what each agent needs from you, in the same words as the terminal (see
 [What it needs from you](07-terminals-and-sessions.md#what-it-needs-from-you)):
 
-- **The chip** on a session's tab, tile and row: **waiting on you** (amber, its mark pulsing — still under the
+- **The chip** on a session's tab, tile and row on Sessions: **waiting on you** (amber, its mark pulsing — still under the
   system's reduced motion), **your turn** (a soft green: it finished and you have not looked), **stopped with an error**
   (red), **working**, or **idle**. A finished turn turns to **idle** as soon as you show its tab in a window that has the
   focus; a tab in the background does not count.
 - **The tab's title** starts with **(2) waiting ·** while two sessions wait on you, whatever page is open.
-- **The sidebar** says **2 waiting on you** at its top (hidden when none waits); a click opens the session that has
-  waited longest. Its **⋯** turns desktop notifications on or off.
-- **A desktop notification** — "claude on @mac is waiting on you" — when a session starts waiting while the dashboard's
-  tab is hidden, if you turned them on (**Settings**, `ui.desktop_notifications`, off by default). Your browser asks
+- **The sidebar's Sessions entry** carries **2** while two sessions wait on you (nothing when none waits); Sessions lists
+  them first, under **Needs you**.
+- **A notification** in the corner, on whatever page you are, when a session starts waiting on you — "claude is waiting
+  on you · On m1max — it has a question", with **Open** (its pane on Sessions). It stays while the session waits and
+  goes once it no longer does or you open it. When an agent's turn ends, a quieter one — "claude finished — your turn"
+  (or "stopped with an error") — goes by itself after a few seconds. Every session is told the same way: the Mac's
+  and every sandbox's, Claude Code's and Antigravity's (agy). Each is kept on the **Notifications** page.
+- **A desktop notification** — "claude on m1max is waiting on you" — when a session starts waiting while the dashboard's
+  tab is hidden, if you turned them on (**Settings**, `ui.desktop_notifications`, off by default, or **⋯** on Sessions). Your browser asks
   once, when you turn them on, never by itself. Over plain http on your network a browser does not allow them: the
   setting says "not available on this connection". A notification never carries the agent's message.
 
 An agent's answer never appears in the dashboard: a finished agent's message is not shown or kept, and neither are
-agy's working message and title. A blocked agent's question still shows on its chip and in its notice.
+agy's working message and title. A blocked agent's question still shows on its chip.
 
 ## When `doz ui` restarts or stops
 
@@ -473,7 +510,8 @@ dashboard can switch this off but never on.
 | `ui.explain_tab_close` | `true` | Closing the agent's tab: **Home** says it is still running (until **Don't say this again**). |
 | `ui.confirm_shutdown` | `true` | **Shut down** asks first. |
 | `ui.grid_live_tiles` | `12` | No longer used — every picture is live; kept so an older settings file still reads. |
-| `ui.grid_tile_size` | `medium` | All sessions: `small`, `medium`, `large`. |
+| `ui.sessions_view` | `list` | Sessions: `list` or `tiles` (its **List \| Tiles** sets it). |
+| `ui.grid_tile_size` | `medium` | Sessions' tiles: `small`, `medium`, `large`. |
 | `ui.grid_refresh_ms` | `500` | How often the pictures are brought up to date, in milliseconds (200–10000). |
 | `ui.batch_concurrency` | `3` | How many starts, wakes, resumes, sleeps, hibernations and shut-downs run at once (1–8); the others wait their turn, queued, with a **Cancel**. Applies as soon as one ends. |
 | `ui.progress` | `animated` | How starts and preparations show their progress: `animated` or `plain`. |

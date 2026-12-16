@@ -153,7 +153,7 @@ review them with `git diff`. If they're not what you wanted, `git checkout .` pu
 and `doz point revert` resets the sandbox.
 
 You can watch it all in the dashboard (`doz ui`): the sandbox appears under **Sandboxes**, and
-**All sessions** shows the agent working, read-only.
+**Sessions** shows the agent working (open its pane to watch it, read-only).
 
 ### Hand a session to another agent
 
