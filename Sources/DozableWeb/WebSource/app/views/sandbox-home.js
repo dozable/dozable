@@ -7,7 +7,7 @@ import { when } from '../core/format.js';
 import { transitionOf, TRANSITION_LABEL } from '../core/operations.js';
 import { tildePath } from '../core/paths.js';
 import { opRunningFor, SAVED_PHASES } from '../core/sandboxes.js';
-import { isRemote } from '../core/session.js';
+import { isRemote, macName } from '../core/session.js';
 import { saveSetting, setting } from '../core/settings.js';
 import { state } from '../core/state.js';
 import { homePane, pageTerminals, sview } from '../core/terminals.js';
@@ -278,7 +278,7 @@ function paintFolder(home, i) {
   const facts = [];
   const fact = (k, val) => facts.push(h('dt', null, k), h('dd', null, val));
   if (i.folder) {
-    fact('On this Mac', h('code', null, tildePath(i.folder)));
+    fact('On ' + macName(), h('code', null, tildePath(i.folder)));
     fact('In the sandbox', [h('code', null, '/workspace'), ' — live, both ways']);
     fact('Files it opens', setting('sandbox.open_files', true) ? 'open on this Mac — an .html page in your browser, with a notice (sandbox.open_files: on)'
       : 'not opened on this Mac (sandbox.open_files: off)');

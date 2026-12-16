@@ -1,4 +1,4 @@
-// components/session-thumb — A session's screen, small. 648: every picture on All sessions, All sandboxes and a sandbox's
+// components/session-thumb — A session's screen, small. 648: every picture on Sessions, All sandboxes and a sandbox's
 // Home is PAINTED on a canvas from a grid (components/screen-paint.js) — no terminal engine, no frame, no socket: a
 // running session's from the host's feed (components/grid-feed.js), or on Home from its own tab's frame when it has
 // one; a sleeping sandbox's from its saved screen. Only Larger on hover and the sidebar's peek are a real (watch)

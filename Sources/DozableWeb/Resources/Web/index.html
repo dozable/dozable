@@ -14,8 +14,8 @@
   <title>Dozable</title>
   <meta name="doz-ghostty-wasm" content="/assets/vendor-ghostty-vt-d6f0326f1874ad2c.wasm">
   <meta name="doz-icons" content="/assets/vendor-lucide-icons-4df730347bc3e15a.svg">
-  <link rel="stylesheet" href="/assets/app-e324de9392cdeaa8.css">
-  <script type="module" src="/assets/app-3c7500fc56ac4c9d.js"></script>
+  <link rel="stylesheet" href="/assets/app-48a641c0e3b3bc51.css">
+  <script type="module" src="/assets/app-240d8a3737c9dfa7.js"></script>
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -37,6 +37,7 @@
       </div>
       <nav id="nav" aria-label="Pages">
         <a href="#/home" data-view="home" data-nav-part="home"><span class="lbl">Home</span></a>
+        <a href="#/sessions" data-view="sessions" data-nav-part="sessions" id="nav-sessions"><span class="lbl">Sessions</span><span class="trail"><span class="nav-badge count warn" id="sessions-badge" hidden></span></span></a>
         <a href="#/home" data-view="needs" data-nav-part="needs" id="nav-needs" hidden><span class="lbl">Needs you</span><span class="trail"><span class="nav-badge" id="needs-badge" hidden></span></span></a>
         <a href="#/chat" data-view="chat" data-nav-part="chat" id="nav-chat" hidden><span class="lbl">Chat</span><span class="trail"><span class="nav-badge" id="chat-badge" hidden></span></span></a>
         <a href="#/agents" data-view="bots" data-nav-part="bots" id="nav-bots"><span class="lbl">Agents</span><span class="trail" id="nav-bots-count"></span></a>
@@ -44,14 +45,12 @@
         <div class="nav-ws-list" id="nav-workspaces" role="list" aria-label="Workspaces"></div>
         <div class="nav-group" data-nav-part="thismac"><span class="ng-label">This Mac</span><button type="button" class="btn sm quiet icon-only nav-quick" id="nav-quick-add" data-quick-add title="Quick add: a sandbox with every default, started and opened" aria-label="Quick add a sandbox"></button></div>
         <a href="#/mac" data-view="thismac" data-nav-mac><span class="lbl">Overview</span></a>
-        <a href="#/mac/sessions" data-view="sessions" data-nav-mac><span class="lbl">Sessions</span></a>
         <div class="nav-all" id="nav-all-row">
           <a href="#/mac/sandboxes" data-view="overview" id="nav-all" data-nav-mac><span class="lbl">Sandboxes</span><span class="trail" id="nav-count"></span></a>
           <button type="button" class="nav-tree-caret" id="nav-tree-caret" aria-controls="nav-sandboxes" aria-expanded="true" aria-label="Fold the sandboxes" title="Fold the sandboxes"></button>
           <span class="nav-sbx-more" id="nav-sbx-more"></span>
         </div>
         <div class="nav-children" id="nav-sandboxes" role="list" aria-label="Sandboxes"></div>
-        <a href="#/mac/here" data-view="mac" id="nav-mac" data-nav-mac><span class="lbl">On this Mac</span><span class="trail"><span class="nav-mac-tag" hidden></span></span></a>
         <a href="#/mac/loose" data-view="loose" id="nav-loose" data-nav-mac><span class="lbl">Loose agents</span><span class="trail" id="nav-loose-count"></span></a>
         <div class="nav-group nav-subgroup"><span class="ng-label">Templates</span><button type="button" class="btn sm quiet icon-only nav-quick" id="nav-try-add" data-nav-try-add title="Quick try: an agent in a fresh sandbox, safe defaults" aria-label="Quick try an agent"></button></div>
         <a class="nav-sub" href="#/mac/templates" data-view="recipes" data-nav-mac><span class="lbl">Installed</span></a>

@@ -1,15 +1,18 @@
-// views/mac — This Mac: the sessions held on this Mac (`doz run @mac`), which NOTHING isolates — they run as you, with
-// your files, Keychain and network. The page lists, watches, types into (on a click), ends and restarts them, and — this
-// Mac's own browser only — removes ended and gone ones (each carried back first; never a workspace's); it never
-// opens one (that is the person's command on the Mac). Its own section (`#mac`, beside the grid), so a live refresh never
-// tears down the open pane. Every tile and the pane say "No isolation"; a session whose own command line bypasses its
-// permissions is marked so. The pane opens in WATCH mode (nothing typed reaches the session); its two-state toggle
-// (Watching | Controlling — the tile's Control) attaches interactively. Another computer gets what `serve.mac_sessions` allows (the server says, in `access`).
-// 683 M5: a FENCED session (doz run @mac --fenced) is held to its folder and Dozable's proxy — its tile carries the
-// server's chips (Fenced / Fenced (Xcode) / Guard rail / Keychain open / Shared config / GitHub: push, then "+N") instead of
-// No isolation, and the marks that are news (stopped for git, network waiting, refusals). The pane has four tabs: the
-// screen, "What it can do" (the host's capability rows; the bridges switched live), Network (read-only permissions + the
-// log) and Conversations (archived transcripts, exported by a typed download). New session on this Mac… is the wizard.
+// views/mac — The sessions held on the Mac (`doz hold`, `doz run @mac`, a workspace's agents there): the list the daemon
+// gives (`mac/sessions`, read for Sessions — views/sessions.js — and an agent's screen) and ONE pane that watches, types
+// into (on a click), ends, restarts, keeps running and — this Mac's own browser only — forgets them (each carried back
+// first; never a workspace's); it never opens one (that is the person's command on the Mac, or New session on the Mac…,
+// the wizard). 902: the pane is built once and moved into the page that shows it (Sessions' pane slot, or `#mac` for an
+// agent's screen framed by its workspace), so a live refresh never tears it down. An unfenced session runs as you, with
+// your files, Keychain and network: its chip says No isolation; a session whose own command line bypasses its permissions
+// is marked so. The pane opens in WATCH mode (nothing typed reaches the session); its two-state toggle (Watching |
+// Controlling) attaches interactively; its ⋯ holds everything that changes it. Another computer gets what
+// `serve.mac_sessions` allows (the server says, in `access`).
+// 683 M5: a FENCED session (doz run @mac --fenced) is held to its folder and Dozable's proxy — its pane carries the
+// server's chips (Fenced / Fenced (Xcode) / Guard rail / Keychain open / Shared config / GitHub: push, then "+N"), and the
+// marks that are news (stopped for git, network waiting, refusals). The pane has four tabs: the screen, "What it can do"
+// (the host's capability rows; the bridges switched live), Network (read-only permissions + the log) and Conversations
+// (archived transcripts, exported by a typed download).
 import { $, h } from '../dom/h.js';
 import { icon } from '../dom/icons.js';
 import { api } from '../core/api.js';
@@ -20,9 +23,7 @@ import { setting, terminalsAllowed } from '../core/settings.js';
 import { btn } from '../components/button.js';
 import { callout } from '../components/callout.js';
 import { confirmAction } from '../components/dialog.js';
-import { paintStatusChip, statusChip } from '../components/agent-status.js';
 import { noteMacStatuses, showingMacSession } from '../components/attention.js';
-import { pictureSource } from '../components/session-thumb.js';
 import { bootTerm, closeTerminal, newTerm, paintCover } from '../components/terminal.js';
 import { actOrThrow } from '../core/operations.js';
 import { bytes } from '../core/format.js';
@@ -32,15 +33,17 @@ import { capChips, capabilitiesPanel, fenceMarks } from './mac-capabilities.js';
 import { openMacWizard } from './mac-wizard.js';
 import { frameBar, frameOf, memberStrip } from '../components/agent-frame.js';
 import { moreMenu } from '../components/menus.js';
-import { consentLine, keepChip, keepLine, keepSwitch, looseNeedsYouNotice, macNoticesList, oldLoginNotice, startAtLoginSwitch } from '../components/keep-running.js';
+import { consentLine, keepChip, keepLine, startAtLoginSwitch } from '../components/keep-running.js';
+import { pageFailure } from '../components/notices.js';
+import { isRemote, macName } from '../core/session.js';
 import { filingRefusal, putInWorkspace } from '../components/put-in-workspace.js';
 import { networkPanel } from './sandbox-network.js';
 import { canDoHash, placeHash } from '../core/routes.js';
 import { state } from '../core/state.js';
 
-const mac = { built: false, active: false, tiles: new Map(), sessions: [], access: 'interactive', plan: false, refused: '', lastList: 0, timer: null,
-              body: null, status: null, pane: null, term: null, open: null, tab: 'screen', tabBody: null, tabs: null, head: null, newBtn: null, bridgeErr: '',
-              removeBtn: null, removeNote: null };
+const mac = { built: false, active: false, sessions: [], access: 'interactive', plan: false, refused: '', notices: [], lastList: 0, timer: null,
+              listeners: new Set(), root: null, notes: null, empty: null,
+              pane: null, term: null, open: null, tab: 'screen', tabBody: null, tabs: null, head: null, bridgeErr: '' };
 
 /// The permanent mark of everything here: no sandbox, no proxy, nothing around it.
 export function noIsolationChip() {
@@ -52,59 +55,23 @@ export function noIsolationChip() {
 export function bypassedChip() {
   return h('span', { class: 'mac-chip mac-bypassed', title: 'It runs without asking permission: its own command asked for it, or its workspace starts No-fence workers bypassed' }, 'permissions bypassed');
 }
-/// The callout every view of these sessions starts with.
-export function noIsolationCallout(compact) {
-  return callout('warn', { compact, cls: 'mac-callout', title: 'Not sandboxes',
-    body: 'Sessions on this Mac run as you. A fenced one — the default for a new doz run @mac — is held to its folder and Dozable’s proxy, your Keychain closed; each tile says which, and “What it can do” says exactly. An unfenced one (doz run @mac --unfenced) has no isolation: your files, Keychain and network.' });
-}
 
-function build() {
-  const root = $('mac');
-  mac.status = h('span', { class: 'grid-status', role: 'status' });
-  mac.body = h('div', { class: 'tiles mac-tiles' });
-  // 790b: agents left in an older login (not kept: not started again) — each with Restart.
-  mac.oldLogin = h('div', { class: 'mac-old-login' });
-  mac.pane = h('div', { class: 'mac-pane', hidden: true });
-  mac.newBtn = btn('New session on this Mac…', () => openMacWizard({ folder: lastFolder() }), { small: true, primary: true, icon: 'plus' });
-  mac.newBtn.hidden = true;
-  // Remove all ended: this Mac's own browser only (the server refuses another computer whatever serve.mac_sessions says).
-  mac.removeBtn = btn('Remove all ended…', () => removeEnded(), { small: true, quiet: true, icon: 'trash-2' });
-  mac.removeBtn.hidden = true;
-  mac.removeNote = h('span', { class: 'sub', hidden: true }, 'Remove in this Mac’s browser, or doz sessions @mac --forget-ended');
-  root.replaceChildren(
-    h('div', { class: 'head' }, h('h1', null, 'On this Mac'),
-      h('div', { class: 'actions' }, mac.removeNote, mac.removeBtn, mac.newBtn, btn('Refresh', () => macRefresh(true), { small: true, icon: 'refresh-cw' }))),
-    noIsolationCallout(false),
-    h('div', { class: 'toolbar' }, mac.status),
-    mac.oldLogin, mac.pane, mac.body);
-  mac.built = true;
+// ── 902: the list, read for Sessions (views/sessions.js) and an agent's screen ──────────────────────────────────────
+/// What the last read said: the sessions, what this browser may do (`access`), whether it is the Mac's own browser
+/// (`plan`), the notices that need you, and why it was refused (another computer without serve.mac_sessions).
+export function macList() {
+  return { sessions: mac.sessions, access: mac.access, plan: mac.plan, notices: mac.notices, refused: mac.refused };
 }
-
-export async function macEnter(session) {
-  if (!mac.built) build();
-  mac.active = true;
-  await macRefresh(true);
-  clearInterval(mac.timer);
-  mac.timer = setInterval(() => macRefresh(false), 5000);
-  if (session && mac.sessions.some((s) => s.name === session)) openPane(session, 'watch');
-}
-export function macLeave() {
-  if (!mac.active) return;
-  mac.active = false;
-  clearInterval(mac.timer);
-  for (const t of mac.tiles.values()) t.source.want(null);
-  closePane();
-}
+/// Told after every read of the list (Sessions draws its rows from it).
+export function onMacList(fn) { mac.listeners.add(fn); return () => mac.listeners.delete(fn); }
 
 /// The list (at most every 2 s unless forced; looking never starts a host — the server reads the Mac's socket folder).
 export async function macRefresh(force) {
-  if (!mac.active) return;
   if (!force && Date.now() - mac.lastList < 2000) return;
   mac.lastList = Date.now();
   try {
     const r = await api('mac/sessions');
     mac.sessions = Array.isArray(r.sessions) ? r.sessions : [];
-    paintMacNavTag(mac.sessions);
     noteMacStatuses(mac.sessions);                 // 859: a turn that is yours, looked at in the pane
     mac.access = r.access === 'watch' ? 'watch' : 'interactive';
     mac.plan = r.plan === true;
@@ -112,11 +79,12 @@ export async function macRefresh(force) {
     mac.refused = '';
   } catch (e) {
     mac.sessions = [];
-    mac.refused = e.status === 403 ? 'The sessions on this Mac are not shared with this browser (the Mac’s setting serve.mac_sessions).' : (e.message || String(e));
-    if (e.status === 403) hideMacNav();
+    mac.refused = e.status === 403 ? 'The Mac’s sessions are not shared with this browser (the Mac’s setting serve.mac_sessions).' : (e.message || String(e));
   }
-  if (!mac.active) return;
-  render();
+  for (const fn of mac.listeners) fn();
+  if (mac.active) renderFramed();
+  if (mac.open && !mac.sessions.some((x) => x.name === mac.open.session)) closeMacPane();
+  else if (mac.open) paintPaneHead();
 }
 
 /// The wizard's starting folder: the newest session's — never a temporary folder (/tmp, /var/folders and their /private
@@ -128,105 +96,50 @@ function lastFolder() {
   const s = mac.sessions.filter((x) => x.folder).sort((a, b) => String(b.openedAt || '').localeCompare(String(a.openedAt || '')))[0];
   return s && !isTemporaryFolder(s.folder) ? s.folder : '';
 }
+/// New session on the Mac… — the wizard (this Mac's own browser: `plan`).
+export function openNewMacSession() { openMacWizard({ folder: lastFolder() }); }
 
-/// Ended or gone, and in no workspace (a workspace's own session is forgotten by its workspace): what Remove takes.
-function removable(s) { return s.state !== 'running' && !s.workspace; }
+/// Ended or gone, and in no workspace (a workspace's own session is forgotten by its workspace): what Forget takes.
+export function macRemovable(s) { return s.state !== 'running' && !s.workspace; }
 
-function render() {
-  if (mac.newBtn) mac.newBtn.hidden = !mac.plan;
-  // `plan` is offered to this Mac's own browser only: so is removing an ended session.
-  const ended = mac.refused ? [] : mac.sessions.filter(removable);
-  if (mac.removeBtn) mac.removeBtn.hidden = !mac.plan || !ended.length;
-  if (mac.removeNote) mac.removeNote.hidden = mac.plan || !ended.length;
-  if (mac.refused) {
-    for (const t of mac.tiles.values()) { t.source.drop(); t.el.remove(); }
-    mac.tiles.clear();
-    mac.body.replaceChildren(h('div', { class: 'empty' }, mac.refused));
-    mac.status.textContent = '';
-    return;
-  }
-  mac.oldLogin.replaceChildren(...[looseNeedsYouNotice(mac.sessions), macNoticesList(mac.notices, { onDone: () => macRefresh(true) }), oldLoginNotice(mac.sessions.filter((s) => s.oldLogin && s.state === 'running')
-    .map((s) => ({ name: s.name, session: s.name })), { onDone: () => macRefresh(true) })].filter(Boolean));
-  const want = mac.sessions.slice().sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || a.name.localeCompare(b.name));
-  const keep = new Set(want.map((s) => s.name));
-  for (const [k, t] of mac.tiles) if (!keep.has(k)) { t.source.drop(); t.el.remove(); mac.tiles.delete(k); }
-  let prev = null;
-  for (const s of want) {
-    let t = mac.tiles.get(s.name);
-    if (!t) { t = makeTile(s.name); mac.tiles.set(s.name, t); }
-    paintTile(t, s);
-    const next = prev ? prev.nextSibling : mac.body.firstChild;
-    if (next !== t.el) mac.body.insertBefore(t.el, next);
-    prev = t.el;
-  }
-  if (!want.length) mac.body.replaceChildren(h('div', { class: 'empty' }, 'No sessions on this Mac. In a terminal on the Mac: doz run @mac -d --session NAME --folder DIR -- COMMAND (fenced; --unfenced for none)'
-    + (mac.plan ? ' — or New session on this Mac… for the command.' : '')));
-  else for (const n of [...mac.body.children]) if (!n.dataset.key) n.remove();
-  const running = want.filter((s) => s.state === 'running');
-  const fenced = running.filter((s) => s.fenced).length;
-  mac.status.textContent = want.length + ' session' + (want.length === 1 ? '' : 's') + ' · ' + running.length + ' running'
-    + (running.length ? ' (' + fenced + ' fenced, ' + (running.length - fenced) + ' no isolation)' : '')
-    + (mac.access === 'watch' ? ' · watch only from this browser' : '');
-  if (mac.open && !keep.has(mac.open.session)) closePane();
-  else if (mac.open) paintPaneHead();
+// ── an agent's screen (#/w/NAME/agent/AGENT for an agent on the Mac): the pane alone, framed by its workspace ───────
+function buildFramed() {
+  mac.root = $('mac');
+  mac.notes = h('div', { class: 'mac-old-login' });
+  mac.empty = h('div', { class: 'empty', hidden: true });
+  mac.built = true;
+}
+export async function macEnter(session) {
+  if (!mac.built) buildFramed();
+  mac.active = true;
+  mac.root.replaceChildren(mac.notes, mac.empty);
+  mountMacPane(mac.root);
+  await macRefresh(true);
+  clearInterval(mac.timer);
+  mac.timer = setInterval(() => macRefresh(false), 5000);
+  if (session && mac.sessions.some((s) => s.name === session)) openMacPane(session, 'watch');
+  renderFramed();
+}
+export function macLeave() {
+  if (!mac.active) return;
+  mac.active = false;
+  clearInterval(mac.timer);
+  closeMacPane(true);                              // quiet: the address is already the next page's
+}
+/// The framed page is the pane alone (what needs you on the Mac is said on Sessions); with no such session, why.
+function renderFramed() {
+  if (!mac.root) return;
+  const s = state.session ? mac.sessions.find((x) => x.name === state.session) : null;
+  mac.empty.hidden = !!(s || mac.open);
+  mac.empty.textContent = mac.refused || (state.session ? state.session + ' is not running on ' + macName() + ' now.' : '');
 }
 
-function makeTile(name) {
-  const title = h('span', { class: 'tile-title' }, name);
-  const agent = statusChip(null);
-  const tag = h('span', { class: 'tile-phase tile-tag' });
-  const phase = h('span', { class: 'tile-phase' });
-  const marks = h('span', { class: 'mac-marks' });
-  const canvas = h('canvas', { class: 'tile-paint', 'aria-hidden': 'true' });
-  const note = h('div', { class: 'tile-note', hidden: true });
-  const hit = h('button', { type: 'button', class: 'tile-hit', title: 'Watch it here (read-only)', 'aria-label': 'Watch ' + name },
-    h('span', { class: 'tile-hit-icon' }, icon('eye')));
-  const folder = h('div', { class: 'mac-folder' });
-  const acts = h('div', { class: 'mac-acts' });
-  const el = h('div', { class: 'tile mac-tile', 'data-key': name, 'data-place': MAC, 'data-session': name },
-    h('div', { class: 'tile-head' }, h('span', { class: 'tile-glyph' }, icon('monitor')), title, agent, tag, phase, marks),
-    h('div', { class: 'tile-body' }, canvas, note, hit), folder, acts);
-  const t = { name, el, title, agent, tag, phase, marks, canvas, note, hit, folder, acts };
-  t.source = pictureSource(canvas, (st) => paintTag(t, st));
-  hit.addEventListener('click', () => openPane(name, 'watch'));
-  return t;
+export function macRestart(s) {
+  confirmAction('Restart ' + s.name, 'Its program stops and starts again in ' + (s.folder ? tildePath(s.folder) : 'its folder') + '. Claude continues the folder’s newest conversation when there is one.',
+    s.name, { action: 'mac-session-restart', session: s.name });
 }
-
-function paintTile(t, s) {
-  t.el.dataset.state = s.state;
-  t.phase.textContent = s.state === 'running' ? 'running' : s.state === 'gone' ? 'gone' : 'ended' + (s.exitCode != null ? ' (exit ' + s.exitCode + ')' : '');
-  t.phase.title = s.state === 'gone' ? 'Its holder is gone (the Mac restarted, or it was killed) — Restart starts it again' : '';
-  t.title.title = s.command || '';
-  paintStatusChip(t.agent, s.status);
-  t.marks.replaceChildren(capChips(s, () => openPane(s.name, 'watch', 'can')), ...fenceMarks(s, (tab) => openPane(s.name, 'watch', tab)),
-    ...(s.bypassed ? [bypassedChip()] : []), ...(s.keep ? [keepChip(s.keep)] : []));
-  t.el.dataset.fenced = s.fenced ? 'true' : 'false';
-  t.folder.textContent = s.folder ? tildePath(s.folder) : '';
-  t.folder.title = s.folder || '';
-  const can = mac.access === 'interactive';
-  t.acts.replaceChildren(
-    btn('Watch', () => openPane(s.name, 'watch'), { small: true, quiet: true, icon: 'eye' }),
-    ...(can && s.state === 'running' ? [btn('Control', () => openPane(s.name, 'interactive'), { small: true, quiet: true, icon: 'terminal', title: 'Attach: what you type reaches it' })] : []),
-    ...(can ? [btn('Restart…', () => restart(s), { small: true, quiet: true })] : []),
-    ...(can && s.state === 'running' ? [btn('End…', () => end(s), { small: true, quiet: true, danger: true })] : []),
-    ...(mac.plan && removable(s) ? [btn('Remove…', () => removeOne(s), { small: true, quiet: true, danger: true, icon: 'trash-2' })] : []));
-  t.hit.hidden = s.state !== 'running';
-  t.source.want(!setting('ui.terminals', true) ? null
-    : s.state === 'running' ? { kind: 'live', sandbox: MAC, session: s.name }
-    : s.state === 'gone' ? { kind: 'saved', sandbox: MAC, session: s.name, savedAt: null } : null);
-  if (s.state === 'ended') { t.note.hidden = false; t.note.className = 'tile-note static'; t.note.replaceChildren(h('div', { class: 'tile-note-head' }, 'Ended'), h('div', null, 'Restart starts it again in the same folder.')); }
-}
-function paintTag(t, st) {
-  const k = st ? st.kind : null;
-  t.tag.textContent = k === 'live' ? 'live' : k === 'saved' || k === 'last' ? 'last screen' + (st.savedAt ? ' · ' + when(st.savedAt) : '') : '';
-  if (t.el.dataset.state === 'ended') return;
-  const why = k === 'none' ? (st.reason || 'no picture') : '';
-  t.note.hidden = !why;
-  if (why) { t.note.className = 'tile-note'; t.note.replaceChildren(h('div', { class: 'tile-note-head' }, 'No picture'), h('div', null, why)); }
-}
-
-function end(s) {
-  confirmAction('End ' + s.name, 'Its program on this Mac is hung up, then terminated, then killed if it must be. What it is doing now is lost.', s.name,
+export function macEnd(s) {
+  confirmAction('End ' + s.name, 'Its program on ' + macName() + ' is hung up, then terminated, then killed if it must be. What it is doing now is lost.', s.name,
     { action: 'mac-session-end', session: s.name });
 }
 /// Remove (forget) ended and gone sessions: each one's conversations are carried back first; a gone one can no longer be
@@ -237,25 +150,33 @@ function removeDialog(list, body) {
     + 'Their conversations are carried back first. '
     + (gone.length ? (gone.length === 1 ? gone[0] + ' is gone and' : gone.join(', ') + ' are gone and') + ' can no longer be restarted. ' : '')
     + 'Nothing running is touched.';
-  dialog(list.length === 1 ? 'Remove ' + list[0].name : 'Remove ' + list.length + ' ended sessions', text, [], 'Remove',
+  dialog(list.length === 1 ? 'Forget ' + list[0].name : 'Clear ' + list.length + ' ended sessions', text, [], list.length === 1 ? 'Forget' : 'Clear ended',
     async () => { await actOrThrow(body); macRefresh(true); }, { danger: true, icon: 'trash-2' });
 }
-function removeOne(s) { removeDialog([s], { action: 'mac-session-forget', session: s.name }); }
-function removeEnded() {
-  const list = mac.sessions.filter(removable);
+/// Forget one ended or gone session (this Mac's own browser: the server refuses another computer).
+export function macForget(s) { removeDialog([s], { action: 'mac-session-forget', session: s.name }); }
+/// Clear ended: forget every ended or gone session in no workspace — the names the page shows (never a workspace's).
+export function macForgetEnded() {
+  const list = mac.sessions.filter(macRemovable);
   if (list.length) removeDialog(list, { action: 'mac-sessions-forget-ended', sessions: list.map((s) => s.name) });
-}
-function restart(s) {
-  confirmAction('Restart ' + s.name, 'Its program stops and starts again in ' + (s.folder ? tildePath(s.folder) : 'its folder') + '. Claude continues the folder’s newest conversation when there is one.',
-    s.name, { action: 'mac-session-restart', session: s.name });
 }
 
 // ── the pane: watch by default, interactive on a click ──────────────────────────
-function openPane(session, mode, tab) {
+/// The pane lives in whichever page shows it (Sessions, or an agent's screen): built once, moved there.
+export function mountMacPane(container) {
+  if (!mac.pane) mac.pane = h('div', { class: 'mac-pane', hidden: true });
+  if (mac.pane.parentElement !== container) container.append(mac.pane);
+}
+/// The session whose pane is open (null: none).
+export function macPaneSession() { return mac.open ? mac.open.session : null; }
+/// Open the pane on `session` — `mode` 'watch' (the default: nothing typed reaches it) or 'interactive'; `tab` one of its
+/// tabs (screen, can, network, conversations).
+export function openMacPane(session, mode, tab) {
   if (!terminalsAllowed()) return;
+  if (!mac.pane) return;
   if (mode === 'interactive' && mac.access !== 'interactive') mode = 'watch';
   if (mac.open && mac.open.session === session && mac.open.mode === mode) { if (tab) showTab(tab); return; }
-  closePane();
+  closeMacPane(true);
   mac.tab = tab || 'screen';
   const s = mac.sessions.find((x) => x.name === session) || {};
   const t = newTerm(MAC, session, mode);
@@ -280,8 +201,10 @@ function openPane(session, mode, tab) {
   showTab(mac.tab);
   paintCover(t);
   history.replaceState(history.state, '', location.pathname + placeHash('mac', session, null, state.frame));
+  if (state.view === 'sessions') { state.param = MAC; state.session = session; }
   showingMacSession(session);                      // 859: shown in a focused window counts as looked
   bootTerm(t, setting('ui.terminal_font_size', 13));
+  for (const fn of mac.listeners) fn();
 }
 function current() { return mac.open ? mac.sessions.find((x) => x.name === mac.open.session) || null : null; }
 
@@ -290,13 +213,15 @@ function paintPaneHead() {
   const s = current();
   if (!s || !mac.head) return;
   const mode = mac.open.mode, session = s.name;
+  // 902: where it runs — the Mac's name and its folder (never "this Mac"); the details of its isolation are the chips.
   mac.head.replaceChildren(
     h('span', { class: 'mac-pane-title' }, icon('monitor'), session),
+    h('span', { class: 'mac-pane-where', title: s.folder || '' }, macName() + (s.folder ? ' · ' + tildePath(s.folder) : '')),
     capChips(s, () => canTab(s)), ...fenceMarks(s, (tab) => showTab(tab)), ...(s.bypassed ? [bypassedChip()] : []),
     ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []), ...[consentLine(s)].filter(Boolean),
-    h('span', { class: 'mac-pane-acts' }, keepSwitch(s.name, s.keep, { onDone: () => macRefresh(true) }),
+    h('span', { class: 'mac-pane-acts' },
       ...[s.keep ? startAtLoginSwitch(s.name, s, { onDone: () => macRefresh(true) }) : null].filter(Boolean), paneMore(s),
-      btn('Close', closePane, { small: true, quiet: true, iconOnly: true, icon: 'x' })));
+      btn('Close', () => closeMacPane(), { small: true, quiet: true, iconOnly: true, icon: 'x' })));
   mac.modeBox.replaceChildren(
     ...(mode === 'watch' ? [h('span', { class: 'mac-pane-mode' }, 'what you type does not reach it')] : []),
     modeToggle(s, mode));
@@ -319,16 +244,42 @@ function paintPaneHead() {
   if (mac.tab === 'can') paintTab();
 }
 
-/// The pane's ⋯: a loose session is put in a workspace from here (one in a workspace: the strip above says where).
+/// The pane's ⋯ (902: everything that changes the session is here, the screen stays the pane's): Restart, End, Keep
+/// running, Forget (an ended one in no workspace — this Mac's own browser), and Put in a workspace (a loose one; one in a
+/// workspace: the strip above says where).
 function paneMore(s) {
+  return moreMenu('More for ' + s.name, macSessionItems(s, { pane: true }), { small: true, data: { macPaneMore: s.name } }).el;
+}
+/// The things one session on the Mac can have done to it — the pane's ⋯ and its row's on Sessions.
+export function macSessionItems(s, o = {}) {
+  const can = mac.access === 'interactive';
+  const watchOnly = 'This browser may only watch (the Mac’s setting serve.mac_sessions)';
+  const remote = isRemote(), running = s.state === 'running';
   const l = state.workspaces;
   const loose = !!l && !l.workspaces.some((w) => (w.places || []).includes('@mac/' + s.name));
   const why = filingRefusal();
-  return moreMenu('More for ' + s.name, [
-    loose ? { label: 'Put in a workspace…', icon: 'folder-input', desc: 'Only the workspace’s record changes', disabled: !!why, why, data: { 'put-in': '@mac/' + s.name },
-      onSelect: () => putInWorkspace('@mac/' + s.name, { running: s.state === 'running' }) }
-      : { label: 'In a workspace — see above', icon: 'layers', disabled: true, why: l ? 'Take it out there first' : 'The workspaces are being read' },
-  ], { small: true }).el;
+  const items = [];
+  if (!o.pane) items.push({ label: 'Watch', icon: 'eye', desc: 'Its screen here — what you type does not reach it', onSelect: () => o.open && o.open('watch') },
+    { label: 'Control', icon: 'terminal', desc: 'Attached: what you type reaches it', disabled: !can || !running, why: !can ? watchOnly : 'It is not running',
+      onSelect: () => o.open && o.open('interactive') });
+  items.push({ label: 'Restart…', icon: 'rotate-ccw', desc: 'Stop it and start it again in its folder', disabled: !can, why: watchOnly, data: { macRestart: s.name }, onSelect: () => macRestart(s) });
+  if (running) items.push({ label: 'End…', icon: 'power', danger: true, desc: 'Its program stops', disabled: !can, why: watchOnly, data: { macEnd: s.name }, onSelect: () => macEnd(s) });
+  items.push(s.keep
+    ? { label: 'Stop keeping it running', icon: 'pause', desc: 'Dozable no longer restarts it when it dies', disabled: remote, why: 'Only in this Mac’s own browser (doz sessions unkeep @mac ' + s.name + ')',
+      data: { macKeep: s.name }, onSelect: () => keep(s, false) }
+    : { label: 'Keep running', icon: 'rotate-ccw', desc: 'Restarted when it dies, never when it is quiet', disabled: remote, why: 'Only in this Mac’s own browser (doz sessions keep @mac ' + s.name + ')',
+      data: { macKeep: s.name }, onSelect: () => keep(s, true) });
+  if (macRemovable(s)) items.push({ label: 'Forget…', icon: 'trash-2', danger: true, desc: 'Its record, screen and session folder (its conversations are carried back first)',
+    disabled: !mac.plan, why: 'Only in this Mac’s own browser (doz sessions @mac --forget ' + s.name + ')', data: { macForget: s.name }, onSelect: () => macForget(s) });
+  items.push(loose ? { label: 'Put in a workspace…', icon: 'folder-input', desc: 'Only the workspace’s record changes', disabled: !!why, why, data: { 'put-in': '@mac/' + s.name },
+    onSelect: () => putInWorkspace('@mac/' + s.name, { running }) }
+    : { label: 'In a workspace' + (s.workspace ? ' — ' + s.workspace : ''), icon: 'layers', disabled: true, why: l ? 'Take it out there first' : 'The workspaces are being read' });
+  return items;
+}
+/// Keep running on or off — exactly `agent-keep` (the CLI's `doz sessions keep|unkeep @mac S`), this Mac's own browser only.
+async function keep(s, on) {
+  try { await actOrThrow({ action: 'agent-keep', session: s.name, keep: on }); macRefresh(true); }
+  catch (e) { pageFailure(e.message || String(e)); }
 }
 
 /// The pane's two-state toggle: Watching (nothing typed reaches it) | Controlling (attached for real). Controlling is
@@ -339,7 +290,7 @@ function modeToggle(s, mode) {
     : s.state !== 'running' ? 'It is not running' : '';
   const seg = (id, label, ic, disabled, title) => h('button', { type: 'button', class: 'seg' + (mode === id ? ' active' : ''),
     'aria-pressed': mode === id ? 'true' : 'false', 'data-mac-mode': id, disabled: disabled || null, title: title || null,
-    on: { click: () => { if (mode !== id) openPane(s.name, id, mac.tab); } } }, icon(ic), label);
+    on: { click: () => { if (mode !== id) openMacPane(s.name, id, mac.tab); } } }, icon(ic), label);
   return h('span', { class: 'segmented mac-mode-toggle', role: 'group', 'aria-label': 'Watching or controlling' },
     seg('watch', 'Watching', 'eye', false, 'Read-only: nothing you type reaches it'),
     seg('interactive', 'Controlling', 'terminal', !!why && mode !== 'interactive', why || 'Attached: what you type reaches the program'));
@@ -421,44 +372,17 @@ async function resume(s) {
   catch (e) { mac.bridgeErr = e.message || String(e); showTab('can'); }
 }
 
-function closePane() {
+/// Close the pane (`quiet`: another is opening in its place). On Sessions the address goes back to the page's own.
+export function closeMacPane(quiet) {
+  const was = mac.open;
   if (mac.term) { closeTerminal(mac.term.id); mac.term = null; }
   mac.open = null;
   showingMacSession(null);
   if (mac.pane) { mac.pane.hidden = true; mac.pane.replaceChildren(); }
-}
-
-/// Another computer that may not see the sessions on this Mac does not get the sidebar's entry either (the server is the
-/// wall; this only hides what it refuses).
-function hideMacNav() { const a = $('nav-mac'); if (a) a.hidden = true; }
-
-/// The sidebar's tag on This Mac says what is TRUE now: how many running sessions have no isolation (none: no tag — a new
-/// session is fenced by default, and each tile says which it is). Painted wherever the list is read.
-function paintMacNavTag(sessions) {
-  const tag = document.querySelector('#nav-mac .nav-mac-tag');
-  if (!tag) return;
-  const open = sessions.filter((s) => s.state === 'running' && !s.fenced).length;
-  tag.hidden = !open;
-  tag.textContent = open ? open + ' no isolation' : '';
-  tag.title = open ? open + (open === 1 ? ' session on this Mac runs' : ' sessions on this Mac run') + ' as you — no isolation' : '';
-}
-
-// ── All sessions' "This Mac" section ────────────────────────────────────────────
-/// A section of tiles that lead to This Mac (nothing when there are none, or this browser may not see them).
-export async function macSection() {
-  let r;
-  try { r = await api('mac/sessions'); } catch (e) { if (e.status === 403) hideMacNav(); return null; }
-  const sessions = Array.isArray(r.sessions) ? r.sessions : [];
-  paintMacNavTag(sessions);
-  if (!sessions.length) return null;
-  const running = sessions.filter((s) => s.state === 'running').length;
-  const open = sessions.filter((s) => s.state === 'running' && !s.fenced).length;
-  return h('section', { class: 'mac-section', 'data-mac-section': '' },
-    h('h2', null, icon('monitor'), 'On this Mac', open ? noIsolationChip() : null),
-    h('p', { class: 'sub' }, running + ' of ' + sessions.length + ' session' + (sessions.length === 1 ? '' : 's') + ' running — '
-      + (open ? open + ' with no isolation (they run as you, with nothing around them). ' : 'each held by its fence. '),
-      h('a', { href: '#/mac/here' }, 'Open the list')),
-    h('ul', { class: 'mac-list' }, ...sessions.map((s) => h('li', null,
-      h('a', { href: '#/mac/here/' + encodeURIComponent(s.name) }, s.name), ' ', h('span', { class: 'mac-list-state' }, s.state + (s.fenced ? ' · fenced' : '')),
-      ...(s.bypassed ? [' ', bypassedChip()] : [])))));
+  if (quiet || !was) return;
+  if (state.view === 'sessions' && state.param === MAC) {
+    state.param = null; state.session = null;
+    history.replaceState(history.state, '', location.pathname + '#/sessions');
+  }
+  for (const fn of mac.listeners) fn();
 }

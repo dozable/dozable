@@ -1,5 +1,6 @@
-// components/nav — The sidebar: Home, Needs you, Chat, Agents / Bots, the Workspaces (ws-nav.js), This Mac with a child per
-// sandbox (593); the rail, the Resources total.
+// components/nav — The sidebar: Home, Sessions (902: every session, with how many wait on you — components/attention.js),
+// Needs you, Chat, Agents / Bots, the Workspaces (ws-nav.js), This Mac with a child per sandbox (593); the rail, the
+// Resources total.
 import { upcall } from '../core/hooks.js';
 import { $, h } from '../dom/h.js';
 import { icon, mark, phaseMark, QUEUED_GLYPH } from '../dom/icons.js';

@@ -302,20 +302,15 @@ dialog.dlg.bootlog-dialog { width: min(1100px, calc(100vw - 32px)); max-width: n
 .tile-hit { position: absolute; inset: 0; background: transparent; border: 0; cursor: pointer; padding: 0; }
 .tile-hit:hover, .tile-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* ── This Mac (views/mac.js): the sessions on this Mac — never isolated, said on every one of them. The warning tone
-   marks them (the No isolation chip, permissions bypassed); the tiles are All sessions' own. ── */
+/* ── The Mac's sessions (views/mac.js): an unfenced one is never isolated, said on every view of it. The warning tone
+   marks them (the No isolation chip, permissions bypassed); the pane is shown on Sessions and on an agent's screen. ── */
 .mac-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 var(--sp-2); border-radius: var(--r-pill);
   background: var(--warn-tint); color: var(--warn); font-size: var(--fs-xs); font-weight: var(--fw-strong); white-space: nowrap; flex: none; }
 .mac-chip > .icon { width: 12px; height: 12px; }
 .mac-bypassed { background: var(--bad-tint); color: var(--bad); }
-.mac-view h1 { display: flex; align-items: center; gap: var(--sp-3); }
-.mac-callout { margin-bottom: var(--sp-4); }
-.mac-marks { display: inline-flex; gap: var(--sp-1); margin-left: auto; }
 .mac-folder { padding: var(--sp-1) var(--sp-3) 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mac-folder:empty { display: none; }
-.mac-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); }
-.mac-tile[data-state="gone"] .tile-title, .mac-tile[data-state="ended"] .tile-title { color: var(--ink-2); }
 .mac-pane { margin-bottom: var(--sp-5); border: 1px solid var(--warn); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
 .mac-pane[hidden] { display: none; }
 .mac-pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); border-bottom: 1px solid var(--line); }
@@ -324,12 +319,78 @@ dialog.dlg.bootlog-dialog { width: min(1100px, calc(100vw - 32px)); max-width: n
 .mac-pane-mode { color: var(--ink-2); }
 .mac-pane-acts { display: inline-flex; gap: var(--sp-1); margin-left: auto; }
 .mac-pane-host { position: relative; height: 60vh; min-height: 280px; background: var(--term-bg); }
-.mac-section { margin-top: var(--sp-6); }
-.mac-section h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-lg); }
-.mac-section h2 > .icon { width: 15px; height: 15px; color: var(--ink-2); }
-.mac-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); }
-.mac-list-state { color: var(--ink-2); font-size: var(--fs-sm); }
-.nav-mac-tag { font-size: var(--fs-xs); color: var(--warn); white-space: nowrap; }
+/* 902: where it runs, beside its name — the Mac's name and its folder, or its sandbox (a link to its page). */
+.mac-pane-where { min-width: 0; color: var(--ink-2); font-family: var(--mono); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mac-pane.is-sandbox { border-color: var(--info); }
+.ss-pane-note { color: var(--ink-2); font-size: var(--fs-sm); }
+.ss-pane-note:empty { display: none; }
+
+/* ── 902: Sessions (views/sessions.js) — every session in one list, attention first. A row: a small painted picture, its
+   name with what it needs and its program and place under it, ONE isolation chip, who made it, its ⋯. The open one is
+   marked; "Needs you" heads the page while any session needs you; the ended ones fold below. ── */
+.ss-line { margin-bottom: var(--sp-3); }
+.ss-toolbar .ss-search { width: 14rem; max-width: 100%; }
+.ss-toolbar select[hidden] { display: none; }
+.ss-mac-hint[hidden] { display: none; }
+.ss-notes:empty { display: none; }
+.ss-notes { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.ss-pane-slot:empty { display: none; }
+.ss-group { margin-bottom: var(--sp-5); }
+.ss-group[hidden] { display: none; }
+.ss-group-head { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
+.ss-list { display: flex; flex-direction: column; border: var(--bw) solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.ss-list:empty { display: none; }
+.ss-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) minmax(0, auto) 8.5rem auto; gap: var(--sp-1) var(--sp-4); align-items: center;
+  min-height: var(--row-min); padding: var(--row-py) var(--cell-px); border-bottom: var(--bw) solid var(--line); }
+.ss-row:last-child { border-bottom: 0; }
+.ss-row.is-open { box-shadow: inset 3px 0 0 var(--accent); background: var(--state-hover); }
+.ss-row[data-rank="0"] { box-shadow: inset 3px 0 0 var(--warn); }
+.ss-row[data-rank="0"].is-open { box-shadow: inset 3px 0 0 var(--accent); }
+.ss-thumb { position: relative; width: 88px; aspect-ratio: 960 / 560; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--term-bg); overflow: hidden; cursor: pointer; }
+.ss-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ss-main { display: flex; flex-direction: column; gap: var(--sp-0); min-width: 0; }
+.ss-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ss-glyph { display: inline-flex; flex: none; color: var(--ink-2); }
+.ss-glyph .icon, .ss-glyph .ns-mark { width: 14px; height: 14px; }
+.ss-name { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: var(--fw-strong) var(--fs-md)/var(--lh-tight) var(--font);
+  text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ss-name:hover { text-decoration: underline; }
+.ss-state { color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; }
+.ss-state:empty { display: none; }
+.ss-sub { display: flex; gap: var(--sp-3); min-width: 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.ss-program { flex: none; font-family: var(--mono); font-size: var(--fs-xs); }
+.ss-program:empty { display: none; }
+.ss-where { min-width: 0; font-family: var(--mono); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-isobox { display: inline-flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.ss-made { color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-acts { display: inline-flex; justify-content: flex-end; }
+/* Tiles: the shared tile, its foot saying where it runs. */
+.ss-tile .tile-head .ss-isobox { margin-left: auto; }
+.ss-tile-foot { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) var(--sp-3) var(--sp-2); color: var(--ink-2); font-size: var(--fs-sm); min-width: 0; }
+.ss-tile-foot .mac-folder { flex: 1 1 auto; padding: 0; }
+.ss-tile.is-open { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Recently ended: closed by default. */
+.ss-ended { margin-top: var(--sp-4); }
+.ss-ended[hidden] { display: none; }
+.ss-ended > summary { cursor: pointer; color: var(--ink-2); font-weight: var(--fw-strong); }
+.ss-ended-body { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ss-ended-list { display: flex; flex-direction: column; border: var(--bw) solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.ss-ended-row { display: grid; grid-template-columns: minmax(0, 12rem) auto minmax(0, 1fr) auto auto; gap: var(--sp-4); align-items: center;
+  padding: var(--row-py) var(--cell-px); border-bottom: var(--bw) solid var(--line); color: var(--ink-2); }
+.ss-ended-row:last-child { border-bottom: 0; }
+.ss-ended-name { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink); font-weight: var(--fw-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-ended-name > .icon { width: 13px; height: 13px; flex: none; color: var(--ink-2); }
+.ss-ended-acts { display: inline-flex; gap: var(--sp-1); justify-content: flex-end; }
+.ss-ended-foot { display: flex; align-items: center; gap: var(--sp-3); }
+@media (max-width: 760px) {
+  .ss-row { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  .ss-thumb { width: 72px; grid-row: span 2; }
+  .ss-isobox { grid-column: 2; }
+  .ss-made { display: none; }
+  .ss-acts { grid-column: 3; grid-row: 1; }
+  .ss-ended-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ss-ended-row .ss-where, .ss-ended-row .ss-made { display: none; }
+}
 /* 683 M5 — what a session on this Mac can do (views/mac-capabilities.js): the server's chips (a word first, the tone
    second), the marks that are news (stopped, waiting, refused), and the panel: one row per capability — its name, its
    state, the sentence of what that state opens, and "live" or "at the next start". A fenced pane is edged in the ok tone,
@@ -1474,16 +1535,6 @@ body.rail.nav-open .side-brand { display: flex; }
 #nav-count.bad { color: var(--bad); font-weight: var(--fw-medium); }
 #nav .trail { margin-left: auto; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 #nav .trail:empty { display: none; }
-/* 859: "N waiting on you" at the top of the sidebar, hidden at zero — a diamond mark and the words in the warning tone; a
-   click opens the session that has waited longest; its ⋯ holds the desktop notifications. */
-.nav-waiting { display: flex; align-items: center; gap: var(--sp-1); flex: none; margin-bottom: var(--sp-2); border-radius: var(--r-md); background: var(--warn-tint); color: var(--warn); }
-.nav-waiting[hidden] { display: none; }
-.nav-waiting-go { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; height: var(--nav-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md);
-  background: transparent; color: inherit; font: var(--fw-strong) var(--fs-md)/1 var(--font); text-align: left; cursor: pointer; }
-.nav-waiting-go:hover { background: var(--state-hover); }
-.nw-mark { width: 7px; height: 7px; flex: none; border-radius: var(--r-xs); background: currentColor; transform: rotate(45deg); }
-.nw-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-waiting-more { display: flex; flex: none; padding-right: var(--sp-1); }
 .nav-size { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .nav-size.bad { color: var(--bad); }
 .nav-size[hidden] { display: none; }
@@ -1650,12 +1701,9 @@ body.rail .nav-group { padding: 0; min-height: 0; border-top: var(--bw) solid va
 body.rail .nav-group:first-child { display: none; }
 body.rail #nav a[data-view], body.rail #nav .nav-all > a[data-view] { justify-content: center; padding: 0; }
 body.rail #nav a[data-view] .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-body.rail .nav-waiting-go { justify-content: center; padding: 0; }
-body.rail .nav-waiting .nw-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-body.rail .nav-waiting-more { display: none; }
-body.rail #nav-operations .trail, body.rail #nav-onboarding .trail, body.rail #nav-accounts .trail { display: flex; position: absolute; top: 3px; right: 3px; }
+body.rail #nav-operations .trail, body.rail #nav-onboarding .trail, body.rail #nav-accounts .trail, body.rail #nav-sessions .trail { display: flex; position: absolute; top: 3px; right: 3px; }
 body.rail #nav-operations .trail .nav-badge { display: none; }
-body.rail #nav-accounts .trail .nav-badge { min-width: 15px; height: 15px; padding: 0 var(--sp-0); }
+body.rail #nav-accounts .trail .nav-badge, body.rail #nav-sessions .trail .nav-badge { min-width: 15px; height: 15px; padding: 0 var(--sp-0); }
 /* The rail's foot: the two dots over the switches; the card opens beside the rail. */
 /* Below 980 px the header's menu shows the whole sidebar over the page, under the header, until a link, Escape or a
    click outside closes it. */

@@ -48,6 +48,12 @@ function usageStatsOf(u) {
 }
 /// 714: the title the server gave this document (named for its Mac), before the page changes it.
 const PAGE_TITLE = document.title;
+/// 902: the Mac's name for a place ("m1max"): the one the server named this page for, else the one doz serve said, else
+/// "the Mac" — never "this Mac" as a label (the person may read it on another computer).
+export function macName() {
+  const named = /^Dozable [–-] (.+)$/.exec(PAGE_TITLE);
+  return named ? named[1] : state.serve && state.serve.mac ? state.serve.mac : 'the Mac';
+}
 /// The session's facts, with no DOM (the dashboard paints them in `adopt`; the chat window adopts only these): the CSRF
 /// token, when it expires, who asks (another computer's `serve`), the build's flags, this Mac's homes; then the renewal
 /// (`onInfo` gets each renewal's answer) and the service worker.

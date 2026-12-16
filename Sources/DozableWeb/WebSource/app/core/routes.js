@@ -6,8 +6,10 @@
 // #/w/NAME/agents (its Agents tab) · #/w/NAME/network, /folders, /activity (its Network &
 // secrets, Folders & points and Activity tabs) · #/w/NAME/agent/AGENT[/SESSION|~home] (an agent's screen: its sandbox's or
 // its session's page, framed by the workspace) · #/w/NAME/agent/AGENT/can-do (what it can do) · #/agents · #/agents/~new (a new agent you keep) · #/agents/NAME[/TAB]
-// (one agent you keep: across its workspaces, or an edit tab — BOT_TABS; #/bots… was its address until 0.60.11) · #/sandbox/NAME[/SESSION|~home] · #/mac (This Mac) and its pages,
-// #/mac/here[/SESSION] (the sessions on this Mac), #/mac/sessions, #/mac/sandboxes, #/mac/loose, #/mac/macs (Your Macs), #/mac/templates[/browse |
+// (one agent you keep: across its workspaces, or an edit tab — BOT_TABS; #/bots… was its address until 0.60.11) · #/sandbox/NAME[/SESSION|~home] ·
+// #/sessions (every session: the Mac's and every sandbox's), #/sessions/mac/SESSION (one on the Mac, its pane open),
+// #/sessions/SANDBOX/SESSION (one of a sandbox's) · #/mac (This Mac) and its pages,
+// #/mac/sandboxes, #/mac/loose, #/mac/macs (Your Macs), #/mac/templates[/browse |
 // /V/P], #/mac/images, accounts, resources, devices, doctor, settings, debug, #/mac/logs/<operations|activity|notifications|
 // metrics> · the modals #/new (New sandbox), #/new-workspace[?bot=NAME|?template=ID] (New workspace: its manager chosen, or a template's screen), #/onboarding,
 // #/try[/AGENT] · #/guide/isolation[/vm|fenced|unfenced|elsewhere] (where an agent runs: the four choices, one highlighted) ·
@@ -52,7 +54,10 @@ export const LEGACY = [
   [/^#\/browse$/, () => '#/mac/templates/browse'],
   [/^#\/overview$/, () => '#/mac/sandboxes'],
   [/^#\/sandbox\/?$/, () => '#/mac/sandboxes'],
-  [/^#\/(?:sessions|terminals)$/, () => '#/mac/sessions'],
+  // 902: one Sessions page for every session — This Mac › Sessions, On this Mac and its deep links lead there.
+  [/^#\/terminals$/, () => '#/sessions'],
+  [/^#\/mac\/(?:sessions|here)\/?$/, () => '#/sessions'],
+  [new RegExp('^#/mac/here/(' + MAC_SESSION + ')$'), (m) => '#/sessions/mac/' + m[1]],
   [new RegExp('^#/(' + MAC_SAME.join('|') + ')$'), (m) => '#/mac/' + m[1]],
   [new RegExp('^#/(' + LOG_PAGES.join('|') + ')$'), (m) => '#/mac/logs/' + m[1]],
   [/^#\/mac\/logs\/?$/, () => '#/mac/logs/operations'],
@@ -70,9 +75,9 @@ export const LEGACY = [
 /// The canonical address for `hash`: itself when it already is one, its new address when it is an old one, else Home.
 export function canonical(hash) {
   const h = hash || '';
-  // #/mac/SESSION (before This Mac's pages had addresses) → #/mac/here/SESSION, unless SESSION is a page's word.
+  // #/mac/SESSION (before This Mac's pages had addresses) → its pane on Sessions, unless SESSION is a page's word.
   const old = new RegExp('^#/mac/(' + MAC_SESSION + ')$').exec(h);
-  if (old && !MAC_RESERVED.includes(old[1])) return '#/mac/here/' + old[1];
+  if (old && !MAC_RESERVED.includes(old[1])) return '#/sessions/mac/' + old[1];
   if (parse(h)) return h;
   for (const [re, to] of LEGACY) {
     const m = re.exec(h);
@@ -97,8 +102,11 @@ export function parse(hash) {
   if (hash === '#/agents/~new') return r('bot', { param: '~new' });
   if ((m = new RegExp('^#/agents/(' + BOT + ')(?:/(' + BOT_TABS.join('|') + '))?$').exec(hash))) return r('bot', { param: m[1], tab: m[2] });
   if (hash === '#/mac') return r('thismac');
-  if ((m = new RegExp('^#/mac/here(?:/(' + MAC_SESSION + '))?$').exec(hash))) return r('mac', { session: m[1] });
-  if (hash === '#/mac/sessions') return r('sessions');
+  // 902: Sessions — `param` the place ('@mac' or a sandbox), `session` the one whose pane is open. `mac` is the Mac's word:
+  // a sandbox named `mac` keeps its sessions' panes one click away on the page (its deep links read as the Mac's).
+  if (hash === '#/sessions') return r('sessions');
+  if ((m = new RegExp('^#/sessions/mac/(' + MAC_SESSION + ')$').exec(hash))) return r('sessions', { param: '@mac', session: m[1] });
+  if ((m = new RegExp('^#/sessions/([a-z0-9-]{1,40})/(' + SESSION + ')$').exec(hash))) return r('sessions', { param: m[1], session: m[2] });
   if (hash === '#/mac/sandboxes') return r('overview');
   if (hash === '#/mac/loose') return r('loose');
   if (hash === '#/mac/macs') return r('macs');
@@ -157,16 +165,22 @@ export function agentHash(workspace, agent, session) {
   return '#/w/' + workspace + '/agent/' + encodeURIComponent(agent) + (session ? '/' + session : '');
 }
 
-/// THE address of a place's page — every writer of `#/sandbox/…` or `#/mac/here/…` goes through it: `kind` 'sandbox'
-/// (`name` the sandbox, `session` one of its sessions or `~home`) or 'mac' (`name` the session on this Mac). While the
+/// THE address of a place's page — every writer of `#/sandbox/…` or `#/sessions/…` goes through it: `kind` 'sandbox'
+/// (`name` the sandbox, `session` one of its sessions or `~home`) or 'mac' (`name` the session on this Mac: its pane on
+/// Sessions). While the
 /// page is framed by a workspace (`frame` — `state.frame`: {workspace, agent, kind, place}) and the place is the frame's,
 /// the address stays the framed one (#/w/NAME/agent/AGENT[/SESSION]); anything else is the place's own address.
 export function placeHash(kind, name, session, frame) {
   if (frame && frame.kind === kind && frame.place === name) {
     return agentHash(frame.workspace, frame.agent, kind === 'sandbox' ? session : null);
   }
-  if (kind === 'mac') return '#/mac/here' + (name ? '/' + encodeURIComponent(name) : '');
+  if (kind === 'mac') return '#/sessions' + (name ? '/mac/' + encodeURIComponent(name) : '');
   return '#/sandbox/' + name + (session ? '/' + session : '');
+}
+/// 902: a session's pane on the Sessions page — `place` '@mac' or a sandbox (none: the page itself).
+export function sessionsHash(place, session) {
+  if (!place || !session) return '#/sessions';
+  return '#/sessions/' + (place === '@mac' ? 'mac' : place) + '/' + encodeURIComponent(session);
 }
 
 /// The address of a view with no parameter (the sidebar's and a link's): `hashFor('images')` → '#/mac/images'.
@@ -174,8 +188,8 @@ export function hashFor(view) {
   if (view === 'home' || view === 'workspaces') return '#/' + view;
   if (view === 'bots') return '#/agents';
   if (view === 'thismac') return '#/mac';
-  if (view === 'mac') return '#/mac/here';
-  if (view === 'sessions' || view === 'loose' || view === 'macs') return '#/mac/' + view;
+  if (view === 'mac' || view === 'sessions') return '#/sessions';
+  if (view === 'loose' || view === 'macs') return '#/mac/' + view;
   if (view === 'overview') return '#/mac/sandboxes';
   if (view === 'recipes') return '#/mac/templates';
   if (view === 'browse') return '#/mac/templates/browse';

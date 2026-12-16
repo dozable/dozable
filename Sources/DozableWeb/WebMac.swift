@@ -46,6 +46,8 @@ public struct WebMacSession: Codable, Equatable, Sendable {
     public var consent: StartConsent.Record? = nil
     public var consentQuestion: String? = nil
     public var consentCommand: String? = nil
+    /// 902: `doz hold` made it (its record says; nil: another command did, or an older record) — Sessions' "made by".
+    public var held: Bool? = nil
 
     public init(_ s: SessionRow) {
         name = s.name
@@ -68,6 +70,7 @@ public struct WebMacSession: Codable, Equatable, Sendable {
         keep = s.keep
         oldLogin = s.oldLogin; consentNeeded = s.consentNeeded; consent = s.consent
         consentQuestion = s.consentQuestion; consentCommand = s.consentCommand
+        held = s.hold != nil ? true : nil
     }
 }
 

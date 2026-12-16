@@ -2,7 +2,7 @@
 // its workspace — the breadcrumb "NAME › AGENT", its chips (program, isolation, "acts as you"), "Open the room beside", and
 // in the Overview an "In this workspace" block (role, task, who started it and when, bot, isolation and control, rooms,
 // the CLI's line). `state.frame` (the router sets it) is the frame; `frameOf` says whether a page is the framed one.
-// A sandbox's or a session's own page (#/sandbox/NAME, #/mac/here/SESSION) of an agent in a workspace is NOT redirected:
+// A sandbox's or a session's own page (#/sandbox/NAME, #/sessions/mac/SESSION) of an agent in a workspace is NOT redirected:
 // it carries `memberStrip` — "In NAME as AGENT — open it there" and "Take out…".
 import { h } from '../dom/h.js';
 import { icon } from '../dom/icons.js';

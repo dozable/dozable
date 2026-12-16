@@ -108,8 +108,8 @@ function routePage() {
   paintNav();
   // 591: the terminals live in their own section, never re-rendered by refresh() (a live update
   // must not steal a terminal's focus or reparent its canvas). 593: that section is the sandbox
-  // page's terminal area; the grid is a section of its own too.
-  // This Mac is a section of its own too (its pane is a live terminal).
+  // page's terminal area; Sessions (902: every session — `#grid`) is a section of its own too, and so is an agent's
+  // screen on the Mac (`#mac`: the Mac's pane, a live terminal, framed by its workspace).
   // A workspace's page is a section too (#ws): the room surface the Chat page shows is MOVED into it (views/chat.js
   // mountChat — one chat client), so leaving one for the other never closes the stream.
   const onSbx = state.view === 'sandbox', onGrid = state.view === 'sessions', onMac = state.view === 'mac', onChat = state.view === 'chat',
@@ -134,7 +134,7 @@ function routePage() {
   if (state.modal !== 'onboarding') wizardStopPolling();
   if (state.view === 'images' || state.view === 'resources') remeasure();   // 595: measured on arrival, Refresh, an op's end
   if (onSbx) { showSandbox(); return; }
-  if (onGrid) { gridEnter(); return; }
+  if (onGrid) { gridEnter(state.param, state.session); return; }
   if (onMac) { macEnter(state.session); return; }
   if (onChat) { chatEnter(state.param); return; }
   if (onWs) { wsEnter(state.param, state.wsRoom, state.wsTab); return; }
