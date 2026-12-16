@@ -267,12 +267,14 @@ function isoChip(e) {
   if (e.iso === 'fenced') return h('span', { class: 'cap-chip tone-ok ss-iso', title: 'Held to its folder and Dozable’s proxy, your Keychain closed — its pane says exactly what it can do' }, icon('shield'), 'Fenced');
   return h('span', { class: 'cap-chip tone-info ss-iso', title: 'In its own Linux VM — nothing of the Mac’s but what it was given' }, icon('box'), 'Sandbox');
 }
+/// A sandbox's sessions are often all `shell` or `claude`: its name goes first, as `doz a` and the old grid said (sb-1 · shell).
+function labelOf(e) { return e.kind === 'sandbox' ? e.place + ' · ' + e.session : e.session; }
 function glyphOf(e) { return e.kind === 'sandbox' ? sessionGlyph(e.brief) : icon('monitor'); }
 function chipFor(e) { return e.kind === 'sandbox' ? agentChip(e.place, e.session) : statusChip(e.status); }
 function makeRow(e) {
   const canvas = h('canvas', { class: 'tile-paint', 'aria-hidden': 'true' });
   const thumb = h('button', { type: 'button', class: 'ss-thumb', tabindex: '-1', 'aria-hidden': 'true', title: 'Open its pane' }, canvas);
-  const name = h('button', { type: 'button', class: 'ss-name', title: 'Open its pane: watch it here' }, e.session);
+  const name = h('button', { type: 'button', class: 'ss-name', title: 'Open its pane: watch it here' }, labelOf(e));
   const chip = chipFor(e);
   const glyph = h('span', { class: 'ss-glyph' }, glyphOf(e));
   const program = h('span', { class: 'ss-program' });
@@ -298,7 +300,7 @@ function makeTile(e) {
     h('span', { class: 'tile-hit-icon' }, icon('eye')));
   const chip = chipFor(e);
   const glyph = h('span', { class: 'ss-glyph' }, glyphOf(e));
-  const title = h('span', { class: 'tile-title' }, e.session);
+  const title = h('span', { class: 'tile-title' }, labelOf(e));
   const state_ = h('span', { class: 'tile-phase' });
   const iso = h('span', { class: 'ss-isobox' });
   const where = h('div', { class: 'mac-folder ss-where' });
