@@ -695,6 +695,10 @@ logged-in session. A daemon started from an ssh connection runs where the Keycha
 the fix is `doz daemon restart` from a terminal on the Mac itself. macOS may also ask about a session's program on behalf
 of `doz` ("doz wants to access your Documents folder") — the dialog names `doz` because it started the holder.
 
+Attaching over ssh to a daemon the Mac's login started is fine: see
+[From another computer: ssh](07-terminals-and-sessions.md#from-another-computer-ssh), which also covers the
+`~/.zshenv` line that lets `ssh MAC doz a` find `doz`.
+
 ## Uninstalling
 
 `doz nuke` ends every session on the Mac. `doz uninstall` asks whether to end them (`--yes` ends them); left running,
