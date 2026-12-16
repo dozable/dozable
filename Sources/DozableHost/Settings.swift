@@ -471,6 +471,8 @@ public enum SettingKey {
     public static let setupOnOpen = "ui.setup_on_open"
     public static let gridLiveTiles = "ui.grid_live_tiles"
     public static let gridTileSize = "ui.grid_tile_size"
+    /// 902: how the dashboard's Sessions page shows them — a dense list (the default) or tiles.
+    public static let sessionsView = "ui.sessions_view"
     /// 648: how often the painted session pictures are brought up to date.
     public static let gridRefreshMs = "ui.grid_refresh_ms"
     /// 650: how many lifecycle operations (start, wake, sleep …) the dashboard runs at once; the rest wait their turn.
@@ -930,11 +932,16 @@ public struct DozableSettings: Sendable {
                   "No longer used (kept so an older file reads without a warning).",
                   applies: .now),
             .init("ui", "grid_tile_size", .choice(["small", "medium", "large"]), .string("medium"),
-                  "All sessions: the size of a tile.",
+                  "Sessions: tile size.",
                   applies: .now),
-            // 648 (owner: "keep at 500ms but make it a setting"): the one feed's period and Home's tab poll.
+            // 902: the Sessions page's view, kept by the page's List | Tiles.
+            .init("ui", "sessions_view", .choice(["list", "tiles"]), .string("list"),
+                  "Sessions: list or tiles.",
+                  applies: .now),
+            // 648 (owner: "keep at 500ms but make it a setting"): the one feed's period and Home's tab poll. 902: said in fewer
+            // words, to make room for ui.sessions_view in the generated file's budget.
             .init("ui", "grid_refresh_ms", .int(200...10_000), .int(500),
-                  "How often the session pictures (All sessions, All sandboxes, a sandbox's Home) are brought up to date, in milliseconds. Only pictures on screen are asked for, only while the browser tab is shown, and a screen that did not change costs almost nothing. Lower looks livelier and costs more.",
+                  "How often the session pictures are brought up to date, in milliseconds: only those on screen, only while the tab is shown; an unchanged screen costs almost nothing. Lower looks livelier and costs more.",
                   applies: .now),
             // 650 (owner: waking 12 at once made each slow, and past 8 the rest were refused): the dashboard's lifecycle
             // lane. Part B measures the default.

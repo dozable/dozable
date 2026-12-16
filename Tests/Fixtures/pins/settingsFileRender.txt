@@ -188,14 +188,17 @@
 # (integer 1–12; applies at once (the UI re-reads it))
 # grid_live_tiles = 12
 
-# All sessions: the size of a tile.
+# Sessions: tile size.
 # (small | medium | large; applies at once (the UI re-reads it))
 # grid_tile_size = "medium"
 
-# How often the session pictures (All sessions, All sandboxes, a sandbox's Home) are brought up to
-# date, in milliseconds. Only pictures on screen are asked for, only while the browser tab is
-# shown, and a screen that did not change costs almost nothing. Lower looks livelier and costs
-# more.
+# Sessions: list or tiles.
+# (list | tiles; applies at once (the UI re-reads it))
+# sessions_view = "list"
+
+# How often the session pictures are brought up to date, in milliseconds: only those on screen,
+# only while the tab is shown; an unchanged screen costs almost nothing. Lower looks livelier and
+# costs more.
 # (integer 200–10000; applies at once (the UI re-reads it))
 # grid_refresh_ms = 500
 
