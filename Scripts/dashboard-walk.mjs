@@ -8,9 +8,10 @@
 //     This Mac — and `demo` unfolding to its agent, which links to its screen in the workspace;
 //   · every old address lands on its canonical one and its view, with something on the page, no page error and no
 //     "could not be read"; every link of This Mac opens its page;
-//   · On this Mac, Remove: three ended sessions, one running and an ended one filed in `demo` — Remove… on each ended tile
-//     only (not the running one or the workspace's), Remove on one, then Remove all ended… (its dialog names the two left)
-//     → no ended tile is left to remove; the leak sweep after;
+//   · Sessions (every session in one list), Recently ended: three ended sessions on the Mac, one running and an ended one
+//     filed in `demo` — the running one is a row (No isolation, doz run, the Mac's name), the ended ones are not, the fold
+//     is closed and holds all four, Forget… on each ended one but the workspace's, Forget one, then Clear ended… (its
+//     dialog names the two left) → only the workspace's is left in the fold; the leak sweep after;
 //   · Loose agents and Agents list exactly what `doz workspace ls --loose --json` and `doz agent ls --json` do;
 //   · Your Macs (the machine picker): a second scratch store runs a `doz ui` named `mini` on an OS-chosen port; `doz ui
 //     macs add` keeps it (checked) and `air` (a closed port, --no-check); the brand button reads "Dozable · walkmac", Enter
@@ -154,6 +155,7 @@
 // ASKS_ONLY=1 as well, the asks' rows alone. CHAT_PERF_ONLY=1 measures "chat perf" alone (an A/B of two builds: DOZ=…).
 // GROUP_ONLY=1 walks the workspace group's page alone (group 1–9).
 // SPACE_ONLY=1 walks the space editor's rows alone (chat on, then those rows: a quicker loop while working on them).
+// SESSIONS_ONLY=1 walks Sessions' rows alone (the addresses, This Mac's links, Recently ended, attention 1–8).
 // Run from the repository's root (make does).
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -335,8 +337,10 @@ async function goHash(hash) {
 /// Every old address → [its canonical address, its view]. The plan's table, one sample of each row.
 const OLD = [
   ['', '#/home', 'home'], ['#/', '#/home', 'home'], ['#/nowhere', '#/home', 'home'],
-  ['#/overview', '#/mac/sandboxes', 'overview'], ['#/sessions', '#/mac/sessions', 'sessions'], ['#/terminals', '#/mac/sessions', 'sessions'],
-  ['#/mac/build', '#/mac/here/build', 'mac'],
+  ['#/overview', '#/mac/sandboxes', 'overview'], ['#/sessions', '#/sessions', 'sessions'], ['#/terminals', '#/sessions', 'sessions'],
+  // 902: This Mac › Sessions and On this Mac are Sessions now.
+  ['#/mac/sessions', '#/sessions', 'sessions'], ['#/mac/here', '#/sessions', 'sessions'], ['#/mac/here/build', '#/sessions/mac/build', 'sessions'],
+  ['#/mac/build', '#/sessions/mac/build', 'sessions'],
   ['#/recipes', '#/mac/templates', 'recipes'], ['#/recipes/dozable/claude-code', '#/mac/templates/dozable/claude-code', 'recipes'],
   ['#/settings/recipes', '#/mac/templates', 'recipes'], ['#/browse', '#/mac/templates/browse', 'browse'],
   ['#/images', '#/mac/images', 'images'], ['#/resources', '#/mac/resources', 'resources'], ['#/accounts', '#/mac/accounts', 'accounts'],
@@ -373,12 +377,15 @@ async function walkOldAddresses() {
 
 async function walkSidebar() {
   const parts = await evaluate(`[...document.querySelectorAll('#nav [data-nav-part]')].map((e) => e.dataset.navPart + (e.hidden ? ':hidden' : ''))`);
-  check(JSON.stringify(parts) === JSON.stringify(['home', 'needs:hidden', 'chat:hidden', 'bots', 'workspaces', 'thismac']),
-    'the sidebar: Home, Needs you (hidden), Chat (hidden — chat is off), Agents, Workspaces, This Mac — ' + parts.join(', '));
+  check(JSON.stringify(parts) === JSON.stringify(['home', 'sessions', 'needs:hidden', 'chat:hidden', 'bots', 'workspaces', 'thismac']),
+    'the sidebar: Home, Sessions, Needs you (hidden), Chat (hidden — chat is off), Agents, Workspaces, This Mac — ' + parts.join(', '));
+  check(await evaluate(`document.querySelector('#nav-sessions')?.getAttribute('href') === '#/sessions' && !/On this Mac/.test(document.querySelector('#nav').textContent)`),
+    'the sidebar: Sessions opens #/sessions, and no entry says "On this Mac"');
   check(await evaluate(`/Dozable/.test(${text('.side-brand')})`), 'the brand row says Dozable');
   // Every page from before is one click under This Mac.
   const mac = await evaluate(`[...document.querySelectorAll('#nav a[data-view][data-nav-mac]')].map((a) => a.dataset.view)`);
-  for (const v of ['thismac', 'sessions', 'overview', 'mac', 'loose', 'recipes', 'browse', 'try', 'images', 'accounts', 'resources', 'devices',
+  check(!mac.includes('sessions') && !mac.includes('mac'), 'This Mac in the sidebar no longer holds Sessions or On this Mac');
+  for (const v of ['thismac', 'overview', 'loose', 'recipes', 'browse', 'try', 'images', 'accounts', 'resources', 'devices',
     'operations', 'activity', 'notifications', 'metrics', 'doctor', 'onboarding', 'settings', 'debug']) {
     check(mac.includes(v), `This Mac in the sidebar has ${v}`);
   }
@@ -818,9 +825,10 @@ async function walkWorkspacePage() {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 }
 
-// ── This Mac: Remove ended sessions (this Mac's own browser) ─────────────────────────────────────────────────────────
-// Three ended sessions and one running, plus an ended one filed in a workspace: Remove on one tile, then Remove all ended
-// (the dialog names the two left); no Remove on the running tile or the workspace's; the leak sweep after.
+// ── Sessions: Recently ended, Forget and Clear ended (this Mac's own browser) ─────────────────────────────────────────
+// Three ended sessions and one running, plus an ended one filed in a workspace: the running one is a row, the ended ones
+// fold into Recently ended (closed); Forget on one, then Clear ended (the dialog names the two left); no Forget on the
+// workspace's; the leak sweep after.
 async function walkRemoveEnded() {
   const folder = PROJECTS + '/remove-walk';
   mkdirSync(folder, { recursive: true });
@@ -831,46 +839,79 @@ async function walkRemoveEnded() {
   doz(['workspace', 'adopt', 'demo', '@mac/rmws']);
   const sessions = () => dozJSON(['sessions', '@mac']) || [];
   for (let i = 0; i < 100 && !['rme1', 'rme2', 'rme3', 'rmws'].every((n) => sessions().find((x) => x.name === n)?.ended); i++) await sleep(200);
-  await goHash('#/mac/here');
-  const TILE = (n) => `document.querySelector('.mac-tile[data-session="${n}"]')`;
-  const hasRemove = (n) => `!![...(${TILE(n)}?.querySelectorAll('.mac-acts button') || [])].find((b) => b.textContent.startsWith('Remove'))`;
-  check(await waitFor(`${hasRemove('rme1')} && ${hasRemove('rme2')} && ${hasRemove('rme3')}`, 15000), 'remove: each ended tile has Remove…');
-  check(await waitFor(`!!${TILE('rmrun')} && !!${TILE('rmws')}`, 10000) && !(await evaluate(hasRemove('rmrun'))) && !(await evaluate(hasRemove('rmws'))),
-    'remove: no Remove on the running tile or the workspace\'s');
-  const HEAD = `[...document.querySelectorAll('#mac .head button')].find((b) => b.textContent.startsWith('Remove all ended'))`;
-  check(await evaluate(`!!${HEAD} && !${HEAD}.hidden`), 'remove: Remove all ended… in the header (this Mac\'s own browser)');
-  await evaluate(`[...${TILE('rme1')}.querySelectorAll('.mac-acts button')].find((b) => b.textContent.startsWith('Remove')).click()`);
+  await goHash('#/sessions');
+  const ROW = (n) => `document.querySelector('.ss-row[data-ss-key="@mac/${n}"]')`;
+  const FOLD = `document.querySelector('[data-ss-ended]')`;
+  const ENDED = (n) => `document.querySelector('[data-ss-ended-row="${n}"]')`;
+  const hasForget = (n) => `!![...(${ENDED(n)}?.querySelectorAll('button') || [])].find((b) => b.textContent.startsWith('Forget'))`;
+  check(await waitFor(`!!${ROW('rmrun')} && !${ROW('rme1')} && !${ROW('rmws')}`, 15000), 'sessions: the running one is a row; the ended ones are not in the list');
+  const row = await evaluate(`${ROW('rmrun')}.textContent`);
+  check(/No isolation/.test(row) && /doz run/.test(row) && /walkmac · /.test(row) && !/this Mac/i.test(row),
+    `sessions: its row says No isolation, doz run and walkmac · its folder — never "this Mac" (${row})`);
+  check(await waitFor(`!!${FOLD} && !${FOLD}.hidden && !${FOLD}.open && /Recently ended \\(4\\)/.test(${FOLD}.querySelector('summary').textContent)`, 15000),
+    'sessions: Recently ended (4) is there, closed — ' + await soft(`${FOLD}?.querySelector('summary').textContent`));
+  await evaluate(`${FOLD}.open = true`);
+  await shot('sessions-list');
+  check(await waitFor(`${hasForget('rme1')} && ${hasForget('rme2')} && ${hasForget('rme3')} && !!${ENDED('rmws')} && !(${hasForget('rmws')})`, 10000),
+    'sessions: Forget… on each ended one, not on the workspace\'s');
+  const CLEAR = `document.querySelector('[data-ss-clear-ended]')`;
+  check(await evaluate(`!!${CLEAR}`), 'sessions: Clear ended… under the fold (this Mac\'s own browser)');
+  await evaluate(`[...${ENDED('rme1')}.querySelectorAll('button')].find((b) => b.textContent.startsWith('Forget')).click()`);
   await waitFor(`!!document.querySelector('dialog.dlg[open]')`, 8000);
   const one = await evaluate(`document.querySelector('dialog.dlg[open]').textContent`);
-  check(/rme1/.test(one) && /carried back first/.test(one), 'remove: the dialog names it and says its conversations are carried back first');
-  check(await submitDialog(), 'remove: Remove rme1');
-  check(await waitFor(`!${TILE('rme1')}`, 20000) && !sessions().some((x) => x.name === 'rme1'), 'remove: rme1 is gone from the page and from doz sessions @mac');
-  await waitFor(`!!${HEAD} && !${HEAD}.hidden`, 8000);
-  await evaluate(`${HEAD}.click()`);
+  check(/rme1/.test(one) && /carried back first/.test(one), 'sessions: the dialog names it and says its conversations are carried back first');
+  check(await submitDialog(), 'sessions: Forget rme1');
+  check(await waitFor(`!${ENDED('rme1')}`, 20000) && !sessions().some((x) => x.name === 'rme1'), 'sessions: rme1 is gone from the page and from doz sessions @mac');
+  await waitFor(`!!${CLEAR}`, 8000);
+  await evaluate(`${CLEAR}.click()`);
   await waitFor(`!!document.querySelector('dialog.dlg[open]')`, 8000);
   const all = await evaluate(`document.querySelector('dialog.dlg[open]').textContent`);
-  check(/Remove 2 ended sessions/.test(all) && /rme2/.test(all) && /rme3/.test(all) && !/rmws/.test(all) && !/rmrun/.test(all),
-    'remove: Remove all ended… lists the two left, not the running or the workspace\'s');
-  check(await submitDialog(), 'remove: Remove all ended');
-  check(await waitFor(`!${TILE('rme2')} && !${TILE('rme3')}`, 20000), 'remove: no ended tile is left to remove');
+  check(/Clear 2 ended sessions/.test(all) && /rme2/.test(all) && /rme3/.test(all) && !/rmws/.test(all) && !/rmrun/.test(all),
+    'sessions: Clear ended… lists the two left, not the running or the workspace\'s');
+  check(await submitDialog(), 'sessions: Clear ended');
+  check(await waitFor(`!${ENDED('rme2')} && !${ENDED('rme3')} && !!${ENDED('rmws')}`, 20000), 'sessions: only the workspace\'s is left in the fold');
   const left = sessions().map((x) => x.name);
-  check(left.includes('rmrun') && left.includes('rmws') && !left.includes('rme2') && !left.includes('rme3'), 'remove: the running and the workspace\'s session are still there');
-  check(await waitFor(`!${HEAD} || ${HEAD}.hidden`, 8000), 'remove: Remove all ended… is gone with them');
+  check(left.includes('rmrun') && left.includes('rmws') && !left.includes('rme2') && !left.includes('rme3'), 'sessions: the running and the workspace\'s session are still there');
+  check(await waitFor(`!${CLEAR}`, 8000), 'sessions: Clear ended… is gone with them');
+  // The pane: a click on the row's name opens it, watching, at #/sessions/mac/rmrun; Close puts the address back.
+  await evaluate(`${ROW('rmrun')}.querySelector('.ss-name').click()`);
+  check(await waitFor(`location.hash === '#/sessions/mac/rmrun' && !!document.querySelector('.ss-pane-slot .mac-pane:not([hidden]) [data-mac-mode="watch"].active')`, 10000),
+    'sessions: a row opens its pane on the page, watching, at #/sessions/mac/rmrun');
+  check(await evaluate(`/walkmac · /.test(document.querySelector('.mac-pane-where')?.textContent || '') && !!document.querySelector('[data-mac-pane-more="rmrun"]')`),
+    'sessions: the pane says where it runs (walkmac · its folder) and has its ⋯');
+  await shot('sessions-pane');
+  // Tiles: the setting ui.sessions_view, the same sessions as tiles; then the list again.
+  await evaluate(`document.querySelector('[data-ss-view="tiles"]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.sessions_view']?.value === 'tiles' && !!document.querySelector('.ss-tile[data-ss-key="@mac/rmrun"]')`, 10000),
+    'sessions: Tiles saves ui.sessions_view and draws the session as a tile');
+  await shot('sessions-tiles');
+  await evaluate(`document.querySelector('[data-ss-view="list"]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.sessions_view']?.value === 'list' && !!${ROW('rmrun')}`, 10000), 'sessions: List again');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(400);
+  check(await evaluate(`document.documentElement.scrollWidth <= 391`), 'sessions: at 390 px no sideways scroll');
+  await shot('sessions-phone');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`[...document.querySelectorAll('.ss-pane-slot .mac-pane-head button')].find((b) => b.getAttribute('aria-label') === 'Close').click()`);
+  check(await waitFor(`location.hash === '#/sessions' && !${ROW('rmrun')}.classList.contains('is-open')`, 8000), 'sessions: Close puts the address back to #/sessions');
   await leakSweep('removing ended sessions');
   // Put back what the rest of the walk expects: no session of these.
   doz(['workspace', 'release', 'demo', '@mac/rmws']);
   for (const s of ['rmrun', 'rmws']) { doz(['sessions', 'end', '@mac', s, '--yes']); doz(['sessions', 'end', '@mac', s, '--yes']); }
 }
 
-// ── What needs you (859): attention 1–7 ──────────────────────────────────────────────────────────────────────────────
+// ── What needs you (859): attention 1–8 ──────────────────────────────────────────────────────────────────────────────
 // Harmless sessions on this Mac (unfenced, /bin/sh) report OSC 7501 as Claude Code does — each asks first (`ESC]7501;?ST`:
 // a program reports only once its terminal answers; deckhold always does): `attwait` blocked on a permission (waiting on
 // you after 0.5 s), `attdone` working then done with the message SECRET-ANSWER (your turn; the message must reach nothing).
 // 1 the waiting chip pulses, and under emulated reduced motion its animation is none; 2 the tab's title reads "(1) waiting
-// · …"; 3 a click on the sidebar's line opens attwait; 4 showing attdone's pane in a focused window turns its chip to
+// · …"; 3 the sidebar's Sessions entry counts 1, Sessions lists attwait then attdone under Needs you, and a click on
+// attwait's row opens its pane; 4 showing attdone's pane in a focused window turns its chip to
 // "idle" (the page told the daemon: POST /api/v1/looked); 5 `Notification` (stubbed) is asked only after a click on the
 // setting, and fires only when the tab is hidden and a session newly waits — our words, tag place/session; 6 SECRET-ANSWER
-// is nowhere in the DOM, the title, a notification or any /api/ answer; 7 the style guide has the specimens.
+// is nowhere in the DOM, the title, a notification or any /api/ answer; 7 the style guide has the specimens; 8 (902) a
+// session that newly waits gets a card on whatever page is shown — one reporting as Claude Code and one as agy
+// (`app=antigravity`) alike —, its Open opens its pane on Sessions, and the Notifications page keeps it.
 const attnSessions = [];
 const SECRET_ANSWER = 'SECRET-ANSWER';
 /// A shell line printing one OSC 7501 report (printf's escapes, as the FAKE claude's).
@@ -908,8 +949,8 @@ async function walkAttention() {
   }
   // 1. The chip pulses; reduced motion stops it.
   await goHash('#/mac/sandboxes');
-  await goHash('#/mac/here');
-  const CHIP = (s) => `document.querySelector('.mac-tile[data-session="${s}"] .ag-chip')`;
+  await goHash('#/sessions');
+  const CHIP = (s) => `document.querySelector('.ss-row[data-ss-key="@mac/${s}"] .ag-chip')`;
   const MARK_ANIM = `getComputedStyle(${CHIP('attwait')}.querySelector('.ag-mark')).animationName`;
   const chipOk = await waitFor(`${CHIP('attwait')}?.classList.contains('ag-wait') && ${CHIP('attwait')}.textContent === 'waiting on you'`, 15000);
   const pulse = chipOk ? await evaluate(MARK_ANIM) : null;
@@ -920,22 +961,24 @@ async function walkAttention() {
   check(chipOk && pulse === 'ag-pulse' && still === 'none', `attention 1 the waiting chip reads "waiting on you" and pulses (${pulse}); under reduced motion it does not (${still})`);
   check(await waitFor(`${CHIP('attdone')}?.classList.contains('ag-turn') && ${CHIP('attdone')}.textContent === 'your turn'`, 10000),
     'attention 1 …and attdone\'s chip reads "your turn" (soft), the positive control for row 4' + ' — ' + await soft(`${CHIP('attdone')}?.textContent`));
-  await shot('attention-tiles');
+  await shot('attention-sessions');
   // 2. The title.
   check(await waitFor(`/^\\(1\\) waiting · /.test(document.title) && !/waiting · \\(/.test(document.title)`, 10000),
     `attention 2 the tab's title reads "(1) waiting · …" (${await evaluate('document.title')})`);
-  // 3. The sidebar's line opens the session that has waited longest.
-  const LINE = `document.querySelector('#nav-waiting')`;
-  const lineOk = await waitFor(`!!${LINE} && !${LINE}.hidden && ${LINE}.querySelector('.nw-words').textContent === '1 waiting on you'`, 8000);
+  // 3. The sidebar's Sessions entry counts it; Sessions lists what needs you first; a click opens its pane.
+  const BADGE = `document.querySelector('#sessions-badge')`;
+  const lineOk = await waitFor(`!!${BADGE} && !${BADGE}.hidden && ${BADGE}.textContent === '1' && /attwait/.test(${BADGE}.title)`, 8000);
   await goHash('#/mac/sandboxes');
-  if (lineOk) await evaluate(`${LINE}.querySelector('[data-nav-waiting]').click()`, true);
-  check(lineOk && await waitFor(`location.hash === '#/mac/here/attwait' && state.view === 'mac'`, 8000),
-    `attention 3 the sidebar's "1 waiting on you" opens attwait (${await evaluate('location.hash')})`);
+  if (lineOk) await evaluate(`document.querySelector('#nav-sessions').click()`, true);
+  const needsOk = await waitFor(`location.hash === '#/sessions' && [...document.querySelectorAll('[data-ss-group="needs"] .ss-row')].map((r) => r.dataset.session).join(',').startsWith('attwait,attdone')`, 8000);
+  if (needsOk) await evaluate(`document.querySelector('.ss-row[data-ss-key="@mac/attwait"] .ss-name').click()`, true);
+  check(lineOk && needsOk && await waitFor(`location.hash === '#/sessions/mac/attwait' && state.view === 'sessions'`, 8000),
+    `attention 3 the sidebar's Sessions counts 1, Needs you lists attwait first, and its row opens its pane (${await evaluate('location.hash')})`);
   // 4. Showing the done session's pane in a focused window turns its chip to idle (the page says it looked).
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const looksBefore = requested.filter((u) => /\/api\/v1\/looked$/.test(u)).length;
   await goHash('#/mac/sandboxes');
-  await goHash('#/mac/here/attdone');
+  await goHash('#/sessions/mac/attdone');
   const idle = await waitFor(`${CHIP('attdone')}?.classList.contains('ag-idle') && ${CHIP('attdone')}.textContent === 'idle'`, 20000);
   const looks = requested.filter((u) => /\/api\/v1\/looked$/.test(u)).length - looksBefore;
   check(idle && looks >= 1 && looks <= 3, `attention 4 attdone's pane shown in a focused window turns its chip to "idle" (${looks} look(s) told)`);
@@ -956,21 +999,35 @@ async function walkAttention() {
   if (boxOk) await evaluate(`${BOX}.click()`, true);
   check(await waitFor(`window.__notes.asked === 1 && state.settings?.byKey['ui.desktop_notifications']?.value === true`, 10000),
     'attention 5 a click on the setting asks the browser once, and its yes saves ui.desktop_notifications');
-  // Visible: a session that starts waiting is not notified.
+  // Visible: a session that starts waiting is not notified on the desktop — 902: but it gets a card in the page.
   attnRun('attvis', waitingScript('question'));
   const visSeen = await waitFor(`!!state.overview?.attention?.waiting.some((w) => w.session === 'attvis')`, 15000);
   check(visSeen && await evaluate(`window.__notes.shown.length === 0`), 'attention 5 …a session that starts waiting while the tab is shown: no notification');
+  const CARD = (s) => `document.querySelector('#notes [data-attention-note="@mac/${s}"]')`;
+  check(await waitFor(`!!${CARD('attvis')} && /attvis is waiting on you/.test(${CARD('attvis')}.textContent) && /On walkmac — it has a question/.test(${CARD('attvis')}.textContent)`, 15000),
+    'attention 8 a card on the Settings page: "attvis is waiting on you · On walkmac — it has a question" — ' + await soft(`${CARD('attvis')}?.textContent`));
+  // agy reports the same OSC 7501 (app=antigravity): the daemon settles it into the same words, so the same card.
+  attnRun('attagy', ASK_7501 + osc7501('state=working:app=antigravity') + '; sleep 0.3; ' + osc7501('state=blocked:app=antigravity:kind=question') + '; exec sleep 600');
+  const agyOk = await waitFor(`!!state.overview?.attention?.waiting.some((w) => w.session === 'attagy' && w.reason === 'question') && !!${CARD('attagy')}`, 20000);
+  check(agyOk, 'attention 8 …an agy session (app=antigravity) that waits gets the same card — ' + JSON.stringify(await soft(`state.overview?.attention`)));
+  if (agyOk) await evaluate(`[...${CARD('attagy')}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open').click()`, true);
+  check(agyOk && await waitFor(`location.hash === '#/sessions/mac/attagy' && state.view === 'sessions' && !${CARD('attagy')}`, 10000),
+    `attention 8 …its Open opens its pane on Sessions and the card goes (${await evaluate('location.hash')})`);
+  await goHash('#/mac/logs/notifications');
+  check(await waitFor(`[...document.querySelectorAll('.nh-text')].some((e) => /attagy is waiting on you/.test(e.textContent))`, 8000),
+    'attention 8 …and the Notifications page keeps it');
+  await goHash('#/mac/settings');
   // Hidden: one that starts waiting is (our words, its tag; never the program's message).
   await evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
   attnRun('attnew', waitingScript('question'));
   const fired = await waitFor(`window.__notes.shown.length >= 1`, 15000);
   const notes = await evaluate(`window.__notes.shown.map((n) => ({ t: n.t, body: n.o.body, tag: n.o.tag }))`);
   await evaluate(`(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); return true; })()`);
-  check(fired && notes.length === 1 && notes[0].t === 'attnew on @mac is waiting on you' && notes[0].tag === '@mac/attnew' && notes[0].body === 'Click to open the session.',
+  check(fired && notes.length === 1 && notes[0].t === 'attnew on walkmac is waiting on you' && notes[0].tag === '@mac/attnew' && notes[0].body === 'Click to open the session.',
     'attention 5 …and while hidden, one for the session that newly waits, with our words and tag @mac/attnew — ' + JSON.stringify(notes));
   await evaluate(`saveSetting('ui.desktop_notifications', false).then(() => true)`);
   // 6. The done message reaches nothing.
-  await goHash('#/mac/here');
+  await goHash('#/sessions');
   await waitFor(`!!${CHIP('attdone')}`, 10000);
   await soft(OVERVIEW_ATT);
   await sleep(500);
@@ -990,8 +1047,8 @@ async function walkAttention() {
 async function attnStyleGuide() {
   const sg = readFileSync('docs/style-guide/index.html', 'utf8');
   const states = ['working', 'waiting', 'your-turn', 'your-turn-error', 'idle'].filter((a) => sg.includes(`data-sg-attention="${a}"`));
-  check(states.length === 5 && sg.includes('data-sg-waitline') && sg.includes('data-sg-desktop-notifications') && sg.includes('not available on this connection'),
-    `attention 7 the style guide has the chip in every state (${states.join(', ')}), the sidebar's line and the setting's row`);
+  check(states.length === 5 && sg.includes('data-sg-sessions-count') && sg.includes('data-sg-attention-card') && sg.includes('data-sg-desktop-notifications') && sg.includes('not available on this connection'),
+    `attention 7 the style guide has the chip in every state (${states.join(', ')}), the Sessions entry's count, the card and the setting's row`);
 }
 
 // ── a workspace's agents, filing, an agent's screen (chat on) ────────────────────────────────────────────────────────
@@ -4097,7 +4154,7 @@ try {
   const empty = await evaluate(text('[data-home]'));
   check(empty.includes('A workspace is an environment set up for getting work done: its agents, its rooms, the brief that says what the work is for, and any folders it works on (usually projects). Work starts only once it is fully set up.'),
     'Home with no workspace: the definition, word for word');
-  check(/3 sandboxes and 0 sessions on this Mac are not in any workspace/.test(empty), 'Home with no workspace: the loose count (3 sandboxes)');
+  check(/3 sandboxes and 0 sessions on walkmac are not in any workspace/.test(empty), 'Home with no workspace: the loose count (3 sandboxes)');
   check(await evaluate(`!!document.querySelector('[data-home-empty] a[href="#/mac/loose"]')`), 'Home with no workspace: Put them in workspaces… → Loose agents');
 
   // A workspace and a bot.
@@ -4119,6 +4176,17 @@ try {
   check(await waitFor(`!!document.querySelector('[data-nav-ws="demo"] a[data-ws-agent="alpha"][href="#/w/demo/agent/alpha"]')`, 8000),
     'the sidebar: demo unfolds to its agent alpha, linking to its screen in the workspace');
 
+  if (process.env.SESSIONS_ONLY === '1') {
+    // Only Sessions' rows (a quicker loop while working on them): the addresses, This Mac's links, Recently ended, attention.
+    await walkOldAddresses();
+    await walkThisMac();
+    await walkRemoveEnded();
+    await walkAttention();
+    check(pageErrors.length === 0, 'no page error' + (pageErrors.length ? ': ' + pageErrors.slice(0, 3).join(' | ') : ''));
+    failed = failures.length > 0;
+    console.log(`dashboard-walk (SESSIONS_ONLY): ${passed} passed, ${failures.length} failed` + (failed ? '\n  ' + failures.join('\n  ') : ''));
+    throw Object.assign(new Error('sessions only'), { spaceOnly: true });
+  }
   await walkOldAddresses();
   await walkThisMac();
   await walkRemoveEnded();
