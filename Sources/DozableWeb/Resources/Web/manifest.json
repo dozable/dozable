@@ -6,15 +6,7 @@
       "mimeType" : "text/html; charset=utf-8",
       "publicPath" : "/",
       "resourcePath" : "index.html",
-      "sha256" : "6e124dc96d2a7f6925e94c5284f5c7a5804db5747dc4eabb5884d0f510c37ba7"
-    },
-    {
-      "cachePolicy" : "public, max-age=31536000, immutable",
-      "class" : "page",
-      "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app-240d8a3737c9dfa7.js",
-      "resourcePath" : "assets/app-240d8a3737c9dfa7.js",
-      "sha256" : "240d8a3737c9dfa7b91309788bd81cef3f62527fd4bcfdfd5b4b2d0f28840db3"
+      "sha256" : "2bf5481bb46d28164649e52b7dfeea2a947cf414d122bfe38d466eb5d2c21cb0"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -31,6 +23,14 @@
       "publicPath" : "/assets/app-4cda6d89a01b29f7.webmanifest",
       "resourcePath" : "assets/app-4cda6d89a01b29f7.webmanifest",
       "sha256" : "4cda6d89a01b29f7a4d61a81ec4aa6640577694317907a110938d03d53716e36"
+    },
+    {
+      "cachePolicy" : "public, max-age=31536000, immutable",
+      "class" : "page",
+      "mimeType" : "application/javascript; charset=utf-8",
+      "publicPath" : "/assets/app-c565afa6216fd1f3.js",
+      "resourcePath" : "assets/app-c565afa6216fd1f3.js",
+      "sha256" : "c565afa6216fd1f39dc563232a9da9e00458033196e6579e67a24fd3e20f1385"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",
@@ -1372,9 +1372,9 @@
       "cachePolicy" : "public, max-age=31536000, immutable",
       "class" : "page",
       "mimeType" : "application/javascript; charset=utf-8",
-      "publicPath" : "/assets/app/views/sessions-7180fe2221f9e524.js",
-      "resourcePath" : "assets/app/views/sessions-7180fe2221f9e524.js",
-      "sha256" : "7180fe2221f9e52419abbf9617ed8cfb977c73ae0c3d8a6e99b555cbfb0ce1be"
+      "publicPath" : "/assets/app/views/sessions-73a1cdb77eb383d9.js",
+      "resourcePath" : "assets/app/views/sessions-73a1cdb77eb383d9.js",
+      "sha256" : "73a1cdb77eb383d91cacf2bdd4b895376df4cb34ed21492357f61df18207b941"
     },
     {
       "cachePolicy" : "public, max-age=31536000, immutable",

@@ -453,6 +453,7 @@ function paintSbxPane() {
   const o = state.overview;
   const s = o && o.sandboxes.find((x) => x.name === p.place);
   if (!s) { closeSbxPane(); return; }
+  if (p.head.querySelector('.menu:not([hidden])')) return;        // an open ⋯ stays; the next list draws it
   const brief = (s.sessionList || []).find((x) => x.name === p.session) || null;
   const e = { kind: 'sandbox', place: p.place, session: p.session, sbx: s, brief, running: s.phase === 'running' && !(brief && brief.saved) };
   p.head.replaceChildren(

@@ -97,7 +97,7 @@ import './app/views/sandbox-network-0675ee86f377e14b.js';
 import { newShellTerminal, paintSplitButton, paintTabs, renderTerminals, splitWith, syncBuildLogTab, syncConsoleTab } from './app/views/sandbox-terminals-e60d6ac7ba938722.js';
 import { paintHome } from './app/views/sandbox-home-dcb648cce5dea5aa.js';
 import { refreshSandbox, showSandbox } from './app/views/sandbox-0200abf73ec15286.js';
-import { gridEnter, gridLeave, gridRefresh, gridSchedule } from './app/views/sessions-7180fe2221f9e524.js';
+import { gridEnter, gridLeave, gridRefresh, gridSchedule } from './app/views/sessions-73a1cdb77eb383d9.js';
 import { macEnter, macLeave, macRefresh } from './app/views/mac-225b5def2a2b9c26.js';
 import { viewBrowse, viewRecipes, viewSettings } from './app/views/settings-b0b3ca5b8316a612.js';
 import { viewThisMac } from './app/views/this-mac-23ce4921402d0d45.js';
