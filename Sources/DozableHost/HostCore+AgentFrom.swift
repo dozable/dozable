@@ -437,7 +437,7 @@ extension HostCore {
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
         let keep: MacSessions.KeepOnOpen = .set(m.keep == true ? MacKeep(since: Date()).startedNow() : nil)
-        let o = try await mac.open(session: m.session, argv: m.command, workdir: m.folder, extra: extra, size: TermSize(cols: 80, rows: 24),
+        let o = try await mac.open(session: m.session, argv: m.command, workdir: m.folder, extra: extra, size: .unattached,
                                    holder: holder, recordedArgv: m.command, claudeSessionID: m.conversation, keep: keep, carried: carried)
         let at = Date()
         await mac.updateRecord(m.session) { r in

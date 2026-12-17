@@ -2260,7 +2260,7 @@ public actor HostCore {
             let ids = vault.allBindings.map(\.id).filter { $0 != CredentialBinding.github.id && $0 != CredentialBinding.chatgpt.id }
             Task.detached { for id in ids { vault.prefetch(id) } }
         }
-        let size = TermSize(cols: r.cols ?? 120, rows: r.rows ?? 36)
+        let size = TermSize(cols: r.cols ?? TermSize.unattached.cols, rows: r.rows ?? TermSize.unattached.rows)
         let workdir: String? = m.config.spec.imageSpec == nil && m.config.workspace != nil ? DozableImages.workspaceGuestPath : nil
         // A command the caller named (doz run NAME -- CMD, the dashboard's "run a command"): a program the
         // guest does not have is said plainly, before a session that could only end at once with 127.

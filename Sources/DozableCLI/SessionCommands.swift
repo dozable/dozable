@@ -500,7 +500,7 @@ struct SessionsRestart: AsyncParsableCommand {
             r.folder = folder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
         }
         if let relayed = try AgentHealthRelay.restart(name, session, r, g) { if g.json { Out.json(relayed) } else { Out.stdout("restarted session \(session) \(MacCLI.inPlace(name)) (as your agent's token allows)\n") }; return }
-        let size = terminalSize()
+        let size = startSize()
         r.cols = size.cols
         r.rows = size.rows
         let s = try decode(try call(r, g), SessionRestarted.self, g)
@@ -989,7 +989,7 @@ struct Run: AsyncParsableCommand {
             r.keep = true
             r.v = HostProtocol.keepVersion
         }
-        let size = terminalSize()
+        let size = startSize()
         r.cols = size.cols
         r.rows = size.rows
         let opened = try Self.open(r, onMac: onMac, fence: fence, keep: keep, g)

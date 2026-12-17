@@ -504,7 +504,7 @@ struct New: AsyncParsableCommand {
         noteFolder(info, isolatedAsked: isolated, g)
         let started = try decode(try call(HostRequest(.start, name: plan.name), g), LifecycleResult.self, g)
         var open = HostRequest(.openSession, name: plan.name)
-        let size = terminalSize()
+        let size = startSize()
         open.cols = size.cols
         open.rows = size.rows
         let opened = try decode(try call(open, g), SessionOpened.self, g)
@@ -864,7 +864,7 @@ struct Up: AsyncParsableCommand {
             open.session = first.name
             open.argv = first.command
         }
-        let size = terminalSize()
+        let size = startSize()
         open.cols = size.cols
         open.rows = size.rows
         let opened = try decode(try call(open, g), SessionOpened.self, g)

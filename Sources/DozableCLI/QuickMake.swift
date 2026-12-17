@@ -82,7 +82,7 @@ struct QuickMake {
         _ = try decode(try call(r, g), SandboxInfo.self, g)
         let started = try decode(try call(HostRequest(.start, name: planned.name), g), LifecycleResult.self, g)
         var open = HostRequest(.openSession, name: planned.name)
-        let size = terminalSize()
+        let size = startSize()
         open.cols = size.cols
         open.rows = size.rows
         let opened = try decode(try call(open, g), SessionOpened.self, g)

@@ -223,7 +223,7 @@ extension HostCore {
         }
         let ended: String
         if case .ended(let code) = await mac.state(s) { ended = code.map { "exit \($0)" } ?? "ended" } else { ended = "gone" }
-        _ = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? TermSize(cols: 80, rows: 24),
+        _ = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? .unattached,
                                 knownID: nil, ended: ended, request: HostRequest(.sessionRestart, name: MacPlace.name))
     }
 

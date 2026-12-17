@@ -539,3 +539,12 @@ func terminalSize() -> TermSize {
     }
     return TermSize(cols: 80, rows: 24)
 }
+/// The size a session STARTS at: this terminal's, or — with no terminal (a script, `doz run -d` from an agent) —
+/// `TermSize.unattached`, the dashboard's widest, so a session watched there first is not drawn 80 columns wide.
+func startSize() -> TermSize {
+    var ws = winsize()
+    for fd in [STDIN_FILENO, STDOUT_FILENO] where ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0 {
+        return TermSize(cols: ws.ws_col, rows: ws.ws_row)
+    }
+    return .unattached
+}

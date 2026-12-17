@@ -881,7 +881,7 @@ extension HostCore {
         }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
-        let size = TermSize(cols: r.cols ?? 80, rows: r.rows ?? 24)
+        let size = TermSize(cols: r.cols ?? TermSize.unattached.cols, rows: r.rows ?? TermSize.unattached.rows)
         // 791m (M6): a Claude started into a conversation another live Claude holds is refused, naming it.
         if let argv = r.argv, MacPlace.isClaude(argv), let id = MacPlace.askedConversation(argv) {
             let projects = MacPlace.claudeSessions(mac.hostEnvironment)

@@ -593,7 +593,7 @@ extension HostCore {
             // An unfenced Claude Code is named after its session (an inbox finds it by that name) — also one opened unnamed.
             if !fenced { now.argv = AgentLaunch.namedArgv(now.argv, session: o.place) }
             let r = try await macReopen(o.place, rec: now, holder: holder, fresh: false,
-                                        size: TermSize(cols: 120, rows: 40), knownID: held, ended: how.rawValue,
+                                        size: .unattached, knownID: held, ended: how.rawValue,
                                         request: HostRequest(.sessionRestart, name: MacPlace.name), extra: agentMacReopenEnvironment(o.plan.environment),
                                         botSecrets: secrets, managerStart: fenced ? o.start : nil)
             return r.notice.map { [$0] } ?? []
