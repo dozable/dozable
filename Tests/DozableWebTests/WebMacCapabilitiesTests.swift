@@ -360,9 +360,10 @@ final class WebMacCapabilitiesTests: XCTestCase {
         XCTAssertEqual(WebRoute.parse(method: .get, target: "/api/v1/mac/sessions/agent/transcripts/\(stamp)/\(uuid)"), .macSessionTranscript("agent", stamp, uuid))
         XCTAssertEqual(WebRoute.parse(method: .get, target: "/api/v1/mac/sessions/agent/quarantine"), .macSessionQuarantine("agent"))
         XCTAssertEqual(WebRoute.parse(method: .post, target: "/api/v1/mac/session-plan"), .macSessionPlan)
+        XCTAssertEqual(WebRoute.parse(method: .get, target: "/api/v1/mac/sessions/agent/files"), .macSessionFiles("agent", nil))
         for bad in ["/api/v1/mac/sessions/agent/transcripts/\(stamp)/x.jsonl", "/api/v1/mac/sessions/agent/transcripts/2026/\(uuid)",
                     "/api/v1/mac/sessions/agent/transcripts/\(stamp)/../\(uuid)", "/api/v1/mac/sessions/agent/transcripts/\(stamp)/\(uuid).txt",
-                    "/api/v1/mac/sessions/agent/files", "/api/v1/mac/sessions/.x/network", "/api/v1/mac/session-plan"] {
+                    "/api/v1/mac/sessions/agent/folder", "/api/v1/mac/sessions/.x/network", "/api/v1/mac/session-plan"] {
             XCTAssertNil(WebRoute.parse(method: .get, target: bad), bad)
         }
         XCTAssertNil(WebRoute.parse(method: .post, target: "/api/v1/mac/sessions/agent/network"))
