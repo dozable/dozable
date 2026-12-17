@@ -40,6 +40,33 @@ extension HostCore {
         }
     }
 
+    /// `files-list` for a session on THIS Mac (`@mac`, `session` S; `HostCore+Mac` routes it here, never through `get`):
+    /// one folder of the folder the session's RECORD names (`workdir`) — never a path the caller supplies beyond a
+    /// relative one inside it (absolute and `..` refused, `FileListPaths.macFolder`). Read exactly as a sandbox's shared
+    /// folder is (`MacFolderListing`: `realpath` inside the folder's realpath, `lstat`, no link followed, bounded, names
+    /// inert; the folder rules applied when a rule file is there and `workspace.view` is on), off the actor; no program runs
+    /// in the folder. Read-only, in-process when no daemon runs; not watched (`watch` `none`: list again to refresh).
+    func macFilesList(_ r: HostRequest) async throws -> FileList {
+        let s = try macSession(r, "doz files @mac --session S [PATH]")
+        guard let rel = FileListPaths.macFolder(r.filePath) else {
+            throw HostError(.invalid, "not a folder in the session's folder: \(FileListPaths.inert(r.filePath ?? "", limit: 120).text) "
+                                      + "(a path relative to it — never absolute, never ..)")
+        }
+        guard let rec = mac.records().sessions[s] else { throw HostError(.notFound, "no session \(s) on this Mac") }
+        let folder = rec.workdir
+        let settings = DozableSettings.load()
+        var mode = WorkspaceRuleMode.lock
+        if case .string(let v) = settings.resolve(SettingKey.ignoreMode).value, let m = WorkspaceRuleMode(rawValue: v) { mode = m }
+        let viewOn = settings.resolve(SettingKey.workspaceView).value != .string("off")
+        let listed = try await Task.detached { () throws -> (entries: [FileEntry], truncated: Bool, state: String?, rules: Bool) in
+            let rules = MacFolderListing.rules(workspace: folder, mode: mode, viewOn: viewOn)
+            let l = try MacFolderListing.list(workspace: folder, rel: rel, rules: rules, words: .macSession)
+            return (l.entries, l.truncated, l.state, rules != nil)
+        }.value
+        return FileList(sandbox: MacPlace.name, path: rel, source: "mac", watch: "none", rules: listed.rules, state: listed.state,
+                        entries: listed.entries, truncated: listed.truncated, session: s)
+    }
+
     // MARK: 644 — the panel's changes
 
     /// `files-mkdir` / `files-new` / `files-move` / `files-rm` (WorkspaceFileChange.swift). A shared workspace: on the Mac,

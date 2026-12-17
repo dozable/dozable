@@ -503,6 +503,29 @@ final class ServeHTTPTests: XCTestCase {
         XCTAssertEqual(try macJSON(devCookie, devCSRF, "/api/v1/grids", #"{"items":[{"sandbox":"demo","session":"shell","gen":0}]}"#, remote: true).status, 200)
     }
 
+    /// A session on this Mac's folder: another computer lists it only while serve.mac_sessions is watch or interactive (read
+    /// per request); this Mac's own browser always. Nothing reaches the data source for a refused request.
+    func testAMacSessionsFolderIsListedRemotelyOnlyAsServeMacSessionsAllows() async throws {
+        try await start(macSessions: "off")
+        let (devCookie, _) = try await admit()
+        let path = "/api/v1/mac/sessions/build/files?path=Sources"
+        let off = try req(path, ["Cookie": devCookie])
+        XCTAssertEqual(off.status, 403, off.text)
+        XCTAssertTrue(off.text.contains("mac-session"), off.text)
+        XCTAssertTrue(fake.macFilePaths.isEmpty, "refused before the data source is asked")
+        for ms in ["watch", "interactive"] {
+            try "[serve]\nmac_sessions = \"\(ms)\"\n".write(to: dir.appendingPathComponent("xdg/doz/doz.toml"), atomically: true, encoding: .utf8)
+            let r = try req(path, ["Cookie": devCookie])
+            XCTAssertEqual(r.status, 200, "\(ms): \(r.text)")
+            XCTAssertEqual(try WebJSON.decoder.decode(WebFileList.self, from: r.body).session, "build")
+        }
+        try "[serve]\nmac_sessions = \"off\"\n".write(to: dir.appendingPathComponent("xdg/doz/doz.toml"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try req(path, ["Cookie": devCookie]).status, 403, "off again: refused again")
+        let (macCookie, _) = try macSignIn()
+        XCTAssertEqual(try macReq(path, ["Cookie": macCookie]).status, 200, "this Mac's own browser, whatever the setting")
+        XCTAssertEqual(fake.macFilePaths, ["Sources", "Sources", "Sources"])
+    }
+
     /// The workspace reads: another computer with serve.mac_sessions off gets no session name of this Mac (counted as
     /// hidden); the Mac's own browser and a watching one get them.
     func testTheWorkspaceReadsHideThisMacsSessionsFromAnotherComputer() async throws {

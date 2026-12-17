@@ -62,6 +62,8 @@ extension HostCore {
             return try JSONValue(encoding: try macFindConversation(r))
         case .sessionAnswer:
             return try JSONValue(encoding: try await macAnswer(r))
+        case .filesList:
+            return try JSONValue(encoding: try await macFilesList(r))      // a session's own folder, read-only
         case .sessionLooked:
             let s = try macSession(r, "doz sessions @mac SESSION")
             sessionLooked(MacPlace.name, session: s)

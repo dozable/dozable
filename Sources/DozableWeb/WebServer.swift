@@ -1209,6 +1209,10 @@ public final class DozableWebServer: @unchecked Sendable {
                              try await data.macTranscript(session, endedAt: endedAt, name: name))
         case .macSessionQuarantine(let session):
             return json(try await data.macQuarantine(session))
+        case .macSessionFiles(let session, let path):
+            // A read (`mac-session`: serve.mac_sessions watch or interactive for another computer); opening a file stays the
+            // sandbox route's `files/open`, mac-screen — there is none for a session on this Mac.
+            return json(try await data.macFiles(session, path: path))
         case .workspacePlan:
             // CSRF-checked (an unsafe method), the Mac's own browser only (WebExposure: mac-screen), the action's fields
             // strictly; exactly one read-only HostOp — nothing written, no daemon started. A project's fill that cannot be

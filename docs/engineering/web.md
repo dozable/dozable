@@ -1262,9 +1262,10 @@ section under the sandboxes). `views/sessions.js`, the section `#grid`, the view
   copied) slide off, the bar's copy slides up, the real deck grows by Web Animations on left/top/width/height (a real
   resize: the terminal refits), then its action bar slides in; leaving runs it backwards onto the same deck; reduced
   motion switches at once. The action bar: Files lists through the existing `GET …/files?path=` (a sandbox's folder:
-  shared any phase, isolated while it runs; read only); the viewer says what a file is and, shared and this Mac's
-  browser, offers `POST …/files/open` — the dashboard reads no file's contents and has no route for a folder on the Mac,
-  and the panel says so; Details is the row's facts. Keys only outside a field, a terminal, a menu or a dialog: F, S,
+  shared any phase, isolated while it runs; read only) and, for a session on this Mac, `GET /api/v1/mac/sessions/{s}/files?path=`
+  (the folder its record names, paths relative to it, listed again by hand); the viewer says what a file is and, for a
+  sandbox's shared folder in this Mac's browser, offers `POST …/files/open` — the dashboard reads no file's contents, and
+  a session's folder has no opener (no Open / Show in the Finder there); Details is the row's facts. Keys only outside a field, a terminal, a menu or a dialog: F, S,
   ← →, 1–9, Return (control), Esc (leave focus). In focus the current deck counts as looked (`showingSession`).
 - **The sidebar's Sessions entry** (`#nav-sessions`, right after Home) carries the waiting count (`components/attention.js`).
 - **Tests**: `WebModulesTests.testTheAgentsTabAndTheFramedAddresses` (the addresses and redirects), `make dashboard-walk`
@@ -1449,7 +1450,13 @@ section under the sandboxes). `views/sessions.js`, the section `#grid`, the view
   by `views/sandbox-network.js` with the `doz net … @mac --session S` commands beside them and the preset matrix — plus the
   fence's refusals), `…/transcripts` (names, end stamps, sizes; never a path or content), `…/transcripts/{stamp}/{uuid}.jsonl`
   (the export: a download of a file the listing names, read with `MacFenceHostFS.readRegular` — no link followed, ≤ 64 MiB;
-  another computer only with `interactive`, `decideMacExport`), `…/quarantine` (what the git guard took out).
+  another computer only with `interactive`, `decideMacExport`), `…/quarantine` (what the git guard took out), `…/files?path=P`
+  (one folder of the session's own folder — `files-list` for `@mac`, read-only, `WebFileList` with `session`; the query is
+  `WebFilesQuery`'s; files.md, "A session on this Mac's folder"). Listing is a read: another computer lists it exactly when
+  `serve.mac_sessions` is `watch` or `interactive`, never while `off`; opening a file stays `files/open`, mac-screen, a
+  sandbox's shared folder only (`ServeExposureTests.testAMacSessionsFolderIsListedAsServeMacSessionsAllows`,
+  `ServeHTTPTests.testAMacSessionsFolderIsListedRemotelyOnlyAsServeMacSessionsAllows`,
+  `WebFilesTests.testTheMacSessionsFolderRouteIsBehindTheSessionAndAProjection`).
 - **Actions** `mac-session-resume` and `mac-session-bridges` (`{session, openURL?, openFiles?, clipboard?}` — false stays
   false): one HostOp each (`session-resume`, `session-bridges`), `isMacSession` (another computer: `interactive` only).
   The bridges are daemon-side decisions per event; nothing else of a running session is changed from the page — every

@@ -108,6 +108,9 @@ public enum WebRoute: Equatable, Sendable {
     case macSessionTranscripts(String)  // GET  /api/v1/mac/sessions/{session}/transcripts
     case macSessionTranscript(String, String, String) // GET /api/v1/mac/sessions/{session}/transcripts/{endedAt}/{uuid}.jsonl
     case macSessionQuarantine(String)   // GET  /api/v1/mac/sessions/{session}/quarantine
+    // A session's own folder, one folder at a time (`files-list` for `@mac`, read-only): `path=` relative to the folder
+    // its record names (absolute and `..` refused by the daemon). Its query is the sandbox files route's (`WebFilesQuery`).
+    case macSessionFiles(String, String?) // GET /api/v1/mac/sessions/{session}/files?path=P   (none: the folder itself)
     // The New workspace wizard's plan: what `workspace-new` would do with the wizard's fields — nothing written (the
     // read-only HostOp `workspace-plan`, CSRF; the Mac's own browser only — `mac-screen`: it shows this Mac's folders and
     // bots). `workspaceCheck` is the folder check below.
@@ -393,6 +396,9 @@ public enum WebRoute: Equatable, Sendable {
             return .macTerminalSocket
         case 4 where rest[0] == "mac" && rest[1] == "sessions" && isMacSessionName(rest[2]):
             switch rest[3] {
+            case "files":
+                guard let paths = WebFilesQuery.parse(query, maximum: 1) else { return nil }
+                return .macSessionFiles(rest[2], paths.first)
             case "screen": return .macSessionScreen(rest[2])
             case "network": return .macSessionNetwork(rest[2])
             case "transcripts": return .macSessionTranscripts(rest[2])

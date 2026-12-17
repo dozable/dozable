@@ -217,6 +217,7 @@ public enum WebExposure {
             return .serveOnly
         case .macSessions, .macSessionScreen, .macTerminalTicket, .macTerminalSocket,
              .macSessionNetwork, .macSessionQuarantine, .macSessionTranscripts,
+             .macSessionFiles,          // a session's folder listed — a read: another computer with watch or interactive
              .macSessionTranscript:     // 683 M5: a conversation's text — for another computer only with `interactive` (decideMacExport)
             return .macSession
         case .chat:

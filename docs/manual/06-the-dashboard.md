@@ -183,9 +183,10 @@ the sidebar is hidden while you are in Decks (**☰** shows it over the page; le
 - **The width button** steps each deck's width through **Narrow**, **Medium** and **Wide** (`ui.decks_width`).
 - **Focus** (**F**, or the button) gives the whole window to the current deck: the others slide away and it grows to
   fill the window. On its right, **Files** lists a sandbox's folder (read only — a shared folder at any time, an
-  isolated sandbox's while it runs; a file you open is shown beside the screen with what it is, and a shared folder's
-  file can be opened on the Mac; the dashboard does not show what is in a file, and has no way to list the folder of a
-  session on the Mac — the panel says so) and **Details** says what the row says. **‹ ›** step, **S** hides or shows the
+  isolated sandbox's while it runs) or the folder a session on the Mac runs in (**List again** refreshes it); a file you
+  open is shown beside the screen with what it is, and a sandbox's shared folder's file can be opened on the Mac; the
+  dashboard does not show what is in a file. Another computer lists a session's folder on the Mac only when it may see
+  that Mac's sessions and **Details** says what the row says. **‹ ›** step, **S** hides or shows the
   strip, **Esc** leaves focus on the same deck. Each deck keeps its panel as you left it while the page is open.
 - **On a touch screen** the controls are larger and along the bottom, with Focus as the round button in its corner (in
   focus, swipe the deck's header sideways to step). **On a phone** (a narrow window) it is always one deck to the

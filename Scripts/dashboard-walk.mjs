@@ -904,16 +904,21 @@ async function walkRemoveEnded() {
 // Harmless unfenced sessions on this Mac (one reporting it waits on you, four sleeping), then: 1 Decks saves
 // ui.sessions_view and hides the sidebar; 2 the decks are the list's rows in the list's order, "Needs you" first; 3 the
 // strip has a tile per deck, the current one marked and the tiles centred; 4 live terminals only on screen (at most six);
-// 5 Focus: the current deck fills the window, no other deck shows, the bar is gone; 6 Files says plainly that a session on
-// this Mac has no files route, Details says who made it; 7 Esc leaves focus on the same deck; 8 the width button steps
+// 5 Focus: the current deck fills the window, no other deck shows, the bar is gone; 6 Files lists the session's own folder
+// on this Mac (relative paths, a folder opened, a file in the viewer with no opener), Details says who made it; 7 Esc leaves focus on the same deck; 8 the width button steps
 // Narrow → Medium → Wide (ui.decks_width) and the deck's width follows; 9 the strip moves to the bottom and back
 // (ui.decks_strip); 10 a touch screen is tablet (Focus is the round button); 11 at phone width one deck fills the screen,
 // no sideways page scroll, no Focus; 12 leaving the page puts the sidebar back and coming back is Decks again; 13 List
 // again puts the sidebar back; 14 dark. Screenshots: SHOTS=…, decks-*.png.
 const deckSessions = [];
 async function walkDecks() {
+  // The decks' sessions run in a scratch folder of known files: Files lists it (6).
+  const deckFolder = S + '/decks-work';
+  mkdirSync(deckFolder + '/src', { recursive: true });
+  writeFileSync(deckFolder + '/README.md', '# decks\n');
+  writeFileSync(deckFolder + '/src/main.c', 'int main(void) { return 0; }\n');
   const run = (session, script) => {
-    const r = spawnSync(DOZ, ['run', '@mac', '-d', '--unfenced', '--session', session, '--store', STORE, '--', '/bin/sh', '-c', script], { env: ENV, encoding: 'utf8', timeout: 120_000 });
+    const r = spawnSync(DOZ, ['run', '@mac', '-d', '--unfenced', '--session', session, '--folder', deckFolder, '--store', STORE, '--', '/bin/sh', '-c', script], { env: ENV, encoding: 'utf8', timeout: 120_000 });
     if (r.status === 0) deckSessions.push(session);
     return r.status === 0;
   };
@@ -975,10 +980,23 @@ async function walkDecks() {
     'decks 5: the current deck fills the window, no other deck shows, the bar is gone, its action bar is there — ' + JSON.stringify(f));
   // 6. Files and Details.
   await evaluate(`document.querySelector('.dk-deck.is-active [data-dk-panel="files"]').click()`, true);
-  check(await waitFor(`/sandbox’s folder only/.test(document.querySelector('.dk-deck.is-active .dk-panel.has [data-dk-files-why]')?.textContent || '')`, 5000),
-    'decks 6: Files opens and says plainly a session on this Mac has no files route here');
+  const TREE = `document.querySelector('.dk-deck.is-active .dk-panel.has [data-dk-tree]')`;
+  const ROWS = `[...(${TREE}?.querySelectorAll('[data-dk-path]') || [])].map((r) => r.dataset.dkPath)`;
+  check(await waitFor(`(() => { const r = ${ROWS}; return r.includes('src') && r.includes('README.md'); })()`, 8000)
+    && await evaluate(`!document.querySelector('.dk-deck.is-active [data-dk-files-why]')`),
+    'decks 6: Files lists the session’s own folder on this Mac (src, README.md; no "cannot list" message) — ' + JSON.stringify(await evaluate(ROWS)));
+  await evaluate(`${TREE}.querySelector('[data-dk-path="src"]').click()`, true);
+  check(await waitFor(`${ROWS}.includes('src/main.c')`, 8000), 'decks 6: a folder opens through the same route (src/main.c, a path relative to the folder)');
+  await evaluate(`${TREE}.querySelector('[data-dk-path="README.md"]').click()`, true);
+  const viewer = await waitFor(`!!document.querySelector('.dk-deck.is-active [data-dk-viewer]')`, 5000) && await evaluate(`(() => {
+    const d = document.querySelector('.dk-deck.is-active');
+    return { path: d.querySelector('.dk-vpath')?.textContent || '', acts: !!d.querySelector('.dk-viewer-acts') }; })()`);
+  check(!!viewer && /decks-work\/README\.md/.test(viewer.path) && !viewer.acts,
+    'decks 6: a file opens in the viewer under the folder’s path, with no Open on the Mac (no opener for a session’s folder) — ' + JSON.stringify(viewer));
   await sleep(300);
   await shot('decks-focus-files');
+  await evaluate(`document.querySelector('.dk-deck.is-active .dk-vtab .dk-x')?.click()`, true);
+  await waitFor(`!document.querySelector('.dk-deck.is-active .dk-viewer.has')`, 3000);
   await evaluate(`document.querySelector('.dk-deck.is-active [data-dk-panel="details"]').click()`, true);
   check(await waitFor(`/Made by/.test(document.querySelector('.dk-deck.is-active [data-dk-details]')?.textContent || '') && /doz run/.test(document.querySelector('.dk-deck.is-active [data-dk-details]').textContent)`, 5000),
     'decks 6: Details says what the list row says (made by doz run)');

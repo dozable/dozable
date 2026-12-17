@@ -88,6 +88,8 @@ public struct WebFileList: Codable, Equatable, Sendable {
     public var entries: [WebFileEntry]
     public var truncated: Bool
     public var unlisted: Int?
+    /// A session on this Mac's folder (`sandbox` `@mac`; `path` relative to it).
+    public var session: String?
 
     public init(_ l: FileList) {
         sandbox = l.sandbox
@@ -99,6 +101,7 @@ public struct WebFileList: Codable, Equatable, Sendable {
         entries = l.entries.map(WebFileEntry.init)
         truncated = l.truncated
         unlisted = l.unlisted
+        session = l.session
     }
 }
 

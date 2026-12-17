@@ -17,8 +17,9 @@
 //     only when the existing rules allow it (the Mac's `access`, a running session), and only one deck at a time; another
 //     deck becoming the current one puts it back to watching.
 //   · Files reads only what the dashboard's files routes serve: a sandbox's folder (any phase when shared, while it runs
-//     when isolated). The dashboard reads no file's contents and has no route for a folder on this Mac: the panel and the
-//     viewer say so plainly. Nothing is persisted here but the two settings (ui.decks_width, ui.decks_strip); Focus, the
+//     when isolated), and a session on this Mac's own folder (its record's, paths relative to it; listed again by hand).
+//     The dashboard reads no file's contents: the viewer says so plainly, and opens a file on the Mac only for a sandbox's
+//     shared folder (there is no opener for a session's folder). Nothing is persisted here but the two settings (ui.decks_width, ui.decks_strip); Focus, the
 //     focus strip and each deck's action bar are this page's memory only.
 // Everything the rows know (their entries, labels, chips, menus, pictures) is views/sessions.js's, handed in as `ctx`.
 import { h } from '../dom/h.js';
@@ -843,17 +844,23 @@ function detailsPanel(d) {
     ...(e.kind === 'mac' ? [['Keep running', e.mac.keep ? 'Yes' : 'No']] : [])];
   return [panelHead('Details'), h('dl', { class: 'dk-details', 'data-dk-details': '' }, ...rows.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))];
 }
-/// What Files can list for this deck: a sandbox's folder (shared: any phase; isolated: while it runs); else why not.
+/// What Files can list for this deck: a sandbox's folder (shared: any phase; isolated: while it runs), a session on this
+/// Mac's own folder; else why not.
 function filesWhy(e) {
-  if (e.kind === 'mac') return 'This dashboard lists files for a sandbox’s folder only. It has no way to list the folder of a session on ' + macName()
-    + (e.mac.folder ? ' (' + tildePath(e.mac.folder) + ')' : '') + ' — open that folder on the Mac to look at it.';
+  if (e.kind === 'mac') return e.mac.folder ? '' : 'This session’s folder is not known, so it cannot be listed.';
   if (!e.sbx.folder && (e.sbx.phase !== 'running' || e.sbx.busy)) return 'Its sandbox is isolated: its files are on its own disk, so they are listed while it runs. Looking here never wakes or starts it.';
   return '';
 }
 const guestPath = (rel) => (rel ? ROOT + '/' + rel : ROOT);
+/// A file's path as shown: under the sandbox's /workspace, or (a session on this Mac) under its folder.
+const shownPath = (e, rel) => (e.kind === 'mac' ? (e.mac.folder ? tildePath(e.mac.folder) + (rel ? '/' + rel : '') : rel) : guestPath(rel));
+/// One folder: a sandbox's files route (its guest path), or a session on this Mac's (the path relative to its folder).
+const filesUrl = (e, rel) => (e.kind === 'mac'
+  ? 'mac/sessions/' + encodeURIComponent(e.session) + '/files' + (rel ? '?path=' + encodeURIComponent(rel) : '')
+  : 'sandboxes/' + e.place + '/files?path=' + encodeURIComponent(guestPath(rel)));
 async function listFolder(d, p, rel) {
   p.loading.add(rel);
-  try { p.lists.set(rel, await api('sandboxes/' + d.e.place + '/files?path=' + encodeURIComponent(guestPath(rel)))); }
+  try { p.lists.set(rel, await api(filesUrl(d.e, rel))); }
   catch (e) { p.lists.set(rel, { error: e.message || String(e) }); }
   finally { p.loading.delete(rel); }
   if (dk.decks.get(d.key) === d && dk.focus && d.key === dk.activeKey) paintSide(d);
@@ -933,10 +940,11 @@ function paintViewer(d, p) {
     ? h('div', { class: 'dk-viewer-acts' }, btn('Open on ' + macName(), () => openOnMac(false), { small: true, icon: 'external-link' }),
       btn('Show in the Finder', () => openOnMac(true), { small: true, quiet: true, icon: 'folder-open' }))
     : null;
+  const onMac = shared || e.kind === 'mac';
   d.viewer.replaceChildren(tabs,
-    h('div', { class: 'dk-vpath' }, h('span', { class: 'dk-sub' }, guestPath(p.current)), h('span', { class: 'dk-ro' }, 'Read only')),
+    h('div', { class: 'dk-vpath' }, h('span', { class: 'dk-sub' }, shownPath(e, p.current)), h('span', { class: 'dk-ro' }, 'Read only')),
     h('div', { class: 'dk-vbody', 'data-dk-viewer': '' }, h('p', null, facts),
-      h('p', { class: 'dk-files-why' }, 'The dashboard does not show what is in a file' + (shared ? ': its folder is on ' + macName() + ' — open it there.' : '.')), acts));
+      h('p', { class: 'dk-files-why' }, 'The dashboard does not show what is in a file' + (onMac ? ': it is on ' + macName() + ' — open it there.' : '.')), acts));
 }
 
 // ── keys (only in Decks, never while typing in a field, a terminal, a menu or a dialog) ─────────────────────────────
