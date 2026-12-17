@@ -1252,7 +1252,7 @@ section under the sandboxes). `views/sessions.js`, the section `#grid`, the view
   and re-inserts. Live terminals (`newTerm` + `bootTerm`, `grid`, watch) only for decks on screen — an
   IntersectionObserver on the board, the current deck first, at most `LIVE_MAX` (6; one in focus), debounced past a scrub
   —; the rest show `pictureSource`. A sandbox that is not running gets its saved screen (no socket, nothing woken).
-  Control follows the pane's rules (`controlWhy`: the Mac's `access`, a running session), one deck at a time, never by
+  Control follows the pane's rules (`controlWhy`: the Mac's `access`, a running session), one deck at a time (a deck left in control is controlled again when it is the current one, for `CONTROL_KEPT_MS` after it was left — `dk.remembered`; Watch, the timer or `controlWhy` forget it), never by
   default; a watched screen has a hit layer (click: current; double-click: control). Three modes on `[data-mode]`
   (`autoMode`: width < 700 phone, `(pointer: coarse)` tablet, else desktop; `data-show` / `data-focus` say where a control
   belongs); container queries on `.dk-app` (`container: dk / size`). The width button cycles `ui.decks_width`

@@ -49,7 +49,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const dk = { built: false, on: false, ctx: null, app: null, frame: null, bar: null, board: null, groups: null, empty: null, notes: null,
   strip: null, tilescroll: null, tiles: null, tip: null, morph: null, count: null, widthBtn: null, focusBtn: null, fab: null, moveBtn: null,
   slots: null, decks: new Map(), tileEls: new Map(), order: null, needAtOpen: new Set(), prevRank: new Map(), flagged: new Set(),
-  list: [], activeKey: null, focus: false, stripOff: false, morphing: false, scrubbing: false, mode: 'desktop', controlling: null,
+  list: [], activeKey: null, focus: false, stripOff: false, morphing: false, scrubbing: false, mode: 'desktop', controlling: null, remembered: new Map(),
   io: null, inView: new Set(), liveTimer: null, panels: new Map(), pendingWidth: null, pendingStrip: null, resizeTimer: null, swipe: null,
   wantKey: null, lastIndex: 0, drawn: false, gapEl: null };
 
@@ -467,6 +467,16 @@ function unmount(d) {
   d.el.classList.remove('is-live');
   if (dk.on && d.el.isConnected) { d.canvas.hidden = false; d.source.want(dk.ctx.pictureSpec(d.e)); }
 }
+/// A deck you controlled is controlled again when you come back to it — for CONTROL_KEPT_MS after you last left it (only
+/// one deck is ever attached: the current one). Watch forgets it; so does the timer, and a deck the rules no longer let
+/// you control (its sandbox asleep, the Mac's sessions watch-only from this browser).
+const CONTROL_KEPT_MS = 15 * 60 * 1000;
+function controlRemembered(d) {
+  const at = dk.remembered.get(d.key);
+  if (!at) return false;
+  if (Date.now() - at > CONTROL_KEPT_MS || dk.ctx.controlWhy(d.e)) { dk.remembered.delete(d.key); return false; }
+  return true;
+}
 /// Control a deck (`on`), or watch it again. Refused as the rules say, with why.
 function setControl(key, on) {
   const d = dk.decks.get(key);
@@ -478,6 +488,7 @@ function setControl(key, on) {
   } else if (dk.controlling !== key) return;
   const was = dk.controlling && dk.decks.get(dk.controlling);
   dk.controlling = on ? key : null;
+  if (on) dk.remembered.set(key, Date.now()); else dk.remembered.delete(key);
   if (was) paintMode(was);
   paintMode(d);
   syncLive();
@@ -489,7 +500,13 @@ function indexOf(key) { return dk.list.findIndex((e) => e.key === key); }
 function step(dir) { const i = indexOf(dk.activeKey); setActive(dk.list[Math.max(0, Math.min(dk.list.length - 1, i + dir))]?.key, { smooth: !dk.scrubbing }); }
 function setActive(key, { scroll = true, smooth = true } = {}) {
   if (!key || !dk.decks.has(key)) return;
-  if (dk.controlling && dk.controlling !== key) { const was = dk.decks.get(dk.controlling); dk.controlling = null; if (was) paintMode(was); }
+  if (dk.controlling && dk.controlling !== key) {
+    const was = dk.decks.get(dk.controlling);
+    dk.remembered.set(dk.controlling, Date.now());   // left in control: it is controlled again when you come back
+    dk.controlling = null;
+    if (was) paintMode(was);
+  }
+  if (dk.controlling !== key && controlRemembered(dk.decks.get(key))) { dk.controlling = key; paintMode(dk.decks.get(key)); }
   const from = indexOf(dk.activeKey), to = indexOf(key);
   dk.activeKey = key;
   dk.lastIndex = to;
@@ -622,6 +639,36 @@ function wireScrub() {
   };
   sc.addEventListener('pointerup', end);
   sc.addEventListener('pointercancel', end);
+  // A vertical wheel (or two-finger swipe) over the strip scrubs too: a deck per notch, the tip naming it; the board and
+  // the live terminals follow once it has been still for a moment. A sideways one still scrolls the strip.
+  const w = { acc: 0, timer: null };
+  sc.addEventListener('wheel', (ev) => {
+    if (s.id !== null || Math.abs(ev.deltaY) <= Math.abs(ev.deltaX) || !dk.list.length) return;
+    ev.preventDefault();
+    w.acc += ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
+    const n = Math.trunc(w.acc / 40);
+    if (n) {
+      w.acc -= n * 40;
+      dk.scrubbing = true; sc.classList.add('is-scrubbing'); dk.frame.classList.add('is-scrubbing');
+      const i = Math.max(0, Math.min(dk.list.length - 1, indexOf(dk.activeKey) + Math.sign(n) * Math.min(Math.abs(n), 3)));
+      const t = dk.tileEls.get(dk.list[i].key);
+      if (t) {
+        const r = t.el.getBoundingClientRect(), b = sc.getBoundingClientRect();
+        if (r.left < b.left) sc.scrollLeft -= b.left - r.left + 8; else if (r.right > b.right) sc.scrollLeft += r.right - b.right + 8;
+        const r2 = t.el.getBoundingClientRect();
+        scrubTo(r2.left + r2.width / 2);
+      }
+    }
+    clearTimeout(w.timer);
+    w.timer = setTimeout(() => {
+      w.acc = 0;
+      if (s.id !== null) return;
+      dk.scrubbing = false;
+      sc.classList.remove('is-scrubbing'); dk.frame.classList.remove('is-scrubbing'); dk.tip.classList.remove('is-on');
+      centreTile(); show(dk.activeKey, false);
+      scheduleLive();
+    }, 450);
+  }, { passive: false });
   // Keyboard (Space or Return on a tile).
   dk.tiles.addEventListener('click', (ev) => { const t = ev.target.closest('.dk-tile'); if (t && ev.detail === 0) setActive(t.dataset.dkTile); });
 }

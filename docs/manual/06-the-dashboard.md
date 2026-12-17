@@ -172,11 +172,12 @@ the sidebar is hidden while you are in Decks (**☰** shows it over the page; le
 - **Each deck** has the session's name, what it needs, its program and where it runs, its isolation chip and its **⋯**
   (the same things as a row's), then its screen, then **Watch | Control**. A deck is always watched first: what you
   type reaches a session only after **Control** (or a double-click on its screen, or **Return**), only when the list
-  would let you control it, and only one deck at a time — going to another deck watches again. A sandbox that is not
+  would let you control it, and only one deck at a time. Going to another deck watches the one you left, and coming
+  back controls it again — for 15 minutes after you left it; **Watch** forgets it sooner. A sandbox that is not
   running shows the screen it saved; nothing is woken to show it. Only the decks on screen are live (at most six); the
   others show their picture.
 - **The strip** has a small picture of every deck, its colour saying what it needs, the current one marked and kept in
-  the middle. Click one to go to its deck, or press and drag along the strip to run through them. With a mouse the strip
+  the middle. Click one to go to its deck, or press and drag along the strip — or scroll up and down over it — to run through them. With a mouse the strip
   is at the top; its arrow moves it to the bottom (`ui.decks_strip`). **←** **→** step through the decks, **1**–**9** go
   to one.
 - **The width button** steps each deck's width through **Narrow**, **Medium** and **Wide** (`ui.decks_width`).

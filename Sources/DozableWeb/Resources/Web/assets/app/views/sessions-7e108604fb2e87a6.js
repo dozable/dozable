@@ -34,7 +34,7 @@ import { pageFailure } from '../components/notices-3070b97612c22653.js';
 import { sessionMenuItems } from '../components/session-actions-e9a70aec3759f384.js';
 import { pictureSource } from '../components/session-thumb-0c3c4854d06f8723.js';
 import { bootTerm, closeTerminal, newTerm, paintCover } from '../components/terminal-2faaa4c13e313900.js';
-import { decksActivate, decksEnter, decksLeave, decksOn, decksRender } from './sessions-decks-326509eccb296764.js';
+import { decksActivate, decksEnter, decksLeave, decksOn, decksRender } from './sessions-decks-708e4fd665831d96.js';
 import { bypassedChip, closeMacPane, macForget, macForgetEnded, macList, macPaneSession, macRefresh, macRemovable, macRestart,
   macSessionItems, mountMacPane, noIsolationChip, onMacList, openMacPane, openNewMacSession } from './mac-4dc17129a74d5377.js';
 
