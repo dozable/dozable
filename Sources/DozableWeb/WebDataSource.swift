@@ -132,6 +132,8 @@ public protocol DozableWebData: Sendable {
     func macTranscript(_ session: String, endedAt: String, name: String) async throws -> Data
     /// 683 M5: what the git guard took out (`session-quarantine`).
     func macQuarantine(_ session: String) async throws -> WebMacQuarantine
+    /// One folder of a session's own folder (the host's read-only `files-list` for `@mac`; in-process when no host runs).
+    func macFiles(_ session: String, path: String?) async throws -> WebFileList
     /// 683 M5: the New session wizard's plan, built on the Mac; with `open` (an Open-in-Terminal shape only — checked by
     /// the caller) the one-shot `.command` file is written in `<store>/ui-terminal/` and opened by the person's terminal app.
     func macSessionPlan(_ r: WebMacPlanRequest) async throws -> WebMacPlan
@@ -201,6 +203,7 @@ extension DozableWebData {
     public func macTranscripts(_ session: String) async throws -> WebMacTranscripts { throw HostError(.notImplemented, "transcripts") }
     public func macTranscript(_ session: String, endedAt: String, name: String) async throws -> Data { throw HostError(.notImplemented, "transcripts") }
     public func macQuarantine(_ session: String) async throws -> WebMacQuarantine { throw HostError(.notImplemented, "quarantine") }
+    public func macFiles(_ session: String, path: String?) async throws -> WebFileList { throw HostError(.notImplemented, "files") }
     public func macSessionPlan(_ r: WebMacPlanRequest) async throws -> WebMacPlan { throw HostError(.notImplemented, "session plan") }
     public func workspacePlan(_ w: WorkspaceRequest) async throws -> WorkspacePlan { throw HostError(.notImplemented, "workspaces") }
     public func workerPlan(_ q: WorkerRequest) async throws -> WorkerPlan { throw HostError(.notImplemented, "workers") }
@@ -738,6 +741,12 @@ public final class HostWebData: DozableWebData, @unchecked Sendable {
         var r = HostRequest(op, name: MacPlace.name)
         r.session = session
         return r
+    }
+
+    public func macFiles(_ session: String, path: String?) async throws -> WebFileList {
+        var r = macRequest(.filesList, session)
+        r.filePath = path
+        return WebFileList(try await query(r).0.decode(FileList.self))
     }
 
     public func macNetwork(_ session: String) async throws -> WebMacNetwork {

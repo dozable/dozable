@@ -167,5 +167,9 @@ public struct TermSize: Sendable, Codable, Equatable, CustomStringConvertible {
         self.rows = rows
     }
     public static let standard = TermSize(cols: 80, rows: 24)
+    /// A session started with no terminal to take its size from (`doz run -d` from a script, an agent the daemon starts or
+    /// restarts, a worker): about the widest the dashboard's Focus shows a terminal (1120 px at its default font), so a
+    /// session watched first and controlled later is not resized from a narrow 80 columns.
+    public static let unattached = TermSize(cols: 140, rows: 40)
     public var description: String { "\(cols)×\(rows)" }
 }

@@ -298,7 +298,7 @@ final class WebModulesTests: XCTestCase {
 
     /// The Agents tab and an agent's screen: their modules ship; `core/routes.js` (pure — no import) parses #/w/W/agents and
     /// #/w/W/agent/A[/S|~home] (run here in JavaScriptCore) and `placeHash` keeps a framed address only for the frame's
-    /// place; and no module writes a place's address (`#/sandbox/…`, `#/mac/here/…` into the location) but through it.
+    /// place; and no module writes a place's address (`#/sandbox/…`, `#/sessions/…` into the location) but through it.
     func testTheAgentsTabAndTheFramedAddresses() throws {
         let src = Self.root.appendingPathComponent("Sources/DozableWeb/WebSource")
         let read = { (f: String) in try String(contentsOf: src.appendingPathComponent(f), encoding: .utf8) }
@@ -359,14 +359,23 @@ final class WebModulesTests: XCTestCase {
         XCTAssertEqual(js("placeHash('sandbox','gamma','~home',\(frame))"), "\"#/w/demo/agent/gamma/~home\"")
         XCTAssertEqual(js("placeHash('sandbox','gamma',null,\(frame))"), "\"#/w/demo/agent/gamma\"")
         XCTAssertEqual(js("placeHash('sandbox','other','claude',\(frame))"), "\"#/sandbox/other/claude\"", "another place leaves it")
-        XCTAssertEqual(js("placeHash('mac','gamma',null,\(frame))"), "\"#/mac/here/gamma\"", "another kind leaves it")
+        XCTAssertEqual(js("placeHash('mac','gamma',null,\(frame))"), "\"#/sessions/mac/gamma\"", "another kind leaves it")
         XCTAssertEqual(js("placeHash('sandbox','gamma',null,null)"), "\"#/sandbox/gamma\"")
         XCTAssertEqual(js("placeHash('mac','wsu',null,{workspace:'d',agent:'wsu',kind:'mac',place:'wsu'})"), "\"#/w/d/agent/wsu\"")
-        XCTAssertEqual(js("placeHash('mac','wsu',null,null)"), "\"#/mac/here/wsu\"")
+        XCTAssertEqual(js("placeHash('mac','wsu',null,null)"), "\"#/sessions/mac/wsu\"")
+        // 902: one Sessions page for every session — its pane's addresses, and every older address of the Mac's sessions.
+        XCTAssertEqual(js("[parse('#/sessions').view, parse('#/sessions/mac/build').param, parse('#/sessions/mac/build').session, parse('#/sessions/sb-1/shell').param, parse('#/sessions/sb-1/shell').session]"),
+                       ##"["sessions","@mac","build","sb-1","shell"]"##)
+        XCTAssertEqual(js("[sessionsHash('@mac','build'), sessionsHash('sb-1','shell'), sessionsHash(null,null), hashFor('sessions'), hashFor('mac')]"),
+                       ##"["#/sessions/mac/build","#/sessions/sb-1/shell","#/sessions","#/sessions","#/sessions"]"##)
+        XCTAssertEqual(js("[canonical('#/mac/here'), canonical('#/mac/here/'), canonical('#/mac/here/build'), canonical('#/mac/sessions'), canonical('#/terminals'), canonical('#/sessions'), canonical('#/mac/build'), canonical('#/mac/sandboxes')]"),
+                       ##"["#/sessions","#/sessions","#/sessions/mac/build","#/sessions","#/sessions","#/sessions","#/sessions/mac/build","#/mac/sandboxes"]"##)
+        XCTAssertEqual(js("[parse('#/mac/here'), parse('#/mac/here/build'), parse('#/mac/sessions'), parse('#/sessions/Bad/x'), parse('#/sessions/mac/')]"), "[null,null,null,null,null]",
+                       "the old addresses are only redirects")
         // No module writes a place's address into the location but through placeHash (links — href — stay plain).
         let files = (FileManager.default.enumerator(atPath: src.appendingPathComponent("app").path)?.allObjects as? [String] ?? [])
             .filter { $0.hasSuffix(".js") }.map { "app/" + $0 } + ["app.js"]
-        let writer = try NSRegularExpression(pattern: #"(location\.hash\s*=|replaceState\()[^;\n]*'#/(sandbox|mac/here)/"#)
+        let writer = try NSRegularExpression(pattern: #"(location\.hash\s*=|replaceState\()[^;\n]*'#/(sandbox|mac/here|sessions)/"#)
         for f in files where f != "app/core/routes.js" {
             let text = try read(f)
             XCTAssertEqual(writer.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text)), 0, "\(f) writes a place's address itself")

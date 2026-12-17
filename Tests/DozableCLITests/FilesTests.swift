@@ -406,6 +406,88 @@ final class FilesTests: XCTestCase {
         XCTAssertFalse(iso.hostIsRunning())
     }
 
+    // MARK: a session on this Mac (@mac) — its own folder, read-only
+
+    func testTheMacSessionFolderPathRule() {
+        XCTAssertEqual(FileListPaths.macFolder(nil), "")
+        XCTAssertEqual(FileListPaths.macFolder(""), "")
+        XCTAssertEqual(FileListPaths.macFolder("."), "")
+        XCTAssertEqual(FileListPaths.macFolder("src//./lib/"), "src/lib")
+        XCTAssertEqual(FileListPaths.macFolder("~x"), "~x", "a name, never a home")
+        for bad in ["/", "/etc", "/Users/x/app", "..", "../x", "src/..", "src/../lib", "a\u{1}b", "a\nb",
+                    String(repeating: "a", count: FileListPaths.maximumPathBytes + 1)] {
+            XCTAssertNil(FileListPaths.macFolder(bad), bad.debugDescription)
+        }
+    }
+
+    /// `files-list` for `@mac`: the folder the session's RECORD names, listed as a shared folder is (links never followed,
+    /// nothing outside it, the rules applied, names inert) — absolute, `..` and a link out refused; no host started.
+    func testAMacSessionsFolderIsListedFromItsRecordAndNothingOutsideIt() async throws {
+        try write("src/main.c", "m\n")
+        try write("notes.txt")
+        try write("secret.env", "K=v\n")
+        try write(".dozignore", "secret.env\n")
+        try link("out", to: root.path)
+        try link("src/up", to: "../..")
+        let outside = root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let store = DozableStore(root: root.appendingPathComponent("store"))
+        let writer = MacSessions(store: store, readOnly: false, environment: ["HOME": root.path], directory: root.appendingPathComponent("sock").path)
+        await writer.record("agent", MacSessionRecord(argv: ["sh"], workdir: ws.path, openedAt: Date()))
+        await writer.record("lost", MacSessionRecord(argv: ["sh"], workdir: root.appendingPathComponent("gone").path, openedAt: Date()))
+        let core = HostCore(store: store, readOnly: true, version: "test")
+        await core.load()
+        func list(_ session: String?, _ path: String?) async -> HostMessage {
+            var r = HostRequest(.filesList, name: MacPlace.name)
+            r.session = session
+            r.filePath = path
+            return await core.handle(r)
+        }
+        let topM = await list("agent", nil)
+        let top = try XCTUnwrap(topM.result).decode(FileList.self)
+        XCTAssertEqual(top.sandbox, MacPlace.name)
+        XCTAssertEqual(top.session, "agent")
+        XCTAssertEqual(top.path, "")
+        XCTAssertEqual(top.source, "mac")
+        XCTAssertEqual(top.watch, "none", "not watched: listed again by hand")
+        XCTAssertTrue(top.rules)
+        XCTAssertEqual(entry(top.entries, "secret.env")?.state, "locked", "the folder rules, as for a shared folder (lock, the default mode)")
+        XCTAssertNil(entry(top.entries, "secret.env")?.size)
+        XCTAssertEqual(entry(top.entries, "out")?.kind, "link")
+        XCTAssertEqual(entry(top.entries, "out")?.target, root.path, "a link's target is shown, never followed")
+        let srcM = await list("agent", "src")
+        let src = try XCTUnwrap(srcM.result).decode(FileList.self)
+        XCTAssertEqual(src.path, "src")
+        XCTAssertEqual(names(src.entries), ["main.c", "up"])
+        // Never a path outside the folder: absolute, .., a link out.
+        for bad in ["/etc", ws.path, "..", "../outside", "src/../..", "src/.."] {
+            let m = await list("agent", bad)
+            XCTAssertEqual(m.error?.code, .invalid, bad)
+        }
+        for out in ["out", "src/up"] {
+            let m = await list("agent", out)
+            XCTAssertEqual(m.error?.code, .invalid, out)
+            XCTAssertTrue(m.error?.message.contains("leads outside the session's folder") == true, m.error?.message ?? "")
+        }
+        // A folder that is gone, a session with no record, no session named: plain refusals.
+        let gone = await list("lost", nil)
+        XCTAssertEqual(gone.error?.code, .failed)
+        XCTAssertTrue(gone.error?.message.contains("the session's folder is not there on this Mac") == true, gone.error?.message ?? "")
+        let nobody = await list("nobody", nil), unnamed = await list(nil, nil)
+        XCTAssertEqual(nobody.error?.code, .notFound)
+        XCTAssertEqual(unnamed.error?.code, .invalid)
+        XCTAssertFalse(store.hostIsRunning(), "looking never starts a daemon")
+    }
+
+    /// No program runs in a session's folder to list it (its `.git/config` would run as you): the listing's code starts
+    /// no process.
+    func testNoProgramIsRunToListAFolder() throws {
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let src = try String(contentsOf: here.appendingPathComponent("Sources/DozableHost/WorkspaceFileList.swift"), encoding: .utf8)
+        let mac = src.components(separatedBy: "public enum MacFolderListing")[1].components(separatedBy: "// MARK: - the guest")[0]
+        for word in ["Process(", "posix_spawn", "system(", "popen("] { XCTAssertFalse(mac.contains(word), word) }
+    }
+
     // MARK: the CLI
 
     func testTheCLITable() {

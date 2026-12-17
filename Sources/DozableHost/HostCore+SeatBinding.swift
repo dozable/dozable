@@ -63,7 +63,7 @@ extension HostCore {
         if let why = macHeldElsewhere(s, rec, id: rec.claudeSessionID, ownPid: nil) { throw HostError(.conflict, why) }
         let ended: String
         if case .ended(let code) = await mac.state(s) { ended = code.map { "exit \($0)" } ?? "ended" } else { ended = "gone" }
-        let r = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? TermSize(cols: 80, rows: 24),
+        let r = try await macReopen(s, rec: rec, holder: holder, fresh: false, size: rec.size ?? .unattached,
                                     knownID: nil, ended: ended, request: HostRequest(.sessionRestart, name: MacPlace.name))
         return r.notice.map { [$0] } ?? []
     }

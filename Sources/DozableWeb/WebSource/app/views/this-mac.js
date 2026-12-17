@@ -6,6 +6,7 @@ import { $, h } from '../dom/h.js';
 import { icon } from '../dom/icons.js';
 import { api } from '../core/api.js';
 import { plural } from '../core/format.js';
+import { macName } from '../core/session.js';
 import { state } from '../core/state.js';
 import { loadLoose } from '../core/workspaces.js';
 import { brokenCount } from '../components/account-problems.js';
@@ -35,11 +36,11 @@ export async function viewThisMac() {
   const host = o && o.host;
   const res = $('res-total');
   const runs = [h('a', { href: '#/mac/sandboxes', 'data-thismac-link': '#/mac/sandboxes' }, plural(running, 'sandbox', 'sandboxes') + ' running of ' + sbx.length)];
-  if (mac) runs.push(' · ', h('a', { href: '#/mac/here', 'data-thismac-link': '#/mac/here' },
-    plural(live.length, 'session', 'sessions') + ' on this Mac' + (live.length ? ' (' + fenced + ' fenced, ' + open + ' unfenced)' : '')));
+  if (mac) runs.push(' · ', h('a', { href: '#/sessions', 'data-thismac-link': '#/sessions' },
+    plural(live.length, 'session', 'sessions') + ' on ' + macName() + (live.length ? ' (' + fenced + ' fenced, ' + open + ' unfenced)' : '')));
   const rows = [
     row(null, 'activity', 'What runs', runs),
-    row('#/mac/sessions', 'layout-grid', 'Sessions', 'every agent’s screen, as tiles'),
+    row('#/sessions', 'square-terminal', 'Sessions', 'every session — on ' + macName() + ' and in every sandbox — waiting on you first'),
     row('#/mac/loose', 'briefcase', 'Loose agents' + (loose ? ' (' + loose.loose.length + ')' : ''),
       loose ? (loose.loose.length ? 'not in any workspace: ' + loose.loose.slice(0, 4).map((a) => a.name).join(' · ') + (loose.loose.length > 4 ? ' …' : '') : 'none — every sandbox and session is in a workspace')
         : 'could not be listed'),

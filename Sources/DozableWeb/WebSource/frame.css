@@ -3,3 +3,6 @@
 :root { --term-bg: #16171c; }
 html, body { margin: 0; height: 100%; background: var(--term-bg); overflow: hidden; }
 .term-host { position: absolute; inset: 6px 0 0 8px; overflow: hidden; outline: none; }
+/* The engine draws its own cursor; its input element (a contenteditable host as tall as the screen) must never show the
+   browser's caret — a tall flashing bar at the left edge once the frame had the focus. */
+.term-host, .term-host [contenteditable], .term-host textarea { caret-color: transparent; }

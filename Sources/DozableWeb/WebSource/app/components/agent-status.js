@@ -122,7 +122,9 @@ export function paintAgentStatuses() {
   if (seen) {
     for (const [key, { sandbox, st }] of now) {
       if (seen.get(key) === said(st)) continue;
-      if (TELL[st.state]) tell(sandbox, st);
+      // 902: a status the daemon stamped with what it needs from you is told by components/attention.js — the same card
+      // for every session, the Mac's too; these notices stay only for one it did not (an older daemon).
+      if (TELL[st.state] && !st.attention) tell(sandbox, st);
       else dropPageNotice('agent:' + key);
     }
     for (const key of seen.keys()) if (!now.has(key)) dropPageNotice('agent:' + key);

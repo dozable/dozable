@@ -37,6 +37,16 @@ final class WebFilesTests: XCTestCase {
         XCTAssertNil(WebRoute.parse(method: .post, target: base + "/watch"))
         XCTAssertEqual(WebExposure.kind(.files("s", nil)), .read)
         XCTAssertEqual(WebExposure.kind(.filesWatch("s", [])), .read)
+        // A session on this Mac's folder: the same strict query, one folder, GET only.
+        let mac = "/api/v1/mac/sessions/build/files"
+        XCTAssertEqual(WebRoute.parse(method: .get, target: mac), .macSessionFiles("build", nil))
+        XCTAssertEqual(WebRoute.parse(method: .get, target: mac + "?path=Sources%2Fapp"), .macSessionFiles("build", "Sources/app"))
+        for bad in [mac + "?path=a&path=b", mac + "?dir=x", mac + "?path=%0A", mac + "?path=a+b", mac + "/watch", mac + "/x",
+                    "/api/v1/mac/sessions/.x/files", "/api/v1/mac/sessions/a%2Fb/files"] {
+            XCTAssertNil(WebRoute.parse(method: .get, target: bad), bad)
+        }
+        XCTAssertNil(WebRoute.parse(method: .post, target: mac), "GET only — nothing here changes a file")
+        XCTAssertEqual(WebExposure.kind(.macSessionFiles("build", nil)), .macSession, "serve.mac_sessions decides for another computer")
     }
 
     // MARK: projections
@@ -116,6 +126,26 @@ final class WebFilesTests: XCTestCase {
         XCTAssertEqual(fake.filePaths, ["src"])
         XCTAssertEqual(try get("/api/v1/sandboxes/nope/files", ["Cookie": cookie]).status, 404)
         XCTAssertEqual(try get("/api/v1/sandboxes/demo/files?path=a&path=b", ["Cookie": cookie]).status, 404, "not a route")
+    }
+
+    /// A session on this Mac's folder: behind the session, a projection (relative paths), the daemon's refusals passed on.
+    func testTheMacSessionsFolderRouteIsBehindTheSessionAndAProjection() async throws {
+        try await start()
+        XCTAssertEqual(try get("/api/v1/mac/sessions/build/files").status, 401, "no session: nothing")
+        let (cookie, _) = try signIn()
+        let r = try get("/api/v1/mac/sessions/build/files?path=Sources", ["Cookie": cookie])
+        XCTAssertEqual(r.status, 200, r.text)
+        let l = try WebJSON.decoder.decode(WebFileList.self, from: r.body)
+        XCTAssertEqual(l.sandbox, "@mac")
+        XCTAssertEqual(l.session, "build")
+        XCTAssertEqual(l.path, "Sources")
+        XCTAssertEqual(l.watch, "none")
+        XCTAssertEqual(l.entries.map(\.name), ["Sources", "README.md"])
+        for bad in ["%2Fetc", "..", "Sources%2F..%2F.."] {
+            XCTAssertEqual(try get("/api/v1/mac/sessions/build/files?path=" + bad, ["Cookie": cookie]).status, 400, bad)
+        }
+        XCTAssertEqual(try get("/api/v1/mac/sessions/nobody/files", ["Cookie": cookie]).status, 404)
+        XCTAssertEqual(fake.macFilePaths, ["Sources"])
     }
 
     // MARK: 644 — the panel's open folders and the open

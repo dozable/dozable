@@ -1016,7 +1016,7 @@ What you can do from it:
 |---|---|
 | **Sandboxes** | New sandbox (image or template, network, account, CPUs, memory, folder). Per sandbox: start, pause, resume, sleep, hibernate, wake, shut down, reset, remove. |
 | **A sandbox** | The lifecycle; browser terminals; Open in Terminal; run a command in a new detached session; take a restore point, and revert, fork, save as a template, duplicate or delete one; **Duplicate…** and **Save as template…** (below); edit the network policy, with a preview of exactly what changes; set the key policy and the account; remove a key. |
-| **All sessions** | A live, read-only view of every session of every running sandbox (below). |
+| **Sessions** | Every session — every sandbox's and the Mac's — waiting on you first, with a pane to watch or control one (below). |
 | **Images** | Bake a built-in image; remove an image or a template. **Version** says an agent image's version (and a newer one available, and being prepared). **Own / Shared**: each image's own blocks and the blocks it reuses from the disk it was made from, as a size and a % of its size, in a two-colour bar. **Lineage** shows the tree. |
 | **Resources** | Everything Dozable uses, and deleting what has no other home (below). Its total size is beside it in the navigation. |
 | **Onboarding** | The setup wizard again (a dot beside it until this store is onboarded) — the same as Doctor › Run onboarding again. |
@@ -1051,16 +1051,18 @@ Start, its Sessions list is empty, and its panes are forgotten.
 **New shell** and **Terminal…** always start a **new** session; a session that already runs is
 opened from its pane, the empty area's "Open NAME", or Details › Sessions.
 
-**All sessions** is a grid: a tile per session of every running sandbox, each a live, read-only
-view (a watch — nothing reaches the session, and it never resizes it), named sandbox · session. A
-sandbox that is paused, asleep or hibernated shows a tile per session with its saved screen (a
-shut-down one, or one with none, is one tile with its state) and a button (Wake, Resume or Start); it holds no connection, so the grid never
-keeps the daemon running for it — woken, its tiles go live in place. Click a tile to open that
-session on its sandbox's page. Filter by sandbox and phase; pick a tile size (`ui.grid_tile_size`).
-Each live tile is a terminal engine and a connection, so only the tiles **on screen** are live, and
-at most `ui.grid_live_tiles` (8) at once — the others say "Not live" and how many are. The list of
-sessions is read when you open the page, on Refresh, and at most every 10 seconds as sandboxes
-change.
+**Sessions** is the dashboard's `doz a`: every session in one list — the Mac's (`doz hold`, `doz run @mac`, a
+workspace's agents there) and every sandbox's —, the ones waiting on you first, then the turns that are yours, the ones
+working, then the rest by most recent activity. Each row has a small live picture (painted from the session's screen —
+only the rows on screen are asked for), what it needs, its program, where it runs (the Mac's name and its folder, or its
+sandbox), one isolation chip (No isolation, Fenced, Sandbox) and what made it; **List | Tiles | Decks** (`ui.sessions_view`,
+the tiles' size `ui.grid_tile_size`). **Decks** lays every session out as a column with its live screen (the sidebar
+hidden, a strip of small pictures to go to one, **F** for Focus — one deck in the whole window with Files and Details;
+`ui.decks_width`, `ui.decks_strip`). Filter with All · Needs you · Mac · Sandboxes and by name (**/**). A click opens the
+session's pane on the page, watching; Controlling is a click away; Restart, End, Keep running and the rest are under its
+⋯. A sleeping sandbox's session shows its saved screen and holds no connection, so the page never keeps the daemon
+running for it. The Mac's ended sessions fold into **Recently ended** (Restart, Forget, Clear ended — the Mac's own
+browser only). Its addresses: `#/sessions`, `#/sessions/mac/NAME`, `#/sessions/SANDBOX/NAME`.
 
 **Images › Lineage** draws the tree — OCI base → image → template → the sandboxes on each — with
 each disk's size, what it shares with its parent and its own bytes, the same as `doz image ls

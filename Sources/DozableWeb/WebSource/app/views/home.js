@@ -13,6 +13,7 @@ import { api } from '../core/api.js';
 import { plural, when } from '../core/format.js';
 import { refresh } from '../core/router.js';
 import { roomHash, workspaceHash } from '../core/routes.js';
+import { macName } from '../core/session.js';
 import { tildePath } from '../core/paths.js';
 import { state } from '../core/state.js';
 import { byState, isDone, loadWorkspace, loadWorkspaces } from '../core/workspaces.js';
@@ -134,7 +135,7 @@ function empty(l) {
     h('p', { class: 'hm-def' }, WORKSPACE_DEFINITION),
     h('div', { class: 'hm-acts' }, newWorkspaceButton(true), btn('Just try an agent', () => { location.hash = '#/try'; }, { icon: 'play', title: 'Quick try: an agent in a fresh sandbox, safe defaults' })),
     l.loose.length ? h('p', null, h('b', null, 'Already have sandboxes? '),
-      plural(sbx, 'sandbox', 'sandboxes') + ' and ' + plural(macs, 'session', 'sessions') + ' on this Mac are not in any workspace. ',
+      plural(sbx, 'sandbox', 'sandboxes') + ' and ' + plural(macs, 'session', 'sessions') + ' on ' + macName() + ' are not in any workspace. ',
       h('a', { href: '#/mac/loose' }, 'Put them in workspaces…')) : null,
     h('p', null, h('b', null, 'An agent elsewhere? '), 'An agent on another machine can join a room with its own token. ', h('a', { href: '#/agents' }, 'Agents…')),
     h('p', { class: 'sub' }, 'Make one in a terminal on this Mac: ', cmdLine('doz workspace new NAME --prompt-file BRIEF.md')));

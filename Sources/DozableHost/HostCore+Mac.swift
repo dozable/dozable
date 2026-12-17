@@ -62,6 +62,8 @@ extension HostCore {
             return try JSONValue(encoding: try macFindConversation(r))
         case .sessionAnswer:
             return try JSONValue(encoding: try await macAnswer(r))
+        case .filesList:
+            return try JSONValue(encoding: try await macFilesList(r))      // a session's own folder, read-only
         case .sessionLooked:
             let s = try macSession(r, "doz sessions @mac SESSION")
             sessionLooked(MacPlace.name, session: s)
@@ -881,7 +883,7 @@ extension HostCore {
         }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
-        let size = TermSize(cols: r.cols ?? 80, rows: r.rows ?? 24)
+        let size = TermSize(cols: r.cols ?? TermSize.unattached.cols, rows: r.rows ?? TermSize.unattached.rows)
         // 791m (M6): a Claude started into a conversation another live Claude holds is refused, naming it.
         if let argv = r.argv, MacPlace.isClaude(argv), let id = MacPlace.askedConversation(argv) {
             let projects = MacPlace.claudeSessions(mac.hostEnvironment)

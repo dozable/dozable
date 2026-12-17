@@ -1372,6 +1372,16 @@ final class FakeData: DozableWebData, @unchecked Sendable {
                                     entries: [FileEntry(name: "src", kind: "folder"), FileEntry(name: inert.text, kind: "file", size: 3, altered: true),
                                               FileEntry(name: "secret.env", kind: "file", state: "locked")], truncated: false))
     }
+    /// A session on this Mac's folder: `build`'s, paths relative to it (the daemon's rule, `FileListPaths.macFolder`).
+    private(set) var macFilePaths: [String?] = []
+    func macFiles(_ session: String, path: String?) async throws -> WebFileList {
+        guard session == "build" else { throw HostError(.notFound, "no session \(session) on this Mac") }
+        guard let rel = FileListPaths.macFolder(path) else { throw HostError(.invalid, "not a folder in the session's folder") }
+        lock.withLock { macFilePaths.append(path) }
+        return WebFileList(FileList(sandbox: MacPlace.name, path: rel, source: "mac", watch: "none", rules: false,
+                                    entries: [FileEntry(name: "Sources", kind: "folder"), FileEntry(name: "README.md", kind: "file", size: 12)],
+                                    truncated: false, session: session))
+    }
     func watchFiles(_ name: String, folders: [String]) async throws -> WebFileWatch {
         if name == "iso" { throw HostError(.invalid, "iso is isolated — its files are inside it and are not watched: list them again to refresh (doz files iso)") }
         guard name == "demo" else { throw HostError(.notFound, "no sandbox \(name)") }

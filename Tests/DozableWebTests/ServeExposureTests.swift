@@ -21,7 +21,7 @@ final class ServeExposureTests: XCTestCase {
             .files("s", nil), .filesWatch("s", []), .filesTree("s"), .filesTreeSet("s"), .filesOpen("s"), .editors, .grids, .dotfilesResolve, .portOpen("s"), .sessionLooked,
             .recipes, .macSessions, .macSessionScreen("agent"), .macTerminalTicket, .macTerminalSocket,
             .macSessionNetwork("agent"), .macSessionTranscripts("agent"), .macSessionTranscript("agent", "20261113T101500Z", "x.jsonl"),
-            .macSessionQuarantine("agent"), .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat(.status), .workspaces, .workspace("demo"), .workspaceBrief("demo"),
+            .macSessionQuarantine("agent"), .macSessionFiles("agent", nil), .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat(.status), .workspaces, .workspace("demo"), .workspaceBrief("demo"),
             .workspaceLog("demo", nil), .loose, .bots, .botsRetired, .bot("mira"), .macs, .templates, .groups, .group("studio"),
         ]
         for r in all { _ = covered(r) }
@@ -38,7 +38,7 @@ final class ServeExposureTests: XCTestCase {
              .projectWrite, .resources, .resourcesPreview, .bases, .tryCatalog, .tryList, .models, .plan, .dockerfileChoose, .access, .accessCheck, .accessGithubKey, .signup, .updatesCheck, .uiRestart,
              .serveStatus, .serveDevices, .serveShare, .serveRevoke, .serveRename, .serveProbe, .files, .filesWatch, .filesTree, .filesTreeSet, .filesOpen, .editors, .grids,
              .dotfilesResolve, .portOpen, .sessionLooked, .recipes, .macSessions, .macSessionScreen, .macTerminalTicket, .macTerminalSocket,
-             .macSessionNetwork, .macSessionTranscripts, .macSessionTranscript, .macSessionQuarantine, .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat,
+             .macSessionNetwork, .macSessionTranscripts, .macSessionTranscript, .macSessionQuarantine, .macSessionFiles, .macSessionPlan, .workspacePlan, .workerPlan, .workspaceLifecyclePlan, .workspaceReach, .workspaceFolders, .workspaceActivity, .workspaceRuns, .workspaceRunChat, .workspaceSpace, .workspaceSpacePlan, .workspaceState, .workspaceRunFrames, .workspaceDoc, .chatRoomPlan, .chat,
              .workspaces, .workspace, .workspaceBrief, .workspaceLog, .loose, .bots, .botsRetired, .bot, .macs, .templates, .groups, .group:
             return true
         }
@@ -56,7 +56,7 @@ final class ServeExposureTests: XCTestCase {
         t["uiRestart"] = (nil, .macOnly, .macOnly)          // 714: Restart dashboard — this Mac's own browser only
         // The sessions on this Mac: never another computer's by default (serve.mac_sessions = off).
         for mac in ["macSessions", "macSessionScreen", "macTerminalTicket", "macTerminalSocket",
-                    "macSessionNetwork", "macSessionTranscripts", "macSessionTranscript", "macSessionQuarantine"] { t[mac] = (nil, .macSession, .macSession) }
+                    "macSessionNetwork", "macSessionTranscripts", "macSessionTranscript", "macSessionQuarantine", "macSessionFiles"] { t[mac] = (nil, .macSession, .macSession) }
         // Chat: this Mac's own browser only unless serve.chat (default off) says otherwise (every chat route and every value of
         // serve.chat — WebChatActRouteTests.testServeChatDecides). Its audit label names the call: chat-status, chat-post, ….
         t["chat-status"] = (nil, .chatRemote, .chatRemote)
@@ -94,6 +94,23 @@ final class ServeExposureTests: XCTestCase {
         XCTAssertTrue(WebGridsRequest.macAllowed(.mac, .off))
         XCTAssertEqual(WebRejection.macSession.status, 403)
         XCTAssertTrue(WebRejection.macSession.message.contains("serve.mac_sessions"))
+    }
+
+    /// A session on this Mac's folder listed: a read, so another computer lists it exactly when it may see this Mac's
+    /// sessions at all (watch or interactive) — never while serve.mac_sessions is off; opening a file stays `files/open`,
+    /// mac-screen (a sandbox's shared folder only — there is no opener for a session's folder).
+    func testAMacSessionsFolderIsListedAsServeMacSessionsAllows() {
+        let r = WebRoute.macSessionFiles("agent", "Sources")
+        XCTAssertEqual(WebExposure.kind(r), .macSession)
+        for setting in WebExposure.MacSessions.allCases { XCTAssertNil(WebExposure.decide(r, .mac, macSessions: setting), "this Mac's own browser") }
+        for secure in [false, true] {
+            XCTAssertEqual(WebExposure.decide(r, .remote(secure: secure), macSessions: .off), .macSession)
+            XCTAssertNil(WebExposure.decide(r, .remote(secure: secure), macSessions: .watch), "listing is a read: watch is enough")
+            XCTAssertNil(WebExposure.decide(r, .remote(secure: secure), macSessions: .interactive))
+        }
+        for setting in WebExposure.MacSessions.allCases {
+            XCTAssertEqual(WebExposure.decide(.filesOpen("s"), .remote(secure: true), macSessions: setting), .macScreen)
+        }
     }
 
     /// The workspace reads are reads for every browser; another computer while `serve.mac_sessions` is off gets no row

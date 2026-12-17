@@ -51,6 +51,24 @@ around the start, a link out, `.git`, the caps, a missing and an unreadable fold
   ends: sign-out, rotate, revoke, shutdown, restart). The query is decoded strictly (`WebFilesQuery`: `path` only, `%XX`
   only, no `+`, UTF-8, no control character; else 404). Both `read` in `WebExposure`.
 
+## A session on this Mac's folder — `files-list` for `@mac`
+
+`files-list` with `name` `@mac` and `session` S (`HostCore.macFilesList`, routed by `performMac` — never through `get`,
+`Managed` or `Sandbox`; `.filesList` is in `MacPlace.operations`): one folder of the folder the session's RECORD names
+(`MacSessionRecord.workdir`) — never a path the caller supplies beyond a RELATIVE one inside it. `FileListPaths.macFolder`
+refuses an absolute path and any `..` component outright (not resolved lexically), a control character or a long one; the
+folder is then read exactly as a shared folder is (`MacFolderListing.list(…, words: .macSession)`: `realpath` inside the
+folder's realpath — a link out refused —, entries `lstat`ed, a link's target display only, ≤ 2,000 listed of ≤ 50,000
+looked at, names inert), off the daemon's actor, and no program runs in the folder (`opendir`/`lstat`/`readlink` only).
+The folder rules apply as for a shared folder when a rule file is there and `folder.view` is on (`folder.ignore_mode` from
+the settings — a session has no sandbox's own). Read-only, in-process when no daemon runs; never watched (`watch` `none`:
+list again). `FileList` carries `session`, `path` relative to the folder (`""`: the folder itself). A folder that is gone
+or unreadable is a plain refusal ("the session's folder is not there on this Mac"). `doz files @mac --session S [PATH]`
+is the CLI's (no `--watch`). Web: `GET /api/v1/mac/sessions/{s}/files?path=P` (web.md, "Sessions on this Mac" — kind
+`mac-session`: another computer with `serve.mac_sessions` watch or interactive); no opener: `files/open` is a sandbox's
+shared folder's only. `FilesTests` (`testTheMacSessionFolderPathRule`,
+`testAMacSessionsFolderIsListedFromItsRecordAndNothingOutsideIt`, `testNoProgramIsRunToListAFolder`).
+
 ## The file explorer panel — the Files tab, `doz files mkdir|new|mv|rename|rm|open`
 
 644 (owner: "expanded / collapsed state is persisted; CRUD operations"; placement: a Files tab in the sandbox page's

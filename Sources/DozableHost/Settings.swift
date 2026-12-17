@@ -471,6 +471,8 @@ public enum SettingKey {
     public static let setupOnOpen = "ui.setup_on_open"
     public static let gridLiveTiles = "ui.grid_live_tiles"
     public static let gridTileSize = "ui.grid_tile_size"
+    /// 902: how the dashboard's Sessions page shows them — a dense list (the default) or tiles.
+    public static let sessionsView = "ui.sessions_view"
     /// 648: how often the painted session pictures are brought up to date.
     public static let gridRefreshMs = "ui.grid_refresh_ms"
     /// 650: how many lifecycle operations (start, wake, sleep …) the dashboard runs at once; the rest wait their turn.
@@ -899,8 +901,9 @@ public struct DozableSettings: Sendable {
                   "The UI's spacing: comfortable, or compact — tighter rows, tabs, controls and page margins; the text stays the same size.",
                   applies: .now),
             // 647 (owner: "implement all three, switch with a setting"): where the dashboard's notifications show in its header.
+            // 902: said in fewer words, to make room for ui.decks_width and ui.decks_strip in the generated file's budget.
             .init("ui", "notifications", .choice(["cards", "pills", "bell"]), .string("cards"),
-                  "Where the UI shows its notifications, in its top right corner: cards (a bell, and a column hanging below it, each with its full text and buttons and, for a success, a countdown that waits while the pointer is on any card), pills (one line each along the top, the newest at the right; click one for the rest), or bell (a count; the newest shows beside it for a few seconds; click for the list). Successes go by themselves; a failure stays until you close it. The Notifications page lists every one this tab showed.",
+                  "Where notifications show, top right: cards (a bell, and a card for each below it, with its buttons), pills (a line each along the top; click one for the rest) or bell (a count; the newest shows briefly; click for the list). A failure stays until you close it.",
                   applies: .now),
             .init("ui", "desktop_notifications", .bool, .bool(false),
                   "The dashboard shows a desktop notification when a session starts waiting on you while its tab is hidden. Your browser asks once, when you turn this on.",
@@ -930,11 +933,23 @@ public struct DozableSettings: Sendable {
                   "No longer used (kept so an older file reads without a warning).",
                   applies: .now),
             .init("ui", "grid_tile_size", .choice(["small", "medium", "large"]), .string("medium"),
-                  "All sessions: the size of a tile.",
+                  "Sessions: tile size.",
                   applies: .now),
-            // 648 (owner: "keep at 500ms but make it a setting"): the one feed's period and Home's tab poll.
+            // 902: the Sessions page's view, kept by the page's List | Tiles | Decks.
+            .init("ui", "sessions_view", .choice(["list", "tiles", "decks"]), .string("list"),
+                  "Sessions: list, tiles or decks.",
+                  applies: .now),
+            // 902: the Decks view's column width (its one width button) and, with a mouse, where its strip sits.
+            .init("ui", "decks_width", .choice(["narrow", "medium", "wide"]), .string("medium"),
+                  "Sessions: how wide a deck is.",
+                  applies: .now),
+            .init("ui", "decks_strip", .choice(["top", "bottom"]), .string("top"),
+                  "Sessions: the decks' strip, with a mouse.",
+                  applies: .now),
+            // 648 (owner: "keep at 500ms but make it a setting"): the one feed's period and Home's tab poll. 902: said in fewer
+            // words, to make room for ui.sessions_view in the generated file's budget.
             .init("ui", "grid_refresh_ms", .int(200...10_000), .int(500),
-                  "How often the session pictures (All sessions, All sandboxes, a sandbox's Home) are brought up to date, in milliseconds. Only pictures on screen are asked for, only while the browser tab is shown, and a screen that did not change costs almost nothing. Lower looks livelier and costs more.",
+                  "How often the session pictures are brought up to date, in milliseconds: only those on screen, only while the tab is shown; an unchanged screen costs almost nothing. Lower looks livelier and costs more.",
                   applies: .now),
             // 650 (owner: waking 12 at once made each slow, and past 8 the rest were refused): the dashboard's lifecycle
             // lane. Part B measures the default.

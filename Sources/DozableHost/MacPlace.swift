@@ -24,6 +24,7 @@ public enum MacPlace {
                                                  .sessionRestart, .sessionWait, .attach, .sessionGrids, .sessionResume, .sessionFg, .sessionQuarantine,
                                                  .sessionBridges, .sessionTranscripts, .sessionForget, .sessionKeep, .sessionFindConversation, .sessionAnswer, .sessionLooked,
                                                  .sessionsWatch,                                  // 883
+                                                 .filesList,                                      // a session's own folder, read-only
                                                  // A FENCED session's network (`--session S`): its permissions, policy, log.
                                                  .netPermissions, .netPolicy, .netLog]
 

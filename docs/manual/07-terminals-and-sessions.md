@@ -564,7 +564,11 @@ On a sandbox's page in the dashboard:
 - Terminals are **tabs**; **Split** shows two side by side (⇄ moves a tab across). Two tabs on one
   session are marked "shared with tab N". Closing a tab only closes the view — the session keeps
   running; closing the agent's tab brings you to Home, which says so.
-- **All sessions** shows every session of every running sandbox as a live, read-only tile.
+- **Sessions** (near the top of the sidebar) lists every session — every sandbox's and the Mac's — waiting on you
+  first, each with a small live picture; a click opens its pane right there, watching (what you type does not reach
+  it), with **Controlling** a click away while it runs and **Restart session**, **End session**, **Wake** and **Open its
+  sandbox's page** under its **⋯**. A sleeping sandbox's session shows the screen it saved; nothing is woken to show it.
+  See [Sessions](06-the-dashboard.md#sessions).
 - **Restart session** and **End session** are on a tab's **⋯** and on a session's **⋯** on **Home**
   (**End…** is on the agent's card itself) (see [Restarting or ending a session](#restarting-or-ending-a-session)). Both ask first; for
   an agent session you can choose to start a new conversation. The tab shows "Restarting the session…" and
@@ -584,6 +588,11 @@ A program that doesn't track the mouse gets nothing: the wheel scrolls the pane'
 into a program that didn't ask for bracketed paste, or one over 64 KiB, asks first; over 1 MiB is
 refused. **Cmd-C** copies a selection, **Cmd-V** pastes; other Cmd shortcuts belong to the browser
 (Cmd-W closes the tab — the session runs on).
+
+**On a phone or tablet**, a row of keys sits above the on-screen keyboard while a terminal you control has the focus:
+**Esc**, **Tab**, **Ctrl**, **Alt**, the four arrows, **^C**, `|` `~` `/` `-`, **Home**, **End**, **PgUp** and **PgDn**
+(swipe the row for the rest). **Ctrl** and **Alt** apply to the next key, typed or on the row — tap once for one key,
+twice to keep it on, a third time to let go. The row is not shown with a mouse, nor while you only watch.
 
 ## From another computer: ssh
 
@@ -646,13 +655,13 @@ The dashboard reaches the same sessions in a browser, with an invite for each de
 Claude Code and pi say what they are doing — **working**, **blocked** (waiting for you), **done**, or
 stopped with an **error** — and Dozable shows it, whether or not a terminal is attached:
 
-- **The dashboard**: a chip on each session's tab, on its tile in **All sessions** and on its row in the
+- **The dashboard**: a chip on each session's tab, on its row on **Sessions** and on its row in the
   **Sessions** tab (with the agent's own one-line message under it); a dot beside the sandbox in the
   sidebar for its most urgent session (blocked, then error, working, done).
-- **A notice** at the top of every dashboard page when an agent finishes, gets blocked or fails — it
-  names the sandbox and the session and says what it waits for: "needs permission", "has a question"
-  or "needs sign-in". **Open** goes to the session; the notice goes when you dismiss it, or by itself
-  once the agent is working again.
+- **A notification** on every dashboard page when an agent starts waiting on you — it names the session and where
+  it runs and says what it waits for: "it needs your permission", "it has a question" or "it needs a sign-in" — and, a
+  quieter one that goes by itself, when its turn ends. **Open** goes to its pane on Sessions; the waiting one goes when
+  you dismiss it, open the session, or once the agent no longer waits. Each is kept on the **Notifications** page.
 - **The terminal**: `doz ls` has an AGENT column (each sandbox's most urgent session), and
   `doz sessions NAME` one for each session, with ATTENTION beside it — what the agent needs from you:
 
@@ -884,7 +893,10 @@ Limits:
 | `ui.terminals` | `true` | Terminals in the browser at all. |
 | `ui.terminal_font_size` | `13` | Browser terminal font size. |
 | `ui.split_default` | `shell` | What **Split** opens. |
-| `ui.grid_tile_size` | `medium` | The size of All sessions' tiles (every tile is live; `ui.grid_live_tiles` is no longer used). |
+| `ui.sessions_view` | `list` | How **Sessions** shows them: `list`, `tiles` or `decks`. |
+| `ui.decks_width` | `medium` | How wide each of Sessions' decks is: `narrow`, `medium` or `wide`. |
+| `ui.decks_strip` | `top` | With a mouse, where Sessions' strip of decks sits: `top` or `bottom`. |
+| `ui.grid_tile_size` | `medium` | The size of Sessions' tiles (every tile is live; `ui.grid_live_tiles` is no longer used). |
 | `ui.grid_refresh_ms` | `500` | How often the pictures are brought up to date, in milliseconds (200–10000; lower is livelier and costs more). |
 | `daemon.screen_capture_minutes` | `5` | How often running sessions' screens are saved. |
 

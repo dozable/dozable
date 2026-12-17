@@ -2,6 +2,8 @@
 // workspace…" (components/put-in-workspace.js — this Mac's own browser only; the command that does the same under "Show
 // the command"). Nothing moves by itself: filing changes only the workspace's record.
 import { h } from '../dom/h.js';
+import { placeHash } from '../core/routes.js';
+import { macName } from '../core/session.js';
 import { state } from '../core/state.js';
 import { loadLoose } from '../core/workspaces.js';
 import { panel, table } from '../components/blocks.js';
@@ -13,10 +15,10 @@ export async function viewLoose() {
   const l = await loadLoose(0);
   const rows = l.loose.map((a) => {
     const session = a.kind === 'mac' && a.name.startsWith('@mac/') ? a.name.slice(5) : null;
-    const href = session ? '#/mac/here/' + encodeURIComponent(session) : '#/sandbox/' + a.name + '/~home';
+    const href = session ? placeHash('mac', session, null, null) : '#/sandbox/' + a.name + '/~home';
     return h('tr', { 'data-loose': a.name },
       h('td', null, h('a', { href }, a.name)),
-      h('td', null, session ? 'on this Mac' : 'Sandbox'),
+      h('td', null, session ? 'on ' + macName() : 'Sandbox'),
       h('td', null, h('span', { class: 'pill ph-' + phaseOf(a.state) }, a.state)),
       h('td', null, h('a', { href, class: 'btn sm quiet' }, 'Open')),
       // Another computer cannot file it: the button is disabled and says so, and the command is there to copy.

@@ -43,7 +43,8 @@ public struct FileEntry: Codable, Equatable, Sendable {
 /// `files-list`: one folder.
 public struct FileList: Codable, Equatable, Sendable {
     public var sandbox: String
-    /// The folder in the sandbox (`/workspace` or below).
+    /// The folder in the sandbox (`/workspace` or below); for a session on this Mac (`sandbox` `@mac`), the folder's
+    /// path relative to the session's own folder ("": that folder itself).
     public var path: String
     /// `mac` (the shared folder, read on this Mac) or `guest` (an isolated sandbox, read inside it).
     public var source: String
@@ -58,11 +59,13 @@ public struct FileList: Codable, Equatable, Sendable {
     public var truncated: Bool
     /// Names that could not be listed (a newline in a name, in the guest).
     public var unlisted: Int?
+    /// The session on this Mac whose folder this is (nil: a sandbox's).
+    public var session: String?
 
     public init(sandbox: String, path: String, source: String, watch: String, rules: Bool, state: String? = nil, entries: [FileEntry],
-                truncated: Bool, unlisted: Int? = nil) {
+                truncated: Bool, unlisted: Int? = nil, session: String? = nil) {
         self.sandbox = sandbox; self.path = path; self.source = source; self.watch = watch; self.rules = rules; self.state = state
-        self.entries = entries; self.truncated = truncated; self.unlisted = unlisted
+        self.entries = entries; self.truncated = truncated; self.unlisted = unlisted; self.session = session
     }
 }
 
@@ -105,6 +108,18 @@ public enum FileListPaths {
     /// A path relative to /workspace → its guest path.
     public static func guestPath(_ rel: String) -> String { rel.isEmpty ? root : root + "/" + rel }
 
+    /// A folder of a session on THIS Mac (`@mac`) as asked: a path RELATIVE to the folder its record names (nil, "" or
+    /// ".": that folder itself) → the clean relative path. nil: absolute, any `..` component (never resolved lexically —
+    /// refused outright), a control character, or too long. Where it leads is still checked on the Mac (`realpath`
+    /// inside the folder's realpath — `MacFolderListing.resolve`), so a link out is refused too.
+    public static func macFolder(_ given: String?) -> String? {
+        let g = given ?? ""
+        guard g.utf8.count <= maximumPathBytes, !g.unicodeScalars.contains(where: isControl), !g.hasPrefix("/") else { return nil }
+        let parts = g.split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }
+        guard !parts.contains("..") else { return nil }
+        return parts.joined(separator: "/")
+    }
+
     static func isControl(_ u: Unicode.Scalar) -> Bool { u.value < 0x20 || u.value == 0x7F || (0x80...0x9F).contains(u.value) }
 
     /// Bidi overrides and isolates: a name must not reorder what is drawn around it.
@@ -143,6 +158,21 @@ public enum FileListPaths {
 // MARK: - the Mac (a shared workspace)
 
 public enum MacFolderListing {
+    /// What the messages call the folder: a sandbox's shared folder (`/workspace/…`), or a session on this Mac's own
+    /// folder (the path relative to it).
+    public enum Words: Sendable {
+        case share
+        case macSession
+
+        func shown(_ rel: String) -> String {
+            switch self {
+            case .share: FileListPaths.guestPath(rel)
+            case .macSession: rel.isEmpty ? "the session's folder" : FileListPaths.inert(rel, limit: 120).text
+            }
+        }
+        var container: String { self == .share ? "the shared folder" : "the session's folder" }
+    }
+
     /// The rules the guest's view applies to `workspace` (nil: none — no rule file, or the view is off for it).
     public static func rules(workspace: String, mode: WorkspaceRuleMode, viewOn: Bool) -> WorkspaceRules? {
         let folder = URL(fileURLWithPath: workspace)
@@ -161,25 +191,25 @@ public enum MacFolderListing {
     }
 
     /// `rel` (relative to /workspace, lexically clean) → the folder on this Mac, or why not.
-    public static func resolve(workspace: String, rel: String, rules: WorkspaceRules?) throws -> Resolved {
-        let shown = FileListPaths.guestPath(rel)
+    public static func resolve(workspace: String, rel: String, rules: WorkspaceRules?, words: Words = .share) throws -> Resolved {
+        let shown = words.shown(rel), folder = words.container
         guard let root = realPath(workspace) else {
-            throw HostError(.failed, "the shared folder is not there on this Mac (\(DisplayPath.tilde(workspace)))")
+            throw HostError(.failed, "\(folder) is not there on this Mac (\(DisplayPath.tilde(workspace)))")
         }
         let asked = rel.isEmpty ? workspace : (workspace.hasSuffix("/") ? workspace : workspace + "/") + rel
-        guard let real = realPath(asked) else { throw HostError(.notFound, "no such folder in the shared folder: \(shown)") }
+        guard let real = realPath(asked) else { throw HostError(.notFound, "no such folder in \(folder): \(shown)") }
         guard real == root || real.hasPrefix(root == "/" ? "/" : root + "/") else {
-            throw HostError(.invalid, "\(shown) leads outside the shared folder (a link or ..)")
+            throw HostError(.invalid, "\(shown) leads outside \(folder) (a link or ..)")
         }
         let inside = real == root ? "" : String(real.dropFirst(root == "/" ? 1 : root.count + 1))
         var st = stat()
-        guard lstat(real, &st) == 0 else { throw HostError(.notFound, "no such folder in the shared folder: \(shown)") }
+        guard lstat(real, &st) == 0 else { throw HostError(.notFound, "no such folder in \(folder): \(shown)") }
         guard st.st_mode & S_IFMT == S_IFDIR else { throw HostError(.invalid, "\(shown) is not a folder") }
         var state: String?
         if let rules, !inside.isEmpty {
             var e = WorkspaceRules.Evaluator(rules)
             switch e.decide(inside, isDirectory: { _ in true }).verdict {
-            case .hidden: throw HostError(.notFound, "no such folder in the shared folder: \(shown)")
+            case .hidden: throw HostError(.notFound, "no such folder in \(folder): \(shown)")
             case .locked: throw HostError(.failed, "\(shown) is locked by the folder rules (.dozignore) — nothing in it can be read")
             case .readOnly: state = "read-only"
             case .visible: break
@@ -189,11 +219,11 @@ public enum MacFolderListing {
     }
 
     /// The folder `rel` of `workspace`: its entries (rules applied), whether more were left out, and its own state.
-    public static func list(workspace: String, rel: String, rules: WorkspaceRules?) throws
+    public static func list(workspace: String, rel: String, rules: WorkspaceRules?, words: Words = .share) throws
         -> (entries: [FileEntry], truncated: Bool, state: String?) {
-        let r = try resolve(workspace: workspace, rel: rel, rules: rules)
+        let r = try resolve(workspace: workspace, rel: rel, rules: rules, words: words)
         guard let names = scan(r.real) else {
-            throw HostError(.failed, "\(FileListPaths.guestPath(rel)) could not be read on this Mac")
+            throw HostError(.failed, "\(words.shown(rel)) could not be read on this Mac")
         }
         var evaluator = rules.map { WorkspaceRules.Evaluator($0) }
         var out: [FileEntry] = []

@@ -573,17 +573,26 @@ struct FilesList: AsyncParsableCommand {
         is shown with its target, never followed; one that leads outside the shared folder cannot be listed. An \
         isolated sandbox is listed from inside it while it runs (as the image's user); it is not watched — list it \
         again to refresh. --watch prints a line each time the folder's listing changes (a quarter of a second of \
-        changes at a time); --json gives the list, or one JSON line per change.
+        changes at a time); --json gives the list, or one JSON line per change. doz files @mac --session S [PATH] lists \
+        the folder a session on this Mac runs in (PATH relative to it), read the same way; it is not watched.
         """)
     @OptionGroup var g: GlobalOptions
-    @Argument(help: "The sandbox.") var name: String
-    @Argument(help: "The folder: relative to /workspace, or /workspace/… (default /workspace).") var path: String?
+    @Argument(help: "The sandbox (or @mac with --session).") var name: String
+    @Argument(help: "The folder: relative to /workspace, or /workspace/… (default /workspace); for @mac, relative to the session's folder.") var path: String?
+    @Option(name: .long, help: "With @mac: the session on this Mac whose folder is listed.") var session: String?
     @Flag(name: [.short, .long], help: "Keep watching the folder and print a line when its listing changes (a shared folder only).")
     var watch = false
 
     func run() async throws {
         var r = HostRequest(.filesList, name: name)
         r.filePath = path
+        if MacPlace.isPlace(name) {
+            guard let session else { throw fail(HostError(.usage, "which session? doz files @mac --session S [PATH]"), g) }
+            if watch { throw fail(HostError(.usage, "a session's folder on this Mac is not watched — list it again to refresh"), g) }
+            r.session = session
+        } else if session != nil {
+            throw fail(HostError(.usage, "--session is for @mac (doz files @mac --session S [PATH])"), g)
+        }
         // Watching an isolated sandbox is refused BEFORE anything is listed (the target says why).
         var target: FileWatchTarget?
         if watch {
@@ -622,7 +631,8 @@ struct FilesList: AsyncParsableCommand {
 
     /// The table a person reads. Names are inert already (the host made them so); `printable` is the CLI's own guard.
     static func render(_ l: FileList, now: Date = Date()) -> String {
-        var out = "\(l.sandbox):\(l.path)" + (l.source == "guest" ? " (inside the sandbox — list again to refresh)" : "")
+        let place = l.session.map { "\(l.sandbox) \($0):" + (l.path.isEmpty ? "." : l.path) } ?? "\(l.sandbox):\(l.path)"
+        var out = place + (l.source == "guest" ? " (inside the sandbox — list again to refresh)" : "")
             + (l.state == "read-only" ? " — read-only" : "") + "\n"
         if l.entries.isEmpty { return out + "  (empty)\n" }
         var rows: [[String]] = [["KIND", "SIZE", "MODIFIED", "NAME"]]

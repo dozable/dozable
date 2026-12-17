@@ -15,10 +15,12 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 | `WebSource/app/dom/` | `h.js` (`h`, `$` — text only), `icons.js` (`icon`, `iconFor`, `withIcon`, `setButton`, the glyph maps) |
 | `WebSource/app/core/` | `state.js` (THE `state` object — one export), `hooks.js` (`upcall`/`provide`/`expose`), `format.js`, `util.js`, `api.js` (fetch + CSRF, `HttpError`), `settings.js`, `agents.js`, `sandboxes.js` (phase, busy, verbs), `measure.js`, `operations.js` (`act`, `actOrThrow`, `trackOp`, transitions, waits), `wizards.js` (`WIZ`), `terminals.js` (`terminals`, `termUI`, `sview`), `session.js` (bootstrap, renewal, the worker, the sign-in inside the page; `adoptSession` — the session's facts with no DOM, the chat window's), `windows.js` (the only windows the page opens: Dozable's own two pages by name, and a terminal's Cmd-clicked link), `op-stream.js` (the chat window's ear for its own operations), `reconnect.js` (605: calm reconnect, the paused overlay, a newer build, moved), `routes.js` (the addresses: `parse`, `canonical`, `LEGACY`, `MAC_RESERVED`, `placeHash` — pure), `router.js` (`route`, `routePage`, `refresh`), `workspaces.js` (the workspace, loose and bot reads, shared and never on a timer), `ws-log.js` (a workspace's log in a room: the pure `interleave`), `ws-lifecycle.js` (the lifecycle's pure parts), `space-pictures.js` (the workspace drawn: reads, queue, cache, the renderer's lazy load — "The workspace drawn" below), `space-editor.js` (the space editor's data: file, plan, save, Live from events — "The space editor's page" below), `events.js` (SSE `connect`), `grid.js` + `vt-grid.js` (648: the GRID, its checks, a saved screen's VT read into one) |
 | `WebSource/app/components/` | `blocks.js` (card, table, panel, meter, chip, stat, `pageIndex`, determinate), `button.js` (`btn`), `callout.js`, `menus.js` (`menuButton`, `moreMenu`; a link item), `mac-picker.js` (the machine picker), `keyboard.js`, `notices.js` (toast, page notices, status slots, banners), `notes.js` (647: the notifications in the top-right corner — cards, pills, bell), `page-title.js` (647: the sticky title bar and table heads), `pills.js`, `dialog.js` (`dialog`, `confirmAction`), `stepper.js`, `modal.js` (the wizards' modal), `nav.js`, `ws-nav.js` (the sidebar's Workspaces), `ws-marks.js` (a workspace's state pill and dot, the driver and manager chips), `ws-brief.js` (a workspace's brief card), `ws-panel.js` (its side panel and each sender's meta line), `ws-lifecycle.js` (its lifecycle's dialogs, the primary button, the ⋯ items), `space-picture.js` (the workspace drawn — every workspace: the thumbnails, the hero — for a space file a link to the space editor's page —, the tile), `agent-frame.js` (an agent's screen: the frame, "In this workspace", a place's own page's strip), `put-in-workspace.js` ("Put in a workspace…", "Take out…"), `bot-form.js` (an agent's edit tabs and a new one's form), `bot-invite.js` ("Add to a room…": `/invite` as you), `cmd-line.js` (a command with Copy), `host.js`, `terminal.js` (one pane: the frame protocol, socket, cover, paste, saved screen, boot log), `screen-paint.js` + `grid-feed.js` + `session-thumb.js` (648: the painted pictures, the one feed, their sources), `lifecycle.js`, `workspace-chooser.js`, `image-picker.js`, `permissions.js`, `accounts.js`, `access-step.js` (`renderAccessStep`), `rules-step.js`, `prep-card.js`, `base-strip.js` (the setup's base strip + popover), `create-dialog.js`, `quick-add.js` |
-| `WebSource/app/views/` | one per page: `home` (the workspaces), `workspaces` (every workspace, rows or a grid, `#/workspaces`; a row's next action `components/ws-next.js`), `new-workspace` (the New workspace wizard, `#/new-workspace`; Custom's steps `wsn-custom`, its state `wsn-state`, the drawings `components/wsn-picture.js`, its pure parts `core/ws-new.js`; the server side `Sources/DozableWeb/WebWorkspaceNew.swift`, `WebTemplates.swift`), `workspace` (a workspace's page, `#/w/NAME`), `ws-home` (its Home tab, `#/w/NAME`: the drawing and its cards, `components/ws-card.js`), `space-page` (a space workspace's editor, `#/w/NAME/space[/watch]`), `ws-agents` (its Agents tab, `#/w/NAME/agents`, and an agent's card), `add-worker` (Add a worker, `#/w/NAME/agents/new`; its pure parts in `core/add-worker.js`, End… and the links in `components/worker-end.js`; the server side `Sources/DozableWeb/WebWorkers.swift`), `isolation-guide` (where an agent runs, `#/guide/isolation[/ID]`; its words `core/isolation.js`, the chip `components/iso-chip.js`), `bot` (one agent, `#/agents/NAME[/TAB]`, and `#/agents/~new`), `this-mac` (This Mac's overview), `macs` (This Mac › Your Macs), `loose` (Loose agents), `bots` (Agents), `overview` (This Mac › Sandboxes), `sandbox` (+ `sandbox-terminals` the strip, `sandbox-layout` the kept layout, `sandbox-network`, `sandbox-dialogs`, `sandbox-files` the Files tab), `sessions` (the grid), `images` (+ lineage), `resources`, `operations`, `accounts`, `settings`, `metrics`, `activity`, `doctor`, `onboarding`, `new-sandbox` (+ its tools step), `quick-make` (the one quick create path: Quick try and the setup's First sandbox), `shortcuts`, `debug` (647: every notification, simulated), `notifications` (647: their history) |
+| `WebSource/app/views/` | one per page: `home` (the workspaces), `workspaces` (every workspace, rows or a grid, `#/workspaces`; a row's next action `components/ws-next.js`), `new-workspace` (the New workspace wizard, `#/new-workspace`; Custom's steps `wsn-custom`, its state `wsn-state`, the drawings `components/wsn-picture.js`, its pure parts `core/ws-new.js`; the server side `Sources/DozableWeb/WebWorkspaceNew.swift`, `WebTemplates.swift`), `workspace` (a workspace's page, `#/w/NAME`), `ws-home` (its Home tab, `#/w/NAME`: the drawing and its cards, `components/ws-card.js`), `space-page` (a space workspace's editor, `#/w/NAME/space[/watch]`), `ws-agents` (its Agents tab, `#/w/NAME/agents`, and an agent's card), `add-worker` (Add a worker, `#/w/NAME/agents/new`; its pure parts in `core/add-worker.js`, End… and the links in `components/worker-end.js`; the server side `Sources/DozableWeb/WebWorkers.swift`), `isolation-guide` (where an agent runs, `#/guide/isolation[/ID]`; its words `core/isolation.js`, the chip `components/iso-chip.js`), `bot` (one agent, `#/agents/NAME[/TAB]`, and `#/agents/~new`), `this-mac` (This Mac's overview), `macs` (This Mac › Your Macs), `loose` (Loose agents), `bots` (Agents), `overview` (This Mac › Sandboxes), `sandbox` (+ `sandbox-terminals` the strip, `sandbox-layout` the kept layout, `sandbox-network`, `sandbox-dialogs`, `sandbox-files` the Files tab), `sessions` (902: every session, `#/sessions`; its Decks view `sessions-decks`), `images` (+ lineage), `resources`, `operations`, `accounts`, `settings`, `metrics`, `activity`, `doctor`, `onboarding`, `new-sandbox` (+ its tools step), `quick-make` (the one quick create path: Quick try and the setup's First sandbox), `shortcuts`, `debug` (647: every notification, simulated), `notifications` (647: their history) |
 | `Sources/DozableWeb/WebTerminal{Tickets,Wire,Attach,Bridge}.swift` | browser terminals — the ticket store, frames + the 541 classifier + the cover, the daemon attach connection, the bridge and hub (NIOWebSocket ONLY here — the audit enforces it) |
 | `Tests/DozableWebTests/` | the security rules one by one, and a real listener driven with raw HTTP; `Serve*Tests` |
-| `Sources/DozableWeb/WebMac.swift`; `WebSource/app/views/mac.js`, `mac-capabilities.js`, `mac-wizard.js`, `app/core/places.js` | This Mac (`@mac`, the sessions held on the Mac itself — fenced or not): the projection (its fence, its capability rows, the tile's chips), the ticket's strict body, the grids rule, the Network / Conversations / quarantine answers, the New session wizard's plan (carrying `buildCommands` for the Swift / Xcode case — `MacBuildCommands`, the one source the wizard's "Inside the session" block, `doz run @mac --xcode --dry-run` and the fence suite share); the page (`#/mac`) and All sessions' section; "What this session can do"; the wizard; the place → route helper (`placePath`, `screenPath`) every ticket, socket and saved screen goes through (the page is This Mac › On this Mac, `#/mac/here`) |
+| `Sources/DozableWeb/WebMac.swift`; `WebSource/app/views/mac.js`, `mac-capabilities.js`, `mac-wizard.js`, `app/core/places.js` | This Mac (`@mac`, the sessions held on the Mac itself — fenced or not): the projection (its fence, its capability rows, the tile's chips), the ticket's strict body, the grids rule, the Network / Conversations / quarantine answers, the New session wizard's plan (carrying `buildCommands` for the Swift / Xcode case — `MacBuildCommands`, the one source the wizard's "Inside the session" block, `doz run @mac --xcode --dry-run` and the fence suite share); the Mac's list and its ONE pane (`views/mac.js`, shown on Sessions and on an agent's screen); "What this session can do"; the wizard; the place → route helper (`placePath`, `screenPath`) every ticket, socket and saved screen goes through |
+| `WebSource/app/views/sessions.js` | 902: Sessions (`#/sessions[/mac/NAME | /SANDBOX/NAME]`) — every session in one list, attention first; its pane slot (the Mac's pane, a sandbox session's watch terminal); Recently ended ("Sessions — every session in one list" below) |
+| `WebSource/app/views/sessions-decks.js` | 902: Sessions' Decks view — every session as a column with its live screen, the strip, Focus and its morph, Files and Details ("Decks" below); the rows' helpers come from `sessions.js` as a context (no import back: no cycle) |
 
 ## The web layer (`doz ui`)
 
@@ -246,16 +248,15 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
     `GET /api/v1/workspaces`: a state dot, the name opening its page `#/w/NAME`, a
     caret unfolding `GET /api/v1/workspaces/{w}`'s rooms `# label` (each `#/w/NAME[/room/LABEL]`) and agents; Asleep (N) and Finished & archived (N) fold;
     what is unfolded is browser storage `doz.nav.ws`, like `doz.nav.folded`; redrawn only when what it shows changed), then
-    **This Mac** (each link `data-nav-mac`): Overview `#/mac` (`views/this-mac.js`, the view `thismac`), Sessions
-    `#/mac/sessions`, Sandboxes `#/mac/sandboxes` (its `.nav-all` row with the tree's caret and ⋯, the sandboxes under it), On
-    this Mac `#/mac/here[/SESSION]` (the view `mac`; `paintMacNavTag`), Loose agents `#/mac/loose` (its count), Templates
+    **This Mac** (each link `data-nav-mac`): Overview `#/mac` (`views/this-mac.js`, the view `thismac`),
+    Sandboxes `#/mac/sandboxes` (its `.nav-all` row with the tree's caret and ⋯, the sandboxes under it), Loose agents `#/mac/loose` (its count), Templates
     (Installed `#/mac/templates[/V/P]`, Browse `#/mac/templates/browse`, Quick try — `.nav-sub`), Images, Accounts & keys
     (`#acc-badge`), Resources (`#res-total`), Devices `#/mac/devices`, Logs (Operations — `#ops-badge`, `#ops-alert` —,
     Activity, Notifications, Metrics at `#/mac/logs/<page>`), Doctor, Setup (the onboarding modal, `#onb-dot`), Settings,
     Debug; the rail below 980 px. **The addresses** are `core/routes.js`'s (pure): `parse(hash) → {view, param, session,
     recipe, room, tab, agent, modal}` (`#/w/NAME[/room/LABEL]` → view `workspace`, `room` the label; `#/w/NAME/agents` → view
     `workspace`, `tab` agents; `#/w/NAME/agent/AGENT[/SESSION|~home]` → view `wsagent` — "An agent's screen", below) and `LEGACY`, the ONE table of old addresses → canonical (`#/` and unknown → `#/home`; `#/overview` →
-    `#/mac/sandboxes`; `#/sessions`, `#/terminals` → `#/mac/sessions`; `#/mac/SESSION` → `#/mac/here/SESSION` unless SESSION
+    `#/mac/sandboxes`; 902: `#/terminals`, `#/mac/sessions`, `#/mac/here` → `#/sessions`, `#/mac/here/SESSION` → `#/sessions/mac/SESSION`; `#/mac/SESSION` → `#/sessions/mac/SESSION` unless SESSION
     is one of `MAC_RESERVED` — here, sessions, sandboxes, loose, templates, images, accounts, resources, devices, logs,
     doctor, settings, debug, macs; `#/recipes[/…]`, `#/settings/recipes[/…]`, `#/browse` → `#/mac/templates…`; the Store and Setup
     pages → `#/mac/<same>`; the Activity pages → `#/mac/logs/<same>`; `#/general` → `#/chat`; `#/needs-you` → `#/home`). The
@@ -311,7 +312,7 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
     under the title, every table's `thead th` under both — so `.panel` CLIPS its overflow (a scrolling box would hold the
     heads), except on a phone. The DOCUMENT scrolls, never `main` (a route's `window.scrollTo(0, 0)`). Below 760 px a header
     row (`#topbar`, `--header-h`) has its own menu (`#top-menu`), the brand, `#top-keys` (from `paintAccountsBadge`) and
-    Quick add, and the sidebar is a drawer (inert with the rest under a wizard and a pause). Sandboxes: All sessions, then All sandboxes,
+    Quick add, and the sidebar is a drawer (inert with the rest under a wizard and a pause). Sandboxes: All sandboxes,
     whose click on its own page (or caret) folds the tree (`#nav.tree-folded`, browser storage `doz.nav.tree`).
     A WATCH terminal (every thumbnail) is laid out at its SESSION's size, never its own: the bridge reads the session's
     cols × rows from its holder's list once attached and every 5 s (`checkWatchSize`), the state message carries them,
@@ -401,19 +402,30 @@ Part of the engineering guide; the cross-cutting rules are in [CLAUDE.md](../../
 - **"Looked"**: `POST /api/v1/looked` `{place, session}` (`WebSessionLooked`, strict; kind `.change`, CSRF-checked;
   `@mac` for another computer only as `serve.mac_sessions` allows; no audit line — it changes nothing kept) = the
   `session-looked` HostOp. `components/attention.js` posts it once per turn for a your-turn session that is `watching`
-  (its tab shown in a focused window — This Mac's pane via `views/mac.js`); a pane's own attach never counts
+  (its tab shown in a focused window — a pane on Sessions or an agent's screen: `showingMacSession`, `showingSession`); a pane's own attach never counts
   (`HostRequest.countsAsLook = false`, `WebTerminalAttach`).
 - **The page** (`components/attention.js`, `components/agent-status.js`): the chip by attention (`ag-wait` with the
   `ag-pulse` keyframe on `.ag-mark`, `animation: none` under `prefers-reduced-motion`; `ag-turn`; "stopped with an error"
   red, no motion; idle); "(N) waiting · " in front of whatever the title is (its own prefix stripped first —
-  `ATTENTION_PREFIX` in `core/util.js` — and put back after another module sets the title); the sidebar's "N waiting on
-  you" (hidden at 0; a click opens the longest-waiting session; its ⋯ the notifications); a desktop notification behind
+  `ATTENTION_PREFIX` in `core/util.js` — and put back after another module sets the title); 902: the count on the
+  sidebar's Sessions entry (`#sessions-badge`, hidden at 0, its title the longest-waiting session) where 859's "N waiting
+  on you" line was; **the cards** (`tellCards`, after every overview, from `attention.waiting` and `yourTurnSessions` —
+  the daemon's settled words, so every place and every program the same: the Mac's and every sandbox's, Claude Code's
+  and agy's): a session that NEWLY waits gets a sticky warning note "S is waiting on you · On PLACE — it has a question"
+  (`addNote`, id `attention:PLACE/S`, `data-attention-note`), dropped when it no longer waits or is watched; a newly
+  your-turn one a passing note (10 s; "stopped with an error" in the bad tone when the status says `error`); none for the
+  session being watched, nothing told at the first overview; **Open** → `sessionsHash` (its pane on Sessions); kept by
+  `notes.js`'s history, so the Notifications page lists them. 612's per-state notices (`agent-status.js`) stay only for a
+  status the daemon did not stamp (an older daemon). PLACE in words is the Mac's name (`macName()`, `core/session.js` —
+  the name the server gave the page, else doz serve's, else "the Mac"), never "this Mac"; a desktop notification behind
   `ui.desktop_notifications` (asked only from a click, only when the tab is hidden and a session NEWLY starts waiting,
   tag place/session, our words only; not in an insecure context: "not available on this connection"). textContent only;
   the style guide's specimens (the chip's states, the sidebar line, the setting) in light and dark.
 - **Tests**: `WebAttentionTests`, `WebModulesTests.testTheAttentionModule`, `ServeExposureTests` (the route's row),
-  `make dashboard-walk` attention 1–7 (the pulse and reduced motion, the title, the sidebar's click, a look turning a
-  done chip idle, the stubbed `Notification`, no message anywhere in the DOM or the API answers, the specimens).
+  `make dashboard-walk` attention 1–8 (the pulse and reduced motion, the title, the Sessions entry's count and its
+  click, a look turning a done chip idle, the stubbed `Notification`, no message anywhere in the DOM or the API answers,
+  the specimens; 8: the cards — a sandbox-free @mac session reporting as Claude Code and one as agy (`app=antigravity`)
+  each get the waiting card, it opens the pane, and the Notifications page keeps it).
 
 ## Chat
 
@@ -722,8 +734,9 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   log's last line about it and Take out…). Any other address clears `state.frame`. `#/w/…/agent/A/can-do` is the agent's Can
   do (view `wsagent`, `state.frame.tab = 'can-do'` — "Workspace-wide views", below).
 - **`placeHash(kind, name, session, frame)`** (`core/routes.js`, pure): THE address of a place's page. Every writer of
-  `#/sandbox/…` or `#/mac/here/…` into the location — the terminal's open (×2), the strip's session tabs, the arrival's
-  `~home`, a rename's and an rm's end, the sidebar's peek, the grid, the overview, Quick add — goes through it with
+  `#/sandbox/…` or `#/sessions/…` into the location — the terminal's open (×2), the strip's session tabs, the arrival's
+  `~home`, a rename's and an rm's end, the sidebar's peek, Sessions, the overview, Quick add — goes through it (or
+  `sessionsHash(place, session)`, Sessions' pane of either place) with
   `state.frame`: while the frame's place is the page's, the address stays framed (`#/w/NAME/agent/AGENT[/SESSION]`); else
   it is the place's own. A framed page that loses its place (404, rm) goes to `#/w/NAME/agents`. Links (`href`) to a place's
   own page stay plain — following one leaves the frame. `WebModulesTests.testTheAgentsTabAndTheFramedAddresses` runs
@@ -732,7 +745,7 @@ surface is the ONE chat client: a workspace's page shows the same subtree, moved
   pane's head, the breadcrumb `NAME › Agents › AGENT`, the chips (role, program, isolation, "acts as you") and "Open the
   room beside" (`#/w/NAME`); in the sandbox's Overview, "In this workspace" (role, task, "started by X · TIME", bot,
   isolation and control, the rooms — the main room always —, `doz worker ls W`). The framed page re-reads the detail with
-  its own refresh (at most every 2 s). A place's OWN page (`#/sandbox/NAME`, `#/mac/here/SESSION`) is never redirected: an
+  its own refresh (at most every 2 s). A place's OWN page (`#/sandbox/NAME`, `#/sessions/mac/SESSION`) is never redirected: an
   agent in a workspace carries the strip "In NAME as AGENT — open it there" and "Take out…" (`memberStrip`, found by
   `WorkspaceRow.places`); a loose one shows nothing there and offers "Put in a workspace…" in its ⋯.
 
@@ -1195,7 +1208,72 @@ browser only and `heldOnly`.
   probes `probes/605-*/` (`installable.mjs`, `restart-ui.mjs`, `restart-vm.mjs`; `guard-doz.sh` runs the earlier
   features' probes with the scratch-only rules enforced).
 
-## Sandbox pages, All sessions, Lineage, Operations, templates
+## Sessions — every session in one list
+
+902 (owner: "unified all sessions (like doz a) in the web ui dashboard"; the Mac's sessions are the product's point, not a
+section under the sandboxes). `views/sessions.js`, the section `#grid`, the view `sessions`.
+
+- **The addresses** (`core/routes.js`): `#/sessions` (the page), `#/sessions/mac/NAME` (`param` `@mac`) and
+  `#/sessions/SANDBOX/NAME` — a pane open; `sessionsHash(place, session)` writes them, `placeHash('mac', …)` is the first.
+  `mac` is the Mac's word: a sandbox named `mac` has its sessions reached on the page, its deep link read as the Mac's
+  (the page opens the sandbox's when the Mac has no such session). The old ones redirect (`LEGACY`): `#/terminals`,
+  `#/mac/sessions`, `#/mac/here[/]` → `#/sessions`; `#/mac/here/S` and `#/mac/S` → `#/sessions/mac/S`.
+- **The data is what the page reads anyway** — no new route: the overview (every sandbox's sessions from the daemon's
+  registry, `sessionList`, never a guest call; their statuses; the attention), the Mac's list (`mac/sessions`, through
+  `views/mac.js`'s `macRefresh`; every 5 s while the page is shown, at most every 2 s) and the workspaces' listing (a
+  row's "workspace W"). `WebMacSession.held` (from the record's `hold`) says `doz hold` made it.
+- **One row per session**, ordered attention first (`order`: waiting by `since`, oldest first; your turn likewise;
+  working; then the most recent of `openedAt` and the status's `updatedAt`) — the picker's and the Ctrl-] menu's order. A
+  "Needs you" group (waiting and your turn) heads the page while it has any, "Everything else" under it. A row: a painted
+  picture (`pictureSource`: live while the session runs, a sleeping sandbox's saved screen — nothing is woken —, none for
+  an ended one), the name (a button: the pane), the chip, program · where (`macName() · tildePath(folder)` or the
+  sandbox), ONE isolation chip (`noIsolationChip` / Fenced / Sandbox; `bypassedChip` beside it), made by (doz hold · doz
+  run · workspace W · sandbox), its ⋯ (Watch, Control, and the Mac's `macSessionItems` or the sandbox session's
+  `sessionMenuItems` + Wake + its sandbox's page). Rows are made once per key and moved, never rebuilt (a kept row keeps
+  its picture); **List | Tiles** is the setting `ui.sessions_view` (the tiles' size `ui.grid_tile_size`). Filters: All ·
+  Needs you · Mac · Sandboxes with counts, and a name filter (`/` focuses it outside a field or terminal; Esc clears).
+- **The pane** opens in the page's slot, above the groups, Watching first: the Mac's is `views/mac.js`'s (`mountMacPane`,
+  `openMacPane`); a sandbox session's is a WATCH terminal of its own (`newTerm` with `grid` — never a tab of the
+  sandbox's page; a sleeping sandbox's draws the saved screen, no socket), Watching | Controlling (Controlling only while
+  it runs), ⋯ (Restart / End session, Wake, its sandbox's page). One pane at a time; its address is `replaceState`d and
+  `state.param`/`state.session` follow; "looked" through `showingSession` / `showingMacSession`.
+- **Recently ended** (the Mac's — a sandbox's registry lists no ended session): a `<details>` closed by default, the
+  newest five with Restart… and Forget…, "And N more", and Clear ended… = `mac-sessions-forget-ended` with the names shown
+  (`macRemovable`: ended or gone, in no workspace), only when `plan` — this Mac's own browser; another computer is told the
+  command. Nothing is forgotten by itself.
+- **Decks** (`ui.sessions_view` = `decks`; `views/sessions-decks.js`, the owner's prototype `902.05`): every session as a
+  column, Deckosaurus style. A frame of its own, `position: fixed` over the window (`100dvh`, `.dk-app`); `body.dk-on`
+  hides the sidebar and the phone's top bar (☰ = the sidebar's own `nav-open`, over the page) until the view or the page
+  is left (`decksLeave`, from `render` and `gridLeave`). The list's controls (view, filters, name box, notices) are MOVED
+  into its bar while it shows — only when elsewhere, a move blurs a focused field (`placeControls` / `placeListControls`).
+  **A deck is never moved in the document**: moving an element holding a terminal's frame reloads the frame. So the order
+  is taken when Decks opens (`dk.order`, "Needs you" = those that needed you then) and kept: a session that needs you later
+  is flagged in place (" · new", a dot on its tile) until it is the current deck; new keys join the end; a filter removes
+  and re-inserts. Live terminals (`newTerm` + `bootTerm`, `grid`, watch) only for decks on screen — an
+  IntersectionObserver on the board, the current deck first, at most `LIVE_MAX` (6; one in focus), debounced past a scrub
+  —; the rest show `pictureSource`. A sandbox that is not running gets its saved screen (no socket, nothing woken).
+  Control follows the pane's rules (`controlWhy`: the Mac's `access`, a running session), one deck at a time (a deck left in control is controlled again when it is the current one, for `CONTROL_KEPT_MS` after it was left — `dk.remembered`; Watch, the timer or `controlWhy` forget it), never by
+  default; a watched screen has a hit layer (click: current; double-click: control). Three modes on `[data-mode]`
+  (`autoMode`: width < 700 phone, `(pointer: coarse)` tablet, else desktop; `data-show` / `data-focus` say where a control
+  belongs); container queries on `.dk-app` (`container: dk / size`). The width button cycles `ui.decks_width`
+  (desktop 360/460/620 px, tablet 420/520/700, set as `--deck-w` through CSSOM); the strip's place with a mouse is
+  `ui.decks_strip`; nothing else is kept (Focus, S, each deck's panel are page memory). Focus (F, the button, the tablet's
+  round button): `toggleFocus` runs the prototype's morph — neighbours copied onto `.dk-morph` (frames removed, canvases
+  copied) slide off, the bar's copy slides up, the real deck grows by Web Animations on left/top/width/height (a real
+  resize: the terminal refits), then its action bar slides in; leaving runs it backwards onto the same deck; reduced
+  motion switches at once. The action bar: Files lists through the existing `GET …/files?path=` (a sandbox's folder:
+  shared any phase, isolated while it runs; read only) and, for a session on this Mac, `GET /api/v1/mac/sessions/{s}/files?path=`
+  (the folder its record names, paths relative to it, listed again by hand); the viewer says what a file is and, for a
+  sandbox's shared folder in this Mac's browser, offers `POST …/files/open` — the dashboard reads no file's contents, and
+  a session's folder has no opener (no Open / Show in the Finder there); Details is the row's facts. Keys only outside a field, a terminal, a menu or a dialog: F, S,
+  ← →, 1–9, Return (control), Esc (leave focus). In focus the current deck counts as looked (`showingSession`).
+- **The sidebar's Sessions entry** (`#nav-sessions`, right after Home) carries the waiting count (`components/attention.js`).
+- **Tests**: `WebModulesTests.testTheAgentsTabAndTheFramedAddresses` (the addresses and redirects), `make dashboard-walk`
+  (the old addresses, the sidebar, Sessions' rows and pane, Recently ended and Clear ended, attention 1–8, decks 1–14:
+  the view and the hidden sidebar, the order, the strip, live terminals, focus in and out, Files and Details, the width
+  and the strip's place, tablet and phone, leaving).
+
+## Sandbox pages, Lineage, Operations, templates
 
 - **The page is built around the sandbox.** The nav has a child per sandbox (from the overview —
   `ls` without session counts, its sessions from the daemon's registry — re-read on `hello`, `changed` and an operation's end).
@@ -1215,7 +1293,7 @@ browser only and `heldOnly`.
   change `replaceState`s it (no route).
 - **Painted pictures** (648, replacing 593–647's terminal per tile: a sandboxed frame with its own ghostty-web + WASM
   and a socket each, which redrew every animation frame forever — 10 sandboxes / 44 sessions kept the frames' renderer
-  ~100 % busy, `probes/647-*/thumb-scroll/`). Every picture on All sessions, All sandboxes and Home is a `<canvas>`
+  ~100 % busy, `probes/647-*/thumb-scroll/`). Every picture on Sessions, All sandboxes and Home is a `<canvas>`
   painted from ONE shape, the GRID (`core/grid.js`: cols, rows, gen, default fg/bg, cursor, `lines` of runs `[col, text,
   fg|null, bg|null, flags, cells]`, text inert) by `components/screen-paint.js` (`paintGrid`: the box × devicePixelRatio,
   the terminal's cell shape centred, backgrounds, then `fillText` with a maxWidth of the run's cells, bold/italic/faint/
@@ -1329,26 +1407,30 @@ browser only and `heldOnly`.
   (Kept running · Restarting in N s · Stopped restarting · Waiting for you · Ended by you) and the "Kept running" line are
   `components/keep-running.js`, drawn on a workspace's Agents tab (`views/ws-agents.js`, from `WebWorkspaceAgent.keep`)
   and This Mac's tiles and pane (`views/mac.js`, `WebMacSession.keep`); another computer sees the switch disabled.
-- **Remove (forget) is this Mac's own browser only**: `mac-session-forget` `{session}` and `mac-sessions-forget-ended`
+- **Forget is this Mac's own browser only**: `mac-session-forget` `{session}` and `mac-sessions-forget-ended`
   `{sessions: [the names the page showed]}`, each exactly `session-forget` (`doz sessions @mac --forget S` /
   `--forget-ended`); `WebAction.isMacForget` → `WebExposure.decideMacForgetAction` → 403 `mac-only` (`macOnlySessions`,
   one audit line) for another computer whatever `serve.mac_sessions` says — a gone session can no longer be restarted.
   And the gap is closed: `mac-session-end` sends `onlyRunning`, so ending a session that is not running is refused rather
-  than forgetting it (a remote `interactive` browser could forget through End before). The page (`views/mac.js`): Remove…
-  on an ended or gone tile in no workspace, Remove all ended… in the header, both only when `plan` (offered to this Mac's
+  than forgetting it (a remote `interactive` browser could forget through End before). The page (902: Sessions' Recently
+  ended, `views/sessions.js`, and the pane's ⋯ — the dialogs in `views/mac.js`): Forget… on an ended or gone session in
+  no workspace, Clear ended… under the fold, both only when `plan` (offered to this Mac's
   own browser); the dialog names them, says a gone one cannot be restarted and that their conversations are carried back
-  first; another browser sees "Remove in this Mac's browser, or doz sessions @mac --forget-ended". The tiles' sessions carry
+  first; another browser sees "Clear them in the Mac's own browser, or: doz sessions @mac --forget-ended". The sessions carry
   `workspace` (`WebMacSession`). `WebActionTests.testTheForgetActions`, `ServeExposureTests.testForgettingIsThisMacsOnly`,
   `ServeHTTPTests.testForgettingIsThisMacsBrowserOnlyWhateverTheServeSettings`, `make dashboard-walk` (the removal).
 - **Another computer gets what `serve.mac_sessions` allows** (`off` default | `watch` | `interactive`; `ui: false`,
   read per request): `WebExposure` kind `mac-session`, plus `decideMacTerminal` (a ticket's mode, decided again at the
   socket) and `decideMacAction`; `@mac` grid items likewise. Refusal: 403 `mac-session`, its message naming the setting.
   The Mac's own browser always has them. A sandbox's connection is dropped by the accept gate first (`ServeHTTPTests`).
-- **The page** (`views/mac.js`) is a section of its own (`#mac`, like the grid): a live refresh never tears down its
-  pane. An UNFENCED session's tile, pane and title carry the **No isolation** chip (`noIsolationChip`); a fenced one its
-  fence chip (below). The callout ("Not sandboxes") says what the sessions are and that a new one is fenced by default.
-  The sidebar's tag on This Mac is painted from the list wherever it is read (`paintMacNavTag`: "N no isolation" while
-  unfenced sessions RUN, else no tag — the markup carries none, so it never claims what is not so); a session whose own argv bypasses its permissions carries **permissions bypassed**. Tiles are painted
+- **The pane** (`views/mac.js`; 902: the list is Sessions', below — this module keeps the Mac's list, `macList` /
+  `onMacList` / `macRefresh`, and ONE pane, built once and moved into the page that shows it — Sessions' slot, or `#mac`
+  for an agent's screen framed by its workspace — so a live refresh never tears it down). An UNFENCED session's row and
+  pane carry the **No isolation** chip (`noIsolationChip`); a fenced one its fence chip (below). 902: "Not sandboxes" is
+  one line under Sessions' title linking the isolation guide; the sidebar's "N no isolation" tag went with On this Mac.
+  A session whose own argv bypasses its permissions carries **permissions bypassed**. The pane's head says where it runs
+  (the Mac's name · its folder); its ⋯ (`macSessionItems`, the row's too) holds Restart…, End…, Keep running (exactly
+  `agent-keep`), Forget… and Put in a workspace…. Pictures are painted
   from the daemon's feed (`pictureSource` with place `@mac`; a gone one's saved screen). The pane opens in WATCH mode; its two-state
   toggle (`modeToggle`: `.segmented.mac-mode-toggle`, `aria-pressed`) Watching | Controlling re-opens it interactive —
   Controlling disabled with the reason in its title unless `access` is interactive and the session runs (the tile's
@@ -1368,7 +1450,13 @@ browser only and `heldOnly`.
   by `views/sandbox-network.js` with the `doz net … @mac --session S` commands beside them and the preset matrix — plus the
   fence's refusals), `…/transcripts` (names, end stamps, sizes; never a path or content), `…/transcripts/{stamp}/{uuid}.jsonl`
   (the export: a download of a file the listing names, read with `MacFenceHostFS.readRegular` — no link followed, ≤ 64 MiB;
-  another computer only with `interactive`, `decideMacExport`), `…/quarantine` (what the git guard took out).
+  another computer only with `interactive`, `decideMacExport`), `…/quarantine` (what the git guard took out), `…/files?path=P`
+  (one folder of the session's own folder — `files-list` for `@mac`, read-only, `WebFileList` with `session`; the query is
+  `WebFilesQuery`'s; files.md, "A session on this Mac's folder"). Listing is a read: another computer lists it exactly when
+  `serve.mac_sessions` is `watch` or `interactive`, never while `off`; opening a file stays `files/open`, mac-screen, a
+  sandbox's shared folder only (`ServeExposureTests.testAMacSessionsFolderIsListedAsServeMacSessionsAllows`,
+  `ServeHTTPTests.testAMacSessionsFolderIsListedRemotelyOnlyAsServeMacSessionsAllows`,
+  `WebFilesTests.testTheMacSessionsFolderRouteIsBehindTheSessionAndAProjection`).
 - **Actions** `mac-session-resume` and `mac-session-bridges` (`{session, openURL?, openFiles?, clipboard?}` — false stays
   false): one HostOp each (`session-resume`, `session-bridges`), `isMacSession` (another computer: `interactive` only).
   The bridges are daemon-side decisions per event; nothing else of a running session is changed from the page — every
@@ -1526,7 +1614,7 @@ browser only and `heldOnly`.
   `validFrameMessage`): source window, opaque origin, known type, exact fields, typed and capped;
   anything else is dropped and counted. Page → frame: init (mode interactive | watch | saved) / write /
   paste / focus / keep-scrollback / live (593: saved → interactive | watch only) / top (593: a Boot log
-  opens at its first line) / grid (648: `{gen}`, an integer 0–2³²−1, exactly two fields, only once the engine runs).
+  opens at its first line) / grid (648: `{gen}`, an integer 0–2³²−1, exactly two fields, only once the engine runs). / softkey (902: `{k, ctrl, alt}`, `k` one of the touch key row's named keys, exactly four fields — the FRAME encodes it, so an arrow follows the program's cursor-key mode; the page's touch key row in `components/terminal.js` is shown only on a coarse pointer while an interactive terminal's frame has the focus, never takes that focus, and applies Ctrl/Alt to the next typed character itself).
   Frame → page: ready / opened / data / resize / title / paste / paste-too-big / failed / key (593: a
   key on a saved screen, no content) / link (636: a Cmd-clicked link's URL, ≤ 2048) / grid (648: exactly two fields —
   `same: true`, or a `grid` that passes `core/grid.js` `validGrid`: ≤ 1000 × 500, `lines` exactly `rows`, every run
