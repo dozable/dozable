@@ -3917,6 +3917,11 @@ body.dk-on.nav-open::before { content: ""; position: fixed; inset: 0; background
 .dk-frame.is-focus.strip-top .dk-strip { padding-right: calc(var(--corner-w) + var(--sp-2)); }
 .dk-frame.is-focus.strip-off .dk-head, .dk-frame.is-focus:not(.strip-top) .dk-head { padding-right: calc(var(--corner-w) + var(--sp-2)); }
 .dk-frame.is-focus .dk-num { display: none; }
+/* Focus: the terminal is at most about 140 columns wide (so taking Control sizes the session to that, not to a wide
+   window), centred in the room beside the action bar. */
+.dk-frame.is-focus .dk-main { justify-content: center; }
+.dk-frame.is-focus .dk-term { max-width: 1120px; }
+@container dk (max-width: 1100px) { .dk-frame.is-focus .dk-term { width: 100%; align-self: center; } }
 @keyframes dk-in { from { opacity: 0.4; transform: translateX(var(--from, 0)); } }
 .dk-frame.is-scrubbing .dk-board { scroll-behavior: auto; }
 .dk-frame.is-scrubbing .dk-deck, .dk-frame.is-morphing .dk-deck { animation: none; }
