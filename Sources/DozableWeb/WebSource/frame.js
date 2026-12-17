@@ -123,6 +123,7 @@ async function init(wasm, m, fontSize) {
   term.onTitleChange((s) => toPage({ t: 'title', s: String(s).slice(0, 120) }));
   guard(document.documentElement);
   mouseGuard(document.documentElement);
+  softInput(document.documentElement);
   term.attachCustomWheelEventHandler(onWheel);
   toPage({ t: 'opened', cols: term.cols, rows: term.rows });
   if (mode === 'interactive') term.focus();
@@ -251,6 +252,39 @@ function mouseGuard(root) {
     ev.preventDefault();
     ev.stopPropagation();
     sendReport(button | modifiers(ev), cell, true);
+  }, true);
+}
+
+// ── 902: a phone's keyboard. Its keys mostly arrive as keydown with keyCode 229 (which the engine ignores) and then as
+// input: `beforeinput` insertText (dropped by the engine) or a composition (a word being typed, sent by the engine only
+// when the word ends). Here the text is sent AS IT IS TYPED: plain input at once; a composition as the difference from
+// what was already sent (backspaces for what changed, then the new letters), so a correction replaces its word. A desktop
+// keyboard never reaches this: the engine handles its keydown and cancels the input that would follow.
+function softInput(root) {
+  let sent = '';                                       // the composition's text already sent
+  const send = (s) => { if (s && mode === 'interactive' && term) toPage({ t: 'data', s }); };
+  const delta = (now) => {
+    let i = 0;
+    while (i < sent.length && i < now.length && sent[i] === now[i]) i++;
+    send('\x7f'.repeat([...sent.slice(i)].length) + now.slice(i));
+    sent = now;
+  };
+  const clearHost = (el) => { setTimeout(() => { if ('value' in el) el.value = ''; else el.textContent = ''; }, 0); };
+  root.addEventListener('compositionstart', (ev) => { ev.stopImmediatePropagation(); sent = ''; }, true);
+  root.addEventListener('compositionupdate', (ev) => { ev.stopImmediatePropagation(); delta(ev.data || ''); }, true);
+  root.addEventListener('compositionend', (ev) => { ev.stopImmediatePropagation(); delta(ev.data || ''); sent = ''; clearHost(ev.target); }, true);
+  root.addEventListener('beforeinput', (ev) => {
+    if (mode !== 'interactive' || !term || ev.isComposing || String(ev.inputType).startsWith('insertComposition')) return;
+    const t = ev.inputType;
+    const s = t === 'insertText' || t === 'insertReplacementText' ? ev.data
+      : t === 'insertLineBreak' || t === 'insertParagraph' ? '\r'
+      : t === 'deleteContentBackward' ? '\x7f'
+      : t === 'deleteWordBackward' ? '\x17' : null;
+    if (s == null) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    send(s);
+    clearHost(ev.target);
   }, true);
 }
 

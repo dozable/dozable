@@ -788,14 +788,21 @@ function touchBar() {
     ...TOUCH_KEYS.map(([k, label, mod, name]) => h('button', { type: 'button', class: 'tk' + (mod ? ' tk-mod' : ''), tabindex: '-1', 'data-tk': k,
       'aria-label': name || label, ...(mod ? { 'aria-pressed': 'false' } : {}) }, label)));
   // The terminal keeps the focus: no press here may take it (the phone's keyboard would close). Scrolling the row still works.
-  bar.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  // If the press took the focus anyway, it is given back to the terminal at once (inside the tap, so the keyboard stays).
+  bar.addEventListener('pointerdown', (ev) => { touch.pressedAt = Date.now(); ev.preventDefault(); });
   bar.addEventListener('mousedown', (ev) => ev.preventDefault());
-  bar.addEventListener('click', (ev) => { const b = ev.target.closest('[data-tk]'); if (b) touchPress(b.dataset.tk); });
+  bar.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tk]');
+    if (b) touchPress(b.dataset.tk);
+    if (touch.t) focusTerm(touch.t);
+  });
   touch.bar = bar;
   return bar;
 }
 /// Shown while a terminal you control has the focus on a touch screen, just above the on-screen keyboard.
 function placeTouchKeys() {
+  // A tap on the row may move the focus for a moment: the row and its terminal stay while it is being pressed.
+  if (touch.t && touch.pressedAt && Date.now() - touch.pressedAt < 1500 && !touch.t.closed) return;
   const t = touchTarget();
   if (t !== touch.t) { touch.ctrl = 0; touch.alt = 0; paintTouchMods(); }
   touch.t = t;
