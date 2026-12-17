@@ -589,6 +589,11 @@ into a program that didn't ask for bracketed paste, or one over 64 KiB, asks fir
 refused. **Cmd-C** copies a selection, **Cmd-V** pastes; other Cmd shortcuts belong to the browser
 (Cmd-W closes the tab — the session runs on).
 
+**On a phone or tablet**, a row of keys sits above the on-screen keyboard while a terminal you control has the focus:
+**Esc**, **Tab**, **Ctrl**, **Alt**, the four arrows, **^C**, `|` `~` `/` `-`, **Home**, **End**, **PgUp** and **PgDn**
+(swipe the row for the rest). **Ctrl** and **Alt** apply to the next key, typed or on the row — tap once for one key,
+twice to keep it on, a third time to let go. The row is not shown with a mouse, nor while you only watch.
+
 ## From another computer: ssh
 
 The sessions belong to the doz daemon on the Mac, not to the terminal that started them, so you can attach to them

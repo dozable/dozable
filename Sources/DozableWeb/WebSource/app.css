@@ -4039,3 +4039,16 @@ body.dk-on.nav-open::before { content: ""; position: fixed; inset: 0; background
 .dk-app[data-mode="phone"] .dk-count { display: none; }
 .dk-app[data-mode="phone"] .btn.icon-only { width: 40px; height: 40px; }
 }
+
+@layer components {
+/* 902: the touch key row — above a touch screen's keyboard while a terminal you control has the focus (components/terminal.js). */
+.touch-keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-modal); display: flex; gap: var(--sp-2); overflow-x: auto;
+  padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--surface-2);
+  border-top: var(--bw) solid var(--line-strong); scrollbar-width: none; touch-action: pan-x; -webkit-user-select: none; user-select: none; }
+.touch-keys[hidden] { display: none; }
+.touch-keys .tk { flex: none; min-width: 44px; height: 40px; padding: 0 var(--sp-3); border: var(--bw) solid var(--line-strong);
+  border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: var(--fw-medium) var(--fs-lg) var(--mono); }
+.touch-keys .tk:active { background: var(--state-press); }
+.touch-keys .tk[aria-pressed="true"] { background: var(--state-selected); border-color: var(--accent); }
+.touch-keys .tk.locked { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+}

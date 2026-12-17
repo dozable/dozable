@@ -16,6 +16,8 @@
 //                                                          (interactive | watch) — only from saved
 //                  {t:'top'}                              593: scroll to the first line (a Boot log)
 //                  {t:'grid', gen}                        648: the screen as a GRID, unless it is still `gen`
+//                  {t:'softkey', k, ctrl, alt}            902: a key of the touch key row (an arrow, Home, Esc…),
+//                                                          encoded HERE as the program's modes ask (cursor keys)
 //   frame → page   {t:'ready'} · {t:'opened', cols, rows} · {t:'data', s} (keys, reports)
 //                  {t:'grid', grid} · {t:'grid', same: true}   648: the answer (core/grid.js has the shape)
 //                  {t:'resize', cols, rows} · {t:'title', s} · {t:'paste', text, bracketed}
@@ -306,6 +308,22 @@ function guard(root) {
   });
 }
 
+// ── 902: the touch key row's keys (a phone's keyboard has no arrows, Esc or Tab). [final, CSI form, SS3 form when the
+// program turned on application cursor keys (DECCKM, mode 1)]; with a modifier, CSI 1;m final (xterm's).
+const SOFT_KEYS = { up: 'A', down: 'B', right: 'C', left: 'D', home: 'H', end: 'F', pgup: '5~', pgdn: '6~', esc: '', tab: '', backtab: '' };
+function softKey(k, ctrl, alt) {
+  if (mode !== 'interactive') return;
+  const mod = 1 + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+  let s;
+  if (k === 'esc') s = '\x1b';
+  else if (k === 'tab') s = '\t';
+  else if (k === 'backtab') s = '\x1b[Z';
+  else if (k === 'pgup' || k === 'pgdn') s = mod > 1 ? '\x1b[' + SOFT_KEYS[k][0] + ';' + mod + '~' : '\x1b[' + SOFT_KEYS[k];
+  else s = mod > 1 ? '\x1b[1;' + mod + SOFT_KEYS[k] : (modeOn(1) ? '\x1bO' : '\x1b[') + SOFT_KEYS[k];
+  if (alt && (k === 'esc' || k === 'tab')) s = '\x1b' + s;
+  toPage({ t: 'data', s });
+}
+
 // ── the protocol: only the parent, only these messages, each field typed and capped.
 function valid(m) {
   if (!m || typeof m !== 'object' || typeof m.t !== 'string') return false;
@@ -319,6 +337,8 @@ function valid(m) {
     case 'size': return (mode === 'watch' || mode === 'saved') && Number.isInteger(m.cols) && m.cols >= 2 && m.cols <= 1000
                         && Number.isInteger(m.rows) && m.rows >= 1 && m.rows <= 500 && Object.keys(m).length === 3;
     case 'grid': return !!term && Number.isInteger(m.gen) && m.gen >= 0 && m.gen <= 0xffffffff && Object.keys(m).length === 2;
+    case 'softkey': return !!term && Object.prototype.hasOwnProperty.call(SOFT_KEYS, m.k) && typeof m.ctrl === 'boolean' && typeof m.alt === 'boolean'
+                           && Object.keys(m).length === 4;
     default: return false;
   }
 }
@@ -392,7 +412,7 @@ function answerGrid(asked) {
 window.addEventListener('message', (ev) => {
   if (ev.source !== window.parent || !valid(ev.data)) { frameStats.dropped++; return; }
   const m = ev.data;
-  if (m.t !== 'grid' && m.t !== 'focus' && m.t !== 'paste') screenGen = (screenGen % 0xffffffff) + 1;   // 648: the screen may change
+  if (m.t !== 'grid' && m.t !== 'focus' && m.t !== 'paste' && m.t !== 'softkey') screenGen = (screenGen % 0xffffffff) + 1;   // 648: the screen may change
   switch (m.t) {
     case 'init': init(m.wasm, m.mode, m.fontSize).catch(() => toPage({ t: 'failed' })); break;
     case 'write': term.write(new Uint8Array(m.data)); break;
@@ -400,6 +420,7 @@ window.addEventListener('message', (ev) => {
     case 'paste': if (mode === 'interactive') term.paste(m.text); break;
     case 'size': sessionSize(m.cols, m.rows); break;
     case 'focus': term.focus(); break;
+    case 'softkey': softKey(m.k, m.ctrl, m.alt); break;
     // 593: the saved screen becomes the live session (the page then attaches; its SNAPSHOT redraws).
     case 'live': mode = m.mode; break;
     // 593: a Boot log opens at its first line (the steps), not at the console's end.

@@ -83,7 +83,7 @@ window.addEventListener('message', (ev) => {
     case 'ready': if (t.onReady) { t.onReady(); t.onReady = null; } break;
     case 'opened': t.cols = m.cols; t.rows = m.rows; if (t.onOpened) { t.onOpened(); t.onOpened = null; } break;
     case 'failed': if (t.onFailed) { t.onFailed(new Error('the terminal engine did not load')); t.onFailed = null; } break;
-    case 'data': sendInput(t, m.s); break;
+    case 'data': sendInput(t, touch.t === t ? withTouchMods(m.s) : m.s); break;
     case 'resize':
       t.cols = m.cols; t.rows = m.rows;
       if (t.mode === 'interactive') sendJSON(t, { t: 'resize', cols: m.cols, rows: m.rows });
@@ -727,3 +727,88 @@ function wakeStateWaiters(t) {
   t.stateWaiters = null;
   for (const w of ws) w();
 }
+
+// ── 902: the touch key row — on a touch screen, above its keyboard while a terminal you control has the focus: the keys a
+// phone's keyboard lacks (Esc, Tab, Ctrl, Alt, the arrows, Home/End, PgUp/PgDn, a few symbols, ^C). An arrow or Home is
+// encoded by the frame (it knows the program's cursor-key mode); Ctrl and Alt apply to the NEXT key — on the row or typed —
+// one tap for one key, a second tap locks it, a third lets go. A press never takes the focus from the terminal (the
+// keyboard would close). Nothing is shown with a mouse, nor for a watched or saved screen.
+const TOUCH_KEYS = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl', true], ['alt', 'Alt', true],
+  ['left', '←', false, 'Left'], ['down', '↓', false, 'Down'], ['up', '↑', false, 'Up'], ['right', '→', false, 'Right'],
+  ['^c', '^C', false, 'Control-C'], ['|', '|'], ['~', '~'], ['/', '/'], ['-', '-'],
+  ['home', 'Home'], ['end', 'End'], ['pgup', 'PgUp', false, 'Page up'], ['pgdn', 'PgDn', false, 'Page down']];
+const touch = { bar: null, t: null, ctrl: 0, alt: 0 };          // a modifier: 0 off, 1 the next key, 2 locked
+const coarsePointer = window.matchMedia('(pointer: coarse)');
+function touchTarget() {
+  const a = document.activeElement;
+  if (!coarsePointer.matches || !a || a.tagName !== 'IFRAME' || !terminalsAllowed()) return null;
+  for (const t of terminals.values()) if (t.frame === a) return t.mode === 'interactive' && !t.saved && !t.closed && t.booted ? t : null;
+  return null;
+}
+/// Ctrl or Alt on one typed character: Ctrl-A is 0x01 … Ctrl-[ is Esc, Ctrl-? is DEL; Alt is Esc before it.
+function withTouchMods(s) {
+  if ((!touch.ctrl && !touch.alt) || [...s].length !== 1 || s < ' ') return s;
+  let out = s;
+  if (touch.ctrl) {
+    const c = s.toLowerCase().codePointAt(0);
+    if (c >= 0x61 && c <= 0x7a) out = String.fromCharCode(c - 0x60);
+    else if (s === ' ' || s === '@' || s === '2') out = '\x00';
+    else if ('[\\]^_'.includes(s)) out = String.fromCharCode('@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_'.indexOf(s));
+    else if (s === '?') out = '\x7f';
+  }
+  if (touch.alt) out = '\x1b' + out;
+  usedTouchMods();
+  return out;
+}
+function usedTouchMods() {
+  if (touch.ctrl === 1) touch.ctrl = 0;
+  if (touch.alt === 1) touch.alt = 0;
+  paintTouchMods();
+}
+function paintTouchMods() {
+  if (!touch.bar) return;
+  for (const k of ['ctrl', 'alt']) {
+    const b = touch.bar.querySelector('[data-tk="' + k + '"]');
+    b.setAttribute('aria-pressed', touch[k] ? 'true' : 'false');
+    b.classList.toggle('locked', touch[k] === 2);
+  }
+}
+function touchPress(k) {
+  const t = touch.t;
+  if (!t) return;
+  if (k === 'ctrl' || k === 'alt') { touch[k] = (touch[k] + 1) % 3; paintTouchMods(); return; }
+  if (k === '^c') { sendInput(t, '\x03'); usedTouchMods(); return; }
+  if (k.length === 1) { sendInput(t, withTouchMods(k)); return; }
+  toFrame(t, { t: 'softkey', k, ctrl: !!touch.ctrl, alt: !!touch.alt });
+  usedTouchMods();
+}
+function touchBar() {
+  if (touch.bar) return touch.bar;
+  const bar = h('div', { class: 'touch-keys', role: 'toolbar', 'aria-label': 'Terminal keys', 'data-touch-keys': '', hidden: true },
+    ...TOUCH_KEYS.map(([k, label, mod, name]) => h('button', { type: 'button', class: 'tk' + (mod ? ' tk-mod' : ''), tabindex: '-1', 'data-tk': k,
+      'aria-label': name || label, ...(mod ? { 'aria-pressed': 'false' } : {}) }, label)));
+  // The terminal keeps the focus: no press here may take it (the phone's keyboard would close). Scrolling the row still works.
+  bar.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  bar.addEventListener('mousedown', (ev) => ev.preventDefault());
+  bar.addEventListener('click', (ev) => { const b = ev.target.closest('[data-tk]'); if (b) touchPress(b.dataset.tk); });
+  touch.bar = bar;
+  return bar;
+}
+/// Shown while a terminal you control has the focus on a touch screen, just above the on-screen keyboard.
+function placeTouchKeys() {
+  const t = touchTarget();
+  if (t !== touch.t) { touch.ctrl = 0; touch.alt = 0; paintTouchMods(); }
+  touch.t = t;
+  if (!t) { if (touch.bar) touch.bar.hidden = true; document.body.classList.remove('touch-keys-on'); return; }
+  const bar = touchBar();
+  if (!bar.isConnected) document.body.append(bar);
+  bar.hidden = false;
+  document.body.classList.add('touch-keys-on');
+  const vv = window.visualViewport;
+  const covered = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  bar.style.transform = covered ? 'translateY(' + (-covered) + 'px)' : '';
+}
+for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => setTimeout(placeTouchKeys, 0));
+if (window.visualViewport) { window.visualViewport.addEventListener('resize', placeTouchKeys); window.visualViewport.addEventListener('scroll', placeTouchKeys); }
+// A frame taking the focus from another frame tells this page nothing: look again now and then, only on a touch screen.
+setInterval(() => { if (coarsePointer.matches || touch.t) placeTouchKeys(); }, 500);

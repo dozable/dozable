@@ -1607,7 +1607,7 @@ section under the sandboxes). `views/sessions.js`, the section `#grid`, the view
   `validFrameMessage`): source window, opaque origin, known type, exact fields, typed and capped;
   anything else is dropped and counted. Page → frame: init (mode interactive | watch | saved) / write /
   paste / focus / keep-scrollback / live (593: saved → interactive | watch only) / top (593: a Boot log
-  opens at its first line) / grid (648: `{gen}`, an integer 0–2³²−1, exactly two fields, only once the engine runs).
+  opens at its first line) / grid (648: `{gen}`, an integer 0–2³²−1, exactly two fields, only once the engine runs). / softkey (902: `{k, ctrl, alt}`, `k` one of the touch key row's named keys, exactly four fields — the FRAME encodes it, so an arrow follows the program's cursor-key mode; the page's touch key row in `components/terminal.js` is shown only on a coarse pointer while an interactive terminal's frame has the focus, never takes that focus, and applies Ctrl/Alt to the next typed character itself).
   Frame → page: ready / opened / data / resize / title / paste / paste-too-big / failed / key (593: a
   key on a saved screen, no content) / link (636: a Cmd-clicked link's URL, ≤ 2048) / grid (648: exactly two fields —
   `same: true`, or a `grid` that passes `core/grid.js` `validGrid`: ≤ 1000 × 500, `lines` exactly `rows`, every run
