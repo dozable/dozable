@@ -3,7 +3,8 @@
 // waiting on you (longest first), your turn, working, then the rest by most recent activity; a "Needs you" group heads the
 // page while any session needs you. A dense list by default (a small live picture, the name, what it needs, its program,
 // where it runs — the Mac's name and its folder, or its sandbox —, ONE isolation chip, who made it), or tiles
-// (`ui.sessions_view`). Filters: All · Needs you · Mac · Sandboxes, and a name filter (`/`, as the picker's). Opening a row
+// (`ui.sessions_view`), or decks — every session as a column with its live screen, the sidebar hidden, a strip and Focus
+// (views/sessions-decks.js). Filters: All · Needs you · Mac · Sandboxes, and a name filter (`/`, as the picker's). Opening a row
 // opens its pane in the page — Watching first, Controlling on a click, everything that changes it under ⋯: the Mac's pane is
 // views/mac.js's (moved here), a sandbox's a watch terminal of its own (components/terminal.js); its address is
 // #/sessions/mac/NAME or #/sessions/SANDBOX/NAME. Ended sessions on the Mac are not in the list: they fold into "Recently
@@ -33,6 +34,7 @@ import { pageFailure } from '../components/notices-3070b97612c22653.js';
 import { sessionMenuItems } from '../components/session-actions-6b8754f9fec5fc8a.js';
 import { pictureSource } from '../components/session-thumb-422a6f198f15ce1b.js';
 import { bootTerm, closeTerminal, newTerm, paintCover } from '../components/terminal-f27c70ac97cff1db.js';
+import { decksActivate, decksEnter, decksLeave, decksOn, decksRender } from './sessions-decks-0410a6b2740d09d8.js';
 import { bypassedChip, closeMacPane, macForget, macForgetEnded, macList, macPaneSession, macRefresh, macRemovable, macRestart,
   macSessionItems, mountMacPane, noIsolationChip, onMacList, openMacPane, openNewMacSession } from './mac-225b5def2a2b9c26.js';
 
@@ -47,7 +49,7 @@ const FILTERS = [
 ];
 const page = { built: false, active: false, filter: 'all', query: '', view: '', rows: new Map(), lastList: 0, timer: null, scheduled: false,
   root: null, status: null, notes: null, slot: null, needs: null, rest: null, ended: null, endedBody: null, segs: null, viewSeg: null,
-  sizeSel: null, search: null, newBtn: null, macHint: null, sbx: null, unlisten: null };
+  sizeSel: null, search: null, newBtn: null, macHint: null, sbx: null, unlisten: null, listBox: null, toolbar: null };
 
 // ── the rows: one per session, whatever its place ────────────────────────────────────────────────────────────────────
 /// Where a status stands in the order: waiting 0, your turn 1, working 2, anything else 3.
@@ -129,14 +131,16 @@ function build() {
   page.macHint = h('p', { class: 'sub ss-mac-hint', hidden: true });
   // Its ⋯: the desktop notifications (asked only from a click) — read again each time it opens.
   const more = moreMenu('More for Sessions', notifyItems(), { small: true, data: { sessionsMore: '' }, onOpen: () => more.setItems(notifyItems()) });
-  page.root.replaceChildren(
+  page.toolbar = h('div', { class: 'toolbar ss-toolbar' }, page.segs, page.search, page.viewSeg, page.sizeSel, page.status);
+  // Decks (views/sessions-decks.js) is a frame of its own over the window: the list's parts are hidden while it shows.
+  page.listBox = h('div', { class: 'ss-listbox' },
     h('div', { class: 'head' }, h('h1', null, 'Sessions'),
       h('div', { class: 'actions' }, page.newBtn, btn('Refresh', () => gridRefresh(true), { small: true, icon: 'refresh-cw' }), more.el)),
     // 902: one line in place of the "Not sandboxes" banner; each No isolation chip keeps saying it.
     h('p', { class: 'sub ss-line', 'data-ss-line': '' }, 'Every session, on ' + macName() + ' and in every sandbox. A session on the Mac runs as you — held to its folder when fenced, with nothing around it when not; a sandbox’s runs in its own Linux VM. ',
       h('a', { href: guideHash() }, 'Where an agent runs')),
-    h('div', { class: 'toolbar ss-toolbar' }, page.segs, page.search, page.viewSeg, page.sizeSel, page.status),
-    page.macHint, page.notes, page.slot, page.needs, page.rest, page.ended);
+    page.toolbar, page.macHint, page.notes, page.slot, page.needs, page.rest, page.ended);
+  page.root.replaceChildren(page.listBox);
   mountMacPane(page.slot);
   page.unlisten = onMacList(() => { if (page.active) render(); });
   document.addEventListener('keydown', (ev) => {
@@ -153,17 +157,26 @@ function applySize(size) {
   for (const k of Object.keys(TILE_SCALE)) page.root.classList.toggle('tiles-' + k, k === s);
   page.sizeSel.value = s;
 }
-function viewNow() { return setting(VIEW_SETTING, 'list') === 'tiles' ? 'tiles' : 'list'; }
+function viewNow() { const v = setting(VIEW_SETTING, 'list'); return v === 'tiles' || v === 'decks' ? v : 'list'; }
+/// The list's own controls back in its toolbar (Decks borrows them) — moved only when elsewhere (a move blurs a field).
+function placeListControls() {
+  const want = [page.segs, page.search, page.viewSeg, page.sizeSel, page.status];
+  if (want.some((el, i) => page.toolbar.children[i] !== el)) page.toolbar.replaceChildren(...want);
+  if (page.macHint.parentElement !== page.listBox) page.toolbar.after(page.macHint);
+  if (page.notes.parentElement !== page.listBox) page.macHint.after(page.notes);
+}
 
 export async function gridEnter(place, session) {
   if (!page.built) build();
   page.active = true;
   mountMacPane(page.slot);
   applySize(setting('ui.grid_tile_size', 'medium'));
+  if (viewNow() === 'decks') decksEnter(page.root, DECK_CTX);
   loadWorkspaces(5000).then(() => { if (page.active) render(); }).catch(() => {});
   await gridRefresh(true);
   clearInterval(page.timer);
   page.timer = setInterval(() => { if (page.active) macRefresh(false); }, 5000);
+  if (viewNow() === 'decks') { if (place && session) decksActivate(place, session); return; }
   if (place && session) openSession(place, session, 'watch');
   else { closeSbxPane(true); closeMacPane(true); paintSelection(); }
 }
@@ -172,6 +185,7 @@ export function gridLeave() {
   page.active = false;
   clearInterval(page.timer);
   for (const r of page.rows.values()) r.source.want(null);
+  decksLeave();
   closeSbxPane(true);
   closeMacPane(true);
 }
@@ -209,6 +223,9 @@ function render() {
   }
   page.root.classList.toggle('ss-tiles', view === 'tiles');
   page.sizeSel.hidden = view !== 'tiles';
+  page.listBox.hidden = view === 'decks';
+  if (view === 'decks' && !decksOn()) { closeSbxPane(true); closeMacPane(true); decksEnter(page.root, DECK_CTX); }
+  if (view !== 'decks') { if (decksOn()) decksLeave(); placeListControls(); }
   const all = entries();
   const live = all.filter((e) => !e.ended).sort(order);
   // The filter's segments, each with its count of what is not ended.
@@ -217,12 +234,17 @@ function render() {
     return h('button', { type: 'button', class: 'seg' + (f.id === page.filter ? ' active' : ''), 'aria-pressed': f.id === page.filter ? 'true' : 'false',
       'data-ss-filter': f.id, on: { click: () => { page.filter = f.id; render(); } } }, f.label + (n ? ' · ' + n : ''));
   }));
-  page.viewSeg.replaceChildren(...[['list', 'List', 'list'], ['tiles', 'Tiles', 'layout-grid']].map(([id, label, ic]) =>
+  page.viewSeg.replaceChildren(...[['list', 'List', 'list'], ['tiles', 'Tiles', 'layout-grid'], ['decks', 'Decks', 'columns-2']].map(([id, label, ic]) =>
     h('button', { type: 'button', class: 'seg' + (id === view ? ' active' : ''), 'aria-pressed': id === view ? 'true' : 'false', 'data-ss-view': id,
       on: { click: () => { if (id !== viewNow()) saveSetting(VIEW_SETTING, id).then(render).catch((e) => pageFailure(VIEW_SETTING + ' was not saved: ' + (e.message || e))); } } },
     icon(ic), label)));
   const f = FILTERS.find((x) => x.id === page.filter) || FILTERS[0];
   const shown = live.filter((e) => f.test(e) && matches(e));
+  if (view === 'decks') {
+    decksRender(live, shown);
+    renderEnded(all.filter((e) => e.ended), m);
+    return;
+  }
   const needs = shown.filter((e) => e.rank <= 1), rest = shown.filter((e) => e.rank > 1);
   // Rows: made once per session and painted again (a kept row keeps its picture); a gone one is dropped.
   const keep = new Set(shown.map((e) => e.key));
@@ -353,18 +375,33 @@ function sandboxItems(e, open) {
     { label: 'Open its sandbox’s page', icon: 'external-link', onSelect: () => { location.hash = placeHash('sandbox', s.name, e.session, null); } },
   ];
 }
-/// Each picture's source: live while its session runs, its saved screen while its sandbox sleeps, a gone one's last.
-function placePictures() {
-  const on = setting('ui.terminals', true);
-  for (const r of page.rows.values()) {
-    const e = r.e;
-    if (!e || !on) { r.source.want(null); continue; }
-    if (e.kind === 'mac') r.source.want(e.running ? { kind: 'live', sandbox: MAC, session: e.session } : null);
-    else if (e.running) r.source.want({ kind: 'live', sandbox: e.place, session: e.session });
-    else if (SAVED_PHASES.includes(e.sbx.phase) && e.brief.saved) r.source.want({ kind: 'saved', sandbox: e.place, session: e.session, savedAt: null });
-    else r.source.want(null);
-  }
+/// A picture's source: live while its session runs, its saved screen while its sandbox sleeps, none for the rest.
+function pictureSpec(e) {
+  if (!e || !setting('ui.terminals', true)) return null;
+  if (e.kind === 'mac') return e.running ? { kind: 'live', sandbox: MAC, session: e.session } : null;
+  if (e.running) return { kind: 'live', sandbox: e.place, session: e.session };
+  if (SAVED_PHASES.includes(e.sbx.phase) && e.brief.saved) return { kind: 'saved', sandbox: e.place, session: e.session, savedAt: null };
+  return null;
 }
+function placePictures() {
+  for (const r of page.rows.values()) r.source.want(pictureSpec(r.e));
+}
+/// Why a session may not be controlled from this browser now ('' = it may): the pane's rules.
+function controlWhy(e) {
+  if (!terminalsAllowed()) return 'Terminals are off in this dashboard (ui.terminals)';
+  if (e.kind === 'mac') return macList().access !== 'interactive' ? 'This browser may only watch (the Mac’s setting serve.mac_sessions)' : !e.running ? 'It is not running' : '';
+  return !e.running ? 'Its sandbox is ' + e.sbx.phaseLabel : '';
+}
+/// What Decks draws a deck with — the rows' own helpers.
+const DECK_CTX = {
+  labelOf, glyphOf, chipFor, pictureSpec, controlWhy,
+  paintChip: (chip, e) => { if (e.kind === 'mac') paintStatusChip(chip, e.status); },
+  isoChips: (e) => [isoChip(e), ...(e.mac && e.mac.bypassed ? [bypassedChip()] : [])],
+  items: (e, open) => (e.kind === 'mac' ? macSessionItems(e.mac, { open }) : sandboxItems(e, open)),
+  controls: () => ({ viewSeg: page.viewSeg, segs: page.segs, search: page.search, notes: page.notes, macHint: page.macHint }),
+  filtered: () => page.filter !== 'all' || !!page.query.trim(),
+  clearFilters: () => { page.filter = 'all'; page.query = ''; page.search.value = ''; render(); },
+};
 function paintSelection() {
   const open = page.sbx ? page.sbx.place + '/' + page.sbx.session : macPaneSession() ? MAC + '/' + macPaneSession() : '';
   for (const r of page.rows.values()) r.el.classList.toggle('is-open', r.key === open);
@@ -405,6 +442,7 @@ function clearButton() {
 // ── the pane ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 /// Open a session's pane — the Mac's (views/mac.js) or a sandbox's — Watching first (`mode` 'interactive' to control).
 function openSession(place, session, mode) {
+  if (viewNow() === 'decks') { decksActivate(place, session, mode); return; }
   if (!terminalsAllowed()) { pageFailure('Terminals are off in this dashboard (ui.terminals).', { tone: 'warn', key: 'terminals-off' }); return; }
   const m = macList();
   const onMac = isMac(place) && m.sessions.some((s) => s.name === session);

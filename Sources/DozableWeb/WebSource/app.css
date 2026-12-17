@@ -3799,3 +3799,243 @@ a.btn.is-disabled { color: var(--ink-3); cursor: not-allowed; }
 .grp-words { margin-top: var(--sp-2); max-width: 720px; }
 .nav-ws-gline { display: flex; align-items: center; gap: var(--sp-1); }
 }
+
+@layer views {
+/* ── 902: Sessions' Decks (views/sessions-decks.js) — every session as a column with its live screen, a strip of small
+   pictures, and Focus (one deck takes the whole window, its action bar on the right). The view is a frame of its own over
+   the window (100dvh): the sidebar and the phone's top bar are hidden while it shows (☰ shows the sidebar over it, the
+   sidebar's own `nav-open`). Three modes on `.dk-app[data-mode]`: desktop (mouse-sized controls at the top), tablet (a
+   touch screen: touch-sized controls in the bottom bar, Focus as a round button in its corner), phone (narrower than
+   700 px: always one column, no Focus); `data-show` lists the modes an element belongs to, `data-focus` in or out of
+   focus only. Container queries on the frame (`dk`) for the narrow focus. ── */
+body.dk-on { overflow: hidden; }
+body.dk-on .topbar { display: none; }
+body.dk-on:not(.nav-open) .side { display: none; }
+body.dk-on.nav-open .side { display: flex; position: fixed; left: 0; top: 0; height: 100vh; height: 100dvh; width: min(260px, calc(100vw - 48px));
+  z-index: var(--z-modal); box-shadow: var(--shadow-3); }
+body.dk-on.nav-open::before { content: ""; position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-menu); }
+.dk-app { position: fixed; left: 0; top: 0; width: 100%; height: 100vh; height: 100dvh; z-index: var(--z-sticky); background: var(--bg); overflow: hidden;
+  container: dk / size; --deck-w: 460px; --dk-gap: var(--sp-4); }
+.dk-app[hidden] { display: none; }
+.dk-app[data-mode="desktop"] [data-show]:not([data-show~="desktop"]),
+.dk-app[data-mode="tablet"] [data-show]:not([data-show~="tablet"]),
+.dk-app[data-mode="phone"] [data-show]:not([data-show~="phone"]),
+.dk-frame.is-focus [data-focus="off"], .dk-frame:not(.is-focus) [data-focus="on"] { display: none !important; }
+/* the frame: the bar, its notices, the board, the strip (at the top with a mouse unless moved; else at the bottom) */
+.dk-frame { position: relative; z-index: 2; display: grid; height: 100%; min-height: 0; min-width: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "bar" "notes" "board" "strip"; }
+.dk-frame.strip-top { grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: "bar" "notes" "strip" "board"; }
+.dk-frame.is-focus { grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "board" "strip"; }
+.dk-frame.is-focus.strip-top { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip" "board"; }
+.dk-frame.is-focus.strip-off { grid-template-rows: minmax(0, 1fr); grid-template-areas: "board"; }
+.dk-frame.is-focus .dk-bar, .dk-frame.is-focus .dk-notes, .dk-frame.is-focus.strip-off .dk-strip { display: none; }
+.dk-bar { grid-area: bar; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); min-height: 44px; min-width: 0;
+  padding: var(--sp-2) calc(var(--corner-w) + var(--sp-2)) var(--sp-2) var(--sp-4); background: var(--shell); border-bottom: var(--bw) solid var(--sep); }
+.dk-title-h { margin: 0 var(--sp-2) 0 0; font-size: var(--fs-lg); font-weight: var(--fw-strong); white-space: nowrap; }
+.dk-count { margin-left: var(--sp-1); color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.dk-slot { display: inline-flex; align-items: center; min-width: 0; }
+.dk-slot .ss-search { width: 11rem; max-width: 100%; }
+.dk-grow { flex: 1; }
+.dk-sep { width: 1px; height: 20px; background: var(--sep); }
+.dk-widthbtn, .dk-focusbtn, .dk-exit { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-md); padding: 0 var(--ctl-px); border: var(--bw) solid var(--line-strong);
+  border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: var(--fw-medium) var(--fs-sm)/1 var(--font); white-space: nowrap; cursor: pointer; }
+.dk-widthbtn { min-width: 96px; }
+.dk-widthsvg { width: 20px; height: 16px; flex: none; }
+.dk-widthsvg rect { fill: none; stroke: currentColor; stroke-width: 1.4; transition: fill var(--dur-2) var(--ease); }
+.dk-widthbtn[data-step="0"] .w1, .dk-widthbtn[data-step="1"] .w2, .dk-widthbtn[data-step="2"] .w3 { fill: currentColor; }
+.dk-focusbtn .icon, .dk-exit .icon { width: 14px; height: 14px; }
+.dk-focusbtn kbd, .dk-exit kbd, .dk-keys kbd { font: var(--fs-xs) var(--font); color: var(--ink-2); }
+.dk-focusbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dk-focusbtn[aria-pressed="true"] kbd { color: inherit; }
+.dk-notes { grid-area: notes; padding: 0 var(--sp-5); }
+.dk-notes .ss-notes { margin: var(--sp-3) 0 0; }
+.dk-notes .ss-mac-hint { margin: var(--sp-3) 0 0; }
+/* the board: one deck per session, side by side, scrolling sideways; "Needs you" (as Decks opened) first */
+.dk-board { grid-area: board; position: relative; display: flex; align-items: stretch; gap: var(--sp-5); min-height: 0; min-width: 0; padding: var(--sp-4) var(--sp-5);
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-behavior: smooth; }
+.dk-group { display: flex; flex-direction: column; gap: var(--sp-2); flex: none; min-height: 0; }
+.dk-group[hidden] { display: none; }
+.dk-group-label { height: 18px; padding-left: var(--sp-0); color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; }
+.dk-group-label b { color: var(--warn); font-weight: var(--fw-strong); }
+.dk-group-decks { display: flex; gap: var(--dk-gap); flex: 1; min-height: 0; }
+.dk-empty { margin: auto; color: var(--ink-2); }
+.dk-empty[hidden] { display: none; }
+/* a deck: its header (glyph, name, chip, isolation, ⋯), its screen, Watch | Control; the top edge says its attention */
+.dk-deck { position: relative; display: flex; flex-direction: column; flex: none; width: var(--deck-w); min-height: 0; overflow: hidden; background: var(--surface);
+  border: var(--bw) solid var(--line); border-radius: var(--r-lg); scroll-snap-align: start; scroll-margin-left: var(--sp-5);
+  transition: width var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease); }
+.dk-deck::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--dk-stripe, transparent); z-index: 4; }
+.dk-deck[data-att="waiting"], .dk-tile[data-att="waiting"] { --dk-stripe: var(--warn); }
+.dk-deck[data-att="your-turn"], .dk-tile[data-att="your-turn"] { --dk-stripe: var(--ok); }
+.dk-deck[data-att="working"], .dk-tile[data-att="working"] { --dk-stripe: var(--accent); }
+.dk-deck.is-active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dk-head { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--line); cursor: pointer; }
+.dk-head-main { flex: 1; min-width: 0; }
+.dk-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dk-glyph { display: inline-flex; flex: none; color: var(--ink-2); }
+.dk-glyph .icon, .dk-glyph .ns-mark { width: 16px; height: 16px; }
+.dk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lg); font-weight: var(--fw-strong); }
+.dk-new { flex: none; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--warn-tint); color: var(--warn); font-size: var(--fs-xs); font-weight: var(--fw-strong); }
+.dk-new[hidden] { display: none; }
+.dk-num { margin-left: auto; color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.dk-meta { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-1); color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; }
+.dk-program { flex: none; font-family: var(--mono); font-size: var(--fs-xs); }
+.dk-program:empty { display: none; }
+.dk-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-xs); }
+.dk-iso { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.dk-more { display: inline-flex; flex: none; }
+.dk-focus-tools { display: none; align-items: center; gap: var(--sp-1); flex: none; }
+.dk-frame.is-focus .dk-focus-tools { display: flex; }
+.dk-app[data-mode="tablet"] .dk-focus-tools, .dk-app[data-mode="phone"] .dk-focus-tools { display: none; }
+.dk-pos { margin: 0 var(--sp-2); color: var(--ink-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dk-tog { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-md); padding: 0 var(--sp-3); border: var(--bw) solid transparent; border-radius: var(--r-md);
+  background: transparent; color: var(--ink-2); font: var(--fw-medium) var(--fs-sm)/1 var(--font); white-space: nowrap; cursor: pointer; }
+.dk-tog:hover { background: var(--state-hover); }
+.dk-tog[aria-pressed="true"] { background: var(--state-selected); color: var(--ink); }
+.dk-tog .icon { width: 16px; height: 16px; }
+.dk-body { display: flex; flex: 1; gap: var(--sp-3); min-height: 0; min-width: 0; margin: var(--sp-3) var(--sp-3) 0; }
+.dk-main { display: flex; flex: 1 1 0; gap: var(--sp-3); min-width: 0; min-height: 0; }
+/* the screen: the painted picture or the live terminal, the one black panel; over a watched one a layer that takes the
+   clicks (choose it; double-click to control it) — not over a cover that has a button of its own */
+.dk-term { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-md); background: var(--term-bg); }
+.dk-hit { position: absolute; inset: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: center; padding: 0 0 var(--sp-4); border: 0; background: transparent; cursor: pointer; }
+.dk-hit[hidden], .term-wrap[data-cover="disconnected"] ~ .dk-hit, .term-wrap[data-cover="error"] ~ .dk-hit { display: none; }
+.dk-hint { padding: var(--sp-0) var(--sp-3); border-radius: var(--r-pill); background: var(--term-raise); color: var(--term-muted); font-size: var(--fs-sm); opacity: 0;
+  transition: opacity var(--dur-2); pointer-events: none; }
+.dk-deck:hover .dk-hint, .dk-deck.is-active .dk-hint { opacity: 1; }
+.dk-frame.is-morphing .dk-hint { opacity: 0; }
+.dk-deck.is-controlling .dk-term { box-shadow: inset 0 0 0 2px var(--term-accent); }
+.dk-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+.dk-made { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+/* focus: the current deck takes the whole window — no bar, no other deck; the strip stays unless S hides it */
+.dk-frame.is-focus .dk-board { gap: 0; padding: 0; overflow: hidden; scroll-snap-type: none; }
+.dk-frame.is-focus .dk-group-label, .dk-frame.is-focus .dk-deck:not(.is-active), .dk-frame.is-focus .dk-group:not(.has-active) { display: none; }
+.dk-frame.is-focus .dk-group, .dk-frame.is-focus .dk-group-decks { flex: 1 1 0; gap: 0; min-width: 0; }
+.dk-frame.is-focus .dk-deck.is-active { flex: 1 1 0; width: auto; min-width: 0; border: 0; border-radius: 0; box-shadow: none; animation: dk-in var(--dur-2) var(--ease); }
+.dk-frame.is-focus .dk-head { cursor: default; }
+/* the notifications' corner (top right) never covers what sits at the window's top in focus: the strip, or the deck's head */
+.dk-frame.is-focus.strip-top .dk-strip { padding-right: calc(var(--corner-w) + var(--sp-2)); }
+.dk-frame.is-focus.strip-off .dk-head, .dk-frame.is-focus:not(.strip-top) .dk-head { padding-right: calc(var(--corner-w) + var(--sp-2)); }
+.dk-frame.is-focus .dk-num { display: none; }
+@keyframes dk-in { from { opacity: 0.4; transform: translateX(var(--from, 0)); } }
+.dk-frame.is-scrubbing .dk-board { scroll-behavior: auto; }
+.dk-frame.is-scrubbing .dk-deck, .dk-frame.is-morphing .dk-deck { animation: none; }
+.dk-frame.is-scrubbing .dk-deck { transition: none; }
+/* the morph: the neighbours and the bar are copies on a layer under the frame, so the growing deck passes over them */
+.dk-morph { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.dk-copy { position: absolute; margin: 0; }
+.dk-deck.m-side-hidden .dk-rail, .dk-deck.m-side-hidden .dk-panel, .dk-deck.m-side-hidden .dk-viewer { opacity: 0; }
+/* the action bar (focus only): the rail, its panel (Files, Details) and files opened to read beside the terminal */
+.dk-viewer, .dk-panel, .dk-rail { display: none; }
+.dk-frame.is-focus .dk-deck.is-active .dk-viewer.has, .dk-frame.is-focus .dk-deck.is-active .dk-panel.has, .dk-frame.is-focus .dk-deck.is-active .dk-rail { display: flex; }
+@container dk (max-width: 1100px) { .dk-frame.is-focus .dk-main { flex-direction: column; } .dk-frame.is-focus .dk-viewer { min-height: 0; } }
+@container dk (max-width: 1000px) { .dk-focus-tools .dk-t { display: none; } .dk-focus-tools .dk-pos { margin: 0; } }
+@container dk (max-width: 900px) { .dk-frame.is-focus .dk-panel { width: 210px; } }
+.dk-rail { flex-direction: column; gap: var(--sp-1); flex: none; padding-top: var(--sp-0); }
+.dk-rail button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); cursor: pointer; }
+.dk-rail button:hover { background: var(--state-hover); color: var(--ink); }
+.dk-rail button[aria-pressed="true"] { background: var(--state-selected); color: var(--ink); }
+.dk-rail button[aria-pressed="true"]::before { content: ""; position: absolute; right: -4px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--indicator); }
+.dk-rail .icon { width: 17px; height: 17px; }
+.dk-panel { flex-direction: column; flex: none; width: 250px; overflow: hidden; border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.dk-panel-head { display: flex; align-items: center; gap: var(--sp-2); flex: none; height: 30px; padding: 0 var(--sp-1) 0 var(--sp-3); background: var(--shell); border-bottom: var(--bw) solid var(--line);
+  font-size: var(--fs-sm); font-weight: var(--fw-strong); }
+.dk-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-weight: var(--fw-regular); }
+.dk-files-why { margin: 0; padding: var(--sp-3) var(--sp-4); color: var(--ink-2); font-size: var(--fs-sm); }
+.dk-tree { flex: 1; overflow: auto; padding: var(--sp-1) 0; font-size: var(--fs-sm); }
+.dk-row { display: flex; align-items: center; gap: var(--sp-1); width: 100%; height: 24px; padding: 0 var(--sp-3) 0 calc(var(--sp-3) + var(--depth, 0) * var(--tree-indent));
+  border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.dk-row:hover { background: var(--state-hover); }
+.dk-row.is-open { background: var(--state-selected); }
+.dk-row.is-dim { color: var(--ink-2); }
+.dk-row .icon { width: 14px; height: 14px; flex: none; color: var(--ink-2); }
+.dk-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dk-tw { width: 12px; flex: none; color: var(--ink-2); text-align: center; font-size: var(--fs-xs); }
+.dk-tree-msg { padding: var(--sp-0) var(--sp-3) var(--sp-0) calc(var(--sp-3) + var(--sp-4) + var(--depth, 0) * var(--tree-indent)); color: var(--ink-2); font-size: var(--fs-xs); }
+.dk-tree-msg.bad { color: var(--bad); }
+.dk-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); align-content: start; margin: 0; padding: var(--sp-3) var(--sp-4); overflow: auto; font-size: var(--fs-sm); }
+.dk-details dt { color: var(--ink-2); }
+.dk-details dd { margin: 0; overflow-wrap: anywhere; }
+.dk-viewer { flex-direction: column; flex: 1 1 0; min-width: 0; overflow: hidden; border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.dk-vtabs { display: flex; align-items: stretch; flex: none; overflow-x: auto; scrollbar-width: none; background: var(--shell); border-bottom: var(--bw) solid var(--line); }
+.dk-vtab { position: relative; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; border-right: var(--bw) solid var(--line);
+  background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.dk-vtab[aria-selected="true"] { background: var(--surface); color: var(--ink); }
+.dk-vtab[aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -1px 0; height: 2px; background: var(--indicator); }
+.dk-x { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-xs); color: var(--ink-2); }
+.dk-x:hover { background: var(--state-hover); color: var(--ink); }
+.dk-x .icon { width: 12px; height: 12px; }
+.dk-vpath { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-1) var(--sp-3); border-bottom: var(--bw) solid var(--line); font-family: var(--mono); font-size: var(--fs-xs); }
+.dk-ro { margin-left: auto; padding: 0 var(--sp-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); color: var(--ink-2); font-family: var(--font); }
+.dk-vbody { flex: 1; overflow: auto; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
+.dk-vbody .dk-files-why { padding: 0; margin: var(--sp-2) 0 var(--sp-3); }
+.dk-viewer-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* the strip: every deck as a small picture, the board's map — centred, the current deck's tile in the middle */
+.dk-strip { grid-area: strip; display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, auto) minmax(160px, 1fr); align-items: center; gap: var(--sp-3); min-width: 0;
+  padding: var(--sp-2) var(--sp-4); background: var(--shell); border-top: var(--bw) solid var(--sep); }
+.dk-frame.strip-top .dk-strip { border-top: 0; border-bottom: var(--bw) solid var(--sep); }
+.dk-side-l { grid-column: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dk-side-r { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+.dk-strip-label { color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.dk-keys { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.dk-keys kbd { padding: 0 var(--sp-1); border: var(--bw) solid var(--line-strong); border-radius: var(--r-xs); }
+.dk-move .icon { transition: transform var(--dur-2) var(--ease); }
+.dk-frame.strip-top .dk-move .icon { transform: rotate(180deg); }
+.dk-tilescroll { grid-column: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth; touch-action: none; cursor: ew-resize;
+  user-select: none; -webkit-user-select: none; -webkit-mask-image: linear-gradient(90deg, transparent, var(--ink) 16px, var(--ink) calc(100% - 16px), transparent);
+  mask-image: linear-gradient(90deg, transparent, var(--ink) 16px, var(--ink) calc(100% - 16px), transparent); }
+.dk-tilescroll.fits { -webkit-mask-image: none; mask-image: none; }
+.dk-tilescroll.is-scrubbing { scroll-behavior: auto; }
+.dk-tiles { display: flex; gap: var(--sp-1); width: max-content; margin: 0 auto; padding: var(--sp-0) var(--sp-5); }
+.dk-tilescroll.fits .dk-tiles { padding: var(--sp-0); }
+.dk-tile { position: relative; flex: none; width: 44px; height: 26px; padding: 0; overflow: hidden; border: var(--bw) solid var(--line-strong); border-radius: var(--r-xs);
+  background: var(--term-bg); cursor: inherit; }
+.dk-tile::after { content: ""; position: absolute; inset: auto 0 0 0; height: 3px; background: var(--dk-stripe, transparent); }
+.dk-tile.is-inview { border-color: var(--ink-2); }
+.dk-tile.is-active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dk-badge { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--surface); }
+.dk-badge[hidden] { display: none; }
+.dk-badge.is-new { background: var(--accent); }
+.dk-gap { flex: none; width: 1px; height: 18px; margin: 0 var(--sp-0); background: var(--sep); }
+.dk-tip { position: absolute; z-index: var(--z-toast); transform: translate(-50%, 0); padding: var(--sp-0) var(--sp-3); border-radius: var(--r-sm); background: var(--ink); color: var(--bg);
+  font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--dur-1); }
+.dk-tip.is-on { opacity: 1; }
+.dk-tip b { font-weight: var(--fw-strong); }
+.dk-tip span { margin-left: var(--sp-2); opacity: 0.7; }
+.dk-fab { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--surface); color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-2); cursor: pointer; }
+.dk-fab .icon { width: 24px; height: 24px; }
+.dk-fab[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-2); }
+/* tablet: touch-sized (44 px targets); the bottom bar holds the thumbs' controls and Focus in its corner */
+.dk-app[data-mode="tablet"] { --deck-w: 520px; }
+.dk-app[data-mode="tablet"] .dk-bar { flex-wrap: nowrap; gap: var(--sp-4); min-height: 56px; padding: var(--sp-2) calc(var(--corner-w) + var(--sp-2)) var(--sp-2) var(--sp-5); }
+.dk-app[data-mode="tablet"] .dk-title-h { font-size: var(--fs-xl); }
+.dk-app[data-mode="tablet"] .seg { height: 38px; padding: 0 var(--sp-4); font-size: var(--fs-lg); }
+.dk-app[data-mode="tablet"] .btn.icon-only { width: 44px; height: 44px; }
+.dk-app[data-mode="tablet"] .ss-search { height: 40px; width: 200px; font-size: var(--fs-lg); }
+.dk-app[data-mode="tablet"] .dk-widthbtn, .dk-app[data-mode="tablet"] .dk-tog { height: 44px; padding: 0 var(--sp-4); font-size: var(--fs-lg); border-radius: var(--r-lg); }
+.dk-app[data-mode="tablet"] .dk-widthbtn { min-width: 120px; }
+.dk-app[data-mode="tablet"] .dk-strip { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); gap: var(--sp-5);
+  padding: var(--sp-3) var(--sp-5) calc(var(--sp-3) + env(safe-area-inset-bottom)); }
+.dk-app[data-mode="tablet"] .dk-tiles { gap: var(--sp-2); }
+.dk-app[data-mode="tablet"] .dk-tile { width: 60px; height: 40px; border-radius: var(--r-sm); }
+.dk-app[data-mode="tablet"] .dk-head { padding: var(--sp-4) var(--sp-5) var(--sp-3); }
+.dk-app[data-mode="tablet"] .dk-name { font-size: var(--fs-xl); }
+.dk-app[data-mode="tablet"] .dk-foot { padding: var(--sp-3); }
+.dk-app[data-mode="tablet"] .dk-rail button { width: 44px; height: 44px; }
+.dk-app[data-mode="tablet"] .dk-panel { width: 290px; }
+.dk-app[data-mode="tablet"] .dk-panel-head { height: 44px; font-size: var(--fs-lg); }
+.dk-app[data-mode="tablet"] .dk-row { height: 38px; font-size: var(--fs-lg); }
+.dk-app[data-mode="tablet"] .dk-vtab { height: 44px; font-size: var(--fs-lg); }
+.dk-app[data-mode="tablet"] .dk-frame.is-focus.strip-off { grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "board" "strip"; }
+.dk-app[data-mode="tablet"] .dk-frame.is-focus.strip-off .dk-strip { display: grid; }
+.dk-app[data-mode="tablet"] .dk-frame.is-focus.strip-off .dk-tilescroll { visibility: hidden; }
+/* phone: always one column — one deck to a screen, swiped or stepped; the strip at the bottom with ‹ › at its ends */
+.dk-app[data-mode="phone"] .dk-board { gap: var(--sp-3); padding: var(--sp-3) var(--sp-5); scroll-snap-type: x mandatory; }
+.dk-app[data-mode="phone"] .dk-deck { width: calc(100cqw - 2 * var(--sp-5)); scroll-margin-left: var(--sp-5); }
+.dk-app[data-mode="phone"] .dk-bar { padding: var(--sp-2) calc(var(--corner-w) + var(--sp-2)) var(--sp-2) var(--sp-5); }
+.dk-app[data-mode="phone"] .dk-strip { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom)); }
+.dk-app[data-mode="phone"] .dk-tile { width: 48px; height: 32px; }
+.dk-app[data-mode="phone"] .dk-count { display: none; }
+.dk-app[data-mode="phone"] .btn.icon-only { width: 40px; height: 40px; }
+}

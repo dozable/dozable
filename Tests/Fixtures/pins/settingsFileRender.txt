@@ -129,12 +129,9 @@
 # (comfortable | compact; applies at once (the UI re-reads it))
 # density = "comfortable"
 
-# Where the UI shows its notifications, in its top right corner: cards (a bell, and a column
-# hanging below it, each with its full text and buttons and, for a success, a countdown that waits
-# while the pointer is on any card), pills (one line each along the top, the newest at the right;
-# click one for the rest), or bell (a count; the newest shows beside it for a few seconds; click
-# for the list). Successes go by themselves; a failure stays until you close it. The Notifications
-# page lists every one this tab showed.
+# Where notifications show, top right: cards (a bell, and a card for each below it, with its
+# buttons), pills (a line each along the top; click one for the rest) or bell (a count; the newest
+# shows briefly; click for the list). A failure stays until you close it.
 # (cards | pills | bell; applies at once (the UI re-reads it))
 # notifications = "cards"
 
@@ -192,9 +189,17 @@
 # (small | medium | large; applies at once (the UI re-reads it))
 # grid_tile_size = "medium"
 
-# Sessions: list or tiles.
-# (list | tiles; applies at once (the UI re-reads it))
+# Sessions: list, tiles or decks.
+# (list | tiles | decks; applies at once (the UI re-reads it))
 # sessions_view = "list"
+
+# Sessions: how wide a deck is.
+# (narrow | medium | wide; applies at once (the UI re-reads it))
+# decks_width = "medium"
+
+# Sessions: the decks' strip, with a mouse.
+# (top | bottom; applies at once (the UI re-reads it))
+# decks_strip = "top"
 
 # How often the session pictures are brought up to date, in milliseconds: only those on screen,
 # only while the tab is shown; an unchanged screen costs almost nothing. Lower looks livelier and

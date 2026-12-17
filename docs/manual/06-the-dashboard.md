@@ -142,8 +142,8 @@ every sandbox's. The sidebar's **Sessions** entry carries a count while sessions
   turn**, …), its program and where it runs — the Mac's name and its folder (`m1max · ~/src/my-app`), or its sandbox
   (`sb-1`) —, one isolation chip (**No isolation**, **Fenced** or **Sandbox**; a session whose own command bypasses its
   permissions also says **permissions bypassed**) and what made it (**doz hold**, **doz run**, **workspace W** or
-  **sandbox**). **List | Tiles** switches to a grid of larger pictures (`ui.sessions_view`; the tile size is
-  `ui.grid_tile_size`).
+  **sandbox**). **List | Tiles | Decks** switches to a grid of larger pictures, or to decks (below) — `ui.sessions_view`;
+  the tile size is `ui.grid_tile_size`.
 - **Filter** with **All**, **Needs you**, **Mac** or **Sandboxes** (each with its count), and by name: type in the box, or
   press **/** to go to it (**Esc** clears it).
 - **Click a row** (its name or its picture) to open its pane at the top of the page: **Watching** first — what you type
@@ -160,6 +160,35 @@ every sandbox's. The sidebar's **Sessions** entry carries a count while sessions
   the command, `doz sessions @mac --forget-ended`.
 - **New session on** the Mac's name **…** (the Mac's own browser) shows the command for a new session; see [Sessions on
   this Mac](34-sessions-on-this-mac.md).
+
+#### Decks
+
+**Decks** lays every session out as a column with its live screen, side by side, and gives the whole window to them —
+the sidebar is hidden while you are in Decks (**☰** shows it over the page; leaving Decks or the page puts it back).
+
+- **The order is the page's when you open Decks** — what needs you first, under **Needs you**. A session that starts
+  needing you later stays where it is and is marked **new** (and its picture in the strip has a dot) until you go to it;
+  a new session joins the end. The filters and the name box work as in the list.
+- **Each deck** has the session's name, what it needs, its program and where it runs, its isolation chip and its **⋯**
+  (the same things as a row's), then its screen, then **Watch | Control**. A deck is always watched first: what you
+  type reaches a session only after **Control** (or a double-click on its screen, or **Return**), only when the list
+  would let you control it, and only one deck at a time — going to another deck watches again. A sandbox that is not
+  running shows the screen it saved; nothing is woken to show it. Only the decks on screen are live (at most six); the
+  others show their picture.
+- **The strip** has a small picture of every deck, its colour saying what it needs, the current one marked and kept in
+  the middle. Click one to go to its deck, or press and drag along the strip to run through them. With a mouse the strip
+  is at the top; its arrow moves it to the bottom (`ui.decks_strip`). **←** **→** step through the decks, **1**–**9** go
+  to one.
+- **The width button** steps each deck's width through **Narrow**, **Medium** and **Wide** (`ui.decks_width`).
+- **Focus** (**F**, or the button) gives the whole window to the current deck: the others slide away and it grows to
+  fill the window. On its right, **Files** lists a sandbox's folder (read only — a shared folder at any time, an
+  isolated sandbox's while it runs; a file you open is shown beside the screen with what it is, and a shared folder's
+  file can be opened on the Mac; the dashboard does not show what is in a file, and has no way to list the folder of a
+  session on the Mac — the panel says so) and **Details** says what the row says. **‹ ›** step, **S** hides or shows the
+  strip, **Esc** leaves focus on the same deck. Each deck keeps its panel as you left it while the page is open.
+- **On a touch screen** the controls are larger and along the bottom, with Focus as the round button in its corner (in
+  focus, swipe the deck's header sideways to step). **On a phone** (a narrow window) it is always one deck to the
+  screen, swiped or stepped with **‹ ›** at the ends of the strip, and there is no Focus.
 
 ### Your other Macs (the machine picker)
 
@@ -510,7 +539,9 @@ dashboard can switch this off but never on.
 | `ui.explain_tab_close` | `true` | Closing the agent's tab: **Home** says it is still running (until **Don't say this again**). |
 | `ui.confirm_shutdown` | `true` | **Shut down** asks first. |
 | `ui.grid_live_tiles` | `12` | No longer used — every picture is live; kept so an older settings file still reads. |
-| `ui.sessions_view` | `list` | Sessions: `list` or `tiles` (its **List \| Tiles** sets it). |
+| `ui.sessions_view` | `list` | Sessions: `list`, `tiles` or `decks` (its **List \| Tiles \| Decks** sets it). |
+| `ui.decks_width` | `medium` | Sessions' decks: `narrow`, `medium` or `wide` (the width button sets it). |
+| `ui.decks_strip` | `top` | Sessions' decks with a mouse: the strip at the `top` or the `bottom` (its arrow sets it). |
 | `ui.grid_tile_size` | `medium` | Sessions' tiles: `small`, `medium`, `large`. |
 | `ui.grid_refresh_ms` | `500` | How often the pictures are brought up to date, in milliseconds (200–10000). |
 | `ui.batch_concurrency` | `3` | How many starts, wakes, resumes, sleeps, hibernations and shut-downs run at once (1–8); the others wait their turn, queued, with a **Cancel**. Applies as soon as one ends. |

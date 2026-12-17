@@ -901,8 +901,9 @@ public struct DozableSettings: Sendable {
                   "The UI's spacing: comfortable, or compact — tighter rows, tabs, controls and page margins; the text stays the same size.",
                   applies: .now),
             // 647 (owner: "implement all three, switch with a setting"): where the dashboard's notifications show in its header.
+            // 902: said in fewer words, to make room for ui.decks_width and ui.decks_strip in the generated file's budget.
             .init("ui", "notifications", .choice(["cards", "pills", "bell"]), .string("cards"),
-                  "Where the UI shows its notifications, in its top right corner: cards (a bell, and a column hanging below it, each with its full text and buttons and, for a success, a countdown that waits while the pointer is on any card), pills (one line each along the top, the newest at the right; click one for the rest), or bell (a count; the newest shows beside it for a few seconds; click for the list). Successes go by themselves; a failure stays until you close it. The Notifications page lists every one this tab showed.",
+                  "Where notifications show, top right: cards (a bell, and a card for each below it, with its buttons), pills (a line each along the top; click one for the rest) or bell (a count; the newest shows briefly; click for the list). A failure stays until you close it.",
                   applies: .now),
             .init("ui", "desktop_notifications", .bool, .bool(false),
                   "The dashboard shows a desktop notification when a session starts waiting on you while its tab is hidden. Your browser asks once, when you turn this on.",
@@ -934,9 +935,16 @@ public struct DozableSettings: Sendable {
             .init("ui", "grid_tile_size", .choice(["small", "medium", "large"]), .string("medium"),
                   "Sessions: tile size.",
                   applies: .now),
-            // 902: the Sessions page's view, kept by the page's List | Tiles.
-            .init("ui", "sessions_view", .choice(["list", "tiles"]), .string("list"),
-                  "Sessions: list or tiles.",
+            // 902: the Sessions page's view, kept by the page's List | Tiles | Decks.
+            .init("ui", "sessions_view", .choice(["list", "tiles", "decks"]), .string("list"),
+                  "Sessions: list, tiles or decks.",
+                  applies: .now),
+            // 902: the Decks view's column width (its one width button) and, with a mouse, where its strip sits.
+            .init("ui", "decks_width", .choice(["narrow", "medium", "wide"]), .string("medium"),
+                  "Sessions: how wide a deck is.",
+                  applies: .now),
+            .init("ui", "decks_strip", .choice(["top", "bottom"]), .string("top"),
+                  "Sessions: the decks' strip, with a mouse.",
                   applies: .now),
             // 648 (owner: "keep at 500ms but make it a setting"): the one feed's period and Home's tab poll. 902: said in fewer
             // words, to make room for ui.sessions_view in the generated file's budget.

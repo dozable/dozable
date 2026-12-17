@@ -155,7 +155,7 @@
 // ASKS_ONLY=1 as well, the asks' rows alone. CHAT_PERF_ONLY=1 measures "chat perf" alone (an A/B of two builds: DOZ=…).
 // GROUP_ONLY=1 walks the workspace group's page alone (group 1–9).
 // SPACE_ONLY=1 walks the space editor's rows alone (chat on, then those rows: a quicker loop while working on them).
-// SESSIONS_ONLY=1 walks Sessions' rows alone (the addresses, This Mac's links, Recently ended, attention 1–8).
+// SESSIONS_ONLY=1 walks Sessions' rows alone (the addresses, This Mac's links, Recently ended, attention 1–8, decks 1–14).
 // Run from the repository's root (make does).
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -898,6 +898,166 @@ async function walkRemoveEnded() {
   // Put back what the rest of the walk expects: no session of these.
   doz(['workspace', 'release', 'demo', '@mac/rmws']);
   for (const s of ['rmrun', 'rmws']) { doz(['sessions', 'end', '@mac', s, '--yes']); doz(['sessions', 'end', '@mac', s, '--yes']); }
+}
+
+// ── Decks (902): Sessions' third view — decks 1–14 ──────────────────────────────────────────────────────────────────
+// Harmless unfenced sessions on this Mac (one reporting it waits on you, four sleeping), then: 1 Decks saves
+// ui.sessions_view and hides the sidebar; 2 the decks are the list's rows in the list's order, "Needs you" first; 3 the
+// strip has a tile per deck, the current one marked and the tiles centred; 4 live terminals only on screen (at most six);
+// 5 Focus: the current deck fills the window, no other deck shows, the bar is gone; 6 Files says plainly that a session on
+// this Mac has no files route, Details says who made it; 7 Esc leaves focus on the same deck; 8 the width button steps
+// Narrow → Medium → Wide (ui.decks_width) and the deck's width follows; 9 the strip moves to the bottom and back
+// (ui.decks_strip); 10 a touch screen is tablet (Focus is the round button); 11 at phone width one deck fills the screen,
+// no sideways page scroll, no Focus; 12 leaving the page puts the sidebar back and coming back is Decks again; 13 List
+// again puts the sidebar back; 14 dark. Screenshots: SHOTS=…, decks-*.png.
+const deckSessions = [];
+async function walkDecks() {
+  const run = (session, script) => {
+    const r = spawnSync(DOZ, ['run', '@mac', '-d', '--unfenced', '--session', session, '--store', STORE, '--', '/bin/sh', '-c', script], { env: ENV, encoding: 'utf8', timeout: 120_000 });
+    if (r.status === 0) deckSessions.push(session);
+    return r.status === 0;
+  };
+  const banner = (n) => "printf '\\033[1;36m" + n + "\\033[0m — a deck of the walk\\n\\n'; i=0; while [ $i -lt 30 ]; do printf 'line %s of " + n + "\\n' $i; i=$((i+1)); done; exec sleep 600";
+  const made = run('dkwait', waitingScript('permission')) && ['dka', 'dkb', 'dkc', 'dkd'].every((n) => run(n, banner(n)));
+  if (!made) { console.log('  note no session on this Mac could start here (deckhold-mac?) — decks skipped'); return; }
+  const KEYS = `[...document.querySelectorAll('.dk-deck')].map((d) => d.dataset.dkKey)`;
+  const DECK = (n) => `document.querySelector('.dk-deck[data-dk-key="@mac/${n}"]')`;
+  const SIDE_SHOWN = `getComputedStyle(document.querySelector('.side')).display !== 'none'`;
+  await goHash('#/sessions');
+  check(await waitFor(`['dkwait', 'dka', 'dkb', 'dkc', 'dkd'].every((n) => !!document.querySelector('.ss-row[data-ss-key="@mac/' + n + '"]'))`, 20000), 'decks: the five sessions are rows of the list first');
+  await waitFor(`document.querySelector('.ss-row[data-ss-key="@mac/dkwait"]')?.dataset.rank === '0'`, 10000);
+  const listOrder = await evaluate(`[...document.querySelectorAll('.ss-row')].map((r) => r.dataset.ssKey).filter((k) => /\\/dk/.test(k))`);
+  // 1. Decks: the setting, the frame, no sidebar.
+  await evaluate(`document.querySelector('[data-ss-view="decks"]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.sessions_view']?.value === 'decks' && !!document.querySelector('.dk-app:not([hidden]) .dk-deck')`, 10000),
+    'decks 1: Decks saves ui.sessions_view and draws the decks');
+  check(await evaluate(`document.body.classList.contains('dk-on') && !(${SIDE_SHOWN}) && document.querySelector('.ss-listbox').hidden`), 'decks 1: the sidebar and the list are hidden');
+  // 2. The order: the list's, the waiting one first, under "Needs you".
+  await sleep(600);
+  const deckOrder = (await evaluate(KEYS)).filter((k) => /\/dk/.test(k));
+  check(JSON.stringify(deckOrder) === JSON.stringify(listOrder) && deckOrder[0] === '@mac/dkwait', `decks 2: the decks are the list's rows in its order (${deckOrder.join(', ')})`);
+  check(await evaluate(`!!document.querySelector('[data-dk-group="needs"]:not([hidden]) .dk-deck[data-dk-key="@mac/dkwait"]') && /Needs you/.test(document.querySelector('[data-dk-group="needs"] .dk-group-label').textContent)`),
+    'decks 2: the waiting one is under Needs you');
+  // 3. The strip.
+  const strip = await evaluate(`(() => { const sc = document.querySelector('.dk-tilescroll'), tiles = document.querySelector('.dk-tiles'), a = document.querySelector('.dk-tile.is-active');
+    const r = sc.getBoundingClientRect(), t = tiles.getBoundingClientRect(), ar = a && a.getBoundingClientRect();
+    return { n: document.querySelectorAll('.dk-tile').length, decks: document.querySelectorAll('.dk-deck').length, active: a && a.dataset.dkTile,
+      fits: sc.classList.contains('fits'), off: Math.abs((t.left + t.width / 2) - (r.left + r.width / 2)), activeOff: ar ? Math.abs((ar.left + ar.width / 2) - (r.left + r.width / 2)) : 999,
+      top: document.querySelector('.dk-frame').classList.contains('strip-top') }; })()`);
+  check(strip.n === strip.decks && strip.active === '@mac/dkwait' && strip.top && (strip.fits ? strip.off <= 2 : strip.activeOff <= 30),
+    'decks 3: a tile per deck, the current one marked, the strip at the top and centred — ' + JSON.stringify(strip));
+  // 4. Live terminals: decks on screen, at most six.
+  check(await waitFor(`!!${DECK('dkwait')}?.classList.contains('is-live') && !!${DECK('dkwait')}.querySelector('iframe.term-frame')`, 10000), 'decks 4: the current deck has its live terminal (a watch)');
+  check(await evaluate(`document.querySelectorAll('.dk-deck.is-live').length <= 6 && document.querySelectorAll('.dk-deck.is-live').length === document.querySelectorAll('.dk-deck iframe').length`),
+    'decks 4: at most six live terminals, each a deck\'s — ' + await soft(`document.querySelectorAll('.dk-deck.is-live').length`));
+  check(await evaluate(`[...document.querySelectorAll('.dk-deck [data-dk-mode="watch"]')].every((b) => b.classList.contains('active'))`), 'decks 4: every deck is watched, none controlled');
+  // Control is one deck's, on its own button; going to another deck watches again.
+  const ACT = `document.querySelector('.dk-deck.is-active')`;
+  await evaluate(`${ACT}.querySelector('[data-dk-mode="interactive"]').click()`, true);
+  check(await waitFor(`${ACT}.classList.contains('is-controlling') && ${ACT}.querySelector('[data-dk-mode="interactive"]').classList.contains('active') && document.querySelectorAll('.dk-deck.is-controlling').length === 1
+    && [...terminals.values()].some((t) => t.mode === 'interactive' && t.session === 'dkwait')`, 8000), 'decks 4: Control attaches the current deck (one deck, an interactive terminal)');
+  await evaluate(`${ACT}.querySelector('[data-dk-mode="watch"]').click()`, true);
+  check(await waitFor(`!document.querySelector('.dk-deck.is-controlling') && ![...terminals.values()].some((t) => t.mode === 'interactive')`, 8000), 'decks 4: Watch lets go of it again');
+  await sleep(1200);
+  await shot('decks-desktop');
+  // Step to dka (→), the current deck moves; its tile is the marked one.
+  await key('ArrowRight', 'ArrowRight', 39);
+  check(await waitFor(`${DECK(listOrder[1].split('/')[1])}?.classList.contains('is-active') && document.querySelector('.dk-tile.is-active')?.dataset.dkTile === ${JSON.stringify(listOrder[1])}`, 5000),
+    'decks 4: → makes the next deck the current one, and its tile');
+  // 5. Focus.
+  const activeKey = listOrder[1];
+  await evaluate(`document.querySelector('[data-dk-focus]').click()`, true);
+  check(await waitFor(`document.querySelector('.dk-frame').classList.contains('is-focus') && !document.querySelector('.dk-frame').classList.contains('is-morphing')`, 5000), 'decks 5: Focus — the morph runs to its end');
+  const f = await evaluate(`(() => { const d = document.querySelector('.dk-deck.is-active'), r = d.getBoundingClientRect();
+    const others = [...document.querySelectorAll('.dk-deck:not(.is-active)')].filter((x) => x.getClientRects().length).length;
+    return { key: d.dataset.dkKey, w: Math.round(r.width), win: innerWidth, others, bar: getComputedStyle(document.querySelector('.dk-bar')).display, rail: getComputedStyle(d.querySelector('.dk-rail')).display }; })()`);
+  check(f.key === activeKey && f.w >= f.win - 2 && f.others === 0 && f.bar === 'none' && f.rail !== 'none',
+    'decks 5: the current deck fills the window, no other deck shows, the bar is gone, its action bar is there — ' + JSON.stringify(f));
+  // 6. Files and Details.
+  await evaluate(`document.querySelector('.dk-deck.is-active [data-dk-panel="files"]').click()`, true);
+  check(await waitFor(`/sandbox’s folder only/.test(document.querySelector('.dk-deck.is-active .dk-panel.has [data-dk-files-why]')?.textContent || '')`, 5000),
+    'decks 6: Files opens and says plainly a session on this Mac has no files route here');
+  await sleep(300);
+  await shot('decks-focus-files');
+  await evaluate(`document.querySelector('.dk-deck.is-active [data-dk-panel="details"]').click()`, true);
+  check(await waitFor(`/Made by/.test(document.querySelector('.dk-deck.is-active [data-dk-details]')?.textContent || '') && /doz run/.test(document.querySelector('.dk-deck.is-active [data-dk-details]').textContent)`, 5000),
+    'decks 6: Details says what the list row says (made by doz run)');
+  // 7. Esc leaves focus on the same deck.
+  await key(...ESC);
+  check(await waitFor(`!document.querySelector('.dk-frame').classList.contains('is-focus') && !document.querySelector('.dk-frame').classList.contains('is-morphing') && document.querySelector('.dk-deck.is-active')?.dataset.dkKey === ${JSON.stringify(activeKey)}`, 5000),
+    'decks 7: Esc leaves focus, back on the same deck');
+  check(await evaluate(`getComputedStyle(document.querySelector('.dk-bar')).display !== 'none' && [...document.querySelectorAll('.dk-deck')].filter((x) => x.getClientRects().length).length >= 2`), 'decks 7: the bar and the other decks are back');
+  // 8. The width button: Medium → Wide → Narrow → Medium.
+  const width = async () => evaluate(`Math.round(document.querySelector('.dk-deck.is-active').getBoundingClientRect().width)`);
+  const steps = [];
+  for (const want of ['wide', 'narrow', 'medium']) {
+    await evaluate(`document.querySelector('[data-dk-width]').click()`, true);
+    await waitFor(`state.settings?.byKey['ui.decks_width']?.value === '${want}'`, 8000);
+    await sleep(350);
+    steps.push(want + ' ' + await width() + ' ' + await evaluate(`document.querySelector('[data-dk-width]').textContent`));
+  }
+  check(/^wide 620 Wide$/.test(steps[0]) && /^narrow 360 Narrow$/.test(steps[1]) && /^medium 460 Medium$/.test(steps[2]), 'decks 8: the width button cycles, saved and drawn — ' + steps.join(' · '));
+  // 9. The strip to the bottom and back.
+  await evaluate(`document.querySelector('[data-dk-move]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.decks_strip']?.value === 'bottom' && !document.querySelector('.dk-frame').classList.contains('strip-top')`, 8000)
+    && await evaluate(`document.querySelector('.dk-strip').getBoundingClientRect().bottom >= innerHeight - 1`), 'decks 9: the strip moves to the bottom (ui.decks_strip)');
+  await shot('decks-strip-bottom');
+  await evaluate(`document.querySelector('[data-dk-move]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.decks_strip']?.value === 'top' && document.querySelector('.dk-frame').classList.contains('strip-top')`, 8000), 'decks 9: and back to the top');
+  // 10. A touch screen: tablet.
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }, { name: 'any-pointer', value: 'coarse' }] }).catch(() => {});
+  await send('Emulation.setDeviceMetricsOverride', { width: 1180, height: 820, deviceScaleFactor: 1, mobile: false });
+  await sleep(500);
+  const coarse = await evaluate(`matchMedia('(pointer: coarse)').matches`);
+  if (coarse) {
+    check(await waitFor(`document.querySelector('.dk-app').dataset.mode === 'tablet'`, 4000) && await evaluate(`getComputedStyle(document.querySelector('.dk-fab')).display !== 'none' && getComputedStyle(document.querySelector('[data-dk-focus]')).display === 'none' && !document.querySelector('.dk-frame').classList.contains('strip-top')`),
+      'decks 10: a touch screen is tablet — Focus is the round button, the strip at the bottom');
+    await sleep(600);
+    await shot('decks-tablet');
+  } else console.log('  note this Chrome does not emulate a coarse pointer — decks 10 skipped');
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  // 11. Phone width: one deck fills the screen.
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(600);
+  const ph = await evaluate(`(() => { const d = document.querySelector('.dk-deck.is-active'), r = d.getBoundingClientRect();
+    return { mode: document.querySelector('.dk-app').dataset.mode, w: Math.round(r.width), scroll: document.documentElement.scrollWidth, focus: getComputedStyle(document.querySelector('[data-dk-focus]')).display,
+      width: getComputedStyle(document.querySelector('[data-dk-width]')).display }; })()`);
+  check(ph.mode === 'phone' && ph.w >= 390 - 40 && ph.w <= 390 && ph.scroll <= 391 && ph.focus === 'none' && ph.width === 'none',
+    'decks 11: at 390 px one deck fills the screen, no sideways page scroll, no Focus, no width button — ' + JSON.stringify(ph));
+  await key('f', 'KeyF', 70);
+  await sleep(300);
+  check(await evaluate(`!document.querySelector('.dk-frame').classList.contains('is-focus')`), 'decks 11: F does nothing on a phone');
+  await shot('decks-phone');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(400);
+  // 14. Dark.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await sleep(500);
+  await shot('decks-dark');
+  await evaluate(`document.querySelector('[data-dk-focus]').click()`, true);
+  await waitFor(`document.querySelector('.dk-frame').classList.contains('is-focus') && !document.querySelector('.dk-frame').classList.contains('is-morphing')`, 5000);
+  await evaluate(`document.querySelector('.dk-deck.is-active [data-dk-panel="files"]').click()`, true);
+  await sleep(400);
+  await shot('decks-focus-dark');
+  await key(...ESC);
+  await waitFor(`!document.querySelector('.dk-frame').classList.contains('is-focus') && !document.querySelector('.dk-frame').classList.contains('is-morphing')`, 5000);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  // 12. Leaving the page puts the sidebar back; coming back is Decks again.
+  await goHash('#/home');
+  check(await waitFor(`!document.body.classList.contains('dk-on') && ${SIDE_SHOWN} && document.querySelectorAll('.dk-deck').length === 0 && document.querySelectorAll('.dk-deck iframe, .dk-app iframe').length === 0`, 5000),
+    'decks 12: leaving the page puts the sidebar back and closes every deck\'s terminal');
+  await goHash('#/sessions');
+  check(await waitFor(`document.body.classList.contains('dk-on') && !!${DECK('dka')}`, 10000), 'decks 12: coming back is Decks again');
+  // 13. List again.
+  await evaluate(`document.querySelector('[data-ss-view="list"]').click()`, true);
+  check(await waitFor(`state.settings?.byKey['ui.sessions_view']?.value === 'list' && !document.body.classList.contains('dk-on') && ${SIDE_SHOWN} && !document.querySelector('.ss-listbox').hidden && !!document.querySelector('.ss-toolbar [data-ss-view="decks"]')`, 10000),
+    'decks 13: List again — the sidebar, the list and its toolbar are back');
+  await leakSweep('decks');
+  // Put back what the rest of the walk expects: none of these sessions, nothing waiting.
+  for (const n of deckSessions) { doz(['sessions', 'end', '@mac', n, '--yes']); doz(['sessions', '@mac', '--forget', n]); }
+  check(await waitFor(`(async () => { const a = (await api('overview')).attention; return !a || a.waiting.length === 0; })()`, 15000), 'decks: with the sessions ended nothing waits');
 }
 
 // ── What needs you (859): attention 1–8 ──────────────────────────────────────────────────────────────────────────────
@@ -4182,6 +4342,7 @@ try {
     await walkThisMac();
     await walkRemoveEnded();
     await walkAttention();
+    await walkDecks();
     check(pageErrors.length === 0, 'no page error' + (pageErrors.length ? ': ' + pageErrors.slice(0, 3).join(' | ') : ''));
     failed = failures.length > 0;
     console.log(`dashboard-walk (SESSIONS_ONLY): ${passed} passed, ${failures.length} failed` + (failed ? '\n  ' + failures.join('\n  ') : ''));
@@ -4191,6 +4352,7 @@ try {
   await walkThisMac();
   await walkRemoveEnded();
   await walkAttention();
+  await walkDecks();
   await walkLists();
   await walkMacs();
   await walkChatOn();

@@ -63,5 +63,7 @@
 
 /* 683 M5: two specimens side by side (a fenced and an unfenced session's capabilities). */
 @layer views {
+  /* 902: Sessions' Decks drawn in place (the real frame is fixed over the window). */
+  .dk-app.sg-decks { position: relative; height: 470px; z-index: auto; border: var(--bw) solid var(--line); border-radius: var(--r-lg); }
   .sg-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 }

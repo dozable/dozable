@@ -888,7 +888,9 @@ Limits:
 | `ui.terminals` | `true` | Terminals in the browser at all. |
 | `ui.terminal_font_size` | `13` | Browser terminal font size. |
 | `ui.split_default` | `shell` | What **Split** opens. |
-| `ui.sessions_view` | `list` | How **Sessions** shows them: `list` or `tiles`. |
+| `ui.sessions_view` | `list` | How **Sessions** shows them: `list`, `tiles` or `decks`. |
+| `ui.decks_width` | `medium` | How wide each of Sessions' decks is: `narrow`, `medium` or `wide`. |
+| `ui.decks_strip` | `top` | With a mouse, where Sessions' strip of decks sits: `top` or `bottom`. |
 | `ui.grid_tile_size` | `medium` | The size of Sessions' tiles (every tile is live; `ui.grid_live_tiles` is no longer used). |
 | `ui.grid_refresh_ms` | `500` | How often the pictures are brought up to date, in milliseconds (200–10000; lower is livelier and costs more). |
 | `daemon.screen_capture_minutes` | `5` | How often running sessions' screens are saved. |

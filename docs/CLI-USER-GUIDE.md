@@ -1055,8 +1055,10 @@ opened from its pane, the empty area's "Open NAME", or Details › Sessions.
 workspace's agents there) and every sandbox's —, the ones waiting on you first, then the turns that are yours, the ones
 working, then the rest by most recent activity. Each row has a small live picture (painted from the session's screen —
 only the rows on screen are asked for), what it needs, its program, where it runs (the Mac's name and its folder, or its
-sandbox), one isolation chip (No isolation, Fenced, Sandbox) and what made it; **List | Tiles** (`ui.sessions_view`, the
-tiles' size `ui.grid_tile_size`). Filter with All · Needs you · Mac · Sandboxes and by name (**/**). A click opens the
+sandbox), one isolation chip (No isolation, Fenced, Sandbox) and what made it; **List | Tiles | Decks** (`ui.sessions_view`,
+the tiles' size `ui.grid_tile_size`). **Decks** lays every session out as a column with its live screen (the sidebar
+hidden, a strip of small pictures to go to one, **F** for Focus — one deck in the whole window with Files and Details;
+`ui.decks_width`, `ui.decks_strip`). Filter with All · Needs you · Mac · Sandboxes and by name (**/**). A click opens the
 session's pane on the page, watching; Controlling is a click away; Restart, End, Keep running and the rest are under its
 ⋯. A sleeping sandbox's session shows its saved screen and holds no connection, so the page never keeps the daemon
 running for it. The Mac's ended sessions fold into **Recently ended** (Restart, Forget, Clear ended — the Mac's own
