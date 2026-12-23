@@ -220,10 +220,16 @@ convention lets such an app hand the program what it needs, and register it, wit
   attach adds a viewer (deckhold serves several at once); it never takes the session from another.
 - **Trust is the app's, not ours.** `connect` only tells the app a pid; the app checks the caller (a terminal of its own),
   the process and its start time itself. A session started without a handoff is said at attach ("Ctrl-] r restarts it
-  connected"). Detaching changes nothing.
+  connected") and is still connected (915: the app shows the agent, and can say it lacks the handoff) — but that attach
+  carries no answer (`HoldHandoff.attachPlan`), and the daemon rewrites a session's file only when its RUNNING program
+  started with one (`macAttachHandoff`), so it stays "without" until Ctrl-] r. Detaching changes nothing.
+- **`startedWithHandoff`** (915; `SessionRow`, `SessionWatchRow`): whether the running program was started or restarted
+  with a handoff applied — `MacSessionRecord.handoffApplied`, set at every open (a restart that could not read its file
+  back keeps the record's `handoff` but runs without it: false). A record from before reads `handoff != nil`. Every
+  session on this Mac carries it; a sandbox session never.
 - **Protocol**: `HostRequest.terminalHandoff`; an open or restart carrying it is `HostProtocol.handoffVersion` (6) —
   an older daemon refuses it whole and `Run.open` starts it without (said); an attach carries it at its usual version
-  (an older daemon drops it). `SessionOpened.pid`/`.handoff` and `SessionRow.handoff` are additive.
+  (an older daemon drops it). `SessionOpened.pid`/`.handoff`, `SessionRow.handoff` and `.startedWithHandoff` are additive.
 
 ### Watching the sessions (`doz sessions watch`, 883)
 
@@ -240,7 +246,8 @@ long-lived child per app: `doz sessions watch @mac --json`. A public, versioned 
   `changed` — `row`, the whole row (new or changed). `removed` — `name`. `daemon` — `state` `stopped` (no daemon answers)
   or `unsupported` (an older daemon cannot serve it): the CLI's own, never the daemon's, said once per outage. A row is
   `sessions ls @mac --json`'s names and types — `name`, `pid` (live only), `ended`, `gone`, `status` (`session`, `state`,
-  `kind`, `app` = the agent, `updatedAt`, `attention` with `state`/`reason`/`error`/`since`) — so one parser reads both.
+  `kind`, `app` = the agent, `updatedAt`, `attention` with `state`/`reason`/`error`/`since`), `startedWithHandoff` — so
+  one parser reads both.
   NOT carried: the program's `message`, `title` and `progress` (its own text changes as it works; `sessions status` has
   it). Fields are only added; a new `type` is skipped by a client that does not know it; a change of meaning is `v` 2.
 - **The daemon** (`sessions-watch`, a stream like `events`: each socket line a `HostMessage` whose `result` is the

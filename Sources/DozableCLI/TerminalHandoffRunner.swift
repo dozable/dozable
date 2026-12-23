@@ -208,7 +208,8 @@ enum HoldHandoff {
 
     /// An attach (`doz hold` coming back, `doz attach @mac S`) from a terminal that hands off: a running unfenced session
     /// that started with a handoff is connected to THIS terminal's app (it re-scopes there), and the attach carries the
-    /// answer so the daemon rewrites the session's file. One that started without: told how to bring it in (Ctrl-] r).
+    /// answer so the daemon rewrites the session's file. One that started without: connected only (915 — the app shows it),
+    /// and told how to bring it in (Ctrl-] r).
     /// Either way Ctrl-] r restarts it into this terminal's app.
     static func beforeAttach(session: String, store: DozableStore, _ g: GlobalOptions,
                              environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -224,11 +225,24 @@ enum HoldHandoff {
             connect(session: session, pid: r.pid, g, quietOK: true, environment: environment)
         }
         guard !row.ended else { return }
-        if row.handoff == nil {
+        switch attachPlan(row) {
+        case .connectOnly:
+            // 915: the app is told which program it is (it shows the agent, and that it started without its handoff),
+            // but the attach carries no answer: the session's record and file stay "without", so the next attach says so
+            // again. Nothing reaches the running program.
             say("session \(session) started without this terminal's handoff — Ctrl-] r restarts it connected", g)
-            return
+            connect(session: session, pid: row.pid, g, quietOK: true, environment: environment)
+        case .connectAndCarry:
+            if AttachHandoff.attach == nil { AttachHandoff.attach = connect(session: session, pid: row.pid, g, environment: environment) }
         }
-        if AttachHandoff.attach == nil { AttachHandoff.attach = connect(session: session, pid: row.pid, g, environment: environment) }
+    }
+
+    /// 915: what an attach from a terminal that hands off does with a running unfenced session: one whose program started
+    /// with a handoff is connected AND the answer carried (the daemon points its file at this terminal's app); one that
+    /// started without is connected only.
+    enum AttachPlan: Equatable { case connectOnly, connectAndCarry }
+    static func attachPlan(_ row: SessionRow) -> AttachPlan {
+        (row.startedWithHandoff ?? (row.handoff != nil)) ? .connectAndCarry : .connectOnly
     }
 }
 

@@ -48,6 +48,13 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     /// 861: the terminal handoff it runs with (who, the names — never a value; the values are its handoff file). A restart
     /// keeps it. Additive.
     public var handoff: MacHandoffRef? = nil
+    /// 915: whether the RUNNING program was started (or restarted) with a terminal's handoff applied — set at every open.
+    /// `handoff` can outlive it (a restart keeps the record's when its file could not be read back). nil: a record from
+    /// before, read as `handoff != nil`. Additive.
+    public var handoffApplied: Bool? = nil
+
+    /// 915: `startedWithHandoff` — what the rows say.
+    public var startedWithHandoff: Bool { handoffApplied ?? (handoff != nil) }
 }
 
 /// 791n: the names of a moved session's carried variables and their values' fingerprint (never a value).
@@ -307,6 +314,7 @@ public actor MacSessions {
         row.keep = rec.keep.map(MacKeepRow.init)
         row.hold = rec.hold
         row.handoff = rec.handoff
+        row.startedWithHandoff = rec.startedWithHandoff
         // F3: a running program is never "restarting".
         if !row.ended, row.keep?.state == "restarting" { row.keep?.state = "kept"; row.keep?.nextAt = nil }
         // 790b: consent needed (kept, No fence, bypassing its permissions) and given; the login it runs in.
@@ -632,7 +640,9 @@ public actor MacSessions {
                                       // 790b: the login it runs in (its holder's, inherited from this daemon).
                                       loginSession: LoginGeneration.asid(environment: hostEnvironment),
                                       agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin,
-                                      hold: previous?.hold, handoff: Self.handoffRecord(handoffRecord, fenced: fence != nil, previous: previous?.handoff)))
+                                      hold: previous?.hold, handoff: Self.handoffRecord(handoffRecord, fenced: fence != nil, previous: previous?.handoff),
+                                      // 915: what THIS program started with — a fenced one never takes a handoff.
+                                      handoffApplied: fence == nil && handoff != nil))
         // 861: a session with no handoff has no handoff file (one left from an earlier open of the name is never applied).
         if records().sessions[name]?.handoff == nil { TerminalHandoffFile.remove(sessionsFolder: folder, session: name) }
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)
