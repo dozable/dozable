@@ -19,6 +19,10 @@ import DozableHost
 //  HO8. unhold: the file goes with the record
 //  HO9. a plain re-open (the session ended, `doz run @mac` of its name from a terminal WITHOUT a handoff): none — no
 //       record, no file, no variables (an earlier open's handoff is never carried)
+//  HO10. held WITHOUT a handoff, attached from a terminal that hands off: the hint, and ONE connect with its pid (no
+//        prepare) — the app shows it; its record stays without (no handoff, no file, startedWithHandoff false)
+//  HO11. attached again: the hint again, connected again — nothing made it look handed off
+//  HO12. Ctrl-] r there: restarted with this terminal's handoff, startedWithHandoff true (and HO2: true for ho1)
 let fakeHandoff = #"""
 #!/bin/sh
 printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
@@ -109,6 +113,7 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(row(s1)?.handoff?.names == ["FAKEAPP", "FAKEAPP_SOCKET"] && row(s1)?.handoff?.label.hasPrefix("Fake App") == true, "HO2 the record keeps the names (\(row(s1)?.handoff?.names ?? []))")
     check(!records.contains("socket-value") && !records.contains("FAKE BRIEFING"), "HO2 …never a value, never the prompt")
     check(row(s1)?.argv?.contains("--model") == false, "HO2 …the recorded command is the person's (\(row(s1)?.argv ?? []))")
+    check(row(s1)?.startedWithHandoff == true, "HO2 …startedWithHandoff true (\(row(s1)?.startedWithHandoff.map(String.init) ?? "-"))")
     var st = stat()
     check(stat(file(s1), &st) == 0 && (st.st_mode & 0o777) == 0o600 && read(file(s1)).contains("socket-value"), "HO2 the file: 0600, the values")
     // HO3
@@ -157,7 +162,51 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(!fm.fileExists(atPath: file(s9)), "HO9 …its old file removed")
     check(envOf("ho9")["FAKEAPP_SOCKET"] == nil && envOf("ho9")["AGENT_HOST_HANDOFF_FILE"] == nil && calls().isEmpty,
           "HO9 …no variables from the earlier open, no AGENT_HOST_HANDOFF_FILE, nothing asked")
-    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho9-claude"] {
+    // HO10
+    let s10 = "ho10-claude"
+    fm.createFile(atPath: folder("ho10").appendingPathComponent("no-pidfile").path, contents: Data())
+    r = t.run(["hold", "claude", "--in", folder("ho10").path, "-d"], timeout: 60)
+    if r.code == 0 { started(s10) }
+    check(r.code == 0 && t.waitFor(10) { row(s10).map { !$0.ended } == true } && row(s10)?.handoff == nil && row(s10)?.startedWithHandoff == false,
+          "HO10 held without a handoff: startedWithHandoff false (\(r.code) \(r.err.prefix(200)) \(row(s10)?.startedWithHandoff.map(String.init) ?? "-"))")
+    func attachFromApp(_ label: String, then: ((PTYClient) -> Void)? = nil) -> (calls: [String], text: String) {
+        try? fm.removeItem(atPath: log)
+        t.env["AGENT_HOST_HANDOFF"] = exe
+        defer { t.env["AGENT_HOST_HANDOFF"] = nil }
+        guard let c = try? PTYClient(t, ["attach", "@mac", s10]) else { check(false, "\(label) attach did not start"); return ([], "") }
+        _ = t.waitFor(10) { calls().contains { $0.hasPrefix("connect ") } }
+        _ = c.wait(5) { $0.text.contains("started without") }
+        if let then { then(c) } else {
+            c.type(byte: 0x1D); c.type(byte: 0x1D)
+            _ = c.exited(within: 5)
+        }
+        let text = c.text
+        c.close()
+        return (calls(), text)
+    }
+    let pid10 = row(s10)?.pid
+    var seen = attachFromApp("HO10")
+    check(seen.text.contains("started without this terminal's handoff"), "HO10 attached from a terminal that hands off: the hint (\(seen.text.suffix(300)))")
+    check(seen.calls.count == 1 && pid10 != nil && seen.calls[0].hasPrefix("connect --session \(s10) --pid \(pid10!)"),
+          "HO10 …ONE connect with its pid, no prepare (\(seen.calls))")
+    check(row(s10)?.handoff == nil && row(s10)?.startedWithHandoff == false && !fm.fileExists(atPath: file(s10)),
+          "HO10 …its record stays without: no handoff, no file, startedWithHandoff false")
+    check(envOf("ho10").isEmpty, "HO10 …nothing reached the running program (its own claude, not the recording one)")
+    // HO11
+    seen = attachFromApp("HO11")
+    check(seen.text.contains("started without this terminal's handoff") && seen.calls.count == 1 && seen.calls[0].hasPrefix("connect --session \(s10) "),
+          "HO11 attached again: the hint again, connected again (\(seen.calls))")
+    // HO12
+    seen = attachFromApp("HO12") { c in
+        c.type(byte: 0x1D); usleep(500_000); c.type("r"); usleep(300_000); c.type("y")     // r asks; y restarts
+        _ = t.waitFor(15) { row(s10)?.startedWithHandoff == true }
+        c.type(byte: 0x1D); c.type(byte: 0x1D)
+        _ = c.exited(within: 5)
+    }
+    check(row(s10)?.startedWithHandoff == true && row(s10)?.handoff?.label.hasPrefix("Fake App") == true && fm.fileExists(atPath: file(s10)),
+          "HO12 Ctrl-] r: restarted with this terminal's handoff, startedWithHandoff true (\(seen.calls), \(row(s10)?.startedWithHandoff.map(String.init) ?? "-"))")
+    check(t.waitFor(10) { envOf("ho10")["AGENT_HOST_HANDOFF_FILE"] == file(s10) }, "HO12 …its program has AGENT_HOST_HANDOFF_FILE")
+    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude"] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }
 }

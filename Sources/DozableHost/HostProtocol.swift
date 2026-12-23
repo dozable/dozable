@@ -1518,6 +1518,10 @@ public struct SessionRow: Codable, Equatable, Sendable {
     public var hold: MacHeld? = nil
     /// 861: the terminal handoff it runs with (who, the names), from its record.
     public var handoff: MacHandoffRef? = nil
+    /// 915: a session on this Mac — whether its running program was started (or restarted) with a terminal's handoff
+    /// applied (false: started without one — Ctrl-] r from a terminal that hands off restarts it with one). nil: not a
+    /// session on this Mac.
+    public var startedWithHandoff: Bool? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name

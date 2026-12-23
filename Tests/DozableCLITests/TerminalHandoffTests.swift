@@ -323,6 +323,48 @@ final class TerminalHandoffTests: XCTestCase {
         XCTAssertNil(MacSessions.handoffRecord(.preserve, fenced: true, previous: old), "never fenced")
     }
 
+    /// 915: what the RUNNING program started with — an open with a handoff, one without, a restart that could not read
+    /// its file back (the record keeps the handoff, the program has none), and a record from before 915.
+    func testStartedWithHandoffIsTheRunningProgramsFact() throws {
+        let ref = MacHandoffRef(deck())
+        var rec = MacSessionRecord(argv: ["claude"], workdir: "/w", openedAt: Date())
+        XCTAssertFalse(rec.startedWithHandoff, "opened without")
+        rec.handoff = ref; rec.handoffApplied = true
+        XCTAssertTrue(rec.startedWithHandoff, "opened (or Ctrl-] r) with")
+        rec.handoffApplied = false
+        XCTAssertFalse(rec.startedWithHandoff, "restarted without its file: the record keeps the name, the program has none")
+        rec.handoffApplied = nil
+        XCTAssertTrue(rec.startedWithHandoff, "a record from before reads its handoff")
+        let old = #"{"argv":["claude"],"workdir":"/w","openedAt":0}"#
+        XCTAssertFalse(try JSONDecoder().decode(MacSessionRecord.self, from: Data(old.utf8)).startedWithHandoff)
+        // The rows: `sessions ls --json` and `sessions watch` carry it.
+        var row = try JSONDecoder().decode(SessionRow.self, from: Data(#"{"name":"s","clients":0,"command":"claude","ended":false,"pid":42}"#.utf8))
+        rec.handoffApplied = false
+        MacSessions.fill(&row, rec)
+        XCTAssertEqual(row.startedWithHandoff, false)
+        XCTAssertTrue(String(decoding: try JSONEncoder().encode(row), as: UTF8.self).contains(#""startedWithHandoff":false"#))
+        XCTAssertEqual(SessionWatchRow(row).startedWithHandoff, false)
+        rec.handoffApplied = true
+        MacSessions.fill(&row, rec)
+        let w = SessionWatchRow(row)
+        XCTAssertEqual(w.startedWithHandoff, true)
+        XCTAssertFalse(w.same(as: SessionWatchRow(name: "s", pid: 42, ended: false, startedWithHandoff: false)), "a change a watcher is sent")
+    }
+
+    /// 915: an attach from a terminal that hands off connects a session that started without one too — but carries no
+    /// answer, so the daemon never makes it look handed off and the next attach says "started without" again.
+    func testAnAttachConnectsASessionThatStartedWithoutButCarriesNothing() throws {
+        var row = try JSONDecoder().decode(SessionRow.self, from: Data(#"{"name":"s","clients":0,"command":"claude","ended":false,"pid":42}"#.utf8))
+        XCTAssertEqual(HoldHandoff.attachPlan(row), .connectOnly, "no handoff at all")
+        row.handoff = MacHandoffRef(deck())
+        row.startedWithHandoff = false
+        XCTAssertEqual(HoldHandoff.attachPlan(row), .connectOnly, "the record names one the program never got")
+        row.startedWithHandoff = true
+        XCTAssertEqual(HoldHandoff.attachPlan(row), .connectAndCarry)
+        row.startedWithHandoff = nil
+        XCTAssertEqual(HoldHandoff.attachPlan(row), .connectAndCarry, "an older daemon: its handoff decides, as before")
+    }
+
     func testWhichProgramsAskForAHandoff() {
         XCTAssertEqual(TerminalHandoffRunner.handoffProgram(["claude", "--name", "s"]), "claude")
         XCTAssertEqual(TerminalHandoffRunner.handoffProgram(["/opt/bin/agy"]), "agy")

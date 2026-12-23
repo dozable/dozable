@@ -1013,9 +1013,10 @@ extension HostCore {
 
     /// 861: an attach from a terminal that hands off: the session's handoff file rewritten to that terminal's (so its
     /// program reaches the app it was last attached from) — unfenced sessions with a handoff only, the setting on. The
-    /// app was told which program it is by the CLI's `connect` before this attach.
+    /// app was told which program it is by the CLI's `connect` before this attach. 915: only a session whose RUNNING
+    /// program started with a handoff — one that started without stays so, whatever an attach carries.
     func macAttachHandoff(_ s: String, given: TerminalHandoff?) async {
-        guard let given, Self.terminalHandoffOn(), let rec = mac.records().sessions[s], rec.fence == nil, rec.handoff != nil,
+        guard let given, Self.terminalHandoffOn(), let rec = mac.records().sessions[s], rec.fence == nil, rec.startedWithHandoff,
               let h = try? given.validated() else { return }
         do {
             try TerminalHandoffFile.write(h, sessionsFolder: mac.folder, session: s)
