@@ -153,16 +153,18 @@ public struct HoldSessionFact: Equatable, Sendable {
     public var argv: [String]?
     public var exitCode: Int32?
     public var gone: Bool
+    /// 916: the running program was started (or restarted) with a terminal's handoff — `SessionRow.startedWithHandoff`.
+    public var startedWithHandoff: Bool?
 
     public init(name: String, folder: String?, running: Bool, hold: MacHeld? = nil, workspace: String? = nil, argv: [String]? = nil,
-                exitCode: Int32? = nil, gone: Bool = false) {
+                exitCode: Int32? = nil, gone: Bool = false, startedWithHandoff: Bool? = nil) {
         self.name = name; self.folder = folder; self.running = running; self.hold = hold; self.workspace = workspace
-        self.argv = argv; self.exitCode = exitCode; self.gone = gone
+        self.argv = argv; self.exitCode = exitCode; self.gone = gone; self.startedWithHandoff = startedWithHandoff
     }
 
     public init(_ r: SessionRow) {
         self.init(name: r.name, folder: r.folder, running: !r.ended, hold: r.hold, workspace: r.workspace, argv: r.argv,
-                  exitCode: r.exitCode, gone: r.gone == true)
+                  exitCode: r.exitCode, gone: r.gone == true, startedWithHandoff: r.startedWithHandoff)
     }
 
     /// Who made it, as `--list` shows it: hold, workspace W, or run.

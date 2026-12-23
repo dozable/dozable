@@ -18,7 +18,9 @@ struct Hold: AsyncParsableCommand {
             not used; it says what runs), one whose program ended shows why and offers r to restart it. A session of that \
             name in another folder makes it <parent>-<folder>; doz hold never joins a session it did not start (doz \
             attach @mac NAME reaches those). Ctrl-] opens the menu; Ctrl-] twice detaches and the program keeps running. \
-            --list shows this folder's sessions.
+            --list shows this folder's sessions. --restart-connected, from a terminal that hands off (an app's terminal), \
+            restarts a session that started without that handoff into it (the same conversation) and attaches — what \
+            Ctrl-] r does.
             """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "A program doz hold knows (claude, codex, agy), or a name of your own for the command after --.") var name: String?
@@ -30,13 +32,17 @@ struct Hold: AsyncParsableCommand {
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program. Ctrl-] c takes control.") var watch = false
     @Flag(name: .long, help: "Keep it running: Dozable restarts its program when it exits or dies, never when it is quiet.") var keep = false
     @Flag(name: .long, help: "List this folder's sessions: name, state, who made it and what it runs.") var list = false
+    @Flag(name: .long, help: "From a terminal that hands off: restart a session that started without this terminal's handoff into it (its conversation continues), then attach — what Ctrl-] r does.") var restartConnected = false
     @Flag(inversion: .prefixedNo, help: "Keep the bottom row of the terminal for the frame (the session, the mode, the menu's key) — overrides ui.terminal_frame for this attach.") var frame: Bool?
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
     @Argument(parsing: .postTerminator, help: "The program and its arguments, after -- (after a known NAME: words added to its command).") var command: [String] = []
 
     func validate() throws {
         if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
-        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil {
+        if restartConnected && fenced {
+            throw ValidationError("--restart-connected and --fenced contradict each other — a fenced session never takes a terminal's handoff")
+        }
+        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil || restartConnected {
             throw ValidationError("--list takes only --in DIR: doz hold --list")
         }
     }
@@ -89,17 +95,30 @@ struct Hold: AsyncParsableCommand {
             if let running, !g.json {
                 Out.stderr("[doz] session \(s) runs \(running.joined(separator: " ")) — not the command given now; attaching to it\n")
             }
+            let restart = restartConnected ? try restartIntoThisTerminal(s, rows.first { $0.name == s }, dir) : nil
             if detach || g.json {
-                answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: running ?? asked?.argv ?? [], source: nil),
+                answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: running ?? asked?.argv ?? [], source: nil,
+                                  restarted: restart?.restarted, note: restart?.note),
                        line: "session \(s) is running on this Mac — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
                 return
             }
             attach(s, key)
         case .panel(let s):
             let fact = facts.first { $0.name == s }
+            let restart = restartConnected ? try restartIntoThisTerminal(s, rows.first { $0.name == s }, dir) : nil
+            if restart?.restarted == true {
+                if detach || g.json {
+                    answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: fact?.argv ?? [], source: nil,
+                                      restarted: true, note: restart?.note),
+                           line: "session \(s) restarted on this Mac, connected to this terminal's app — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
+                    return
+                }
+                attach(s, key)
+            }
             if detach || g.json {
                 answer(HoldAnswer(session: s, folder: dir, state: fact?.gone == true ? "gone" : "ended", created: false,
-                                  command: fact?.argv ?? asked?.argv ?? [], source: nil, exitCode: fact?.exitCode),
+                                  command: fact?.argv ?? asked?.argv ?? [], source: nil, exitCode: fact?.exitCode,
+                                  restarted: restart?.restarted, note: restart?.note),
                        line: "session \(s) on this Mac is not running (\(fact?.state ?? "ended")) — doz hold\(name.map { " \($0)" } ?? "") here shows it, and r restarts it")
                 return
             }
@@ -153,6 +172,42 @@ struct Hold: AsyncParsableCommand {
         }
     }
 
+    /// 916: `--restart-connected` on a session that exists — restarted with this terminal's handoff when
+    /// `HoldHandoff.restartConnectedPlan` says so (what Ctrl-] r sends: `session-restart` carrying it), else one line why not.
+    /// A daemon's refusal is the command's error. After a restart, the attach that follows connects it (`beforeAttach`); with
+    /// -d or --json it is connected here.
+    func restartIntoThisTerminal(_ s: String, _ row: SessionRow?, _ dir: String) throws -> (restarted: Bool, note: String?) {
+        let env = ProcessInfo.processInfo.environment
+        let handsOff = HoldHandoff.on() && TerminalHandoffRunner.executable(env).path != nil
+        switch HoldHandoff.restartConnectedPlan(row: row, handsOff: handsOff) {
+        case .attachOnly(let why):
+            HoldHandoff.say("not restarted: \(why)", g)
+            return (false, why)
+        case .restart:
+            guard let row, let argv = row.argv,
+                  let h = HoldHandoff.prepare(session: s, argv: argv, folder: row.folder ?? dir, fenced: false, g, environment: env) else {
+                return (false, "this terminal's app gave no handoff")    // prepare said why
+            }
+            var r = HostRequest(.sessionRestart, name: MacPlace.name)
+            r.session = s
+            r.terminalHandoff = h
+            r.v = HostProtocol.handoffVersion
+            let size = terminalSize()
+            r.cols = size.cols
+            r.rows = size.rows
+            let done = try decode(try call(r, g), SessionRestarted.self, g)
+            if let n = done.notice { HoldHandoff.say(n, g) }
+            HoldHandoff.say("restarted session \(s) connected to this terminal's app" + (done.resumed ? " — its conversation continues" : ""), g)
+            if detach || g.json {
+                let again = try? decode(try call(HostRequest(.sessions, name: MacPlace.name), g), [SessionRow].self, g)
+                if let now = again?.first(where: { $0.name == s }), !now.ended {
+                    HoldHandoff.connect(session: s, pid: now.pid, g, quietOK: true, environment: env)
+                }
+            }
+            return (true, nil)
+        }
+    }
+
     func attach(_ s: String, _ key: UInt8?) -> Never {
         HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g)     // 861
         // `doz attach @mac S`: a terminal that stays — a program that is not running shows the panel (r restarts it).
@@ -167,7 +222,8 @@ struct Hold: AsyncParsableCommand {
     func printList(_ facts: [HoldSessionFact], _ dir: String) {
         let here = facts.filter { $0.folder.map(HoldNaming.canonical) == dir }
         if g.json {
-            Out.json(here.map { HoldListRow(session: $0.name, state: $0.state, owner: $0.owner, command: $0.argv ?? [], source: $0.hold?.source) })
+            Out.json(here.map { HoldListRow(session: $0.name, state: $0.state, owner: $0.owner, command: $0.argv ?? [], source: $0.hold?.source,
+                                            startedWithHandoff: $0.startedWithHandoff) })
             return
         }
         if here.isEmpty {
@@ -265,6 +321,9 @@ struct HoldAnswer: Codable, Equatable {
     var source: String?
     var fenced: Bool? = nil
     var exitCode: Int32? = nil
+    /// 916: --restart-connected restarted it with this terminal's handoff (false: it did not, `note` says why).
+    var restarted: Bool? = nil
+    var note: String? = nil
 }
 
 /// `doz hold --list --json`: one row per session in the folder.
@@ -275,4 +334,6 @@ struct HoldListRow: Codable, Equatable {
     var owner: String
     var command: [String]
     var source: String?
+    /// 916: the running program was started (or restarted) with a terminal's handoff (`sessions ls --json`'s field).
+    var startedWithHandoff: Bool? = nil
 }

@@ -648,7 +648,10 @@ sets `AGENT_HOST_HANDOFF` in its terminals, and then `doz hold claude` (or `agy`
 - tells the app how to attach to it again (this `doz`, and the store it uses), so an app that restores its terminals
   can re-attach the session in the same tab after the app restarts — as one more viewer, never taking it from another;
 - restarts it into the terminal's app with **Ctrl-] r** (or the panel's r) — a session started without the handoff is
-  told so at attach.
+  told so at attach. `doz hold claude --restart-connected`, run in one of the app's terminals, does the same without the
+  menu: it restarts a session that started without the handoff into this terminal's app (its conversation continues)
+  and attaches, or attaches and says why it restarted nothing. `doz hold --list --json` says which sessions started
+  with a handoff (`startedWithHandoff`).
 
 The app decides whom it lets in; Dozable only hands it the program's process number. The lines for the prompt are
 passed on the agent's command line, which other programs of yours can see (`ps`): an app must never put a secret there. A fenced session never takes a

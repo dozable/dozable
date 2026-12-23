@@ -23,6 +23,10 @@ import DozableHost
 //        prepare) — the app shows it; its record stays without (no handoff, no file, startedWithHandoff false)
 //  HO11. attached again: the hint again, connected again — nothing made it look handed off
 //  HO12. Ctrl-] r there: restarted with this terminal's handoff, startedWithHandoff true (and HO2: true for ho1)
+//  HO13. doz hold --list --json: startedWithHandoff on its rows (false for one held without)
+//  HO14. doz hold claude --restart-connected -d from a terminal WITHOUT a handoff: not restarted, said; same pid
+//  HO15. …from one that hands off: restarted with its handoff (prepare, then connect), startedWithHandoff true, the
+//        program has AGENT_HOST_HANDOFF_FILE; again: not restarted ("already started with"), same pid
 let fakeHandoff = #"""
 #!/bin/sh
 printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
@@ -206,7 +210,34 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(row(s10)?.startedWithHandoff == true && row(s10)?.handoff?.label.hasPrefix("Fake App") == true && fm.fileExists(atPath: file(s10)),
           "HO12 Ctrl-] r: restarted with this terminal's handoff, startedWithHandoff true (\(seen.calls), \(row(s10)?.startedWithHandoff.map(String.init) ?? "-"))")
     check(t.waitFor(10) { envOf("ho10")["AGENT_HOST_HANDOFF_FILE"] == file(s10) }, "HO12 …its program has AGENT_HOST_HANDOFF_FILE")
-    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude"] {
+    // HO13
+    let s13 = "ho13-claude"
+    fm.createFile(atPath: folder("ho13").appendingPathComponent("no-pidfile").path, contents: Data())
+    r = t.run(["hold", "claude", "--in", folder("ho13").path, "-d"], timeout: 60)
+    if r.code == 0 { started(s13) }
+    _ = t.waitFor(10) { row(s13).map { !$0.ended } == true }
+    r = t.run(["hold", "--list", "--json", "--in", folder("ho13").path])
+    let listed = (try? JSONSerialization.jsonObject(with: Data(r.out.utf8))) as? [[String: Any]]
+    check(r.code == 0 && listed?.first { $0["session"] as? String == s13 }?["startedWithHandoff"] as? Bool == false,
+          "HO13 doz hold --list --json: startedWithHandoff on its rows (\(r.code) \(r.out.prefix(300)))")
+    // HO14
+    let pid13 = row(s13)?.pid
+    r = t.run(["hold", "claude", "--in", folder("ho13").path, "--restart-connected", "-d"], timeout: 60)
+    check(r.code == 0 && r.err.contains("not restarted") && row(s13)?.pid == pid13 && row(s13)?.startedWithHandoff == false,
+          "HO14 --restart-connected without a handoff: not restarted, said, same pid (\(r.code) \(r.err.prefix(300)))")
+    // HO15
+    r = hold("ho13", ["--restart-connected"])
+    let c15 = calls()
+    check(r.code == 0 && t.waitFor(15) { row(s13)?.startedWithHandoff == true } && row(s13)?.pid != pid13,
+          "HO15 --restart-connected from a terminal that hands off: restarted, startedWithHandoff true (\(r.code) \(r.err.prefix(300)))")
+    check(c15.first?.hasPrefix("prepare --session \(s13) ") == true && c15.contains { $0.hasPrefix("connect --session \(s13) ") },
+          "HO15 …prepare, then connect (\(c15))")
+    check(t.waitFor(10) { envOf("ho13")["AGENT_HOST_HANDOFF_FILE"] == file(s13) }, "HO15 …its program has AGENT_HOST_HANDOFF_FILE")
+    let pid15 = row(s13)?.pid
+    r = hold("ho13", ["--restart-connected"])
+    check(r.code == 0 && r.err.contains("already started with") && row(s13)?.pid == pid15,
+          "HO15 …again: not restarted, said, same pid (\(r.code) \(r.err.prefix(300)))")
+    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude", "ho13-claude"] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }
 }

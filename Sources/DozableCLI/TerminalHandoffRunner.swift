@@ -240,6 +240,21 @@ enum HoldHandoff {
     /// 915: what an attach from a terminal that hands off does with a running unfenced session: one whose program started
     /// with a handoff is connected AND the answer carried (the daemon points its file at this terminal's app); one that
     /// started without is connected only.
+    /// 916: what `doz hold --restart-connected` does with the session it found: restart it with this terminal's handoff —
+    /// an agent's unfenced session whose running program started without one, or one not running — or attach only, saying
+    /// why (this terminal hands nothing off, fenced, a program that takes none, already started with one).
+    enum RestartConnectedPlan: Equatable { case restart, attachOnly(String) }
+    static func restartConnectedPlan(row: SessionRow?, handsOff: Bool) -> RestartConnectedPlan {
+        guard handsOff else { return .attachOnly("this terminal hands nothing off to an app") }
+        guard let row else { return .attachOnly("the session is not listed") }
+        if row.fenced == true { return .attachOnly("a fenced session never takes a terminal's handoff") }
+        guard let argv = row.argv, TerminalHandoffRunner.handoffProgram(argv) != nil else {
+            return .attachOnly("its program takes no terminal's handoff")
+        }
+        if !row.ended, row.startedWithHandoff ?? (row.handoff != nil) { return .attachOnly("it already started with a terminal's handoff") }
+        return .restart
+    }
+
     enum AttachPlan: Equatable { case connectOnly, connectAndCarry }
     static func attachPlan(_ row: SessionRow) -> AttachPlan {
         (row.startedWithHandoff ?? (row.handoff != nil)) ? .connectAndCarry : .connectOnly

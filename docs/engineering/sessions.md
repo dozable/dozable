@@ -223,10 +223,17 @@ convention lets such an app hand the program what it needs, and register it, wit
   connected") and is still connected (915: the app shows the agent, and can say it lacks the handoff) — but that attach
   carries no answer (`HoldHandoff.attachPlan`), and the daemon rewrites a session's file only when its RUNNING program
   started with one (`macAttachHandoff`), so it stays "without" until Ctrl-] r. Detaching changes nothing.
+  `doz hold NAME --restart-connected` (916) is Ctrl-] r as a flag, for an app that starts the attach itself: on the
+  session `HoldDecision` found it sends the same `session-restart` carrying this terminal's handoff when
+  `HoldHandoff.restartConnectedPlan` says so (this terminal hands off; the session unfenced, an agent's, and its
+  running program started without one — or not running), then attaches (with `-d`/`--json` it connects the new pid
+  itself); otherwise it attaches and says why in one line (`HoldAnswer.restarted`/`.note` under `--json`). No session:
+  it starts one, as plain hold does. `make test-cli-host` HO14–HO15.
 - **`startedWithHandoff`** (915; `SessionRow`, `SessionWatchRow`): whether the running program was started or restarted
   with a handoff applied — `MacSessionRecord.handoffApplied`, set at every open (a restart that could not read its file
   back keeps the record's `handoff` but runs without it: false). A record from before reads `handoff != nil`. Every
-  session on this Mac carries it; a sandbox session never.
+  session on this Mac carries it; a sandbox session never. 916: also on `doz hold --list --json` rows
+  (`HoldListRow`, from `HoldSessionFact`; HO13).
 - **Protocol**: `HostRequest.terminalHandoff`; an open or restart carrying it is `HostProtocol.handoffVersion` (6) —
   an older daemon refuses it whole and `Run.open` starts it without (said); an attach carries it at its usual version
   (an older daemon drops it). `SessionOpened.pid`/`.handoff`, `SessionRow.handoff` and `.startedWithHandoff` are additive.

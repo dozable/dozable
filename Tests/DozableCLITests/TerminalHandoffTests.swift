@@ -365,6 +365,37 @@ final class TerminalHandoffTests: XCTestCase {
         XCTAssertEqual(HoldHandoff.attachPlan(row), .connectAndCarry, "an older daemon: its handoff decides, as before")
     }
 
+    /// 916: `doz hold --restart-connected` restarts only an agent's unfenced session whose running program started without
+    /// a handoff (or one not running), and only from a terminal that hands off; otherwise it attaches and says why.
+    func testRestartConnectedRestartsOnlyASessionThatStartedWithout() throws {
+        var row = try JSONDecoder().decode(SessionRow.self, from: Data(#"{"name":"s","clients":0,"command":"claude","argv":["claude","--name","s"],"ended":false,"pid":42}"#.utf8))
+        row.startedWithHandoff = false
+        XCTAssertEqual(HoldHandoff.restartConnectedPlan(row: row, handsOff: true), .restart)
+        guard case .attachOnly = HoldHandoff.restartConnectedPlan(row: row, handsOff: false) else { return XCTFail("no handoff here: attach only") }
+        guard case .attachOnly = HoldHandoff.restartConnectedPlan(row: nil, handsOff: true) else { return XCTFail("not listed") }
+        row.startedWithHandoff = true
+        XCTAssertEqual(HoldHandoff.restartConnectedPlan(row: row, handsOff: true), .attachOnly("it already started with a terminal's handoff"))
+        row.ended = true
+        XCTAssertEqual(HoldHandoff.restartConnectedPlan(row: row, handsOff: true), .restart, "not running: restarted connected")
+        row.ended = false
+        row.startedWithHandoff = false
+        row.fenced = true
+        XCTAssertEqual(HoldHandoff.restartConnectedPlan(row: row, handsOff: true), .attachOnly("a fenced session never takes a terminal's handoff"))
+        row.fenced = nil
+        row.argv = ["/bin/zsh", "-l"]
+        XCTAssertEqual(HoldHandoff.restartConnectedPlan(row: row, handsOff: true), .attachOnly("its program takes no terminal's handoff"))
+    }
+
+    /// 916: `doz hold --list --json` rows carry `startedWithHandoff`, from the daemon's row.
+    func testHoldListRowsCarryStartedWithHandoff() throws {
+        var row = try JSONDecoder().decode(SessionRow.self, from: Data(#"{"name":"s","clients":0,"command":"claude","ended":false}"#.utf8))
+        row.startedWithHandoff = false
+        XCTAssertEqual(HoldSessionFact(row).startedWithHandoff, false)
+        let json = String(decoding: try JSONEncoder().encode(HoldListRow(session: "s", state: "running", owner: "hold", command: ["claude"],
+                                                                         source: nil, startedWithHandoff: false)), as: UTF8.self)
+        XCTAssertTrue(json.contains(#""startedWithHandoff":false"#), json)
+    }
+
     func testWhichProgramsAskForAHandoff() {
         XCTAssertEqual(TerminalHandoffRunner.handoffProgram(["claude", "--name", "s"]), "claude")
         XCTAssertEqual(TerminalHandoffRunner.handoffProgram(["/opt/bin/agy"]), "agy")
