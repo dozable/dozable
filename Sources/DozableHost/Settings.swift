@@ -608,6 +608,8 @@ public enum SettingKey {
     public static let agentPreTrust = "agent.pre_trust"
     /// 857: `doz hold agy` starts Antigravity full screen (`"altScreenMode":"always"` in its launch `--settings`).
     public static let agentAgyFullScreen = "agent.agy_full_screen"
+    /// 928: `--remote-control` added at the launch of a No-fence Antigravity session (never fenced; the record keeps the person's).
+    public static let agentAgyRemoteControl = "agent.agy_remote_control"
     /// 791n: how long `doz agent new NAME --from …` waits for the program it moves to finish its turn (seconds).
     public static let agentMoveTimeout = "agent.move_timeout"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
@@ -1158,12 +1160,16 @@ public struct DozableSettings: Sendable {
                   applies: .nextSession),
             // 792: pre-trust (owner, 2026-11-30). On by default.
             .init("agent", "pre_trust", .bool, .bool(true),
-                  "Pre-trust: before an agent starts in a folder on this Mac, trust that folder for it, when whoever starts it may — you, an agent that runs as you, or a trusted agent. Claude Code (No fence): that folder's trust in your ~/.claude.json, nothing else of the file. Antigravity: the folder in that session's own settings, nothing written. Each is in Done for you. Off: such an agent waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude agents and sandboxes are never asked. Applies at the next agent start.",
+                  "Trust an agent's folder for it before it starts there, when whoever starts it may (you, an agent that runs as you, a trusted agent). Claude Code (No fence): that folder's trust in your ~/.claude.json, nothing else. Antigravity: the folder in that session's own settings, nothing written. In Done for you. Off: it waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude agents and sandboxes are never asked.",
                   env: "DOZ_AGENT_PRE_TRUST", applies: .nextSession),
             // 857: agy full screen. On by default.
             .init("agent", "agy_full_screen", .bool, .bool(true),
-                  "Start Antigravity (agy) full screen, so the mouse works in it. You select text by holding Shift or Option. Off: it starts inline, without the mouse. Applies at the next agent start.",
+                  "agy full screen: the mouse works (hold Shift or Option to select). Off: inline.",
                   env: "DOZ_AGENT_AGY_FULL_SCREEN", applies: .nextSession),
+            // 928: agy's own Remote Control at each start. Off by default (owner): a remote way into a No-fence agent.
+            .init("agent", "agy_remote_control", .bool, .bool(false),
+                  "agy's own Remote Control on at each No-fence start (never fenced).",
+                  env: "DOZ_AGENT_AGY_REMOTE_CONTROL", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
             .init("agent", "history", .choice(AgentHistory.values), .string(AgentHistory.keep), AgentHistory.agentSummary,

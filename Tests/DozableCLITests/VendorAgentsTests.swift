@@ -92,32 +92,111 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertEqual(CodexAgent().preTrust(argv: ["codex"], folder: "/w", fenced: false), .notNeeded)
     }
 
+    func full(_ a: [String]) -> [String] { agy.launch(a, VendorLaunchOptions(fullScreen: true)).argv }
+
     func testAgyLaunchesFullScreenInTheOneSettingsJSON() throws {
-        let full = agy.launchArgv(base)
+        let full = full(base)
         XCTAssertEqual(full, ["agy", "--dangerously-skip-permissions", "--settings", #"{"altScreenMode":"always","enableTerminalSandbox":false}"#])
         XCTAssertEqual(full.filter { $0 == "--settings" }.count, 1, "never two --settings")
-        XCTAssertEqual(agy.launchArgv(full), full, "already there: unchanged")
+        XCTAssertEqual(self.full(full), full, "already there: unchanged")
         // With pre-trust on: both in the one JSON, in either order.
         guard case .argv(let t) = agy.preTrust(argv: base, folder: "/w/p", fenced: false) else { return XCTFail("trust") }
-        let both = agy.launchArgv(t)
+        let both = self.full(t)
         XCTAssertEqual(both, ["agy", "--dangerously-skip-permissions", "--settings",
                               #"{"altScreenMode":"always","enableTerminalSandbox":false,"trustedWorkspaces":["/w/p"]}"#])
         XCTAssertEqual(both.filter { $0 == "--settings" }.count, 1)
         // No --settings of its own: one is added; the = form is merged in place.
-        XCTAssertEqual(agy.launchArgv(["agy"]), ["agy", "--settings", #"{"altScreenMode":"always"}"#])
-        XCTAssertEqual(agy.launchArgv(["agy", #"--settings={"enableTerminalSandbox":false}"#]),
+        XCTAssertEqual(self.full(["agy"]), ["agy", "--settings", #"{"altScreenMode":"always"}"#])
+        XCTAssertEqual(self.full(["agy", #"--settings={"enableTerminalSandbox":false}"#]),
                        ["agy", #"--settings={"altScreenMode":"always","enableTerminalSandbox":false}"#])
         // A person's own value is kept.
         let own = ["agy", "--settings", #"{"altScreenMode":"never"}"#]
-        XCTAssertEqual(agy.launchArgv(own), own)
+        XCTAssertEqual(self.full(own), own)
         // A file or two --settings: left as they are.
-        XCTAssertEqual(agy.launchArgv(["agy", "--settings", "/a/file.json"]), ["agy", "--settings", "/a/file.json"])
-        XCTAssertEqual(agy.launchArgv(["agy", "--settings", "{}", "--settings", "{}"]), ["agy", "--settings", "{}", "--settings", "{}"])
+        XCTAssertEqual(self.full(["agy", "--settings", "/a/file.json"]), ["agy", "--settings", "/a/file.json"])
+        XCTAssertEqual(self.full(["agy", "--settings", "{}", "--settings", "{}"]), ["agy", "--settings", "{}", "--settings", "{}"])
         // The setting: on by default.
         XCTAssertEqual(SettingKey.agentAgyFullScreen, "agent.agy_full_screen")
         let d = try XCTUnwrap(DozableSettings.schema.first { $0.key == SettingKey.agentAgyFullScreen })
         XCTAssertEqual(d.defaultValue, .bool(true))
         XCTAssertTrue(d.editableInUI)
+    }
+
+    /// 928: the launch's options — full screen on and off, and what could not be applied said (a file, two).
+    func testAgyLaunchOptions() {
+        let off = agy.launch(base, VendorLaunchOptions(fullScreen: false))
+        XCTAssertEqual(off.argv, base, "full screen off: the argv as it is")
+        XCTAssertEqual(off.notes, [])
+        XCTAssertEqual(agy.launch(base, VendorLaunchOptions(fullScreen: true)).notes, [])
+        let file = agy.launch(["agy", "--settings", "/a/f.json"], VendorLaunchOptions(fullScreen: true))
+        XCTAssertEqual(file.argv, ["agy", "--settings", "/a/f.json"])
+        XCTAssertEqual(file.notes, [#"not full screen: its --settings is a file — put "altScreenMode":"always" in it"#])
+        let two = agy.launch(["agy", "--settings", "{}", "--settings", "{}"], VendorLaunchOptions(fullScreen: true))
+        XCTAssertEqual(two.notes.count, 1)
+        XCTAssertTrue(two.notes[0].hasPrefix("not full screen: its command gives --settings more than once"), two.notes[0])
+        XCTAssertEqual(agy.launch(["agy", "--settings", "/a/f.json"], VendorLaunchOptions(fullScreen: false)).notes, [], "off: nothing to say")
+        // Claude Code and Codex: their launch is their argv.
+        let all = VendorLaunchOptions(fullScreen: true, remoteControl: true, fenced: false)
+        XCTAssertEqual(ClaudeCodeAgent().launch(["claude"], all).argv, ["claude"])
+        XCTAssertEqual(CodexAgent().launch(["codex"], all).argv, ["codex"])
+        XCTAssertEqual(ClaudeCodeAgent().launch(["claude"], all).notes, [])
+    }
+
+    /// 928: `agent.agy_remote_control` — added at launch after the program (No fence only), never twice, never fenced (said).
+    func testAgyRemoteControlAtLaunch() throws {
+        let on = agy.launch(base, VendorLaunchOptions(remoteControl: true))
+        XCTAssertEqual(on.argv, ["agy", "--remote-control", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false}"#])
+        XCTAssertEqual(on.notes, [])
+        XCTAssertEqual(agy.launch(base, VendorLaunchOptions(remoteControl: false)).argv, base, "off: not added")
+        let fenced = agy.launch(base, VendorLaunchOptions(remoteControl: true, fenced: true))
+        XCTAssertEqual(fenced.argv, base, "fenced: never added")
+        XCTAssertEqual(fenced.notes.count, 1)
+        XCTAssertTrue(fenced.notes[0].contains("fenced"), fenced.notes[0])
+        let mine = ["agy", "--remote-control", "-c"]
+        XCTAssertEqual(agy.launch(mine, VendorLaunchOptions(remoteControl: true)).argv, mine, "already in its command: not twice")
+        let key = ["agy", "--settings", #"{"remoteControlEnabled":false}"#]
+        XCTAssertEqual(agy.launch(key, VendorLaunchOptions(remoteControl: true)).argv, key, "its own settings decide")
+        XCTAssertEqual(agy.launch(["env", "A=1", "agy"], VendorLaunchOptions(remoteControl: true)).argv, ["env", "A=1", "agy", "--remote-control"])
+        // Both: full screen in the one --settings and the flag after the program.
+        XCTAssertEqual(agy.launch(base, VendorLaunchOptions(fullScreen: true, remoteControl: true)).argv,
+                       ["agy", "--remote-control", "--dangerously-skip-permissions", "--settings", #"{"altScreenMode":"always","enableTerminalSandbox":false}"#])
+        // The setting: off by default, a person's next session.
+        XCTAssertEqual(SettingKey.agentAgyRemoteControl, "agent.agy_remote_control")
+        let d = try XCTUnwrap(DozableSettings.schema.first { $0.key == SettingKey.agentAgyRemoteControl })
+        XCTAssertEqual(d.defaultValue, .bool(false))
+        XCTAssertEqual(d.environment, "DOZ_AGENT_AGY_REMOTE_CONTROL")
+    }
+
+    /// 928: `doz hold agy --restart-built-in`'s command — the built-in's flags a held agy lacks, its own kept.
+    func testAgyBuiltInUpgrade() {
+        func up(_ a: [String]) -> [String]? { if case .argv(let x, _) = agy.builtInUpgrade(a) { return x }; return nil }
+        XCTAssertEqual(up(["agy"]), base, "plain agy becomes the built-in")
+        guard case .argv(_, let added) = agy.builtInUpgrade(["agy"]) else { return XCTFail("plain") }
+        XCTAssertEqual(added.map(\.now), ["permissions bypassed (marked)", "its own terminal sandbox off"])
+        XCTAssertEqual(added.map(\.before), ["its permissions are asked", "its own terminal sandbox is on"])
+        XCTAssertEqual(agy.builtInUpgrade(base), .same, "already the built-in")
+        XCTAssertEqual(agy.builtInUpgrade(base + ["-c"]), .same)
+        // Your own sandbox true is kept (only the bypass is added).
+        let mine = ["agy", "--settings", #"{"enableTerminalSandbox":true}"#]
+        XCTAssertEqual(up(mine), ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":true}"#])
+        guard case .argv(_, let onlyBypass) = agy.builtInUpgrade(mine) else { return XCTFail("mine") }
+        XCTAssertEqual(onlyBypass.map(\.now), ["permissions bypassed (marked)"])
+        XCTAssertEqual(agy.builtInUpgrade(["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":true}"#]), .same)
+        // Its other keys and words are kept: -c, --conversation, an env prefix, the = form.
+        XCTAssertEqual(up(["agy", "-c"]), base + ["-c"])
+        XCTAssertEqual(up(["agy", "--conversation", id, "--model", "m"]), base + ["--conversation", id, "--model", "m"])
+        XCTAssertEqual(up(["env", "A=1", "agy", "-c"]), ["env", "A=1"] + base + ["-c"])
+        XCTAssertEqual(up(["agy", #"--settings={"model":"m"}"#]),
+                       ["agy", "--dangerously-skip-permissions", #"--settings={"enableTerminalSandbox":false,"model":"m"}"#])
+        XCTAssertEqual(up(["agy", "--dangerously-skip-permissions"]), ["agy", "--settings", #"{"enableTerminalSandbox":false}"#, "--dangerously-skip-permissions"],
+                       "only the key is added (its --settings after the program)")
+        // A file, or two --settings: it can't take them.
+        guard case .cannot(let why) = agy.builtInUpgrade(["agy", "--settings", "/a/f.json"]) else { return XCTFail("a file") }
+        XCTAssertTrue(why.contains("file"), why)
+        guard case .cannot = agy.builtInUpgrade(["agy", "--settings", "{}", "--settings", "{}"]) else { return XCTFail("two") }
+        // Claude Code and Codex: their built-in adds nothing.
+        XCTAssertEqual(ClaudeCodeAgent().builtInUpgrade(["claude"]), .same)
+        XCTAssertEqual(CodexAgent().builtInUpgrade(["codex", "--x"]), .same)
     }
 
     func testAgyIsAnsweredOnlyWhenItsStatusAndScreenBothAsk() throws {
@@ -143,9 +222,24 @@ final class VendorAgentsTests: XCTestCase {
     func testAgysCapabilityRow() {
         var shape = MacCapabilityShape(session: "s", workdir: "/w", fenced: false)
         XCTAssertFalse(MacFence.capabilities(shape).contains { $0.id == "agent-sandbox" })
+        XCTAssertFalse(MacFence.capabilities(shape).contains { $0.id == "remote-control" })
         shape.vendor = "antigravity"
         XCTAssertEqual(MacFence.capabilities(shape).last?.id, "agent-sandbox")
-        XCTAssertEqual(MacFence.capabilities(MacCapabilityShape.planned(session: "s", workdir: "/w", argv: base, fenced: false, request: nil,
-                                                                       settings: DozableSettings(text: nil), accounts: AccountsFile(), home: "/h")).last?.state, "off")
+        func planned(_ argv: [String], fenced: Bool = false, _ toml: String? = nil) -> [MacCapability] {
+            MacFence.capabilities(MacCapabilityShape.planned(session: "s", workdir: "/w", argv: argv, fenced: fenced, request: nil,
+                                                             settings: DozableSettings(text: toml), accounts: AccountsFile(), home: "/h"))
+        }
+        XCTAssertEqual(planned(base).last?.state, "off")
+        // 928: Remote Control — off by default; on with the setting (No fence), or its own command; never fenced by the setting.
+        XCTAssertEqual(planned(base).first { $0.id == "remote-control" }?.state, "off")
+        let on = "[agent]\nagy_remote_control = true\n"
+        XCTAssertEqual(planned(base, on).first { $0.id == "remote-control" }?.state, "on")
+        XCTAssertEqual(planned(base, fenced: true, on).first { $0.id == "remote-control" }?.state, "off")
+        XCTAssertEqual(planned(["agy", "--remote-control"]).first { $0.id == "remote-control" }?.state, "on")
+        XCTAssertFalse(planned(["claude"], on).contains { $0.id == "remote-control" }, "agy's only")
+        var rec = MacCapabilityShape(session: "s", workdir: "/w", fenced: false)
+        rec.vendor = "antigravity"
+        rec.withAgyRemoteControlSetting(DozableSettings(text: on))
+        XCTAssertTrue(rec.agyRemoteControl)
     }
 }

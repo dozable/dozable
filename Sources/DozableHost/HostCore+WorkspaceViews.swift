@@ -79,6 +79,7 @@ extension HostCore {
             i.rooms = rooms
             if let r {
                 var shape = MacCapabilityShape(session: s, record: r, home: mac.fenceHome())
+                shape.withAgyRemoteControlSetting(DozableSettings.load(environment: mac.hostEnvironment))   // 928
                 if let p = macProxies[s] {
                     shape.network = "proxy"
                     shape.preset = PermissionPolicy.presetWord(p.proxy.policy, base: AgentPermissions.macBase)

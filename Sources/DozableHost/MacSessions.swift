@@ -271,9 +271,12 @@ public actor MacSessions {
         }
         // 683: what each can do — every session on this Mac, fenced or not, from one source.
         let home = fenceHome()
+        let settings = detail ? DozableSettings.load(environment: hostEnvironment) : DozableSettings(text: nil)
         for i in out.indices where detail {
             if let rec = recs[out[i].name] {
-                out[i].capabilities = MacFence.capabilities(MacCapabilityShape(session: out[i].name, record: rec, home: home))
+                var shape = MacCapabilityShape(session: out[i].name, record: rec, home: home)
+                shape.withAgyRemoteControlSetting(settings)       // 928
+                out[i].capabilities = MacFence.capabilities(shape)
             }
         }
         return out.sorted { $0.name < $1.name }

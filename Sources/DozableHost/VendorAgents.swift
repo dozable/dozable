@@ -53,6 +53,37 @@ public enum VendorPreTrust: Equatable, Sendable {
     case skipped(String)
 }
 
+/// 928: what `doz hold NAME --restart-built-in` would change in a held session's command so it runs with the built-in's own
+/// flags (`VendorAgent.builtInUpgrade`, pure).
+public enum VendorBuiltInUpgrade: Equatable, Sendable {
+    /// It runs with them already (Claude Code and Codex: their built-in adds nothing).
+    case same
+    /// The command with them, and what each addition changes.
+    case argv([String], added: [VendorBuiltInChange])
+    /// It can't take them as it is: why.
+    case cannot(String)
+}
+
+/// One addition of `builtInUpgrade`, in words: what it is now, and what it was before.
+public struct VendorBuiltInChange: Equatable, Sendable {
+    public var now: String
+    public var before: String
+    public init(now: String, before: String) { self.now = now; self.before = before }
+}
+
+/// 928: what a launch adds to the argv a session's record keeps (`VendorAgent.launch`) — each from its own setting.
+public struct VendorLaunchOptions: Equatable, Sendable {
+    /// `agent.agy_full_screen`.
+    public var fullScreen: Bool
+    /// `agent.agy_remote_control`.
+    public var remoteControl: Bool
+    /// The session runs fenced (Remote Control is never added then).
+    public var fenced: Bool
+    public init(fullScreen: Bool = false, remoteControl: Bool = false, fenced: Bool = false) {
+        self.fullScreen = fullScreen; self.remoteControl = remoteControl; self.fenced = fenced
+    }
+}
+
 public protocol VendorAgent: Sendable {
     /// The recipe's id (`AgentKind`'s raw value): `claude-code`, `codex`, `antigravity`.
     var id: String { get }
@@ -86,14 +117,17 @@ public protocol VendorAgent: Sendable {
     func checkChosenConversation(_ given: String, folder: String?, session s: String) throws -> String
     /// How the folder is pre-trusted for `argv` (`fenced`: the session's mode).
     func preTrust(argv: [String], folder: String, fenced: Bool) -> VendorPreTrust
-    /// The argv to LAUNCH when the vendor's own launch setting is on (`agent.agy_full_screen`); the record keeps the person's.
-    func launchArgv(_ argv: [String]) -> [String]
+    /// 928: the argv to LAUNCH with the vendor's own launch settings (`agent.agy_full_screen`, `agent.agy_remote_control`), and
+    /// a line for each that could not be applied; the record keeps the person's argv.
+    func launch(_ argv: [String], _ options: VendorLaunchOptions) -> (argv: [String], notes: [String])
+    /// 928: `argv` (a session `doz hold` made, running this vendor's program) with the built-in's own flags added (pure).
+    func builtInUpgrade(_ argv: [String]) -> VendorBuiltInUpgrade
     /// The question its screen (and status) shows now, in words (nil: none it answers).
     func showing(screen: String, status: SessionStatus?) -> String?
     /// The keys that give `answer` to the question showing (each typed in turn), or why not — never another question's.
     func answerKeys(_ answer: String, screen: String, status: SessionStatus?) throws -> [Data]
     /// Rows of "What this session can do" only this vendor has.
-    func capabilityRows(fenced: Bool) -> [MacCapability]
+    func capabilityRows(_ shape: MacCapabilityShape) -> [MacCapability]
     /// `doz guide NAME` when no sandbox is called that.
     var guide: String { get }
     /// 859: its program-status text (OSC 7501 `msg` while working, and `title`) is its MODEL's words — private: dropped
@@ -116,12 +150,13 @@ extension VendorAgent {
         throw HostError(.invalid, "\(s) does not run Claude Code: --conversation is a Claude conversation's id")
     }
     public func preTrust(argv: [String], folder: String, fenced: Bool) -> VendorPreTrust { .notNeeded }
-    public func launchArgv(_ argv: [String]) -> [String] { argv }
+    public func launch(_ argv: [String], _ options: VendorLaunchOptions) -> (argv: [String], notes: [String]) { (argv, []) }
+    public func builtInUpgrade(_ argv: [String]) -> VendorBuiltInUpgrade { .same }
     public func showing(screen: String, status: SessionStatus?) -> String? { nil }
     public func answerKeys(_ answer: String, screen: String, status: SessionStatus?) throws -> [Data] {
         throw HostError(.invalid, "\(title) is not answered this way — only Claude Code (trust, bypass, continue) and Antigravity (trust)")
     }
-    public func capabilityRows(fenced: Bool) -> [MacCapability] { [] }
+    public func capabilityRows(_ shape: MacCapabilityShape) -> [MacCapability] { [] }
     public func restartWords(_ how: MacPlace.RestartResume) -> String { "" }
 }
 
@@ -355,23 +390,166 @@ public struct AntigravityAgent: VendorAgent {
         }
     }
 
-    /// The argv to launch with `"altScreenMode":"always"` in its ONE `--settings` JSON (`agent.agy_full_screen`; pure): agy's
-    /// alternate screen with the mouse (probed on 1.5.28: any other value and agy does not start). A person's own
-    /// `altScreenMode` is kept; a `--settings` that cannot be merged (a file, two) leaves the argv as it is.
-    public func launchArgv(_ argv: [String]) -> [String] {
-        if case .argv(let out) = Self.mergingSettings(argv, create: ["altScreenMode": "always"], { o in
-            if o["altScreenMode"] == nil { o["altScreenMode"] = "always" }
-            return nil
-        }) { return out }
-        return argv
+    /// 928: how Remote Control is turned on at a launch (`agent.agy_remote_control`) — agy's `--remote-control` flag, or its
+    /// `remoteControlEnabled` settings key merged into the one `--settings` JSON. One switch, so the probe's answer is one
+    /// line to change.
+    enum RemoteControlWay { case flag, settingsKey }
+    static let remoteControlWay: RemoteControlWay = .flag
+    static let remoteControlFlag = "--remote-control"
+    static let remoteControlKey = "remoteControlEnabled"
+
+    /// 928: the argv to launch (pure) — with `"altScreenMode":"always"` in its ONE `--settings` JSON when `fullScreen`
+    /// (`agent.agy_full_screen`: agy's alternate screen with the mouse; probed on 1.5.28: any other value and agy does not
+    /// start; a person's own `altScreenMode` is kept), and Remote Control on when `remoteControl` and the session is No fence
+    /// (`agent.agy_remote_control`; never in a fenced one — said). A `--settings` that cannot be merged (a file, two) is left
+    /// as it is, and said.
+    public func launch(_ argv: [String], _ o: VendorLaunchOptions) -> (argv: [String], notes: [String]) {
+        var out = argv
+        var notes: [String] = []
+        if o.fullScreen {
+            switch Self.mergingSettings(out, create: ["altScreenMode": "always"], { s in
+                if s["altScreenMode"] == nil { s["altScreenMode"] = "always" }
+                return nil
+            }) {
+            case .argv(let a): out = a
+            case .skipped:
+                if let why = Self.unmergeable(out) { notes.append("not full screen: \(why) — put \"altScreenMode\":\"always\" in it") }
+            case .notNeeded, .file: break
+            }
+        }
+        if o.remoteControl {
+            if o.fenced {
+                notes.append("Remote Control not turned on: a fenced session never gets it (agent.agy_remote_control)")
+            } else if !Self.hasRemoteControl(out) {
+                switch Self.remoteControlWay {
+                case .flag:
+                    if let p = MacPlace.programIndex(out) { out.insert(Self.remoteControlFlag, at: p + 1) }
+                case .settingsKey:
+                    if case .argv(let a) = Self.mergingSettings(out, create: [Self.remoteControlKey: true], { s in
+                        if s[Self.remoteControlKey] == nil { s[Self.remoteControlKey] = true }
+                        return nil
+                    }) { out = a } else if let why = Self.unmergeable(out) {
+                        notes.append("Remote Control not turned on: \(why) — put \"\(Self.remoteControlKey)\":true in it")
+                    }
+                }
+            }
+        }
+        return (out, notes)
     }
 
-    /// The ONE merge of agy's `--settings` JSON (never a second flag): `edit` changes the object (returns why not, or nil);
-    /// no `--settings` at all: one is put after the program, holding `create`.
-    static func mergingSettings(_ argv: [String], create: [String: Any],
-                                _ edit: (inout [String: Any]) -> String?) -> VendorPreTrust {
-        guard let p = MacPlace.programIndex(argv) else { return .skipped("its command is not one Dozable reads") }
-        var at: [(index: Int, inline: Bool)] = []
+    /// 928: its command turns Remote Control on (or off) itself — the flag, or the key in its one inline `--settings`.
+    static func hasRemoteControl(_ argv: [String]) -> Bool {
+        if argv.contains(remoteControlFlag) || argv.contains(where: { $0.hasPrefix(remoteControlFlag + "=") }) { return true }
+        if case .inline(let o, _) = settingsShape(argv) { return o[remoteControlKey] != nil }
+        return false
+    }
+
+    /// 928: its command turns Remote Control ON itself (the flag, or `"remoteControlEnabled":true`).
+    static func turnsOnRemoteControl(_ argv: [String]) -> Bool {
+        if argv.contains(remoteControlFlag) { return true }
+        if case .inline(let o, _) = settingsShape(argv) { return (o[remoteControlKey] as? Bool) == true }
+        return false
+    }
+
+    /// 928: why its `--settings` can't be merged, in words (nil: it can — none, or one inline JSON object).
+    static func unmergeable(_ argv: [String]) -> String? {
+        switch settingsShape(argv) {
+        case .file: return "its --settings is a file"
+        case .many: return "its command gives --settings more than once"
+        case .unreadable: return "its command is not one Dozable reads"
+        case .none, .inline: return nil
+        }
+    }
+
+    /// 928: the built-in's own flags added to a held agy's command (pure): `--dangerously-skip-permissions` (each flag of
+    /// `defaultArgv` it lacks) after the program — an `env NAME=…` prefix kept —, and each key of the built-in's `--settings`
+    /// it lacks merged into its ONE `--settings` JSON (its own keys kept: `"enableTerminalSandbox":true` stays). `-c`,
+    /// `--conversation` and every other word are kept. A `--settings` file, or two, can't take them.
+    public func builtInUpgrade(_ argv: [String]) -> VendorBuiltInUpgrade {
+        guard let p = MacPlace.programIndex(argv) else { return .cannot("its command is not one Dozable reads") }
+        let defaults = defaultArgv
+        // The built-in's flags (each with its value when it takes one) and its settings object.
+        var flags: [[String]] = []
+        var builtInSettings: [String: Any] = [:]
+        var i = 1
+        while i < defaults.count {
+            let a = defaults[i]
+            if a == "--settings", i + 1 < defaults.count {
+                if let d = defaults[i + 1].data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { builtInSettings = o }
+                i += 2; continue
+            }
+            if Self.valueFlags.contains(a), i + 1 < defaults.count { flags.append([a, defaults[i + 1]]); i += 2; continue }
+            flags.append([a]); i += 1
+        }
+        if let why = Self.unmergeable(argv) { return .cannot(why) }
+        var added: [VendorBuiltInChange] = []
+        var out = argv
+        if !builtInSettings.isEmpty {
+            var missing: [String] = []
+            guard case .argv(let merged) = Self.mergingSettings(out, create: builtInSettings, { o in
+                for (k, v) in builtInSettings where o[k] == nil { o[k] = v; missing.append(k) }
+                return nil
+            }) else { return .cannot("its settings could not be written") }
+            out = merged
+            if case .none = Self.settingsShape(argv) { missing = Array(builtInSettings.keys) }
+            for k in missing.sorted() { added.append(Self.change(key: k, builtInSettings[k])) }
+        }
+        let own = Set(Self.flagWords(argv, from: p))
+        var put = p + 1
+        var flagChanges: [VendorBuiltInChange] = []
+        for f in flags where !own.contains(f[0]) {
+            out.insert(contentsOf: f, at: put)
+            put += f.count
+            flagChanges.append(Self.change(flag: f))
+        }
+        added = flagChanges + added
+        return added.isEmpty ? .same : .argv(out, added: added)
+    }
+
+    /// The flags (never a value) of `argv` after the program at `p`, up to `--`.
+    static func flagWords(_ argv: [String], from p: Int) -> [String] {
+        var out: [String] = []
+        var i = p + 1
+        while i < argv.count {
+            let a = argv[i]
+            if a == "--" { break }
+            out.append(a.hasPrefix("--") ? String(a.split(separator: "=", maxSplits: 1).first ?? Substring(a)) : a)
+            i += valueFlags.contains(a) || conversationFlags.contains(a) ? 2 : 1
+        }
+        return out
+    }
+
+    /// What a built-in addition changes, in words.
+    static func change(flag f: [String]) -> VendorBuiltInChange {
+        if f == ["--dangerously-skip-permissions"] { return VendorBuiltInChange(now: "permissions bypassed (marked)", before: "its permissions are asked") }
+        return VendorBuiltInChange(now: f.joined(separator: " "), before: "without \(f.joined(separator: " "))")
+    }
+
+    static func change(key k: String, _ v: Any?) -> VendorBuiltInChange {
+        if k == "enableTerminalSandbox", (v as? Bool) == false {
+            return VendorBuiltInChange(now: "its own terminal sandbox off", before: "its own terminal sandbox is on")
+        }
+        let value = v.flatMap { try? JSONSerialization.data(withJSONObject: [k: $0], options: [.sortedKeys]) }.map { String(decoding: $0, as: UTF8.self) } ?? k
+        return VendorBuiltInChange(now: value, before: "without \(value)")
+    }
+
+    /// Where agy's `--settings` is in an argv, and what it holds.
+    enum SettingsShape {
+        /// None given.
+        case none
+        /// One, inline JSON: its object, and where (`index`: the word; `eq`: the `--settings=` form).
+        case inline([String: Any], (index: Int, eq: Bool))
+        /// One that is not an inline JSON object (a file).
+        case file
+        /// More than one.
+        case many
+        /// Not a command Dozable reads (no program).
+        case unreadable
+    }
+
+    static func settingsShape(_ argv: [String]) -> SettingsShape {
+        guard let p = MacPlace.programIndex(argv) else { return .unreadable }
+        var at: [(index: Int, eq: Bool)] = []
         var i = p + 1
         while i < argv.count {
             let a = argv[i]
@@ -380,28 +558,41 @@ public struct AntigravityAgent: VendorAgent {
             if a.hasPrefix("--settings=") { at.append((i, true)); i += 1; continue }
             i += valueFlags.contains(a) || conversationFlags.contains(a) ? 2 : 1
         }
-        guard at.count <= 1 else { return .skipped("its command gives --settings more than once") }
-        func json(_ o: [String: Any]) -> String? {
-            (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]))
-                .map { String(decoding: $0, as: UTF8.self) }
-        }
-        guard let place = at.first else {
-            guard let s = json(create) else { return .skipped("its settings could not be written") }
+        guard at.count <= 1 else { return .many }
+        guard let place = at.first else { return .none }
+        let raw = place.eq ? String(argv[place.index].dropFirst("--settings=".count)) : argv[place.index]
+        guard let d = raw.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return .file }
+        return .inline(o, place)
+    }
+
+    /// agy's settings JSON as Dozable writes it: keys sorted, `/` never escaped.
+    static func settingsJSON(_ o: [String: Any]) -> String? {
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]))
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// The ONE merge of agy's `--settings` JSON (never a second flag): `edit` changes the object (returns why not, or nil);
+    /// no `--settings` at all: one is put after the program, holding `create`.
+    static func mergingSettings(_ argv: [String], create: [String: Any],
+                                _ edit: (inout [String: Any]) -> String?) -> VendorPreTrust {
+        switch settingsShape(argv) {
+        case .unreadable: return .skipped("its command is not one Dozable reads")
+        case .many: return .skipped("its command gives --settings more than once")
+        case .file: return .skipped("its --settings is not inline JSON (a file?) — agy asks about the folder")
+        case .none:
+            guard let p = MacPlace.programIndex(argv), let s = settingsJSON(create) else { return .skipped("its settings could not be written") }
             var out = argv
             out.insert(contentsOf: ["--settings", s], at: p + 1)
             return .argv(out)
+        case .inline(var o, let place):
+            let before = o as NSDictionary
+            if let why = edit(&o) { return .skipped(why) }
+            if (o as NSDictionary).isEqual(before) { return .argv(argv) }
+            guard let s = settingsJSON(o) else { return .skipped("its settings could not be written") }
+            var out = argv
+            out[place.index] = place.eq ? "--settings=" + s : s
+            return .argv(out)
         }
-        let raw = place.inline ? String(argv[place.index].dropFirst("--settings=".count)) : argv[place.index]
-        guard let d = raw.data(using: .utf8), var o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
-            return .skipped("its --settings is not inline JSON (a file?) — agy asks about the folder")
-        }
-        let before = o as NSDictionary
-        if let why = edit(&o) { return .skipped(why) }
-        if (o as NSDictionary).isEqual(before) { return .argv(argv) }
-        guard let s = json(o) else { return .skipped("its settings could not be written") }
-        var out = argv
-        out[place.index] = place.inline ? "--settings=" + s : s
-        return .argv(out)
     }
 
     /// agy's own status says it waits for "Trust this folder?" (OSC 7501 `blocked:kind=permission`).
@@ -425,12 +616,21 @@ public struct AntigravityAgent: VendorAgent {
         return [Data("\r".utf8)]
     }
 
-    public func capabilityRows(fenced: Bool) -> [MacCapability] {
-        [MacCapability(id: "agent-sandbox", name: "Agent sandbox",
-                       state: "off",
-                       sentence: fenced ? "Antigravity's own terminal sandbox is off; the fence holds it." :
-                           "Antigravity's own terminal sandbox is off (it blocks the network, builds and .git); nothing else holds it.",
-                       editable: "restart")]
+    public func capabilityRows(_ s: MacCapabilityShape) -> [MacCapability] {
+        let fenced = s.fenced
+        let rc = s.agyRemoteControl
+        // 928: Remote Control (`agent.agy_remote_control`, No fence only) first; its own terminal sandbox last.
+        return [MacCapability(id: "remote-control", name: "Remote Control",
+                              state: rc ? "on" : "off",
+                              sentence: rc ? "Antigravity's own Remote Control is on: the session can be reached from outside this terminal, as agy allows (agent.agy_remote_control)."
+                                  : (fenced ? "Antigravity's own Remote Control is off: a fenced session never gets it."
+                                            : "Antigravity's own Remote Control is off (agent.agy_remote_control turns it on at its next start)."),
+                              editable: "restart"),
+                MacCapability(id: "agent-sandbox", name: "Agent sandbox",
+                              state: "off",
+                              sentence: fenced ? "Antigravity's own terminal sandbox is off; the fence holds it." :
+                                  "Antigravity's own terminal sandbox is off (it blocks the network, builds and .git); nothing else holds it.",
+                              editable: "restart")]
     }
 
     public var guide: String {
@@ -446,10 +646,14 @@ public struct AntigravityAgent: VendorAgent {
 
         Its permissions are bypassed (marked wherever it shows) and its own terminal sandbox is off; doz hold agy --fenced
         holds it in Dozable's fence instead. Its folder is trusted for that session only (agent.pre_trust): nothing is
-        written to ~/.gemini.
+        written to ~/.gemini. doz hold agy -- --settings '{"model":"…"}' adds your keys to its one --settings (yours win).
+
+        A session that runs a plain agy (one started as doz hold agy -- agy) keeps its command: doz hold agy says so, and
+        doz hold agy --restart-built-in restarts it with these flags (its conversation continues).
 
         It starts full screen (agent.agy_full_screen, on): the mouse works in it, and you select text by holding Shift
-        or Option. doz config set agent.agy_full_screen false starts it inline.
+        or Option. doz config set agent.agy_full_screen false starts it inline. Its own Remote Control is turned on at
+        each start with agent.agy_remote_control (off by default; never in a fenced session).
 
         """
     }

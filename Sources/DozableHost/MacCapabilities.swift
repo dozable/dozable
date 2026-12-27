@@ -55,6 +55,9 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public var chrome = false
     /// 822: any port of this Mac's loopback but Dozable's own (`--any-local-port`).
     public var anyLocalPort = false
+    /// 928: Antigravity's own Remote Control is on — its command turns it on, or `agent.agy_remote_control` does at its
+    /// start (No fence only): `withAgyRemoteControlSetting`.
+    public var agyRemoteControl = false
     public init(session: String, workdir: String, fenced: Bool) {
         self.session = session
         self.workdir = workdir
@@ -66,6 +69,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         self.init(session: session, workdir: r.workdir, fenced: r.fence != nil)
         claude = MacPlace.isClaude(r.argv)
         vendor = VendorAgents.adapter(argv: r.argv)?.id
+        agyRemoteControl = vendor == AntigravityAgent().id && AntigravityAgent.turnsOnRemoteControl(r.argv)
         guard let f = r.fence else { return }
         keychain = f.keychain
         readable = f.readable
@@ -100,6 +104,8 @@ public struct MacCapabilityShape: Sendable, Equatable {
         var s = MacCapabilityShape(session: session, workdir: workdir, fenced: fenced)
         s.claude = MacPlace.isClaude(argv)
         s.vendor = VendorAgents.adapter(argv: argv)?.id
+        s.agyRemoteControl = s.vendor == AntigravityAgent().id && AntigravityAgent.turnsOnRemoteControl(argv)
+        s.withAgyRemoteControlSetting(settings)
         guard fenced, let q else { return s }
         s.keychain = q.keychain == true
         s.readable = q.read ?? []
@@ -126,6 +132,12 @@ public struct MacCapabilityShape: Sendable, Equatable {
         }
         return s
     }
+
+    /// 928: `agent.agy_remote_control` turns Antigravity's Remote Control on at the start of a No-fence session (the three
+    /// places a session's row is made, and the planned one, ask here).
+    public mutating func withAgyRemoteControlSetting(_ settings: DozableSettings) {
+        if !fenced, vendor == AntigravityAgent().id, settings.bool(SettingKey.agentAgyRemoteControl) { agyRemoteControl = true }
+    }
 }
 
 extension MacFence {
@@ -133,7 +145,7 @@ extension MacFence {
     /// `--capabilities`, `doz run @mac --dry-run` and the dashboard all show this.
     public static func capabilities(_ s: MacCapabilityShape) -> [MacCapability] {
         // 853: then the rows only its program's vendor has (Antigravity: its own terminal sandbox).
-        baseCapabilities(s) + (VendorAgents.adapter(id: s.vendor)?.capabilityRows(fenced: s.fenced) ?? [])
+        baseCapabilities(s) + (VendorAgents.adapter(id: s.vendor)?.capabilityRows(s) ?? [])
     }
 
     static func baseCapabilities(_ s: MacCapabilityShape) -> [MacCapability] {
