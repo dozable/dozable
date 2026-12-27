@@ -623,7 +623,7 @@ public struct AntigravityAgent: VendorAgent {
     public func capabilityRows(_ s: MacCapabilityShape) -> [MacCapability] {
         let fenced = s.fenced
         let rc = s.agyRemoteControl
-        // 928: Remote Control (`agent.agy_remote_control`, No fence only) first; its own terminal sandbox last.
+        // 928: Remote Control (as launched: `agent.agy_remote_control`, fenced too) first; its own terminal sandbox last.
         return [MacCapability(id: "remote-control", name: "Remote Control",
                               state: rc ? "on" : "off",
                               sentence: rc ? "Antigravity's own Remote Control is on: the session can be reached from outside this terminal, as agy allows (agent.agy_remote_control)."
