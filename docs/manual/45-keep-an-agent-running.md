@@ -153,7 +153,8 @@ touches this one's.
 Dozable reads the bottom of each Claude Code agent's screen on this Mac, and only reads it. It never answers a question
 for the agent.
 
-- **Remote Control.** An agent started with `--remote-control` sometimes loses Remote Control: it does not come back
+- **Remote Control.** An agent started with Remote Control (`--remote-control` in its command, or the setting
+  `agent.claude_remote_control`, on by default, at its start) sometimes loses Remote Control: it does not come back
   after a restart, or it disconnects (signing in with `/login` in another Claude does that). Dozable then types
   `/remote-control` into it, but only when its screen is idle: an empty prompt and nothing running. It never types
   while the agent works, however long the turn, or while you have text in its prompt. It waits a few minutes after a

@@ -147,7 +147,8 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
-Not when its command asks for Remote Control (`--remote-control`), which needs that traffic. Remote Control or not, it is
+Not when it asks for Remote Control (`--remote-control` in its command, or `agent.claude_remote_control`, on by default,
+at its start), which needs that traffic. Remote Control or not, it is
 also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
 marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
 holds for Claude Code in a sandbox whose network goes through Dozable.
@@ -638,10 +639,11 @@ may (you, an agent that runs as you, or a trusted agent).
   says so in one line and attaches as before (or shows the panel), restarting nothing. `doz hold agy --restart-built-in`
   restarts it with them — permissions bypassed (marked), its own terminal sandbox off — and its conversation continues
   (`-c`); `doz hold --list` then says **hold (the built-in agy)**. Run again, it says nothing needed restarting.
-- **Remote Control** (the setting `agent.agy_remote_control`, off by default): on, every start of a No-fence agy
-  session turns on agy's own Remote Control (`--remote-control` at its start; the saved command stays as it was), and the
-  session's capabilities say **Remote Control: on**. A fenced session never gets it, and its start says so. Dozable never
-  types into agy to turn it back on.
+- **Remote Control** (the setting `agent.agy_remote_control`, on by default): every start of an agy session, fenced too,
+  turns on agy's own Remote Control (`--remote-control` at the end of its start; the saved command stays as it was), and
+  the session's capabilities say **Remote Control: on**. `doz config set agent.agy_remote_control false` leaves it to
+  agy's own settings. Dozable never types into agy to turn it back on. A workspace's manager and workers never get it
+  this way.
 - **A restart continues its conversation**: `doz sessions restart @mac my-app-agy` starts it with `-c`, agy's newest
   conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
@@ -687,7 +689,11 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
 - **Claude Code comes back on its own conversation.** Dozable notes which conversation a Claude Code session holds
   (from Claude's own record of it, nothing else of its folder) and a restart resumes exactly that one: a session
   started as `claude --session-id ID --remote-control admin` restarts as `claude --resume ID --remote-control admin` —
-  the same conversation, and with it the same Remote Control session. A session that never talked is opened again with
+  the same conversation, and with it the same Remote Control session. **Remote Control is on by default**: every start of
+  a Claude Code session you hold or run here, fenced too, adds `--remote-control` at the end of its command (the setting
+  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; never a workspace's manager or
+  workers). The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
+  (`mac.remote_control`). Off: Claude follows its own settings. A session that never talked is opened again with
   its `--session-id`; with nothing known, Claude continues the folder's newest conversation (`--continue`), or starts
   a new one when the folder has none. `--fresh` starts a new conversation.
 - **A restart that fails says why.** When the program dies at once (within two seconds), `doz sessions restart`
