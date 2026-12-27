@@ -75,12 +75,11 @@ public struct VendorBuiltInChange: Equatable, Sendable {
 public struct VendorLaunchOptions: Equatable, Sendable {
     /// `agent.agy_full_screen`.
     public var fullScreen: Bool
-    /// `agent.agy_remote_control`.
+    /// The vendor's own Remote Control setting (`VendorAgent.remoteControlSetting`: `agent.agy_remote_control`,
+    /// `agent.claude_remote_control`) — fenced sessions too (the owner).
     public var remoteControl: Bool
-    /// The session runs fenced (Remote Control is never added then).
-    public var fenced: Bool
-    public init(fullScreen: Bool = false, remoteControl: Bool = false, fenced: Bool = false) {
-        self.fullScreen = fullScreen; self.remoteControl = remoteControl; self.fenced = fenced
+    public init(fullScreen: Bool = false, remoteControl: Bool = false) {
+        self.fullScreen = fullScreen; self.remoteControl = remoteControl
     }
 }
 
@@ -122,6 +121,8 @@ public protocol VendorAgent: Sendable {
     func launch(_ argv: [String], _ options: VendorLaunchOptions) -> (argv: [String], notes: [String])
     /// 928: `argv` (a session `doz hold` made, running this vendor's program) with the built-in's own flags added (pure).
     func builtInUpgrade(_ argv: [String]) -> VendorBuiltInUpgrade
+    /// 928: the setting that turns its Remote Control on at launch (nil: none).
+    var remoteControlSetting: String? { get }
     /// The question its screen (and status) shows now, in words (nil: none it answers).
     func showing(screen: String, status: SessionStatus?) -> String?
     /// The keys that give `answer` to the question showing (each typed in turn), or why not — never another question's.
@@ -152,6 +153,7 @@ extension VendorAgent {
     public func preTrust(argv: [String], folder: String, fenced: Bool) -> VendorPreTrust { .notNeeded }
     public func launch(_ argv: [String], _ options: VendorLaunchOptions) -> (argv: [String], notes: [String]) { (argv, []) }
     public func builtInUpgrade(_ argv: [String]) -> VendorBuiltInUpgrade { .same }
+    public var remoteControlSetting: String? { nil }
     public func showing(screen: String, status: SessionStatus?) -> String? { nil }
     public func answerKeys(_ answer: String, screen: String, status: SessionStatus?) throws -> [Data] {
         throw HostError(.invalid, "\(title) is not answered this way — only Claude Code (trust, bypass, continue) and Antigravity (trust)")
@@ -186,6 +188,14 @@ public enum VendorAgents {
     /// A conversation id as the vendors here use one: an RFC 4122 UUID, lower-cased (nil: not one).
     public static func uuid(_ s: String?) -> String? { MacPlace.claudeSessionID(s) }
 
+    /// 928: `--remote-control` put at the END of the argv (before a `--`): Claude Code's takes an optional name, so right
+    /// after the program it would take a prompt that follows as that name (pure).
+    public static func appendingRemoteControl(_ argv: [String]) -> [String] {
+        var out = argv
+        out.insert("--remote-control", at: out.firstIndex(of: "--") ?? out.count)
+        return out
+    }
+
     /// Answers every adapter takes (the CLI's check before it asks the daemon).
     public static var answers: [String] {
         var out: [String] = []
@@ -208,6 +218,19 @@ public struct ClaudeCodeAgent: VendorAgent {
     public var learnsConversationID: Bool { true }
     public var resumesByExactID: Bool { true }
     public var answers: [String] { ClaudeAnswer.answers }
+    public var remoteControlSetting: String? { SettingKey.agentClaudeRemoteControl }
+
+    /// 928: Remote Control at launch (`agent.claude_remote_control`): `--remote-control` at the end of its argv unless its
+    /// command has it (`--remote-control`, `--remote-control=…`), runs a subcommand (`claude mcp …`) or prints and exits
+    /// (`-p`, `--print`). The record keeps the person's argv; 790c's reconnect counts it as asked
+    /// (`MacSessionRecord.remoteControlAtStart`).
+    public func launch(_ argv: [String], _ o: VendorLaunchOptions) -> (argv: [String], notes: [String]) {
+        guard o.remoteControl, let p = MacPlace.programIndex(argv), !AgentHousekeeping.asksRemoteControl(argv) else { return (argv, []) }
+        let rest = argv.dropFirst(p + 1)
+        if let first = rest.first, MacAgentPrompt.subcommands.contains(first) { return (argv, []) }
+        if rest.prefix(while: { $0 != "--" }).contains(where: { $0 == "-p" || $0 == "--print" }) { return (argv, []) }
+        return (VendorAgents.appendingRemoteControl(argv), [])
+    }
 
     public func restartArgv(_ argv: [String], _ c: VendorRestartContext) -> VendorRestartPlan {
         let (out, how) = MacPlace.restartArgv(argv, fresh: c.fresh, knownID: c.knownID, transcriptExists: c.transcriptExists,
@@ -240,6 +263,9 @@ public struct ClaudeCodeAgent: VendorAgent {
           doz sessions wait @mac S --until idle
           doz sessions restart @mac S   it resumes its conversation
           doz sessions answer @mac S trust|bypass|continue
+
+        Its Remote Control is on from each start (agent.claude_remote_control, on by default; fenced too), and turned
+        back on when it drops (mac.remote_control).
 
         In a sandbox: doz try claude-code.
 
@@ -394,14 +420,15 @@ public struct AntigravityAgent: VendorAgent {
     /// `remoteControlEnabled` settings key merged into the one `--settings` JSON. One switch, so the probe's answer is one
     /// line to change.
     enum RemoteControlWay { case flag, settingsKey }
+    public var remoteControlSetting: String? { SettingKey.agentAgyRemoteControl }
     static let remoteControlWay: RemoteControlWay = .flag
     static let remoteControlFlag = "--remote-control"
     static let remoteControlKey = "remoteControlEnabled"
 
     /// 928: the argv to launch (pure) — with `"altScreenMode":"always"` in its ONE `--settings` JSON when `fullScreen`
     /// (`agent.agy_full_screen`: agy's alternate screen with the mouse; probed on 1.5.28: any other value and agy does not
-    /// start; a person's own `altScreenMode` is kept), and Remote Control on when `remoteControl` and the session is No fence
-    /// (`agent.agy_remote_control`; never in a fenced one — said). A `--settings` that cannot be merged (a file, two) is left
+    /// start; a person's own `altScreenMode` is kept), and Remote Control on when `remoteControl` (`agent.agy_remote_control`,
+    /// fenced too; the flag at the end, unless its command says either way). A `--settings` that cannot be merged (a file, two) is left
     /// as it is, and said.
     public func launch(_ argv: [String], _ o: VendorLaunchOptions) -> (argv: [String], notes: [String]) {
         var out = argv
@@ -417,13 +444,10 @@ public struct AntigravityAgent: VendorAgent {
             case .notNeeded, .file: break
             }
         }
-        if o.remoteControl {
-            if o.fenced {
-                notes.append("Remote Control not turned on: a fenced session never gets it (agent.agy_remote_control)")
-            } else if !Self.hasRemoteControl(out) {
+        if o.remoteControl, !Self.hasRemoteControl(out), MacPlace.programIndex(out) != nil {
                 switch Self.remoteControlWay {
                 case .flag:
-                    if let p = MacPlace.programIndex(out) { out.insert(Self.remoteControlFlag, at: p + 1) }
+                    out = VendorAgents.appendingRemoteControl(out)
                 case .settingsKey:
                     if case .argv(let a) = Self.mergingSettings(out, create: [Self.remoteControlKey: true], { s in
                         if s[Self.remoteControlKey] == nil { s[Self.remoteControlKey] = true }
@@ -432,7 +456,6 @@ public struct AntigravityAgent: VendorAgent {
                         notes.append("Remote Control not turned on: \(why) — put \"\(Self.remoteControlKey)\":true in it")
                     }
                 }
-            }
         }
         return (out, notes)
     }
@@ -623,8 +646,7 @@ public struct AntigravityAgent: VendorAgent {
         return [MacCapability(id: "remote-control", name: "Remote Control",
                               state: rc ? "on" : "off",
                               sentence: rc ? "Antigravity's own Remote Control is on: the session can be reached from outside this terminal, as agy allows (agent.agy_remote_control)."
-                                  : (fenced ? "Antigravity's own Remote Control is off: a fenced session never gets it."
-                                            : "Antigravity's own Remote Control is off (agent.agy_remote_control turns it on at its next start)."),
+                                  : "Antigravity's own Remote Control is off (agent.agy_remote_control, on by default, turns it on at its next start).",
                               editable: "restart"),
                 MacCapability(id: "agent-sandbox", name: "Agent sandbox",
                               state: "off",
@@ -652,8 +674,9 @@ public struct AntigravityAgent: VendorAgent {
         doz hold agy --restart-built-in restarts it with these flags (its conversation continues).
 
         It starts full screen (agent.agy_full_screen, on): the mouse works in it, and you select text by holding Shift
-        or Option. doz config set agent.agy_full_screen false starts it inline. Its own Remote Control is turned on at
-        each start with agent.agy_remote_control (off by default; never in a fenced session).
+        or Option. doz config set agent.agy_full_screen false starts it inline. Its own Remote Control is on from each
+        start (agent.agy_remote_control, on by default; fenced too); doz config set agent.agy_remote_control false
+        leaves it to agy's own settings.
 
         """
     }

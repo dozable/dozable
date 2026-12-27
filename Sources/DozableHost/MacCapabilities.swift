@@ -55,8 +55,8 @@ public struct MacCapabilityShape: Sendable, Equatable {
     public var chrome = false
     /// 822: any port of this Mac's loopback but Dozable's own (`--any-local-port`).
     public var anyLocalPort = false
-    /// 928: Antigravity's own Remote Control is on — its command turns it on, or `agent.agy_remote_control` does at its
-    /// start (No fence only): `withAgyRemoteControlSetting`.
+    /// 928: Antigravity's own Remote Control is on — what its running program started with (`remoteControlAtStart`: its
+    /// command or `agent.agy_remote_control`), or, for a session not yet started, its command and the setting.
     public var agyRemoteControl = false
     public init(session: String, workdir: String, fenced: Bool) {
         self.session = session
@@ -69,7 +69,7 @@ public struct MacCapabilityShape: Sendable, Equatable {
         self.init(session: session, workdir: r.workdir, fenced: r.fence != nil)
         claude = MacPlace.isClaude(r.argv)
         vendor = VendorAgents.adapter(argv: r.argv)?.id
-        agyRemoteControl = vendor == AntigravityAgent().id && AntigravityAgent.turnsOnRemoteControl(r.argv)
+        agyRemoteControl = vendor == AntigravityAgent().id && (r.remoteControlAtStart == true || AntigravityAgent.turnsOnRemoteControl(r.argv))
         guard let f = r.fence else { return }
         keychain = f.keychain
         readable = f.readable
@@ -133,10 +133,10 @@ public struct MacCapabilityShape: Sendable, Equatable {
         return s
     }
 
-    /// 928: `agent.agy_remote_control` turns Antigravity's Remote Control on at the start of a No-fence session (the three
-    /// places a session's row is made, and the planned one, ask here).
+    /// 928: `agent.agy_remote_control` turns Antigravity's Remote Control on at a session's start (the planned shape; a
+    /// session's own row reads what it started with).
     public mutating func withAgyRemoteControlSetting(_ settings: DozableSettings) {
-        if !fenced, vendor == AntigravityAgent().id, settings.bool(SettingKey.agentAgyRemoteControl) { agyRemoteControl = true }
+        if vendor == AntigravityAgent().id, settings.bool(SettingKey.agentAgyRemoteControl) { agyRemoteControl = true }
     }
 }
 

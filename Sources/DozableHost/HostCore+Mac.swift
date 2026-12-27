@@ -839,11 +839,9 @@ extension HostCore {
         // 683 M5: the capabilities again, with what this host knows now — the record's alone said "waiting for a host"
         // even while this host served the network, and kept saying it after the program ended. Still ONE function.
         let recs = mac.records().sessions, home = mac.fenceHome()
-        let settings = DozableSettings.load(environment: mac.hostEnvironment)
         for i in rows.indices where rows[i].fence != nil {
             guard let rec = recs[rows[i].name] else { continue }
             var shape = MacCapabilityShape(session: rows[i].name, record: rec, home: home)
-            shape.withAgyRemoteControlSetting(settings)           // 928 (a fenced session: never)
             if let p = macProxies[rows[i].name] {
                 shape.network = "proxy"
                 shape.preset = PermissionPolicy.presetWord(p.proxy.policy, base: AgentPermissions.macBase)
@@ -866,6 +864,8 @@ extension HostCore {
         if given.keep == true, given.environment?.isEmpty == false { throw Self.keepWithEnvironmentRefusal }
         // 791m (rule 2): who may keep it as it will run.
         let who = acting(given)
+        // 928: a workspace's manager or worker (Dozable plans its command) gets no Remote Control at launch.
+        let workspaceAgent = managerStart != nil || botSecrets != nil
         if given.keep == true, let why = ActingFor.keepRefusal(who, agent: given.session ?? "it", fenced: given.macFence != nil,
                                                                bypass: given.argv.map(MacPlace.bypassesPermissions) ?? false, agentsActAsYou: agentsActAsYou) {
             throw HostError(.notPermitted, why)
@@ -911,7 +911,7 @@ extension HostCore {
                 return s
             }
             // 853: pre-trust its folder where its program's adapter does it in the argv (Antigravity), fenced too.
-            let trusted = macPreTrust(session: name, workdir: r.folder, argv: r.argv, fenced: true, who: who)
+            let trusted = macPreTrust(session: name, workdir: r.folder, argv: r.argv, fenced: true, who: who, workspaceAgent: workspaceAgent)
             let (o, f, notes0, secretLines) = try await macOpenFenced(r, request: req, holder: holder, name: name, argv: trusted.argv, workdir: r.folder,
                                                                      recordedArgv: trusted.argv == r.argv ? nil : r.argv, previous: mac.records().sessions[name]?.fence, size: size,
                                                                      extra: r.environment, secrets: r.secrets ?? [], botSecrets: botSecrets,
@@ -942,7 +942,7 @@ extension HostCore {
             return s
         }
         // 792: pre-trust its folder for Claude (No fence), for whoever may start it so; 853: every vendor, by its adapter.
-        let trusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who)
+        let trusted = macPreTrust(session: r.session ?? "new", workdir: r.folder, argv: r.argv, who: who, workspaceAgent: workspaceAgent)
         let preTrusted = trusted.note
         // 861: the handoff's file first (the program may read it at once), then the program with its variables and prompt.
         var handoffName: String?
@@ -1741,7 +1741,8 @@ extension HostCore {
             for p in MacFenceStop.members(sentinel: f.sentinel, anti: f.antiSentinel, program: nil).pids { kill(p, SIGKILL) }
             if r.terminalHandoff != nil { notes.append("fenced: not connected to \(r.terminalHandoff!.label) (a fenced session never takes a terminal's handoff)") }
             // 853: an argv-carried pre-trust (Antigravity) again — the record keeps `base`.
-            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, fenced: true, who: acting(r), restart: true)
+            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, fenced: true, who: acting(r), restart: true,
+                                      workspaceAgent: relaunch != nil || managerStart != nil)
             if let p = trusted.note { notes.append(p) }     // 928: what its launch could not apply (a restart's trust says nothing)
             o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: trusted.argv, workdir: rec.workdir,
                                         recordedArgv: base, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
@@ -1749,7 +1750,8 @@ extension HostCore {
                                         startFolder: managerStart != nil ? startFolder : (relaunch?.startFolder ?? startFolder)).0
         } else {
             // 792: pre-trust its folder for Claude (No fence) — the restart's caller, as at its first start; 853: every vendor.
-            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r), restart: true)
+            let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, who: acting(r), restart: true,
+                                      workspaceAgent: relaunch != nil || managerStart != nil)
             if let p = trusted.note { notes.append(p) }
             // 861: a restart from a terminal that hands off (Ctrl-] r there) takes ITS handoff; any other restart (the
             // keeper's, a command) applies the one the session runs with again, from its file.

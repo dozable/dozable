@@ -14,15 +14,18 @@ extension HostCore {
     /// (`VendorAgent.preTrust`: Claude Code writes its one `~/.claude.json` key, No fence only; Antigravity carries the
     /// folder in that session's `--settings`, nothing written). `argv`: the argv to LAUNCH (the record keeps the person's);
     /// `note`: a line for the person, or nil. `restart`: an argv-only trust is in Done for you only at its first start.
+    /// `workspaceAgent`: a workspace's manager or worker Dozable plans — never given Remote Control at launch (a space
+    /// file's `remote_control` is not applied yet).
     func macPreTrust(session s: String, workdir: String?, argv: [String]?, fenced: Bool = false, who: Acting,
-                     restart: Bool = false) -> (argv: [String]?, note: String?) {
+                     restart: Bool = false, workspaceAgent: Bool = false) -> (argv: [String]?, note: String?) {
         let settings = DozableSettings.load(environment: mac.hostEnvironment)
         var r = macPreTrustOnly(session: s, workdir: workdir, argv: argv, fenced: fenced, who: who, restart: restart, settings: settings)
-        // 857/928: the vendor's own launch settings (agy full screen, its Remote Control) — applied at LAUNCH, with pre-trust
-        // on or off, at every start and restart; the record keeps the person's argv. What could not be applied is said.
+        // 857/928: the vendor's own launch settings (agy full screen; agy's and Claude Code's Remote Control, fenced too) —
+        // applied at LAUNCH, with pre-trust on or off, at every start and restart; the record keeps the person's argv. What
+        // could not be applied is said.
         if let a = r.argv, let adapter = VendorAgents.adapter(argv: a) {
-            let options = VendorLaunchOptions(fullScreen: settings.bool(SettingKey.agentAgyFullScreen),
-                                              remoteControl: settings.bool(SettingKey.agentAgyRemoteControl), fenced: fenced)
+            let rc = !workspaceAgent && (adapter.remoteControlSetting.map { settings.bool($0) } ?? false)
+            let options = VendorLaunchOptions(fullScreen: settings.bool(SettingKey.agentAgyFullScreen), remoteControl: rc)
             let l = adapter.launch(a, options)
             r.argv = l.argv
             for n in l.notes { note(MacPlace.name, "\(s): \(n)") }
