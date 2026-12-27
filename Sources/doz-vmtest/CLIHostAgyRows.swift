@@ -29,8 +29,8 @@ import DozableHost
 //  AG12. full screen after a keeper restart (and, below, after a fenced restart)
 //  AG13. -- --settings '{"model":"m"}': one --settings, full screen; -- --settings f.json: refused with the alternative;
 //        run @mac -- agy --settings f.json: the note
-//  AG14. agent.agy_remote_control on: --remote-control in the start, not in the saved command, the capability row on, a
-//        restart adds it again; off: not added; fenced (below): not added, and said
+//  AG14. agent.agy_remote_control on (the default): --remote-control at the end of the start, not in the saved command, the
+//        capability row on, a restart adds it again; false: not added (AG1–AG13 run with it false); fenced (below): added too
 let fakeAgy = #"""
 #!/bin/sh
 { echo "---"; for a in "$@"; do printf '%s\n' "$a"; done; } >> starts.log
@@ -88,6 +88,8 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         return r
     }
     let sandboxOff = #"{"altScreenMode":"always","enableTerminalSandbox":false"#
+    // 928: Remote Control is on by default — off for AG1–AG13 (their launches end with -c); AG14 turns it back to the default.
+    t.run(["config", "set", "agent.agy_remote_control", "false"])
 
     // AG1
     var r = hold("ag1")
@@ -166,7 +168,7 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
           "AG5 …with a second agy in the folder: fresh, said (\(r.out.prefix(200)) \(r.err.prefix(200)))")
     t.run(["sessions", "end", "@mac", "ag1-b", "--yes"], timeout: 30)
     check(starts("ag1").last?.contains { $0.contains(#""altScreenMode":"always""#) } == true, "AG5 …full screen on the restart too (\(starts("ag1").last ?? []))")
-    check(first.contains("--remote-control") == false, "AG14 agent.agy_remote_control off (the default): not added (\(first))")
+    check(first.contains("--remote-control") == false, "AG14 agent.agy_remote_control false: not added (\(first))")
 
     cliHostAgyBuiltInRows(t, folder: folder, starts: starts, row: row, hold: hold, started: started)
 
@@ -208,17 +210,16 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     check(r.code == 0 && t.waitFor(15) { sixStarts().count >= 2 } && sixStarts().last?.contains { $0.contains(#""altScreenMode":"always""#) } == true
           && sixStarts().last?.filter { $0 == "--settings" }.count == 1,
           "AG12 a fenced restart: full screen again, one --settings (\(r.code) \(r.err.prefix(200)) \(sixStarts().last ?? []))")
-    // AG14 (928): fenced — Remote Control never added, and said.
-    t.run(["config", "set", "agent.agy_remote_control", "true"])
+    // AG14 (928): fenced — Remote Control added too (the owner), by default.
+    t.run(["config", "unset", "agent.agy_remote_control"])
     let f14 = outside.appendingPathComponent("ag14f")
     try? fm.createDirectory(at: f14, withIntermediateDirectories: true)
     r = t.run(["hold", "agy", "--in", f14.path, "-d", "--fenced"], timeout: 60)
     _ = t.waitFor(15) { row("ag14f-agy")?.status?.state == .idle }
     let fourteenF = ((try? String(contentsOf: f14.appendingPathComponent("starts.log"), encoding: .utf8)) ?? "").components(separatedBy: "---\n").last ?? ""
-    check(r.code == 0 && !fourteenF.isEmpty && !fourteenF.contains("--remote-control") && (r.out + r.err).contains("a fenced session never gets it"),
-          "AG14 fenced: Remote Control not added, and said (\(r.code) \(r.err.prefix(300)) \(fourteenF.prefix(200)))")
-    check(row("ag14f-agy")?.capabilities?.first { $0.id == "remote-control" }?.state == "off", "AG14 …its capability row says off")
-    t.run(["config", "unset", "agent.agy_remote_control"])
+    check(r.code == 0 && fourteenF.split(separator: "\n").last == "--remote-control",
+          "AG14 fenced: Remote Control added too (\(r.code) \(r.err.prefix(300)) \(fourteenF.prefix(300)))")
+    check(row("ag14f-agy")?.capabilities?.first { $0.id == "remote-control" }?.state == "on", "AG14 …its capability row says on")
     t.run(["sessions", "end", "@mac", "ag14f-agy", "--yes"], timeout: 30)
 }
 
@@ -333,18 +334,23 @@ func cliHostAgyBuiltInRows(_ t: CLIHarness, folder: (String) -> URL, starts: (St
     check(r.code == 0 && r.err.contains("not full screen: its --settings is a file"), "AG13 run @mac -- agy --settings FILE: the note (\(r.code) \(r.err.prefix(300)))")
     t.run(["sessions", "end", "@mac", "ag13c", "--yes"], timeout: 30)
 
-    // AG14 — No fence.
-    t.run(["config", "set", "agent.agy_remote_control", "true"])
+    // AG14 — No fence; the default (on).
+    t.run(["config", "unset", "agent.agy_remote_control"])
     r = hold("ag14", [])
     let s14 = "ag14-agy"
     _ = t.waitFor(10) { row(s14)?.status?.state == .idle }
-    check(r.code == 0 && starts("ag14").last?.first == "--remote-control", "AG14 on: --remote-control in the start (\(r.code) \(starts("ag14").last ?? []))")
+    check(r.code == 0 && starts("ag14").last?.last == "--remote-control", "AG14 on by default: --remote-control at the end of the start (\(r.code) \(starts("ag14").last ?? []))")
     check(row(s14)?.argv == builtIn, "AG14 …not in the saved command (\(row(s14)?.argv ?? []))")
     check(row(s14)?.capabilities?.first { $0.id == "remote-control" }?.state == "on", "AG14 …its capability row says on")
     r = t.run(["sessions", "restart", "@mac", s14, "--yes", "-d"], timeout: 60)
-    check(r.code == 0 && starts("ag14").count == 2 && starts("ag14").last?.first == "--remote-control" && starts("ag14").last?.last == "-c",
+    check(r.code == 0 && starts("ag14").count == 2 && starts("ag14").last?.suffix(2) == ["-c", "--remote-control"],
           "AG14 …a restart adds it again (\(starts("ag14").last ?? []))")
-    t.run(["config", "unset", "agent.agy_remote_control"])
-    check(row(s14)?.capabilities?.first { $0.id == "remote-control" }?.state == "off", "AG14 off: its capability row says off")
     t.run(["sessions", "end", "@mac", s14, "--yes"], timeout: 30)
+    t.run(["config", "set", "agent.agy_remote_control", "false"])
+    r = hold("ag14off", [])
+    _ = t.waitFor(10) { row("ag14off-agy")?.status?.state == .idle }
+    check(r.code == 0 && starts("ag14off").last?.contains("--remote-control") == false
+          && row("ag14off-agy")?.capabilities?.first { $0.id == "remote-control" }?.state == "off",
+          "AG14 false: not added, its capability row says off (\(starts("ag14off").last ?? []))")
+    t.run(["sessions", "end", "@mac", "ag14off-agy", "--yes"], timeout: 30)
 }

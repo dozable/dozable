@@ -259,7 +259,7 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     let last16 = agyStarts.last ?? []
     check(r.code == 0 && t.waitFor(15) { row(s16)?.startedWithHandoff == true } && row(s16)?.pid != pid16 && agyStarts.count == 2,
           "HO16 doz hold agy --restart-connected: restarted with this terminal's handoff (\(r.code) \(r.err.prefix(300)))")
-    check(last16.contains { $0.contains(#""altScreenMode":"always""#) } && last16.filter { $0 == "--settings" }.count == 1 && last16.last == "-c",
+    check(last16.contains { $0.contains(#""altScreenMode":"always""#) } && last16.filter { $0 == "--settings" }.count == 1 && last16.contains("-c"),
           "HO16 …still full screen, one --settings, its conversation continued (\(last16))")
     for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude", "ho13-claude", s16] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)

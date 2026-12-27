@@ -144,9 +144,14 @@ func cliHostSuite(binary: String) async {
         cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
         return
     }
-    // 853: `CLI_HOST_ONLY=agy` runs the Antigravity rows alone (AG1–AG6).
+    // 853: `CLI_HOST_ONLY=agy` runs the Antigravity rows alone (AG1–AG14).
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "agy" {
         cliHostAgyRows(t, root: root, started: { started.insert($0) })
+        return
+    }
+    // 928: `CLI_HOST_ONLY=claude` runs the Claude Code watch rows alone (CW1–CW13).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "claude" {
+        cliHostClaudeRows(t, root: root, binary: binary, started: { started.insert($0) })
         return
     }
     // 861: `CLI_HOST_ONLY=handoff` runs a terminal's handoff rows alone (HO1–HO8).
