@@ -27,6 +27,8 @@ import DozableHost
 //  HO14. doz hold claude --restart-connected -d from a terminal WITHOUT a handoff: not restarted, said; same pid
 //  HO15. …from one that hands off: restarted with its handoff (prepare, then connect), startedWithHandoff true, the
 //        program has AGENT_HOST_HANDOFF_FILE; again: not restarted ("already started with"), same pid
+//  HO16. doz hold agy --restart-connected from one that hands off (a fake agy): restarted with its handoff, still full
+//        screen ("altScreenMode":"always" in its ONE --settings) and its conversation continued (-c)
 let fakeHandoff = #"""
 #!/bin/sh
 printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
@@ -237,7 +239,29 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     r = hold("ho13", ["--restart-connected"])
     check(r.code == 0 && r.err.contains("already started with") && row(s13)?.pid == pid15,
           "HO15 …again: not restarted, said, same pid (\(r.code) \(r.err.prefix(300)))")
-    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude", "ho13-claude"] {
+    // HO16 (928): agy restarted connected keeps full screen.
+    let agyBin = URL(fileURLWithPath: realPath(root.path)).appendingPathComponent("bin/agy").path
+    if !fm.fileExists(atPath: agyBin) {
+        try? fakeAgy.write(toFile: agyBin, atomically: true, encoding: .utf8)
+        chmod(agyBin, 0o755)
+    }
+    let s16 = "ho16-agy"
+    r = t.run(["hold", "agy", "--in", folder("ho16").path, "-d"], timeout: 60)
+    if r.code == 0 { started(s16) }
+    _ = t.waitFor(10) { row(s16)?.status?.state == .idle }
+    let pid16 = row(s16)?.pid
+    try? fm.removeItem(atPath: log)
+    t.env["AGENT_HOST_HANDOFF"] = exe
+    r = t.run(["hold", "agy", "--in", folder("ho16").path, "--restart-connected", "-d"], timeout: 60)
+    t.env["AGENT_HOST_HANDOFF"] = nil
+    let agyStarts = read(folder("ho16").appendingPathComponent("starts.log").path).components(separatedBy: "---\n").filter { !$0.isEmpty }
+        .map { $0.split(separator: "\n").map(String.init) }
+    let last16 = agyStarts.last ?? []
+    check(r.code == 0 && t.waitFor(15) { row(s16)?.startedWithHandoff == true } && row(s16)?.pid != pid16 && agyStarts.count == 2,
+          "HO16 doz hold agy --restart-connected: restarted with this terminal's handoff (\(r.code) \(r.err.prefix(300)))")
+    check(last16.contains { $0.contains(#""altScreenMode":"always""#) } && last16.filter { $0 == "--settings" }.count == 1 && last16.last == "-c",
+          "HO16 …still full screen, one --settings, its conversation continued (\(last16))")
+    for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude", "ho13-claude", s16] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }
 }
