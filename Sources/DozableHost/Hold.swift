@@ -133,13 +133,52 @@ public enum HoldCommand {
     public static func resolve(name: String?, extra: [String], folder: String,
                                environment: [String: String] = ProcessInfo.processInfo.environment) throws -> HoldDefault.Resolved {
         if let name, let c = HoldConfigs.lookup(name) {
-            return HoldDefault.Resolved(argv: c.argv + extra, source: "the built-in \(c.name)")
+            return HoldDefault.Resolved(argv: try joiningSettings(builtIn: c.argv, extra: extra, name: c.name), source: "the built-in \(c.name)")
         }
         if !extra.isEmpty { return HoldDefault.Resolved(argv: extra, source: yourCommand) }
         if let name {
             throw HostError(.invalid, "\(name) is not a program doz hold knows (\(HoldConfigs.names.joined(separator: ", "))) — say what it runs: doz hold \(name) -- CMD …")
         }
         return HoldDefault.resolve(folder: folder, environment: environment)
+    }
+
+    /// 928: a built-in whose command carries an inline `--settings` JSON (agy's) takes the words after `--` with every
+    /// inline `--settings JSON` / `--settings=JSON` among them merged INTO its own — the person's keys win — so the saved
+    /// command holds exactly one `--settings` (two, and agy would get neither merged, full screen and pre-trust included). A
+    /// `--settings` that is not inline JSON (a file) is refused here, naming the command that runs it as given. Any other
+    /// built-in: the words appended as they are.
+    public static func joiningSettings(builtIn: [String], extra: [String], name: String) throws -> [String] {
+        guard case .inline(var own, let place) = AntigravityAgent.settingsShape(builtIn) else { return builtIn + extra }
+        var rest: [String] = []
+        var i = 0
+        var merged = false
+        func take(_ raw: String) throws {
+            guard let d = raw.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
+                throw HostError(.invalid, "--settings \(raw.prefix(40)) is not inline JSON ({…}): doz hold \(name) merges only inline settings into its own — "
+                                + "doz hold NAME -- \(builtIn[0]) --settings FILE … runs your own command as given")
+            }
+            for (k, v) in o { own[k] = v }
+            merged = true
+        }
+        while i < extra.count {
+            let a = extra[i]
+            if a == "--" { rest.append(contentsOf: extra[i...]); break }
+            if a == "--settings" {
+                guard i + 1 < extra.count else { throw HostError(.invalid, "--settings needs a value (inline JSON)") }
+                try take(extra[i + 1]); i += 2; continue
+            }
+            if a.hasPrefix("--settings=") { try take(String(a.dropFirst("--settings=".count))); i += 1; continue }
+            rest.append(a)
+            if AntigravityAgent.valueFlags.contains(a) || AntigravityAgent.conversationFlags.contains(a), i + 1 < extra.count {
+                rest.append(extra[i + 1]); i += 2; continue
+            }
+            i += 1
+        }
+        guard merged else { return builtIn + extra }
+        guard let s = AntigravityAgent.settingsJSON(own) else { throw HostError(.invalid, "its settings could not be written") }
+        var out = builtIn
+        out[place.index] = place.eq ? "--settings=" + s : s
+        return out + rest
     }
 }
 
@@ -227,5 +266,50 @@ public enum HoldDecision: Equatable, Sendable {
         guard let f = at(fallback) else { return .start(session: fallback) }
         if here(f) { return join(f) }
         return .refuse("sessions \(primary) (in \(place(p))) and \(fallback) (in \(place(f))) on this Mac are both taken — doz hold --session NAME names another")
+    }
+}
+
+/// 928: `doz hold NAME` (a built-in) and its session's command — what it says, and what `--restart-built-in` does (pure).
+public enum HoldBuiltIn {
+    public enum Line: Equatable, Sendable {
+        /// Nothing of the built-in's to say (the session runs another command, or it runs with them; without the flag).
+        case none
+        /// Without the flag: one line instead of the generic "runs X — not the command given now", naming the flag.
+        case offer(String)
+        /// With the flag: restart it with this command (the daemon checks it all again).
+        case restart([String], added: [VendorBuiltInChange])
+        /// With the flag: it runs with them already — nothing restarted.
+        case nothingToAdd(String)
+        /// With the flag: refused, saying why.
+        case refuse(String)
+    }
+
+    /// - `asked`: `--restart-built-in` was given; `name`: the NAME given (`agy`, `antigravity`, …); `fact`: hold's own
+    ///   session in this folder (the decision's attach or panel).
+    public static func line(asked: Bool, name: String?, fact: HoldSessionFact) -> Line {
+        guard let name, let adapter = VendorAgents.adapter(holdName: name) else {
+            return asked ? .refuse("--restart-built-in is for a program doz hold knows (\(HoldConfigs.names.joined(separator: ", ")))") : .none
+        }
+        let hold = adapter.holdNames[0]
+        guard fact.hold != nil else {
+            return asked ? .refuse("session \(fact.name) on this Mac is not one doz hold made — --restart-built-in restarts only doz hold's own") : .none
+        }
+        let argv = fact.argv ?? []
+        guard let runs = VendorAgents.adapter(argv: argv), runs.id == adapter.id else {
+            let what = argv.isEmpty ? "a command Dozable does not know" : argv.joined(separator: " ")
+            return asked ? .refuse("session \(fact.name) runs \(what), not \(hold) — doz unhold \(hold) ends it and doz hold \(hold) starts the built-in afresh (its conversation is not continued)") : .none
+        }
+        switch adapter.builtInUpgrade(argv) {
+        case .same:
+            return asked ? .nothingToAdd("session \(fact.name) already runs with doz hold \(hold)'s own flags — nothing restarted") : .none
+        case .cannot(let why):
+            return asked ? .refuse("session \(fact.name) can't take doz hold \(hold)'s own flags: \(why) — not restarted") : .none
+        case .argv(let new, let added):
+            if asked { return .restart(new, added: added) }
+            let program = ((MacPlace.program(argv) ?? hold) as NSString).lastPathComponent
+            return .offer("session \(fact.name) runs \(program) without doz hold \(hold)'s own flags — "
+                          + added.map(\.before).joined(separator: " and ")
+                          + "; doz hold \(hold) --restart-built-in restarts it with them (its conversation continues)")
+        }
     }
 }

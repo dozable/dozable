@@ -192,4 +192,95 @@ final class HoldTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(HostProtocol.holdVersion, HostProtocol.fencedVersion)
         XCTAssertNil(HostProtocol.refusal({ var r = HostRequest(.openSession, name: "@mac"); r.v = HostProtocol.holdVersion; return r }()))
     }
+
+    // MARK: 928 — the built-in's own flags
+
+    let agyBase = ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false}"#]
+
+    /// An inline `--settings` after `--` is merged into the built-in's own (yours win): one `--settings` saved.
+    func testAnInlineSettingsIsMergedIntoTheBuiltInsOne() throws {
+        let one = try HoldCommand.resolve(name: "agy", extra: ["--settings", #"{"model":"m"}"#], folder: "/x", environment: [:])
+        XCTAssertEqual(one.argv, ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false,"model":"m"}"#])
+        XCTAssertEqual(one.argv.filter { $0 == "--settings" }.count, 1)
+        XCTAssertEqual(one.source, "the built-in agy")
+        // Your keys win, the = form too, and every other word is kept after.
+        let yours = try HoldCommand.resolve(name: "agy", extra: [#"--settings={"enableTerminalSandbox":true}"#, "-c", "--model", "x"], folder: "/x", environment: [:])
+        XCTAssertEqual(yours.argv, ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":true}"#, "-c", "--model", "x"])
+        // Two inline ones: both merged, in order (the later wins).
+        let two = try HoldCommand.resolve(name: "agy", extra: ["--settings", #"{"a":1}"#, "--settings", #"{"a":2,"b":3}"#], folder: "/x", environment: [:])
+        XCTAssertEqual(two.argv, ["agy", "--dangerously-skip-permissions", "--settings", #"{"a":2,"b":3,"enableTerminalSandbox":false}"#])
+        // No --settings among the words: appended as they are; a value of -i is not the flag.
+        XCTAssertEqual(try HoldCommand.resolve(name: "agy", extra: ["-c"], folder: "/x", environment: [:]).argv, agyBase + ["-c"])
+        XCTAssertEqual(try HoldCommand.resolve(name: "agy", extra: ["-i", "--settings"], folder: "/x", environment: [:]).argv, agyBase + ["-i", "--settings"])
+        // A built-in with no --settings of its own (claude) takes them as they are.
+        XCTAssertEqual(try HoldCommand.resolve(name: "claude", extra: ["--settings", "/f.json"], folder: "/x", environment: [:]).argv,
+                       ["claude", "--settings", "/f.json"])
+    }
+
+    func testASettingsFileIsRefusedForTheBuiltIn() {
+        XCTAssertThrowsError(try HoldCommand.resolve(name: "agy", extra: ["--settings", "./f.json"], folder: "/x", environment: [:])) { e in
+            let m = (e as? HostError)?.message ?? ""
+            XCTAssertTrue(m.contains("not inline JSON") && m.contains("doz hold NAME -- agy --settings FILE"), m)
+        }
+        XCTAssertThrowsError(try HoldCommand.resolve(name: "agy", extra: ["--settings"], folder: "/x", environment: [:]))
+        // Your own command runs it as given.
+        XCTAssertEqual(try HoldCommand.resolve(name: "mine", extra: ["agy", "--settings", "./f.json"], folder: "/x", environment: [:]).argv,
+                       ["agy", "--settings", "./f.json"])
+    }
+
+    /// `HoldBuiltIn.line`: every case, with and without `--restart-built-in`.
+    func testTheBuiltInLine() {
+        func fact(_ argv: [String]?, hold: MacHeld? = MacHeld(source: "your command"), running: Bool = true) -> HoldSessionFact {
+            HoldSessionFact(name: "my-app-agy", folder: here, running: running, hold: hold, argv: argv)
+        }
+        // A plain agy: without the flag, one line naming it; with it, the restart and what it adds.
+        guard case .offer(let offer) = HoldBuiltIn.line(asked: false, name: "agy", fact: fact(["agy"])) else { return XCTFail("offer") }
+        XCTAssertEqual(offer, "session my-app-agy runs agy without doz hold agy's own flags — its permissions are asked and its own terminal sandbox is on; "
+                       + "doz hold agy --restart-built-in restarts it with them (its conversation continues)")
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "antigravity", fact: fact(["agy"], running: false)), .offer(offer), "ended too; any of its names")
+        guard case .restart(let argv, let added) = HoldBuiltIn.line(asked: true, name: "agy", fact: fact(["agy", "-c"])) else { return XCTFail("restart") }
+        XCTAssertEqual(argv, agyBase + ["-c"])
+        XCTAssertEqual(added.count, 2)
+        // Already the built-in: nothing said; with the flag, nothing to add.
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "agy", fact: fact(agyBase)), .none)
+        guard case .nothingToAdd(let same) = HoldBuiltIn.line(asked: true, name: "agy", fact: fact(agyBase)) else { return XCTFail("same") }
+        XCTAssertTrue(same.contains("nothing restarted"), same)
+        // Another program in the session: nothing said (the generic line stays); with the flag, refused naming unhold.
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "agy", fact: fact(["/bin/zsh", "-l"])), .none)
+        guard case .refuse(let other) = HoldBuiltIn.line(asked: true, name: "agy", fact: fact(["/bin/zsh", "-l"])) else { return XCTFail("other") }
+        XCTAssertTrue(other.contains("doz unhold agy"), other)
+        // A --settings file: it can't take them — no offer; refused with the flag.
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "agy", fact: fact(["agy", "--settings", "/f.json"])), .none)
+        guard case .refuse(let file) = HoldBuiltIn.line(asked: true, name: "agy", fact: fact(["agy", "--settings", "/f.json"])) else { return XCTFail("file") }
+        XCTAssertTrue(file.contains("file"), file)
+        // Not hold's own: refused with the flag.
+        guard case .refuse = HoldBuiltIn.line(asked: true, name: "agy", fact: fact(["agy"], hold: nil)) else { return XCTFail("not hold's") }
+        // Not a built-in: refused with the flag, nothing without it; Claude's built-in adds nothing.
+        guard case .refuse = HoldBuiltIn.line(asked: true, name: "web", fact: fact(["agy"])) else { return XCTFail("web") }
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "web", fact: fact(["agy"])), .none)
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: nil, fact: fact(["agy"])), .none)
+        XCTAssertEqual(HoldBuiltIn.line(asked: false, name: "claude", fact: fact(["claude", "--name", "my-app-claude"])), .none)
+        guard case .nothingToAdd = HoldBuiltIn.line(asked: true, name: "claude", fact: fact(["claude"])) else { return XCTFail("claude") }
+    }
+
+    /// The flag's own checks (before any daemon is asked).
+    func testTheRestartBuiltInFlagsChecks() throws {
+        XCTAssertThrowsError(try Hold.parse(["agy", "--restart-built-in", "--restart-connected"]))
+        XCTAssertThrowsError(try Hold.parse(["--list", "--restart-built-in"]))
+        XCTAssertThrowsError(try Hold.parse(["web", "--restart-built-in"]))
+        XCTAssertThrowsError(try Hold.parse(["--restart-built-in"]))
+        XCTAssertNoThrow(try Hold.parse(["agy", "--restart-built-in"]))
+        XCTAssertNoThrow(try Hold.parse(["antigravity", "--restart-built-in", "-d"]))
+    }
+
+    func testTheBuiltInRestartCarriesItsVersion() {
+        XCTAssertEqual(HostProtocol.builtInVersion, 7)
+        XCTAssertGreaterThan(HostProtocol.builtInVersion, HostProtocol.handoffVersion)
+        XCTAssertNil(HostProtocol.refusal({ var r = HostRequest(.sessionRestart, name: "@mac"); r.builtIn = true; r.v = HostProtocol.builtInVersion; return r }()))
+        // A daemon that speaks only 6 (the one before) refuses it: "version", nothing restarted.
+        var r = HostRequest(.sessionRestart, name: "@mac")
+        r.builtIn = true
+        r.v = HostProtocol.builtInVersion
+        XCTAssertTrue(r.v > HostProtocol.handoffVersion, "an older daemon's accepted is below it")
+    }
 }

@@ -121,6 +121,23 @@ final class HostCoreTests: XCTestCase {
         }
     }
 
+    /// 928: a restart with the built-in's own flags carries `builtInVersion`: this daemon takes it (to the restart's own
+    /// checks), and a daemon that speaks less — as the one before 928 (6) did — refuses it whole with "version".
+    func testAnOlderDaemonRefusesTheBuiltInRestart() async throws {
+        let core = HostCore(store: DozableStore(root: root), readOnly: true, version: "test")
+        await core.load()
+        var r = HostRequest(.sessionRestart, name: MacPlace.name)
+        r.session = "x"
+        r.builtIn = true
+        r.v = HostProtocol.builtInVersion
+        let here = await core.handle(r)
+        XCTAssertNotEqual(here.error?.code, .version, "this daemon speaks it")
+        r.v = HostProtocol.accepted + 1        // what this request is to a daemon one protocol older
+        let older = await core.handle(r)
+        XCTAssertEqual(older.error?.code, .version)
+        XCTAssertGreaterThan(HostProtocol.builtInVersion, HostProtocol.handoffVersion, "the daemon before it accepted only up to handoffVersion")
+    }
+
     func testReadOnlyCoreAnswersFromTheStore() async throws {
         let store = DozableStore(root: root)
         let (s, n) = try DozableImages.spec(name: "x", options: CreateOptions(image: "lab"), store: store, environment: [:])

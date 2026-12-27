@@ -132,4 +132,34 @@ final class ConsentTests: XCTestCase {
         XCTAssertEqual(CommandName.of(["DOZ_COMMAND_NAME": "doz-dev"]), "doz-dev")
         for bad in ["", "rm -rf /", "a;b", "-x", String(repeating: "a", count: 40)] { XCTAssertEqual(CommandName.of(["DOZ_COMMAND_NAME": bad]), "doz", bad) }
     }
+
+    /// 928: restarting a held session with the built-in's own flags (its permissions bypassed) — rule 2's ceiling, by who
+    /// and fence; a kept one stays kept only when you did it (an agent's upgrade raises it past what it was kept for).
+    func testTheBuiltInsFlagsByWhoAndFence() {
+        let helper = Acting.agent(workspace: "t", name: "helper", trusted: false)
+        for fenced in [false, true] {
+            XCTAssertNil(ActingFor.builtInRefusal(.you, agent: "x", fenced: fenced, agentsActAsYou: false))
+            XCTAssertNil(ActingFor.builtInRefusal(.agent(workspace: "t", name: "gm", trusted: true), agent: "x", fenced: fenced, agentsActAsYou: false))
+            XCTAssertNil(ActingFor.builtInRefusal(.claudeCode(nil), agent: "x", fenced: fenced, agentsActAsYou: true))
+            XCTAssertNil(ActingFor.builtInRefusal(.runsAsYou("gm"), agent: "x", fenced: fenced, agentsActAsYou: true))
+            XCTAssertNotNil(ActingFor.builtInRefusal(.claudeCode(nil), agent: "x", fenced: fenced, agentsActAsYou: false), "the switch off")
+            let r = ActingFor.builtInRefusal(helper, agent: "x", fenced: fenced, agentsActAsYou: true)
+            XCTAssertTrue(r?.contains("helper may not restart x") == true && r?.contains("bypass") == true, r ?? "")
+            // The same ceiling as keeping a bypassed agent.
+            for who in [Acting.you, .claudeCode(nil), helper, .agent(workspace: "t", name: "gm", trusted: true)] {
+                for on in [false, true] {
+                    XCTAssertEqual(ActingFor.builtInRefusal(who, agent: "x", fenced: fenced, agentsActAsYou: on) == nil,
+                                   ActingFor.keepRefusal(who, agent: "x", fenced: fenced, bypass: true, agentsActAsYou: on) == nil, "\(who) \(fenced) \(on)")
+                }
+            }
+        }
+        XCTAssertTrue(ActingFor.builtInKeepsKeep(.you))
+        XCTAssertFalse(ActingFor.builtInKeepsKeep(.claudeCode("x")), "an agent's upgrade voids kept")
+        XCTAssertFalse(ActingFor.builtInKeepsKeep(.agent(workspace: "t", name: "gm", trusted: true)))
+        // What it was kept for (plain agy) → the built-in: more powerful (it now bypasses its permissions).
+        let kept = StartConsent.normalise(argv: ["agy", "-c"], workdir: "/w", fenced: false)
+        let now = StartConsent.normalise(argv: ["agy", "--dangerously-skip-permissions", "--settings", #"{"enableTerminalSandbox":false}"#, "-c"], workdir: "/w", fenced: false)
+        XCTAssertEqual(ActingFor.raised(from: kept, to: now), "it now bypasses its permissions")
+        XCTAssertNil(ActingFor.raised(from: now, to: now), "saved again for you: not raised")
+    }
 }

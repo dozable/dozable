@@ -839,9 +839,11 @@ extension HostCore {
         // 683 M5: the capabilities again, with what this host knows now — the record's alone said "waiting for a host"
         // even while this host served the network, and kept saying it after the program ended. Still ONE function.
         let recs = mac.records().sessions, home = mac.fenceHome()
+        let settings = DozableSettings.load(environment: mac.hostEnvironment)
         for i in rows.indices where rows[i].fence != nil {
             guard let rec = recs[rows[i].name] else { continue }
             var shape = MacCapabilityShape(session: rows[i].name, record: rec, home: home)
+            shape.withAgyRemoteControlSetting(settings)           // 928 (a fenced session: never)
             if let p = macProxies[rows[i].name] {
                 shape.network = "proxy"
                 shape.preset = PermissionPolicy.presetWord(p.proxy.policy, base: AgentPermissions.macBase)
@@ -1416,6 +1418,20 @@ extension HostCore {
         }
         await sessionGate.lock(MacPlace.name)
         defer { sessionGate.unlock(MacPlace.name) }
+        // 928: `doz hold NAME --restart-built-in` — every check before anything ends; nothing to add: not restarted.
+        let who = acting(r)
+        var builtIn: MacBuiltInUpgrade?
+        if r.builtIn == true {
+            switch try macBuiltInUpgrade(s, rec: mac.records().sessions[s] ?? rec, who: who) {
+            case .unchanged(let line):
+                var same = SessionRestarted(name: MacPlace.name, session: s, ended: "not-restarted", resumed: false,
+                                            command: rec.argv.joined(separator: " "), notice: line)
+                same.unchanged = true
+                return same
+            case .upgrade(let u):
+                builtIn = u
+            }
+        }
         var size = TermSize(cols: r.cols ?? 0, rows: r.rows ?? 0)
         if case .info(let line) = await mac.state(s), let was = SessionInfo.parseList(line).first?.size, r.cols == nil { size = was }
         // 685 M1: the conversation its Claude Code holds NOW — read before its program ends (and recorded).
@@ -1444,15 +1460,95 @@ extension HostCore {
             reopenRec.workdir = f
             notes.append("its folder is now \(DisplayPath.tilde(f))")
         }
+        // 928 (rule 3): a kept session upgraded by YOU stays kept — its keep saved again for the new command BEFORE it ends;
+        // by anyone else the keep is compared after the reopen (and cleared): its old command is what it was kept for.
+        if let u = builtIn, let k = mac.records().sessions[s]?.keep, k.workspace == nil {
+            if ActingFor.builtInKeepsKeep(who) {
+                var upgraded = mac.records().sessions[s] ?? rec
+                upgraded.argv = u.argv
+                let cmd = consentFacts(upgraded).command
+                await mac.updateRecord(s) { $0.keep?.keptCommand = cmd }
+            } else if k.keptCommand == nil, let now = mac.records().sessions[s] {
+                let cmd = consentFacts(now).command
+                await mac.updateRecord(s) { $0.keep?.keptCommand = cmd }
+            }
+        }
         // #673: a terminal attached to it stays attached — its relay sees this restart and attaches to the new program.
         macRestarting.insert(s)
         defer { macRestarting.remove(s) }
         let how = try await mac.end(s)
         if how == .stuck { throw HostError(.failed, "session \(s) on this Mac did not end, even after SIGKILL") }
-        var out = try await macReopen(s, rec: mac.records().sessions[s] ?? reopenRec, holder: holder, fresh: r.fresh == true, size: size,
+        var again = mac.records().sessions[s] ?? reopenRec
+        if let u = builtIn { again.argv = u.argv }          // 928: `mac.open` saves it as the record's command
+        var out: SessionRestarted
+        do {
+            out = try await macReopen(s, rec: again, holder: holder, fresh: r.fresh == true, size: size,
                                       knownID: chosen?.id ?? held, ended: how.rawValue, request: r)
+        } catch {
+            if let u = builtIn, mac.records().sessions[s]?.argv == u.argv { await macBuiltInRecorded(s, u, who: who) }
+            throw error
+        }
+        if let u = builtIn { out.notice = ([await macBuiltInRecorded(s, u, who: who)] + (out.notice.map { [$0] } ?? [])).joined(separator: "; ") }
         if !notes.isEmpty { out.notice = (notes + (out.notice.map { [$0] } ?? [])).joined(separator: "; ") }
         return out
+    }
+
+    /// 928: what `macBuiltInUpgrade` decided.
+    enum MacBuiltInCheck {
+        case unchanged(String)
+        case upgrade(MacBuiltInUpgrade)
+    }
+
+    /// 928: a held session's command with the built-in's own flags (`VendorAgent.builtInUpgrade`), for whom, and in words.
+    struct MacBuiltInUpgrade {
+        var argv: [String]
+        var added: [VendorBuiltInChange]
+        /// The built-in's hold name (`agy`).
+        var hold: String
+    }
+
+    /// 928: `session-restart` with `builtIn` — checked before anything ends: a session `doz hold` made, running a program with
+    /// an adapter whose built-in adds something its command can take, and rule 2's ceiling for a bypass
+    /// (`ActingFor.builtInRefusal`). Throws the refusal.
+    func macBuiltInUpgrade(_ s: String, rec: MacSessionRecord, who: Acting) throws -> MacBuiltInCheck {
+        guard rec.hold != nil else {
+            throw HostError(.invalid, "session \(s) on this Mac is not one doz hold made — the built-in's own flags are only for doz hold's own sessions")
+        }
+        guard let adapter = VendorAgents.adapter(argv: rec.argv) else {
+            throw HostError(.invalid, "session \(s) runs \(rec.argv.joined(separator: " ")), not a program doz hold knows — doz unhold ends it, and doz hold NAME starts the built-in afresh")
+        }
+        let hold = adapter.holdNames[0]
+        switch adapter.builtInUpgrade(rec.argv) {
+        case .same:
+            return .unchanged("session \(s) already runs with doz hold \(hold)'s own flags — nothing restarted")
+        case .cannot(let why):
+            throw HostError(.invalid, "session \(s) can't take doz hold \(hold)'s own flags: \(why) — not restarted (doz unhold \(hold), then doz hold \(hold), starts the built-in afresh)")
+        case .argv(let new, let added):
+            if let why = ActingFor.builtInRefusal(who, agent: keptName(s), fenced: rec.fence != nil, agentsActAsYou: agentsActAsYou) {
+                throw HostError(.notPermitted, why)
+            }
+            return .upgrade(MacBuiltInUpgrade(argv: new, added: added, hold: hold))
+        }
+    }
+
+    /// 928: after the restart with the built-in's own flags — the mark says the built-in decided its command, the log says
+    /// it, an agent's act is in Done for you, and a keep made for its old command by anyone but you is cleared (said in
+    /// Needs you). The line for the person.
+    @discardableResult
+    func macBuiltInRecorded(_ s: String, _ u: MacBuiltInUpgrade, who: Acting) async -> String {
+        await mac.updateRecord(s) { $0.hold = MacHeld(source: "the built-in \(u.hold)") }
+        let words = u.added.map(\.now).joined(separator: ", ")
+        let line = "now runs \(u.argv.joined(separator: " ")) — \(words)"
+        note(MacPlace.name, "session \(s) on this Mac restarted with doz hold \(u.hold)'s own flags, for \(who.words): \(line)")
+        if who.isAgent {
+            let noFence = mac.records().sessions[s]?.fence == nil
+            var e = DoneForYouEntry(id: String(UUID().uuidString.prefix(8)).lowercased(), at: Date(), by: who.words,
+                                    act: "restarted \(s) with doz hold \(u.hold)'s own flags (\(words))", subject: "@mac/" + s)
+            e.highImpact = noFence ? true : nil
+            DoneForYou.append(store, e)
+        }
+        if !ActingFor.builtInKeepsKeep(who) { _ = await keepVoidedIfRaised(s) }
+        return line
     }
 
     /// 791m: `--conversation ID` (and `--folder DIR`) of a restart, checked: a Claude Code agent, an id, a folder that is there
@@ -1646,6 +1742,7 @@ extension HostCore {
             if r.terminalHandoff != nil { notes.append("fenced: not connected to \(r.terminalHandoff!.label) (a fenced session never takes a terminal's handoff)") }
             // 853: an argv-carried pre-trust (Antigravity) again — the record keeps `base`.
             let trusted = macPreTrust(session: s, workdir: rec.workdir, argv: argv, fenced: true, who: acting(r), restart: true)
+            if let p = trusted.note { notes.append(p) }     // 928: what its launch could not apply (a restart's trust says nothing)
             o = try await macOpenFenced(r, request: delivered.fence ?? f.request, holder: holder, name: s, argv: trusted.argv, workdir: rec.workdir,
                                         recordedArgv: base, previous: f, size: openSize, extra: extra, claudeSessionID: carriedID,
                                         botSecrets: botSecrets, managerStart: managerStart ?? relaunch?.start,
