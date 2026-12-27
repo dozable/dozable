@@ -30,7 +30,7 @@ import DozableHost
 //  AG13. -- --settings '{"model":"m"}': one --settings, full screen; -- --settings f.json: refused with the alternative;
 //        run @mac -- agy --settings f.json: the note
 //  AG14. agent.agy_remote_control on (the default): --remote-control at the end of the start, not in the saved command, the
-//        capability row on, a restart adds it again; false: not added (AG1–AG13 run with it false); fenced (below): added too
+//        capability row on, a restart and a keeper restart add it again; false: not added (AG1–AG13 run with it false); fenced (below): added too
 let fakeAgy = #"""
 #!/bin/sh
 { echo "---"; for a in "$@"; do printf '%s\n' "$a"; done; } >> starts.log
@@ -346,6 +346,16 @@ func cliHostAgyBuiltInRows(_ t: CLIHarness, folder: (String) -> URL, starts: (St
     check(r.code == 0 && starts("ag14").count == 2 && starts("ag14").last?.suffix(2) == ["-c", "--remote-control"],
           "AG14 …a restart adds it again (\(starts("ag14").last ?? []))")
     t.run(["sessions", "end", "@mac", s14, "--yes"], timeout: 30)
+    // …and the keeper's restart adds it again (agy's flag does not survive a restart by itself — probed on 1.6.4).
+    r = asYou { hold("ag14k", ["--keep"]) }
+    _ = t.waitFor(10) { row("ag14k-agy")?.status?.state == .idle }
+    let before14k = starts("ag14k").count
+    if let p = row("ag14k-agy")?.pid { kill(pid_t(p), SIGKILL) }
+    check(r.code == 0 && t.waitFor(20) { starts("ag14k").count > before14k && row("ag14k-agy")?.ended == false }
+          && starts("ag14k").last?.suffix(2) == ["-c", "--remote-control"],
+          "AG14 …a keeper restart adds it again (\(r.code) \(starts("ag14k").last ?? []))")
+    t.run(["sessions", "unkeep", "@mac", "ag14k-agy"], timeout: 30)
+    t.run(["sessions", "end", "@mac", "ag14k-agy", "--yes"], timeout: 30)
     t.run(["config", "set", "agent.agy_remote_control", "false"])
     r = hold("ag14off", [])
     _ = t.waitFor(10) { row("ag14off-agy")?.status?.state == .idle }

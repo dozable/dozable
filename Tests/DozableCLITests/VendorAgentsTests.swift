@@ -143,7 +143,7 @@ final class VendorAgentsTests: XCTestCase {
     }
 
     /// 928: `agent.agy_remote_control` — on by default; `--remote-control` at the END at launch (fenced too), never twice,
-    /// never over its own settings' word.
+    /// never as a settings key.
     func testAgyRemoteControlAtLaunch() throws {
         let on = agy.launch(base, VendorLaunchOptions(remoteControl: true))
         XCTAssertEqual(on.argv, base + ["--remote-control"])
@@ -151,8 +151,9 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertEqual(agy.launch(base, VendorLaunchOptions(remoteControl: false)).argv, base, "off: not added")
         let mine = ["agy", "--remote-control", "-c"]
         XCTAssertEqual(agy.launch(mine, VendorLaunchOptions(remoteControl: true)).argv, mine, "already in its command: not twice")
-        let key = ["agy", "--settings", #"{"remoteControlEnabled":false}"#]
-        XCTAssertEqual(agy.launch(key, VendorLaunchOptions(remoteControl: true)).argv, key, "its own settings decide")
+        XCTAssertEqual(agy.launch(["agy", "--remote-control=x"], VendorLaunchOptions(remoteControl: true)).argv, ["agy", "--remote-control=x"], "its = form too")
+        // Never a settings key: agy 1.6.4 exits on any key it does not know (probed) — the flag only.
+        XCTAssertFalse(agy.launch(base, VendorLaunchOptions(fullScreen: true, remoteControl: true)).argv.contains { $0.contains("remoteControl") })
         XCTAssertEqual(agy.launch(["env", "A=1", "agy", "-c"], VendorLaunchOptions(remoteControl: true)).argv, ["env", "A=1", "agy", "-c", "--remote-control"])
         XCTAssertEqual(agy.launch(["agy", "-c", "--", "x"], VendorLaunchOptions(remoteControl: true)).argv, ["agy", "-c", "--remote-control", "--", "x"], "before --")
         // Both: full screen in the one --settings and the flag at the end.

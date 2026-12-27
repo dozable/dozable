@@ -584,14 +584,15 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   — never for a workspace's manager or worker (`workspaceAgent`: `macOpen` given `managerStart`/`botSecrets`, `macReopen`
   with a relaunch; a space file's `remote_control` is not applied yet). `--remote-control` goes at the END of the argv,
   before a `--` (`VendorAgents.appendingRemoteControl`): Claude Code's takes an optional name, so after the program it
-  would take a prompt as that name. Not added when the command says either way (the flag or its `=` form; agy's
-  `remoteControlEnabled` in its one `--settings`), and for Claude not to a subcommand or `-p`/`--print`. The record keeps
+  would take a prompt as that name. Not added when the command has it (the flag or its `=` form), and for Claude not to a subcommand or `-p`/`--print`. The record keeps
   the person's argv, so every restart adds it again; `MacSessions.open` records what the RUNNING program was launched
   with (`MacSessionRecord.remoteControlAtStart`, from the launched argv), which 790c's reconnect counts as asked (a
   dropped one is still nudged) and agy's capability row reads (`MacCapabilityShape.agyRemoteControl`; the planned shape:
   its command and the setting, `withAgyRemoteControlSetting`). Asking for it also keeps a fenced Claude's quiet switch
   off (`AgentHousekeeping.quiet` reads the launched argv). If a fence's network stops it connecting, that is agy's or
-  Claude's own screen. `AntigravityAgent.remoteControlWay` switches agy's flag for the settings key (one line). 790c's
+  Claude's own screen. agy's is the FLAG, at every launch: probed on agy 1.6.4 it installs nothing that stays and does
+  not survive `-c` or a restart by itself (so every restart, the keeper's and a handoff's, adds it again — AG14, HO16);
+  a `remoteControlEnabled` key in `--settings` makes agy exit ("unknown setting"), so Dozable never writes one. 790c's
   `mac.remote_control` is NOT extended to agy: Dozable types `/remote-control` only into Claude Code, never into agy.
 - **Pre-trust is generic** (`macPreTrust`): the setting `agent.pre_trust` (every vendor, default on), rule 2's ceiling,
   the note and Done for you are HostCore's; HOW is the adapter's. Antigravity's: the folder (real path) is merged into the
@@ -626,9 +627,12 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   you (`ActingFor.builtInKeepsKeep`), `keep.keptCommand` is saved again for the new command BEFORE it ends — still "kept
   by you"; by anyone else, a keep with no recorded command records the old one, and after the reopen `keepVoidedIfRaised`
   clears it ("it now bypasses its permissions") with a line in Needs you.
-- **Probe results (agy 1.6.4)**: recorded by the workspace's probe for this change; until then the adapter is as probed on
-  1.5.28 — `--dangerously-skip-permissions` plus `enableTerminalSandbox:false` is the whole built-in, and Remote Control
-  is the `--remote-control` flag.
+- **Probed on agy 1.6.4** (928): the bypass suppresses every permission dialog — nothing more is added — but not the
+  folder-trust prompt, which only `trustedWorkspaces` skips (so pre-trust stays on every launch path, the upgrade's
+  restart included); ANY unknown `--settings` key makes agy exit, so the built-in's JSON holds only keys agy knows; two
+  `--settings` are not merged — the LAST wins whole — which is why a held command keeps exactly one (`joiningSettings`,
+  `.cannot`, the launch's note); `altScreenMode:"always"` still gives the alternate screen with the mouse
+  (`?1049h`, `?1002h`/`?1003h`, `?1006h`), at the start and with `-c`.
 
 ### Continuing a conversation started elsewhere (`doz agent new NAME --from VENDOR:ID`, 791n)
 

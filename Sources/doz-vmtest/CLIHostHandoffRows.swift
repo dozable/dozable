@@ -28,7 +28,7 @@ import DozableHost
 //  HO15. …from one that hands off: restarted with its handoff (prepare, then connect), startedWithHandoff true, the
 //        program has AGENT_HOST_HANDOFF_FILE; again: not restarted ("already started with"), same pid
 //  HO16. doz hold agy --restart-connected from one that hands off (a fake agy): restarted with its handoff, still full
-//        screen ("altScreenMode":"always" in its ONE --settings) and its conversation continued (-c)
+//        screen ("altScreenMode":"always" in its ONE --settings), its conversation continued (-c), Remote Control again
 let fakeHandoff = #"""
 #!/bin/sh
 printf '%s ' "$@" >> '@LOG@'; echo >> '@LOG@'
@@ -261,6 +261,7 @@ func cliHostHandoffRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
           "HO16 doz hold agy --restart-connected: restarted with this terminal's handoff (\(r.code) \(r.err.prefix(300)))")
     check(last16.contains { $0.contains(#""altScreenMode":"always""#) } && last16.filter { $0 == "--settings" }.count == 1 && last16.contains("-c"),
           "HO16 …still full screen, one --settings, its conversation continued (\(last16))")
+    check(last16.last == "--remote-control", "HO16 …and Remote Control added again (agent.agy_remote_control, the default) (\(last16))")
     for s in ["ho4-claude", "ho5-claude", "ho6-claude", "ho7-claude", "ho9-claude", "ho10-claude", "ho13-claude", s16] {
         t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30)
     }

@@ -416,19 +416,16 @@ public struct AntigravityAgent: VendorAgent {
         }
     }
 
-    /// 928: how Remote Control is turned on at a launch (`agent.agy_remote_control`) — agy's `--remote-control` flag, or its
-    /// `remoteControlEnabled` settings key merged into the one `--settings` JSON. One switch, so the probe's answer is one
-    /// line to change.
-    enum RemoteControlWay { case flag, settingsKey }
+    /// 928: Remote Control is agy's `--remote-control` FLAG, added at every launch: probed on agy 1.6.4, it installs nothing
+    /// that stays and does not survive `-c` or a restart by itself; a `remoteControlEnabled` key in `--settings` makes agy
+    /// exit ("unknown setting" — any unknown key does), so Dozable never writes one.
     public var remoteControlSetting: String? { SettingKey.agentAgyRemoteControl }
-    static let remoteControlWay: RemoteControlWay = .flag
     static let remoteControlFlag = "--remote-control"
-    static let remoteControlKey = "remoteControlEnabled"
 
     /// 928: the argv to launch (pure) — with `"altScreenMode":"always"` in its ONE `--settings` JSON when `fullScreen`
     /// (`agent.agy_full_screen`: agy's alternate screen with the mouse; probed on 1.5.28: any other value and agy does not
     /// start; a person's own `altScreenMode` is kept), and Remote Control on when `remoteControl` (`agent.agy_remote_control`,
-    /// fenced too; the flag at the end, unless its command says either way). A `--settings` that cannot be merged (a file, two) is left
+    /// fenced too; the flag at the end, unless its command has it). A `--settings` that cannot be merged (a file, two) is left
     /// as it is, and said.
     public func launch(_ argv: [String], _ o: VendorLaunchOptions) -> (argv: [String], notes: [String]) {
         var out = argv
@@ -445,34 +442,18 @@ public struct AntigravityAgent: VendorAgent {
             }
         }
         if o.remoteControl, !Self.hasRemoteControl(out), MacPlace.programIndex(out) != nil {
-                switch Self.remoteControlWay {
-                case .flag:
-                    out = VendorAgents.appendingRemoteControl(out)
-                case .settingsKey:
-                    if case .argv(let a) = Self.mergingSettings(out, create: [Self.remoteControlKey: true], { s in
-                        if s[Self.remoteControlKey] == nil { s[Self.remoteControlKey] = true }
-                        return nil
-                    }) { out = a } else if let why = Self.unmergeable(out) {
-                        notes.append("Remote Control not turned on: \(why) — put \"\(Self.remoteControlKey)\":true in it")
-                    }
-                }
+            out = VendorAgents.appendingRemoteControl(out)
         }
         return (out, notes)
     }
 
-    /// 928: its command turns Remote Control on (or off) itself — the flag, or the key in its one inline `--settings`.
+    /// 928: its command asks for Remote Control itself (`--remote-control`, or its `=` form).
     static func hasRemoteControl(_ argv: [String]) -> Bool {
-        if argv.contains(remoteControlFlag) || argv.contains(where: { $0.hasPrefix(remoteControlFlag + "=") }) { return true }
-        if case .inline(let o, _) = settingsShape(argv) { return o[remoteControlKey] != nil }
-        return false
+        argv.contains(remoteControlFlag) || argv.contains(where: { $0.hasPrefix(remoteControlFlag + "=") })
     }
 
-    /// 928: its command turns Remote Control ON itself (the flag, or `"remoteControlEnabled":true`).
-    static func turnsOnRemoteControl(_ argv: [String]) -> Bool {
-        if argv.contains(remoteControlFlag) { return true }
-        if case .inline(let o, _) = settingsShape(argv) { return (o[remoteControlKey] as? Bool) == true }
-        return false
-    }
+    /// 928: its command turns Remote Control on itself (the capability row's reading of a command).
+    static func turnsOnRemoteControl(_ argv: [String]) -> Bool { hasRemoteControl(argv) }
 
     /// 928: why its `--settings` can't be merged, in words (nil: it can — none, or one inline JSON object).
     static func unmergeable(_ argv: [String]) -> String? {
