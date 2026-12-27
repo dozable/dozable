@@ -609,7 +609,10 @@ for as long as it is listed. Fenced, the fence still holds; unfenced, such an ag
 The one exception is **`doz hold agy`** (Antigravity): it runs
 `agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'` — its approvals off and its own
 terminal sandbox off, because that sandbox blocks the network, builds and `.git`. It is marked **permissions bypassed**
-like any other. `doz hold agy --fenced` keeps the same command inside Dozable's fence.
+like any other. `doz hold agy --fenced` keeps the same command inside Dozable's fence. A session that runs a plain `agy`
+(one started as `doz hold agy -- agy`, or before `agy` was a built-in) keeps its own command until you ask:
+`doz hold agy --restart-built-in` restarts it with the built-in's flags — the same exception, so the same rules for who
+may (you, an agent that runs as you, or a trusted agent).
 
 ## Antigravity (agy) on this Mac
 
@@ -625,7 +628,20 @@ like any other. `doz hold agy --fenced` keeps the same command inside Dozable's 
   while that question shows).
 - **It starts full screen** (the setting `agent.agy_full_screen`, on by default): the mouse works in it, and you select
   text by holding Shift or Option. `doz config set agent.agy_full_screen false` starts it inline, without the mouse.
-  Your own `altScreenMode` in a `--settings` after `--` is kept.
+  Your own `altScreenMode` in a `--settings` after `--` is kept. Every start counts: a restart, the panel's `r`, a kept
+  agent's restart, `--restart-connected`, a fenced one. A command whose `--settings` is a file cannot be made full screen
+  from outside; the start says so ("not full screen: its --settings is a file") — put `"altScreenMode":"always"` in it.
+- **Your own settings join its one `--settings`**: `doz hold agy -- --settings '{"model":"…"}'` merges your keys into
+  the built-in's (yours win), so agy gets exactly one. A settings FILE is refused there; `doz hold NAME -- agy --settings
+  FILE …` runs your own command as you give it.
+- **An older plain-agy session**: when the session in this folder runs `agy` without the built-in's flags, `doz hold agy`
+  says so in one line and attaches as before (or shows the panel), restarting nothing. `doz hold agy --restart-built-in`
+  restarts it with them — permissions bypassed (marked), its own terminal sandbox off — and its conversation continues
+  (`-c`); `doz hold --list` then says **hold (the built-in agy)**. Run again, it says nothing needed restarting.
+- **Remote Control** (the setting `agent.agy_remote_control`, off by default): on, every start of a No-fence agy
+  session turns on agy's own Remote Control (`--remote-control` at its start; the saved command stays as it was), and the
+  session's capabilities say **Remote Control: on**. A fenced session never gets it, and its start says so. Dozable never
+  types into agy to turn it back on.
 - **A restart continues its conversation**: `doz sessions restart @mac my-app-agy` starts it with `-c`, agy's newest
   conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
