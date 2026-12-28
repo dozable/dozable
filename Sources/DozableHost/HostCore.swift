@@ -145,6 +145,8 @@ public actor HostCore {
     var loginFacts: LoginGeneration.Facts?
     var loginLookedAt: Date?
     var loginLookTask: Task<(LoginGeneration.State, LoginGeneration.Facts), Never>?
+    /// 934: a clean-up of fenced sessions that ended is due (`fencedMacSessions(running:)`: once, after the answer).
+    var fenceCleanupSoon = false
     /// 791m: when a keeper action last asked for a health look.
     var healthLookAskedAt = Date.distantPast
     /// 791m: when the daily digest of what was done for you was last made.
@@ -797,9 +799,12 @@ public actor HostCore {
     /// this host runs from and its resources. The running process keeps its code (the file stays open)
     /// and every VM it runs keeps running, but a boot would fail oddly on a missing guest binary. So
     /// before one, say what happened and what to do.
-    public func programGone() -> String? {
+    public func programGone() -> String? { programGone(change: executableChange()) }
+
+    /// The same, with the change already worked out (934: once per status).
+    func programGone(change: ExecutableIdentity.Change?) -> String? {
         guard !readOnly, let executable else { return nil }
-        if executableChange() == .removed { return ExecutableIdentity.explain(.removed, path: executable.path) }
+        if change == .removed { return ExecutableIdentity.explain(.removed, path: executable.path) }
         if DeckholdBinary.locate() == nil || DoznetBinary.locate() == nil {
             return "this daemon's resources (the guest binaries beside \(executable.path)) are gone — an upgrade removed its "
                 + "installation — `doz daemon stop`, then retry: the installed doz starts a new daemon (sandboxes asleep keep their snapshots)"
@@ -1259,15 +1264,18 @@ public actor HostCore {
         s.alwaysOn = alwaysOn                                              // 693
         s.keepers = keepers
         s.keepalive = timed("status.keepalive") { keepaliveStatus() }     // 695
-        if let executable, let c = timed("status.executable", { executableChange() }) {
-            s.executableChange = c.rawValue
-            s.executableNote = ExecutableIdentity.explain(c, path: changedPath(c) ?? executable.path)
-        } else if let gone = timed("status.programGone", { programGone() }) {
-            // 598: the program file is still there but its resources went (a keg half-removed).
-            s.executableChange = ExecutableIdentity.Change.removed.rawValue
-            s.executableNote = gone
-        }
+        (s.executableChange, s.executableNote) = timed("status.executable") { executableStatus() }
         return s
+    }
+
+    /// The executable's part of a status: how its program changed and what to do (both nil: unchanged). 934: the files are
+    /// looked at once per status (the change was worked out twice, and the program's identity three times).
+    func executableStatus() -> (change: String?, note: String?) {
+        let c = executableChange()
+        if let executable, let c { return (c.rawValue, ExecutableIdentity.explain(c, path: changedPath(c) ?? executable.path)) }
+        // 598: the program file is still there but its resources went (a keg half-removed).
+        if let gone = programGone(change: c) { return (ExecutableIdentity.Change.removed.rawValue, gone) }
+        return (nil, nil)
     }
 
     // MARK: create

@@ -374,8 +374,9 @@ public final class HostServer: @unchecked Sendable {
     /// Whether this daemon is always on now (never when its login keychain is locked).
     var alwaysOn: Bool { IdleDecision.alwaysOn(setting: alwaysOnSetting, keychainLocked: Self.keychainLocked) }
     /// The idle timeout in effect now (minutes; 0 = never) — what `daemon status` reports.
-    var effectiveIdleTimeoutMinutes: Double {
-        IdleDecision.effectiveTimeout(alwaysOnSetting: alwaysOnSetting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
+    var effectiveIdleTimeoutMinutes: Double { effectiveIdleTimeoutMinutes(alwaysOnSetting: alwaysOnSetting) }
+    func effectiveIdleTimeoutMinutes(alwaysOnSetting setting: Bool) -> Double {
+        IdleDecision.effectiveTimeout(alwaysOnSetting: setting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
     }
     /// 790a: the kept sessions on this Mac (kept, not stopped, not ended by you) — THIS store's records only. They keep the
     /// daemon up like fenced ones, and turn on the login item's rule.
@@ -687,15 +688,20 @@ public final class HostServer: @unchecked Sendable {
         case .ping:
             let timer = PingTimer()                                             // 934: each part timed
             Task.detached { [self] in
+                let setting = alwaysOnSetting                                    // 934: the settings read once
                 var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
-                                           idleTimeoutMinutes: effectiveIdleTimeoutMinutes, startedAt: startedAt,
-                                           alwaysOn: alwaysOn, keepers: keepers, timer: timer)
+                                           idleTimeoutMinutes: effectiveIdleTimeoutMinutes(alwaysOnSetting: setting), startedAt: startedAt,
+                                           alwaysOn: IdleDecision.alwaysOn(setting: setting, keychainLocked: Self.keychainLocked),
+                                           keepers: keepers, timer: timer)
+                // 934: ONE listing of the socket folder for every part that asks what runs — no socket dialled per session.
+                let listing = await timer.time("listing") { await core.mac.listing() }
+                let running = HostCore.runningNames(listing)
                 // 694: what replacing this daemon would cost (the login item's look at a locked daemon).
-                st.fencedSessions = await timer.time("fenced") { await core.fencedMacSessions() }
-                st.heldSessionPri = await timer.time("priorities") { await core.macSessionPriorities() }   // 788
+                st.fencedSessions = await timer.time("fenced") { await core.fencedMacSessions(running: running) }
+                st.heldSessionPri = timer.timeSync("priorities") { HostCore.sessionPriorities(listing) }   // 788
                 st.preparations = await timer.time("preparations") { await core.runningPreparations() }
-                st.chat = await timer.time("chat") { await chat.status() }
-                let (withLogin, looked) = await core.withLogin(st, fresh: req.freshLogin == true, timer: timer)   // 790b
+                st.chat = timer.timeSync("chat") { chat.statusSnapshot() }       // 934: never waits on the supervisor
+                let (withLogin, looked) = await core.withLogin(st, fresh: req.freshLogin == true, running: running, timer: timer)   // 790b
                 st = withLogin
                 timer.record("total", timer.elapsed())
                 st.pingTimings = timer.timings
