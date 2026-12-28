@@ -444,8 +444,9 @@ test-recipe-catalogue: cli ## The recipe catalogue end to end with a TEST key (n
 test-community-recipes: cli ## 653: your own recipes and community catalogues end to end, offline, a THROWAWAY key: doz recipe new fails the check then passes once filled in; the label in doz search and doz try's list; Dozable's id refused; a catalogue refused before its key is confirmed, used after; a clashing source refused whole; a tampered serial refused; removal keeps a sandbox's record; nothing pushed
 	@Scripts/test-community-recipes.sh "$(CLI_BIN)"
 
-test-cli-startup: cli ## The cost of a start: ls/sessions/exec/attach build no recipe part (DOZ_TEST_STARTUP_TRACE); median doz ls --json <= STARTUP_MAX_MS (60), <= 1 s under taskpolicy -b; doctor's priority warning, a host started from the background leaves it (scratch store, no VM)
+test-cli-startup: cli ## The cost of a start: ls/sessions/exec/attach build no recipe part (DOZ_TEST_STARTUP_TRACE); median doz ls --json <= STARTUP_MAX_MS (60), <= 1 s under taskpolicy -b; doctor's priority warning, a host started from the background leaves it; then the cost of a ping (test-cli-ping) (scratch stores, no VM)
 	python3 Scripts/startup-check.py $(CLI_BIN)
+	python3 Scripts/ping-check.py $(CLI_BIN)
 
 test-cli-ping: cli ## What a ping costs: a scratch store with 60 session records (45 from an older login, through the login seams and a FAKE launchctl) and up to 5 harmless holders — daemon status --json median <= 100 ms, its own time <= 50 ms, no login look; sessions ls @mac without -q <= 150 ms and within 50 ms of -q; 15 at once, the slowest <= 400 ms (PING_CHECK_ENFORCE=0 reports, PING_CHECK_REPORT=PATH writes the numbers)
 	python3 Scripts/ping-check.py $(CLI_BIN)
