@@ -34,17 +34,22 @@ extension HostCore {
     }
 
     /// `st` with the login part of `daemon status` (each look is fresh).
-    func withLogin(_ status: HostStatus) async -> HostStatus {
+    func withLogin(_ status: HostStatus, timer: PingTimer? = nil) async -> HostStatus {
         var st = status
+        let t0 = DispatchTime.now()
         let (state, f) = lookAtLogin()
+        timer?.record("login.look", PingTimer.ms(since: t0))
         st.loginSession = f.asid
         st.login = state.rawValue
         st.loginDead = state == .dead
         st.loginSince = loginSince
         st.health = healthReport
+        let t1 = DispatchTime.now()
         let old = await oldLoginSessions()
+        timer?.record("login.old", PingTimer.ms(since: t1))
+        timer?.record("login.old.records", Double(mac.records().sessions.count))
         st.oldLoginSessions = old.isEmpty ? nil : old
-        let ny = macNeedsYouNow()
+        let ny = timer?.timeSync("login.needsYou") { macNeedsYouNow() } ?? macNeedsYouNow()
         st.needsYou = ny.isEmpty ? nil : ny
         return st
     }

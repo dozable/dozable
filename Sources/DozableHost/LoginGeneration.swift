@@ -90,11 +90,24 @@ public enum LoginGeneration {
         return (r.ok && !t.isEmpty && !t.contains(" ") ? t : nil, r.code)
     }
 
+    private static let looksLock = NSLock()
+    nonisolated(unsafe) private static var looksCount = 0
+
+    /// 934: how many looks (`launchctl managername` runs) this process has made — a ping's answer must make none.
+    public static var looks: Int {
+        looksLock.lock()
+        defer { looksLock.unlock() }
+        return looksCount
+    }
+
     /// The facts of THIS process's login, now. A guarded run with no `DOZ_TEST_LOGIN_SESSION`: live, nothing looked at.
     public static func facts(environment env: [String: String] = ProcessInfo.processInfo.environment) -> Facts {
         if TestSafety.guarded(env), (env["DOZ_TEST_LOGIN_SESSION"] ?? "").isEmpty {
             return Facts(asid: nil, managername: "Aqua", managernameExit: 0, userResolves: true)
         }
+        looksLock.lock()
+        looksCount += 1
+        looksLock.unlock()
         let lc = Launchctl.current(environment: env)
         let (name, code) = managername(lc)
         return Facts(asid: asid(environment: env), managername: name, managernameExit: code, userResolves: userResolves(environment: env))

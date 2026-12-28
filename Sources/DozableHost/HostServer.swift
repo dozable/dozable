@@ -683,16 +683,22 @@ public final class HostServer: @unchecked Sendable {
                 }
             }
         case .ping:
+            let timer = PingTimer()                                             // 934: each part timed
+            let looks = LoginGeneration.looks
             Task.detached { [self] in
                 var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
                                            idleTimeoutMinutes: effectiveIdleTimeoutMinutes, startedAt: startedAt,
-                                           alwaysOn: alwaysOn, keepers: keepers)
+                                           alwaysOn: alwaysOn, keepers: keepers, timer: timer)
                 // 694: what replacing this daemon would cost (the login item's look at a locked daemon).
-                st.fencedSessions = await core.fencedMacSessions()
-                st.heldSessionPri = await core.macSessionPriorities()          // 788
-                st.preparations = await core.runningPreparations()
-                st.chat = await chat.status()
-                st = await core.withLogin(st)                                   // 790b
+                st.fencedSessions = await timer.time("fenced") { await core.fencedMacSessions() }
+                st.heldSessionPri = await timer.time("priorities") { await core.macSessionPriorities() }   // 788
+                st.preparations = await timer.time("preparations") { await core.runningPreparations() }
+                st.chat = await timer.time("chat") { await chat.status() }
+                st = await core.withLogin(st, timer: timer)                     // 790b
+                timer.record("total", timer.elapsed())
+                st.pingTimings = timer.timings
+                st.pingLooks = LoginGeneration.looks - looks
+                if let line = PingTimer.slowLine(timer.timings, looks: st.pingLooks) { HostLog.line(line) }
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)
             }
