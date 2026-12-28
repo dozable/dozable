@@ -1994,11 +1994,16 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
     /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
     public var needsYou: [FeedNeedsYou]? = nil
-    /// 934: what this answer cost, part by part, in milliseconds (`queued`, `status.*`, `fenced`, `priorities`,
-    /// `preparations`, `chat`, `login.*`, `total`; `login.old.records` is the number of session records looked at), and how
-    /// many looks at the login (`launchctl` runs) it made. nil: an older daemon.
+    /// 934: what this answer cost, part by part, in milliseconds — `queued` (before its gather began or was joined), each
+    /// part (`sandboxes`, `keep-alive`, `program`, `preparations`, `chat`, `sessions` with its `listing`, `fenced`,
+    /// `priorities` and `login.old`, `login` with its `login.look` and `login.needsYou`) and `total`; `login.old.records`
+    /// is the number of session records looked at — and how many looks at the login (`launchctl` runs) it waited for.
+    /// A part answered by an earlier gather still running has no time here. nil: an older daemon.
     public var pingTimings: [String: Double]? = nil
     public var pingLooks: Int? = nil
+    /// 934: the parts still being looked at when this answer was sent (each has 250 ms) — shown as last seen, and
+    /// `daemon status` says so; doctor counts them as not known. nil: every part answered (or an older daemon).
+    public var late: [String]? = nil
 }
 
 /// What a `chat-*` request carries.

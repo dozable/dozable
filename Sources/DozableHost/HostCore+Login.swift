@@ -65,28 +65,45 @@ extension HostCore {
         }
     }
 
-    /// `st` with the login part of `daemon status`, from the last look (934: never a look per ping — `cachedLogin`;
-    /// `fresh`: a look now, for the login item's check of a surviving daemon and doctor). `running`: the sessions whose
-    /// holders answer now (nil: listed here). Answers it, and whether it waited for a look.
-    func withLogin(_ st: HostStatus, fresh: Bool = false, running: Set<String>? = nil, timer: PingTimer? = nil) async -> (HostStatus, looked: Bool) {
-        var status = st
+    /// 934: the login part of `daemon status` — this daemon's login from the last look (never a look per ping:
+    /// `cachedLogin`; `fresh`: a look now, for the login item's check of a surviving daemon and doctor), its health and this
+    /// Mac's needs-you. `looked`: whether it waited for a look.
+    struct LoginPart: Sendable {
+        var asid: Int32?
+        var state: LoginGeneration.State
+        var since: Date?
+        var health: HealthReport?
+        var needsYou: [FeedNeedsYou]
+        var looked: Bool
+
+        func apply(_ st: inout HostStatus) {
+            st.loginSession = asid
+            st.login = state.rawValue
+            st.loginDead = state == .dead
+            st.loginSince = since
+            st.health = health
+            st.needsYou = needsYou.isEmpty ? nil : needsYou
+        }
+    }
+
+    func loginPart(fresh: Bool = false, timer: PingTimer? = nil) async -> LoginPart {
         let t0 = DispatchTime.now()
         let (state, f, looked): (LoginGeneration.State, LoginGeneration.Facts, Bool)
         if fresh { let (s, x) = await lookAtLogin(); (state, f, looked) = (s, x, true) } else { (state, f, looked) = await cachedLogin() }
         timer?.record("login.look", PingTimer.ms(since: t0))
-        status.loginSession = f.asid
-        status.login = state.rawValue
-        status.loginDead = state == .dead
-        status.loginSince = loginSince
-        status.health = healthReport
-        let t1 = DispatchTime.now()
-        let old = await oldLoginSessions(running: running, state: state)
-        timer?.record("login.old", PingTimer.ms(since: t1))
-        timer?.record("login.old.records", Double(mac.records().sessions.count))
-        status.oldLoginSessions = old.isEmpty ? nil : old
         let ny = timer?.timeSync("login.needsYou") { macNeedsYouNow() } ?? macNeedsYouNow()
-        status.needsYou = ny.isEmpty ? nil : ny
-        return (status, looked)
+        return LoginPart(asid: f.asid, state: state, since: loginSince, health: healthReport, needsYou: ny, looked: looked)
+    }
+
+    /// `st` with the login part of `daemon status` and the sessions left in an old login (`running`: the sessions whose
+    /// holders answer now; nil: listed here). Answers it, and whether it waited for a look.
+    func withLogin(_ st: HostStatus, fresh: Bool = false, running: Set<String>? = nil, timer: PingTimer? = nil) async -> (HostStatus, looked: Bool) {
+        var status = st
+        let part = await loginPart(fresh: fresh, timer: timer)
+        part.apply(&status)
+        let old = await oldLoginSessions(running: running, state: part.state)
+        status.oldLoginSessions = old.isEmpty ? nil : old
+        return (status, part.looked)
     }
 
     /// The sessions on this Mac whose holder runs in a login that has ENDED (797: not merely another login than this

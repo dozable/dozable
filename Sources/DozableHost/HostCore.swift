@@ -1235,18 +1235,7 @@ public actor HostCore {
 
     public func status(connections: Int = 0, idleSeconds: Double? = nil, idleTimeoutMinutes: Double = 0,
                        startedAt: Date = Date(), alwaysOn: Bool? = nil, keepers: Int? = nil) async -> HostStatus {
-        await status(connections: connections, idleSeconds: idleSeconds, idleTimeoutMinutes: idleTimeoutMinutes, startedAt: startedAt,
-                     alwaysOn: alwaysOn, keepers: keepers, timer: nil)
-    }
-
-    /// 934: the same, each part timed into `timer` (a ping's `pingTimings`).
-    func status(connections: Int, idleSeconds: Double?, idleTimeoutMinutes: Double, startedAt: Date, alwaysOn: Bool?, keepers: Int?,
-                timer: PingTimer?) async -> HostStatus {
-        timer?.record("queued", timer?.elapsed() ?? 0)
-        func timed<T>(_ name: String, _ f: () -> T) -> T { timer?.timeSync(name, f) ?? f() }
-        let t0 = DispatchTime.now()
         let live = await liveSandboxes()
-        timer?.record("status.live", PingTimer.ms(since: t0))
         var s = HostStatus(version: version, protocolVersion: HostProtocol.version, pid: getpid(), startedAt: startedAt, store: store.root.path,
                            idleTimeoutMinutes: idleTimeoutMinutes, liveSandboxes: live, connections: connections,
                            idleSeconds: idleSeconds)
@@ -1263,8 +1252,8 @@ public actor HostCore {
         }
         s.alwaysOn = alwaysOn                                              // 693
         s.keepers = keepers
-        s.keepalive = timed("status.keepalive") { keepaliveStatus() }     // 695
-        (s.executableChange, s.executableNote) = timed("status.executable") { executableStatus() }
+        s.keepalive = keepaliveStatus()                                    // 695
+        (s.executableChange, s.executableNote) = executableStatus()
         return s
     }
 

@@ -29,6 +29,26 @@ final class ProtocolTests: XCTestCase {
         XCTAssertFalse(HostOp.start.isReadOnly)
     }
 
+    /// 934: a ping's timings, its looks and the parts still being looked at round-trip; a status without them (an older
+    /// daemon's) decodes with them nil; a request's `freshLogin` round-trips.
+    func testThePingsNewFieldsAreAdditive() throws {
+        var st = HostStatus(version: "0.60.89", protocolVersion: HostProtocol.version, pid: 42, startedAt: Date(timeIntervalSince1970: 1000),
+                            store: "/s", idleTimeoutMinutes: 0, liveSandboxes: ["a"], connections: 1)
+        st.pingTimings = ["total": 3.5, "login.look": 0.01, "login.old.records": 60]
+        st.pingLooks = 0
+        st.late = ["chat"]
+        let back = try HostWire.decoder.decode(HostStatus.self, from: try HostWire.encoder.encode(st))
+        XCTAssertEqual(back, st)
+        let old = #"{"version":"0.60.87","protocolVersion":3,"pid":7,"startedAt":"2026-12-29T00:00:00.000Z","store":"/s","idleTimeoutMinutes":0,"liveSandboxes":[],"connections":0}"#
+        let o = try HostWire.decoder.decode(HostStatus.self, from: Data(old.utf8))
+        XCTAssertNil(o.pingTimings)
+        XCTAssertNil(o.pingLooks)
+        XCTAssertNil(o.late)
+        var r = HostRequest(.ping)
+        r.freshLogin = true
+        XCTAssertEqual(try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r)).freshLogin, true)
+    }
+
     func testANewerFieldIsIgnoredByAnOlderReader() throws {
         let line = #"{"v":1,"op":"ls","somethingNew":{"x":1}}"#
         let r = try HostWire.decoder.decode(HostRequest.self, from: Data(line.utf8))

@@ -245,8 +245,14 @@ struct Doctor: AsyncParsableCommand {
             var heldPriority: DoctorCheck?
             var ping = HostRequest(.ping)
             ping.freshLogin = true                  // 934: doctor's login row is a look made now
-            if let m = try? HostClient.request(ping, store: store, autostart: false),
-               let st = try? m.result?.decode(HostStatus.self) {
+            if let first = Self.askDaemon(ping, store: store) {
+                // 934: a part the daemon was still looking at is asked once more (it goes on in the background); one still
+                // late is not known — never reported as fine.
+                var st = first
+                if st.late?.isEmpty == false {
+                    usleep(500_000)
+                    st = Self.askDaemon(ping, store: store) ?? st
+                }
                 daemonStatus = st
                 // 693: always on, or its idle timeout (an older daemon: its timeout).
                 detail += ", \(st.version), \(st.liveSandboxes.count) running, "
@@ -280,6 +286,10 @@ struct Doctor: AsyncParsableCommand {
                 // 788: sessions on this Mac whose programs run at utility QoS or below.
                 if let pris = st.heldSessionPri, let w = ProcessPriority.heldSessionsWarning(pris) {
                     heldPriority = DoctorCheck(check: "session QoS", status: .warn, detail: w)
+                }
+                if let l = lateLine(st) {
+                    if status == .ok { status = .warn }
+                    detail += " — " + l + " (not known: doz doctor again)"
                 }
                 // 591: its program changed under it — overwritten in place is a failure (its VMs are refused).
                 if let note = st.executableNote {
@@ -465,13 +475,24 @@ struct Doctor: AsyncParsableCommand {
         return out
     }
 
+    /// The daemon's status, asked without starting one (nil: it did not answer).
+    static func askDaemon(_ r: HostRequest, store: DozableStore) -> HostStatus? {
+        guard let m = try? HostClient.request(r, store: store, autostart: false) else { return nil }
+        return try? m.result?.decode(HostStatus.self)
+    }
+
     /// 790b: the "live login" row (the daemon's login; with no daemon, this command's own) and, when there are any, the
     /// "stranded" row: programs still running from an older login (nil `stranded`: not looked at — a test run).
     static func liveLoginChecks(daemon st: HostStatus?, mine: LoginGeneration.State, stranded: [StrandedProcesses.Found]?) -> [DoctorCheck] {
         var out: [DoctorCheck] = []
         let f = DateFormatter()
         f.dateFormat = "d MMM HH:mm"
-        if let st, let l = st.login.flatMap(LoginGeneration.State.init(rawValue:)) {
+        if let st, let late = st.late?.filter({ $0 == "login" || $0 == "sessions" }), !late.isEmpty {
+            // 934: still being looked at when the daemon answered — not known, never "fine".
+            out.append(DoctorCheck(check: "live login", status: .warn,
+                                   detail: "not known: the daemon (pid \(st.pid)) was still looking at " + late.map(latePartWords).joined(separator: " and ")
+                                       + " — doz doctor again"))
+        } else if let st, let l = st.login.flatMap(LoginGeneration.State.init(rawValue:)) {
             let since = st.loginSince.map { " since " + f.string(from: $0) } ?? ""
             switch l {
             case .live:

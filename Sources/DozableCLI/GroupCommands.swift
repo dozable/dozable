@@ -728,7 +728,27 @@ func describe(_ st: HostStatus) -> String {
     if let li = st.loginItem { s += li.line + "\n" }                // 694
     if let k = st.keepalive { s += "Claude login " + k.line() + "\n" }   // 695
     if let note = st.executableNote { s += (st.executableChange == "overwritten" ? "PROBLEM: " : "note: ") + note + "\n" }
+    if let l = lateLine(st) { s += l + "\n" }
     return s
+}
+
+/// What the daemon was still looking at when it answered (each part of its answer has a quarter of a second) — those
+/// parts are shown as last seen. nil: it answered everything.
+func lateLine(_ st: HostStatus) -> String? {
+    guard let late = st.late, !late.isEmpty else { return nil }
+    return "still looking at: " + late.map(latePartWords).joined(separator: ", ") + " — shown as last seen"
+}
+
+func latePartWords(_ part: String) -> String {
+    switch part {
+    case "sandboxes": "the running sandboxes"
+    case "keep-alive": "the Claude login keep-alive"
+    case "program": "its program file"
+    case "preparations": "the images being prepared"
+    case "sessions": "the sessions on this Mac"
+    case "login": "its login"
+    default: part
+    }
 }
 
 /// 790b: `login: live|dead (since …)`, what to do in a dead one, network trouble, and what was left in an older login.
