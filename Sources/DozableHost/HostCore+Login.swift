@@ -6,8 +6,9 @@ import Foundation
 // 790b: the login this daemon lives in, "up means working", a survivor's hand-over, the login start of kept agents, what a
 // restart loses, and standing consent (docs/engineering/engine.md, "The login item"; sessions.md, "After a lost login").
 //
-//   · the daemon's login is looked at for every status and every 5 minutes (`LoginGeneration`: managername + the user
-//     lookup, in THIS process's context); DNS and the model's API are probed beside it (`AgentHealth`) — network trouble in a
+//   · the daemon's login is looked at every 10 s, off its actor, and every 5 minutes with the health look (`LoginGeneration`:
+//     managername + the user lookup, in THIS process's context); 934: a status answers from the last look, never a look of
+//     its own per ping or per session record (`cachedLogin`, `freshLogin`); DNS and the model's API are probed beside it (`AgentHealth`) — network trouble in a
 //     live login is said, and nothing is restarted;
 //   · `daemon-handover` (the login item's job, from a live login, to a daemon whose login has ended): the keeper stops, each
 //     running kept agent's conversation is read and its holder ended as RESUMABLE (`MacKeep.loginResume`), the sandboxes

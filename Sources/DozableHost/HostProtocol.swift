@@ -1993,7 +1993,7 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 790b: the login this daemon was started in — its audit session id (`LoginGeneration`); nil: not known (a guarded run
     /// without its seam, an older daemon).
     public var loginSession: Int32? = nil
-    /// 790b: that login now — `live` | `dead` | `background` (looked at for each status); `loginDead` is `login == dead`, and
+    /// 790b: that login now — `live` | `dead` | `background` (934: as last looked at, at most 30 s ago; `freshLogin`: now); `loginDead` is `login == dead`, and
     /// `loginSince` when it was first seen so. nil: an older daemon.
     public var login: String? = nil
     public var loginDead: Bool? = nil

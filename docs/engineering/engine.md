@@ -30,6 +30,7 @@ A bare file name is in `Sources/DozableKit/`.
 | `Sources/DozableHost/HostProtocol.swift` | the daemon protocol (JSON lines, `HostOp`, results) — fields only ever added, except at a version step: 3 (0.51) renamed `workspace`→`folder` and a request's `workdir`→`cwd`/`folder`, and each side refuses the other's protocol (`HostProtocol.refusal`; `ping` and `host-stop` excepted, so either doz can see and stop the other's daemon; the CLI says `HostProtocol.skewMessage`). On-disk records keep their old keys (`doz.json` `workspace`, `sessions.json` `workdir`). |
 | `Sources/DozableHost/HostCore.swift` | the daemon's model — every sandbox as a `Sandbox`, every operation, crash recovery, metrics rows; also used read-only in-process |
 | `Sources/DozableHost/HostServer.swift` | `doz daemon` — the lock, the socket, the attach relay (held clients), streams, the idle loop (exit, restart in place, hand-over), quit = Hibernate |
+| `Sources/DozableHost/PingStatus.swift`, `PingTimings.swift`, `HostCore+Ping.swift` | 934: a ping's answer — one gather for every ping at once, its parts concurrent with a deadline each, timed; the parts' cheap reads (one listing of the socket folder) |
 | `Sources/DozableHost/ChatSupervisor.swift`, `ChatDirectory.swift`, `ChatOwnerClient.swift` | the chat server the daemon runs as its child while `chat.enabled` (stopped before the lock is let go; chat on keeps the daemon up and follows an upgrade) — [chat.md, "Under the daemon"](chat.md#under-the-daemon) |
 | `Sources/DozableHost/IdleDecision.swift`, `StableExecutable.swift`, `ExecutableIdentity.swift` | 693: what an idle daemon does at each look (pure); the path a new daemon is started from (a keg's `opt` link); which program file the daemon runs and how it changed |
 | `Sources/DozableHost/HostClient.swift`, `UnixSocket.swift` | the detached-child launcher, the client, socket plumbing, `ClientWire` (SandboxLab's attach wire) |
@@ -99,6 +100,39 @@ A bare file name is in `Sources/DozableKit/`.
   says it too (`WebSandboxRow.unresponsive`: All sandboxes' "not answering" line, the sandbox page's callout). A graceful
   stop (`.stopContainer`) waits at most 30 s, then stops the VM at the VZ level and says so — the container goes to
   the Graveyard (never deallocated unclosed). `GuestReadTests`, `BalloonPressureTests`.
+- **A ping never waits on a slow look.** In 934, `doz daemon status` and the "another build" note took ~4 s on a Mac with
+  64 session records (44 from an older login), and pings queued behind each other. Fifteen restored tabs took ~58 s to
+  attach.
+  - **The cause:** `oldLoginSessions` judged every record, ended and gone ones too, and `holderLogin` ran its own
+    `launchctl managername` for each record from another login. That was 44 runs a ping, on the HostCore actor.
+  - **No spawn and no dial per record.** `holderLogin` takes the daemon's login state, the same for every record.
+    `oldLoginSessions(running:state:)`, the fenced sessions and the programs' priorities all come from ONE listing of the
+    socket folder (`HostCore+Ping.swift`).
+  - **The login look is cached, off the actor.** `lookAtLogin` runs launchctl on a thread of its own
+    (`LoginGeneration.stateOffThread`). There is one look at a time, every caller during it shares it, and what it saw
+    is applied after it. A ping answers from the last look (`cachedLogin`, at most 30 s old); the daemon looks every
+    10 s (`runLoginLooks`). `HostRequest.freshLogin` asks for a look made now: the login item's check of a surviving
+    daemon and doctor send it, and an older daemon always looks anyway.
+  - **`Launchctl.run` never calls `waitUntilExit` on a process that has exited.** That call costs ~70 ms even then: a
+    7 ms launchctl took 75.
+  - **Chat comes from its snapshot.** `ChatSupervisor.statusSnapshot` is written under a lock after every call on its
+    queue, so a ping never waits on that queue.
+  - **The executable is looked at once per status** (`executableStatus`).
+  - **One flight with deadlines** (`PingStatus`). Pings that arrive during a gather join it, so 15 at once make one.
+    - The parts run at the same time, each timed in `pingTimings`. Each has 250 ms.
+    - A part that misses it keeps its last value, is named in `late` and finishes in the background. The next gather
+      waits on that same run.
+    - `daemon status` says "still looking at: …". Doctor asks once more, then calls the part not known, never fine.
+    - The daemon's own facts (build, pid, store, program, keychain) come from the server with no actor.
+  - **The per-command notes send a brief ping** (`HostRequest.brief`: `noteHostBuild`, `rawCall`'s protocol refusal,
+    `hostKeychainNote`). It is answered at once on the connection's thread. `version` is the running daemon's own, so
+    the note follows a rename-install, a brew relink and an in-place overwrite. An older daemon ignores `brief` and sends
+    its full status. `leaveNoHost`, `busyReason`, `daemon status`, doctor and the dashboard keep the full ping.
+  - **A ping of 250 ms or more leaves one line in the daemon's log**, naming its slowest parts.
+  - **Tests:** `make test-cli-ping` (run by `make test-cli-startup`) uses 60 records, 45 from an older login, through
+    the login seams and the fake launchctl. `daemon status --json` must take ≤ 100 ms, the ping itself ≤ 50 ms, with no
+    look, and `sessions ls @mac` without `-q` must be within 50 ms of `-q`, 15 at once included. Also `HolderLoginTests`,
+    `LoginLookCacheTests`, `PingStatusTests`, `ChatStatusSnapshotTests`, `LaunchctlTests` and `MacSessionsTests`.
 - **A daemon never keeps a background priority it inherited** (678: a 69 s hibernate from a daemon that a background
   agent worker had autostarted — Darwin's background state passes to every child). `HostServer.run` of a LAUNCHED daemon
   calls `ProcessPriority.liftInheritedBackground()` (`setpriority(PRIO_DARWIN_PROCESS, 0, 0)`; `daemon status`
@@ -241,8 +275,9 @@ A bare file name is in `Sources/DozableKit/`.
     `MacSessionRecord.loginSession`. Live/dead is decided by `launchctl managername` run BY the daemon (`Aqua` = live; a
     Terminal of a live login counts) plus `getpwuid_r` of its own uid: both failing is `dead` (the outage: "Could not get
     manager name." exit 6, `id -un` the bare uid); anything else not `Aqua` is `background` (ssh). The asid never decides
-    alone (the same asid = the same login: never a survivor; unknown: the probes decide). Every status and every 5 minutes
-    (`runHealth`) it looks again, with DNS (`getaddrinfo`, 3 s, its own thread) and one credential-less HEAD of the model's
+    alone (the same asid = the same login: never a survivor; unknown: the probes decide). 934: it looks every 10 s, off
+    its actor (`runLoginLooks`; a ping answers from the last look, `freshLogin` asks for one made now — see "A ping never
+    waits on a slow look"), and every 5 minutes (`runHealth`) again with DNS (`getaddrinfo`, 3 s, its own thread) and one credential-less HEAD of the model's
     API (ANY HTTP status is up): in a live login their failure is "network trouble" — said (`health`, the health feed),
     nothing restarted. A daemon whose login is not live restarts no kept agent (`waiting: login`). `daemon status`:
     `login: live|dead (since …)`; doctor's "live login" row, and an "older login" row naming Dozable's own programs and
