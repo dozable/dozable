@@ -243,7 +243,9 @@ struct Doctor: AsyncParsableCommand {
             var status = DoctorCheck.Status.ok
             var hostPriority: DoctorCheck?
             var heldPriority: DoctorCheck?
-            if let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false),
+            var ping = HostRequest(.ping)
+            ping.freshLogin = true                  // 934: doctor's login row is a look made now
+            if let m = try? HostClient.request(ping, store: store, autostart: false),
                let st = try? m.result?.decode(HostStatus.self) {
                 daemonStatus = st
                 // 693: always on, or its idle timeout (an older daemon: its timeout).

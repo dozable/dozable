@@ -62,16 +62,34 @@ public enum LoginGeneration {
 
     // MARK: looking (effectful)
 
-    /// This process's audit session id. Guarded: the seam, or nil.
+    /// This process's audit session id. Guarded: the seam, or nil. 934: a process keeps its asid for life, so the real one is
+    /// read once (the seam is read each time — a test changes it).
     public static func asid(environment env: [String: String] = ProcessInfo.processInfo.environment) -> Int32? {
         if TestSafety.guarded(env) {
             return env["DOZ_TEST_LOGIN_SESSION"].flatMap { Int32($0.split(separator: ":").first ?? "") }
         }
+        return ownAsid
+    }
+
+    private static let ownAsid: Int32? = {
         var sid = SecuritySessionId()
         var bits = SessionAttributeBits()
         guard SessionGetInfo(SecuritySessionId(bitPattern: -1), &sid, &bits) == errSessionSuccess else { return nil }
         let v = Int32(bitPattern: UInt32(sid))
         return v > 0 ? v : nil
+    }()
+
+    /// 934: how old the daemon's look at its login may be when a ping answers from it (`HostCore.cachedLogin`); a look is
+    /// taken every `lookSeconds` in the background (`HostCore.runLoginLooks`).
+    public static let lookSeconds: Double = 10
+    public static let cacheSeconds: Double = 30
+
+    /// 934: `state`, on a thread of its own — the look runs `launchctl` and waits for it, which must block neither an actor
+    /// nor the cooperative pool (the 4 s pings: every look ran on the daemon's actor, one after another).
+    public static func stateOffThread(environment env: [String: String]) async -> (State, Facts) {
+        await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: state(environment: env)) }
+        }
     }
 
     /// Whether this process can look its own user up (`getpwuid_r`). Guarded: `DOZ_TEST_HEALTH_USER=fail` says no.

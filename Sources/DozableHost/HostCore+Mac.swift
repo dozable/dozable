@@ -800,7 +800,7 @@ extension HostCore {
         for i in rows.indices {
             let s = rows[i].name
             if !rows[i].ended, rows[i].gone != true, let rec = loginRecs[s], rec.keep?.loginResume == nil,
-               macHolderLogin(rec).leftBehind { rows[i].oldLogin = true }
+               macHolderLogin(rec, daemonState: loginState).leftBehind { rows[i].oldLogin = true }
             // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
             if let rec = loginRecs[s], rec.keep != nil {
                 // 791m: keeping is consenting — no consent is ever "needed" now (the fields stay, empty, for older pages).

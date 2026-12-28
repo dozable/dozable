@@ -235,6 +235,8 @@ public final class HostServer: @unchecked Sendable {
         }
         // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
         Task.detached { await server.core.runHealth() }
+        // 934: the look at this daemon's login, every 10 s, off the actor — a ping answers from the last one.
+        Task.detached { await server.core.runLoginLooks() }
         // 790c: Claude Code agents' screens (Remote Control, account trouble, bypass, marks).
         Task.detached { await server.core.runClaudeWatch() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
@@ -684,7 +686,6 @@ public final class HostServer: @unchecked Sendable {
             }
         case .ping:
             let timer = PingTimer()                                             // 934: each part timed
-            let looks = LoginGeneration.looks
             Task.detached { [self] in
                 var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
                                            idleTimeoutMinutes: effectiveIdleTimeoutMinutes, startedAt: startedAt,
@@ -694,10 +695,11 @@ public final class HostServer: @unchecked Sendable {
                 st.heldSessionPri = await timer.time("priorities") { await core.macSessionPriorities() }   // 788
                 st.preparations = await timer.time("preparations") { await core.runningPreparations() }
                 st.chat = await timer.time("chat") { await chat.status() }
-                st = await core.withLogin(st, timer: timer)                     // 790b
+                let (withLogin, looked) = await core.withLogin(st, fresh: req.freshLogin == true, timer: timer)   // 790b
+                st = withLogin
                 timer.record("total", timer.elapsed())
                 st.pingTimings = timer.timings
-                st.pingLooks = LoginGeneration.looks - looks
+                st.pingLooks = looked ? 1 : 0
                 if let line = PingTimer.slowLine(timer.timings, looks: st.pingLooks) { HostLog.line(line) }
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)

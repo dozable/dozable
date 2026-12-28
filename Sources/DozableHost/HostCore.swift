@@ -140,6 +140,11 @@ public actor HostCore {
     var loginState: LoginGeneration.State = .live
     var loginSince: Date?
     var healthReport: HealthReport?
+    /// 934: what the last look at the login saw, and when (nil: none yet) — a ping answers from it; the look in progress,
+    /// which every caller during it shares.
+    var loginFacts: LoginGeneration.Facts?
+    var loginLookedAt: Date?
+    var loginLookTask: Task<(LoginGeneration.State, LoginGeneration.Facts), Never>?
     /// 791m: when a keeper action last asked for a health look.
     var healthLookAskedAt = Date.distantPast
     /// 791m: when the daily digest of what was done for you was last made.

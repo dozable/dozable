@@ -913,6 +913,9 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var requestID: String?
     /// 771 `agent-relay`: the chat server's relay of an agent's call. Additive.
     public var agentRelay: AgentRelayRequest?
+    /// 934 `ping`: answer with a look at the daemon's login made now, not the last one (at most 30 s old) — the login
+    /// item's check of a surviving daemon and doctor send it. Additive: an older daemon ignores it (it always looks).
+    public var freshLogin: Bool?
 
     public init(_ op: HostOp, name: String? = nil) {
         v = HostProtocol.version
