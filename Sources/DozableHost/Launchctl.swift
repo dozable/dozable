@@ -82,7 +82,9 @@ public struct Launchctl: Sendable {
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning && Date() < deadline { usleep(5_000) }
         if p.isRunning { p.terminate(); usleep(200_000); if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
-        p.waitUntilExit()
+        // 934: `waitUntilExit` costs ~70 ms even once the process has exited (it runs the run loop) — a run of launchctl
+        // took ~75 ms for a program that exits in ~7. Only a process still running is waited for.
+        if p.isRunning { p.waitUntilExit() }
         let readDeadline = Date().addingTimeInterval(2)
         while !collected.done && Date() < readDeadline { usleep(2_000) }
         return Result(code: p.terminationStatus, output: String(decoding: collected.data ?? Data(), as: UTF8.self))
