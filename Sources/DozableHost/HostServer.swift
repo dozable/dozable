@@ -778,6 +778,14 @@ public final class HostServer: @unchecked Sendable {
                     finished(conn)
                 }
             }
+        case .ping where req.brief == true:
+            // 934: the per-command notes' ping — this daemon's own facts, answered at once on this connection's thread
+            // (no actor, nothing gathered). `version` is this running daemon's own, so the "another build" note follows a
+            // rename-install, a brew relink and an in-place overwrite as before.
+            var st = baseStatus()
+            st.brief = true
+            conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
+            finished(conn)
         case .ping:
             let arrived = DispatchTime.now()                                     // 934: each part timed
             Task.detached { [self] in

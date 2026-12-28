@@ -5,7 +5,7 @@ import Foundation
 /// — what `doz account ls|show` and `doz ls` say beside an account it cannot read. nil: no host runs, or it can.
 func hostKeychainNote(_ g: GlobalOptions) -> String? {
     let store = g.dozableStore
-    guard store.hostIsRunning(), let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false),
+    guard store.hostIsRunning(), let m = try? HostClient.request(.briefPing, store: store, autostart: false),
           let st = try? m.result?.decode(HostStatus.self), let why = st.keychainLocked else { return nil }
     return HostSessionKind.hostAdvice(pid: st.pid, startedAt: st.startedAt, reason: why)
 }

@@ -916,11 +916,22 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 934 `ping`: answer with a look at the daemon's login made now, not the last one (at most 30 s old) — the login
     /// item's check of a surviving daemon and doctor send it. Additive: an older daemon ignores it (it always looks).
     public var freshLogin: Bool?
+    /// 934 `ping`: a brief answer is enough (`HostStatus.brief`) — the build, pid, store, program and keychain, answered at
+    /// once without gathering anything; the per-command notes ask this way. Additive: an older daemon ignores it and sends
+    /// the full status.
+    public var brief: Bool?
 
     public init(_ op: HostOp, name: String? = nil) {
         v = HostProtocol.version
         self.op = op
         self.name = name
+    }
+
+    /// 934: the ping the per-command notes send (`brief`): the daemon's build, pid, store, program and keychain, at once.
+    public static var briefPing: HostRequest {
+        var r = HostRequest(.ping)
+        r.brief = true
+        return r
     }
 }
 
@@ -2004,6 +2015,9 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 934: the parts still being looked at when this answer was sent (each has 250 ms) — shown as last seen, and
     /// `daemon status` says so; doctor counts them as not known. nil: every part answered (or an older daemon).
     public var late: [String]? = nil
+    /// 934: a brief answer (`HostRequest.brief`): the daemon's build, pid, store, program and keychain — what the
+    /// per-command notes need — answered at once; its `liveSandboxes` is the last gathered. nil: a full answer.
+    public var brief: Bool? = nil
 }
 
 /// What a `chat-*` request carries.

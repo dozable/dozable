@@ -47,6 +47,19 @@ final class ProtocolTests: XCTestCase {
         var r = HostRequest(.ping)
         r.freshLogin = true
         XCTAssertEqual(try HostWire.decoder.decode(HostRequest.self, from: try HostWire.encoder.encode(r)).freshLogin, true)
+        // The notes' brief ping: the request says so, an older daemon's reader ignores it, and a brief answer decodes.
+        let brief = try HostWire.encoder.encode(HostRequest.briefPing)
+        XCTAssertEqual(try HostWire.decoder.decode(HostRequest.self, from: brief).brief, true)
+        XCTAssertTrue(String(decoding: brief, as: UTF8.self).contains(#""brief":true"#))
+        var b = HostStatus(version: "0.60.89", protocolVersion: HostProtocol.version, pid: 42, startedAt: Date(timeIntervalSince1970: 1000),
+                           store: "/s", idleTimeoutMinutes: 0, liveSandboxes: [], connections: 1)
+        b.brief = true
+        b.keychainLocked = "ssh"
+        let bb = try HostWire.decoder.decode(HostStatus.self, from: try HostWire.encoder.encode(b))
+        XCTAssertEqual(bb.brief, true)
+        XCTAssertEqual(bb.version, "0.60.89")
+        XCTAssertEqual(bb.keychainLocked, "ssh")
+        XCTAssertNil(o.brief)
     }
 
     func testANewerFieldIsIgnoredByAnOlderReader() throws {
