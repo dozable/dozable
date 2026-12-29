@@ -39,8 +39,11 @@ public enum HostProtocol {
     /// daemon refuses it ("version") rather than start the program without what the terminal handed over; the CLI then
     /// starts it without (and says so). An attach carries the field at its usual version: an older daemon drops it.
     public static let handoffVersion = 6
+    /// 928: a session-restart asking for the built-in's own flags (`HostRequest.builtIn`, `doz hold NAME --restart-built-in`)
+    /// carries it — an older daemon refuses it ("version") rather than restart the program with the command it had.
+    public static let builtInVersion = 7
     /// The newest request this host answers.
-    public static let accepted = 6
+    public static let accepted = 7
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -860,6 +863,10 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// 861: open-session / session-restart / attach on `@mac`, unfenced: a terminal's handoff (checked by the daemon; a
     /// fenced session never takes one). On open and restart the request carries `HostProtocol.handoffVersion`.
     public var terminalHandoff: TerminalHandoff?
+    /// 928: session-restart on `@mac` by `doz hold NAME --restart-built-in`: restart a session `doz hold` made with the
+    /// built-in's own flags added to its command (`VendorAgent.builtInUpgrade`). Such a request carries
+    /// `HostProtocol.builtInVersion`.
+    public var builtIn: Bool?
     /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
     public var consent: ConsentRequest?
     /// 790b: `daemon-handover`'s reason (`dead-login`).
@@ -2718,6 +2725,9 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var chrome: Bool?
     /// 822 add: any port of this Mac's loopback but Dozable's own (`--any-local-port`; a fenced worker only). Additive.
     public var anyLocalPort: Bool?
+    /// 928 add: its space file's `remote_control` (a worker on this Mac): recorded on the agent, it wins over the settings at
+    /// each start. nil: the settings decide. Additive.
+    public var remoteControl: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

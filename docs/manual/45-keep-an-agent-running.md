@@ -68,6 +68,11 @@ keeping it answered that question, so its private Claude folder records it as ac
 - **More power clears it.** A change that makes the agent more powerful clears "kept" until someone allowed keeps it
   again: a looser fence, a bypass it didn't have, another program or another folder. Dozable says so on This Mac's page.
   A new model, a name, a resumed conversation or a flag that narrows it never clears it.
+- **A kept agy session given the built-in's flags.** `doz hold agy --restart-built-in` on a kept session that runs a
+  plain `agy` bypasses its permissions from then on. Run from your own terminal, it stays kept ("kept by you"): the keep
+  is saved again for the new command before the restart. Run by anyone else — a Claude Code agent's shell included — it
+  is no longer kept after the restart, This Mac's Needs you says why, and Done for you records it. Keep it again
+  (`doz sessions keep @mac NAME`) if that is meant.
 - **Every keep says who made it**: "kept by you", "kept by gm for you", or "kept by a Claude Code agent (session …) for
   you" when a Claude Code terminal session ran the command. It shows in `doz sessions @mac`, the agent's status,
   `--json` and the log.
@@ -148,7 +153,8 @@ touches this one's.
 Dozable reads the bottom of each Claude Code agent's screen on this Mac, and only reads it. It never answers a question
 for the agent.
 
-- **Remote Control.** An agent started with `--remote-control` sometimes loses Remote Control: it does not come back
+- **Remote Control.** An agent started with Remote Control (`--remote-control` in its command, or the setting
+  `agent.claude_remote_control`, on by default, at its start) sometimes loses Remote Control: it does not come back
   after a restart, or it disconnects (signing in with `/login` in another Claude does that). Dozable then types
   `/remote-control` into it, but only when its screen is idle: an empty prompt and nothing running. It never types
   while the agent works, however long the turn, or while you have text in its prompt. It waits a few minutes after a

@@ -843,3 +843,133 @@ final class MacFenceRecordTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(HostProtocol.accepted, HostProtocol.fencedVersion)
     }
 }
+
+/// 928: a fenced agy's own home (`MacAgyHome`) — the person's agy folder only read, its seeds copied in at every open, its
+/// own state kept, the Keychain's link only with `--keychain`, never a link followed; its environment; and that the
+/// profile writes the home and still closes the person's `~/.gemini` (sandbox-exec, harmless programs only).
+final class MacAgyHomeTests: XCTestCase {
+    var w: FenceScratch!
+    override func setUpWithError() throws { w = try FenceScratch() }
+    override func tearDown() { w.remove() }
+
+    var person: String { w.home + "/" + MacAgyHome.appFolder }
+    func twinAgy() {
+        w.write(person + "/installation_id", "574d46cf-0000-4000-8000-000000000000")
+        w.write(person + "/settings.json", #"{"colorScheme":"dark"}"#)
+        w.write(person + "/cache/onboarding.json", #"{"onboardingComplete":true}"#)
+        w.write(person + "/conversations/x.db", "THE PERSON'S CONVERSATION")
+        w.write(person + "/bin/agentapi", "#!/bin/sh\n")
+    }
+
+    func agyFence(keychain: Bool = false) throws -> MacFence {
+        var f = try w.fence(keychain: keychain)
+        f.agyHome = MacAgyHome.home(sessionFolder: f.sessionFolder)
+        _ = try MacFenceSessionFolder.prepare(f, previous: nil, person: .init())
+        return f
+    }
+
+    func sha(_ p: String) -> String? { FileManager.default.contents(atPath: p).map { MacFence.sha256(String(decoding: $0, as: UTF8.self)) } }
+
+    func testItIsAgysOnly() {
+        XCTAssertTrue(MacAgyHome.applies(argv: ["agy"]))
+        XCTAssertTrue(MacAgyHome.applies(argv: ["/Users/x/.local/bin/agy", "-c"]))
+        XCTAssertTrue(MacAgyHome.applies(argv: ["env", "A=1", "agy"]))
+        XCTAssertFalse(MacAgyHome.applies(argv: ["claude"]))
+        XCTAssertFalse(MacAgyHome.applies(argv: ["sh", "-c", "agy"]))
+    }
+
+    func testTheSeedsAreCopiedTheRestIsItsOwnAndThePersonsFilesAreOnlyRead() throws {
+        twinAgy()
+        let before = [sha(person + "/settings.json"), sha(person + "/installation_id")]
+        let f = try agyFence()
+        let h = try XCTUnwrap(f.agyHome)
+        XCTAssertEqual(try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false), [])
+        let app = h + "/" + MacAgyHome.appFolder
+        XCTAssertEqual(w.read(app + "/installation_id"), "574d46cf-0000-4000-8000-000000000000")
+        XCTAssertEqual(w.read(app + "/settings.json"), #"{"colorScheme":"dark"}"#)
+        XCTAssertEqual(w.read(app + "/cache/onboarding.json"), #"{"onboardingComplete":true}"#)
+        XCTAssertNil(w.read(app + "/keybindings.json"), "missing in the person's: skipped")
+        XCTAssertNil(w.read(app + "/conversations/x.db"), "only the seeds — never their conversations")
+        XCTAssertNil(w.read(app + "/bin/agentapi"), "never their programs")
+        XCTAssertTrue(h.hasPrefix(f.sessionFolder + "/"))
+        // Its own state is kept; the seeds are written again from the person's (theirs win); theirs never change.
+        w.write(app + "/conversations/mine.db", "ITS OWN")
+        w.write(app + "/settings.json", #"{"colorScheme":"light"}"#)
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        XCTAssertEqual(w.read(app + "/conversations/mine.db"), "ITS OWN", "kept across opens")
+        XCTAssertEqual(w.read(app + "/settings.json"), #"{"colorScheme":"dark"}"#)
+        XCTAssertEqual([sha(person + "/settings.json"), sha(person + "/installation_id")], before, "the person's files are byte-identical")
+    }
+
+    func testNoLinkIsFollowed() throws {
+        twinAgy()
+        let f = try agyFence()
+        let h = try XCTUnwrap(f.agyHome)
+        let app = h + "/" + MacAgyHome.appFolder
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        // The program puts a link where a seed goes: removed as a link, the seed written — the target never touched.
+        w.write(w.home + "/Documents/target.txt", "MINE")
+        try FileManager.default.removeItem(atPath: app + "/settings.json")
+        symlink(w.home + "/Documents/target.txt", app + "/settings.json")
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        XCTAssertEqual(w.read(w.home + "/Documents/target.txt"), "MINE")
+        XCTAssertEqual(MacFenceHostFS.kind(app + "/settings.json"), S_IFREG)
+        // A person's seed that is a link is not read.
+        try FileManager.default.removeItem(atPath: person + "/settings.json")
+        symlink(w.home + "/.aws/credentials", person + "/settings.json")
+        let notes = try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        XCTAssertTrue(notes.contains { $0.hasPrefix("agy's settings.json not copied in") }, "\(notes)")
+        XCTAssertFalse((w.read(app + "/settings.json") ?? "").contains("SECRET"))
+    }
+
+    func testTheKeychainsLinkOnlyWithKeychain() throws {
+        twinAgy()
+        let f = try agyFence(keychain: true)
+        let h = try XCTUnwrap(f.agyHome)
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: true)
+        XCTAssertEqual(MacFenceHostFS.kind(h + "/Library/Keychains"), S_IFLNK)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: h + "/Library/Keychains"), w.home + "/Library/Keychains")
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        XCTAssertNil(MacFenceHostFS.kind(h + "/Library/Keychains"), "without --keychain: removed, as a link")
+        XCTAssertEqual(MacFenceHostFS.kind(w.home + "/Library/Keychains"), S_IFDIR, "the person's folder is untouched")
+    }
+
+    func testItsEnvironment() throws {
+        let f = try agyFence()
+        var env = try MacSessionsEnvironment.build(host: ["HOME": w.home, "USER": "x"], path: "/usr/bin:/bin")
+        MacFenceEnvironment.add(&env, fence: f)
+        XCTAssertEqual(env["HOME"], f.agyHome)
+        XCTAssertEqual(env["AGY_CLI_DISABLE_AUTO_UPDATE"], "1")
+        var other = try MacSessionsEnvironment.build(host: ["HOME": w.home, "USER": "x"], path: "/usr/bin:/bin")
+        MacFenceEnvironment.add(&other, fence: try w.fence())
+        XCTAssertEqual(other["HOME"], w.home, "every other program keeps the person's HOME")
+        XCTAssertNil(other["AGY_CLI_DISABLE_AUTO_UPDATE"])
+        XCTAssertTrue(f.line().contains("Antigravity home"))
+    }
+
+    func testTheRefusalAndTheNotes() {
+        XCTAssertNil(MacAgyHome.refusal(anyLocalPort: true))
+        let why = try? XCTUnwrap(MacAgyHome.refusal(anyLocalPort: false))
+        XCTAssertTrue(why?.contains("--any-local-port") == true && why?.contains("language server") == true)
+        XCTAssertEqual(MacAgyHome.notes(session: "s", keychain: true, allowed: { _ in true }), [])
+        let n = MacAgyHome.notes(session: "s", keychain: false, allowed: { $0 == "www.googleapis.com" })
+        XCTAssertEqual(n.count, 2)
+        XCTAssertTrue(n[0].contains("--keychain"))
+        XCTAssertTrue(n[1].contains("net allow @mac --session s site:daily-cloudcode-pa.googleapis.com"))
+        XCTAssertFalse(n[1].contains("site:www.googleapis.com"), "an allowed host is not named")
+    }
+
+    /// The profile: the home is the session's own (written), the person's ~/.gemini stays closed.
+    func testTheProfileWritesTheHomeAndClosesThePersonsGemini() throws {
+        twinAgy()
+        let f = try agyFence()
+        let h = try XCTUnwrap(f.agyHome)
+        try MacAgyHome.prepare(home: h, personHome: w.home, keychain: false)
+        let p = MacFenceProfile.render(f)
+        let app = h + "/" + MacAgyHome.appFolder
+        XCTAssertEqual(w.sandboxed(p, ["/bin/sh", "-c", "echo hi > '\(app)/log.txt'"]).code, 0, "its own home is written")
+        XCTAssertEqual(w.sandboxed(p, ["/bin/cat", app + "/installation_id"]).code, 0)
+        XCTAssertNotEqual(w.sandboxed(p, ["/bin/cat", person + "/settings.json"]).code, 0, "the person's agy folder stays closed")
+        XCTAssertNotEqual(w.sandboxed(p, ["/bin/sh", "-c", "echo x > '\(person)/bin/agentapi'"]).code, 0, "and is never written")
+    }
+}

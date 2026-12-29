@@ -14,19 +14,46 @@ extension HostCore {
     /// (`VendorAgent.preTrust`: Claude Code writes its one `~/.claude.json` key, No fence only; Antigravity carries the
     /// folder in that session's `--settings`, nothing written). `argv`: the argv to LAUNCH (the record keeps the person's);
     /// `note`: a line for the person, or nil. `restart`: an argv-only trust is in Done for you only at its first start.
+    /// `workspaceAgent`: a workspace's manager or worker Dozable plans — its Remote Control at launch also needs
+    /// `agent.workspace_remote_control`, and its space file's own `remote_control` wins (`LaunchRemoteControl.decide`).
     func macPreTrust(session s: String, workdir: String?, argv: [String]?, fenced: Bool = false, who: Acting,
-                     restart: Bool = false) -> (argv: [String]?, note: String?) {
-        var r = macPreTrustOnly(session: s, workdir: workdir, argv: argv, fenced: fenced, who: who, restart: restart)
-        // 857: the vendor's own launch setting (agy full screen) — merged at LAUNCH, with pre-trust on or off; the record keeps the person's argv.
-        if let a = r.argv, let adapter = VendorAgents.adapter(argv: a),
-           DozableSettings.load(environment: mac.hostEnvironment).bool(SettingKey.agentAgyFullScreen) {
-            r.argv = adapter.launchArgv(a)
+                     restart: Bool = false, workspaceAgent: Bool = false) -> (argv: [String]?, note: String?) {
+        let settings = DozableSettings.load(environment: mac.hostEnvironment)
+        var r = macPreTrustOnly(session: s, workdir: workdir, argv: argv, fenced: fenced, who: who, restart: restart, settings: settings)
+        // 857/928: the vendor's own launch settings (agy full screen; agy's and Claude Code's Remote Control, fenced too) —
+        // applied at LAUNCH, with pre-trust on or off, at every start and restart; the record keeps the person's argv. What
+        // could not be applied is said.
+        if let a = r.argv, let adapter = VendorAgents.adapter(argv: a) {
+            let rc = LaunchRemoteControl.decide(program: adapter.remoteControlSetting.map { settings.bool($0) } ?? false,
+                                                workspaceAgent: workspaceAgent,
+                                                workspace: settings.bool(SettingKey.agentWorkspaceRemoteControl),
+                                                explicit: workspaceAgent ? workspaceRemoteControl(session: s) : nil)
+            let fullScreen = settings.bool(SettingKey.agentAgyFullScreen)
+            var l = adapter.launch(a, VendorLaunchOptions(fullScreen: fullScreen, remoteControl: rc))
+            // A fenced Claude Code's login cannot have Remote Control: what the launch would have ADDED is not, and the start
+            // says why (its own command's flag is its own — kept).
+            var notes: [String] = []
+            if rc, let why = LaunchRemoteControl.notInFence(adapter, fenced: fenced) {
+                let without = adapter.launch(a, VendorLaunchOptions(fullScreen: fullScreen, remoteControl: false))
+                if without.argv != l.argv { l = without; notes.append(why) }
+            }
+            r.argv = l.argv
+            notes = l.notes + notes
+            for n in notes { note(MacPlace.name, "\(s): \(n)") }
+            if !notes.isEmpty { r.note = ([r.note].compactMap { $0 } + notes).joined(separator: "\n") }
         }
         return r
     }
 
+    /// 928: the Remote Control a workspace's manager or worker in session `s` was ASKED for by its space file
+    /// (`WorkspaceAgent.remoteControl`, recorded at its add); nil: none said — the settings decide.
+    func workspaceRemoteControl(session s: String) -> Bool? {
+        guard let a = workspaceAgentOfSession(s)?.agent, a.isManager || a.isWorker else { return nil }
+        return a.remoteControl
+    }
+
     private func macPreTrustOnly(session s: String, workdir: String?, argv: [String]?, fenced: Bool, who: Acting,
-                                 restart: Bool) -> (argv: [String]?, note: String?) {
+                                 restart: Bool, settings: DozableSettings) -> (argv: [String]?, note: String?) {
         // No folder named: never the home folder by default — the program asks.
         guard let argv, let adapter = VendorAgents.adapter(argv: argv), let workdir else { return (argv, nil) }
         let folder = WorkspaceStore.resolved(workdir)
@@ -34,7 +61,7 @@ extension HostCore {
         if plan == .notNeeded { return (argv, nil) }
         let name = adapter.shortName
         let env = mac.hostEnvironment
-        guard DozableSettings.load(environment: env).bool(SettingKey.agentPreTrust) else { return (argv, nil) }
+        guard settings.bool(SettingKey.agentPreTrust) else { return (argv, nil) }
         guard who.actsAsYou(agentsActAsYou: agentsActAsYou) else {
             return (argv, "not pre-trusted for \(name): \(who.words) may not start an agent with No fence — \(name) asks about the folder")
         }

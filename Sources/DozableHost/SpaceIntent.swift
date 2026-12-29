@@ -310,8 +310,9 @@ extension SpaceIntent {
             x.prompt = SpaceDoc.string(SpaceDoc.member(d, "prompt"))
             x.promptFile = SpaceDoc.string(SpaceDoc.member(d, "prompt_file"))
             x.model = SpaceDoc.string(SpaceDoc.member(d, "model"))
-            if SpaceDoc.bool(SpaceDoc.member(d, "remote_control")) == true {
-                x.remoteControl = Sourced("on", model.provenance["agents.\(a.name).remote_control"] ?? "the default")
+            // 928: on or off as written (on the agent or its agent_defaults); not written — the settings decide.
+            if let rc = SpaceDoc.bool(SpaceDoc.member(d, "remote_control")) {
+                x.remoteControl = Sourced(rc ? "on" : "off", model.provenance["agents.\(a.name).remote_control"] ?? "the default")
             }
             x.delivery = SpaceDoc.string(SpaceDoc.member(SpaceDoc.member(d, "chat"), "delivery"))
             x.rooms = SpaceDoc.strings(SpaceDoc.member(SpaceDoc.member(d, "chat"), "rooms")).map { SpaceFormat.parseFullName($0)?.name ?? $0 }
@@ -332,7 +333,8 @@ extension SpaceIntent {
             }
             var notApplied: [String] = []
             if let m = x.model { notApplied.append("model \(m)") }
-            if let r = x.remoteControl { notApplied.append("Remote Control (\(r.source))") }
+            // 928: applied to an agent on this Mac (its worker's record keeps it); not yet in a Sandbox.
+            if let r = x.remoteControl, x.sandbox != nil { notApplied.append("Remote Control \(r.value) (\(r.source))") }
             if let dl = x.delivery { notApplied.append("chat delivery \(dl)") }
             if x.resume == "summary" { notApplied.append("resume: summary") }
             if !notApplied.isEmpty { i.notes.append("agent \(a.name): \(notApplied.joined(separator: ", ")) not applied in this version") }

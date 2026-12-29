@@ -52,6 +52,10 @@ public struct MacSessionRecord: Codable, Equatable, Sendable {
     /// `handoff` can outlive it (a restart keeps the record's when its file could not be read back). nil: a record from
     /// before, read as `handoff != nil`. Additive.
     public var handoffApplied: Bool? = nil
+    /// 928: the RUNNING program was started with Remote Control asked — its own command, or Dozable's launch setting
+    /// (`agent.claude_remote_control`, `agent.agy_remote_control`) — set at every open from the argv LAUNCHED. 790c's
+    /// reconnect and the capability row read it. nil: not asked, and every record before. Additive.
+    public var remoteControlAtStart: Bool? = nil
 
     /// 915: `startedWithHandoff` — what the rows say.
     public var startedWithHandoff: Bool { handoffApplied ?? (handoff != nil) }
@@ -457,7 +461,13 @@ public actor MacSessions {
         } else if request.agentConfig != nil || request.history != nil {
             throw HostError(.invalid, "--agent-config and --history are for an agent that declares its settings folder (Claude Code: doz run @mac --fenced -- claude)")
         }
-        let seeded = try MacFenceSessionFolder.prepare(fence, previous: previous?.grants, person: person)
+        var seeded = try MacFenceSessionFolder.prepare(fence, previous: previous?.grants, person: person)
+        // 928: a fenced agy's own home, re-seeded from the person's agy folder (read only) at every open.
+        if MacAgyHome.applies(argv: argv ?? []) {
+            let h = MacAgyHome.home(sessionFolder: fence.sessionFolder)
+            seeded.notes += try MacAgyHome.prepare(home: h, personHome: places.home, keychain: fence.keychain)
+            fence.agyHome = h
+        }
         if let a = fence.agent {
             fence.agent = try MacAgentConfig.prepare(a, fence: fence, placeholderTail: placeholders["ANTHROPIC_API_KEY"].map { String($0.suffix(20)) },
                                                      memory: SpaceMemory.seedFolder(store: places.store, session: session),
@@ -642,7 +652,9 @@ public actor MacSessions {
                                       agent: previous?.agent, carriedEnvironment: previous?.carriedEnvironment, origin: previous?.origin,
                                       hold: previous?.hold, handoff: Self.handoffRecord(handoffRecord, fenced: fence != nil, previous: previous?.handoff),
                                       // 915: what THIS program started with — a fenced one never takes a handoff.
-                                      handoffApplied: fence == nil && handoff != nil))
+                                      handoffApplied: fence == nil && handoff != nil,
+                                      // 928: what THIS program started with (the record keeps the person's argv).
+                                      remoteControlAtStart: AgentHousekeeping.asksRemoteControl(argv) || AntigravityAgent.turnsOnRemoteControl(argv) ? true : nil))
         // 861: a session with no handoff has no handoff file (one left from an earlier open of the name is never applied).
         if records().sessions[name]?.handoff == nil { TerminalHandoffFile.remove(sessionsFolder: folder, session: name) }
         return Opened(session: name, created: true, bypassed: bypassed, pid: pid, pathSource: loginPath?.source)

@@ -164,6 +164,18 @@ open, end, adopt, screens), `MacSessionsEnvironment.swift` (the allowlist), `Hos
   form (start + `-` + 4 hex of sha256), the `-NAME` suffix never cut.
 - **What a bare hold runs** is ONE resolver, `HoldDefault.resolve(folder:)`, an ordered list of sources (v1: the
   login shell) — a later source (the folder's project file, its workspace, a per-user default) goes ahead of it.
+- **One `--settings` (928).** A built-in whose own argv carries an inline `--settings` JSON (agy's) takes the words after
+  `--` with every inline `--settings JSON` / `--settings=JSON` merged INTO its own, the person's keys winning
+  (`HoldCommand.joiningSettings`): two would leave agy's launch merge with neither (no full screen, no pre-trust). A
+  `--settings` that is not inline JSON is refused, naming `doz hold NAME -- agy --settings FILE …` (your command, as given).
+- **`--restart-built-in` (928).** A session of a built-in that runs its program WITHOUT the built-in's own flags (a plain
+  `agy` from `doz hold agy -- agy` before agy was a built-in, or `doz hold --session S -- agy`) is never upgraded silently:
+  `HoldBuiltIn.line(asked:name:fact:)` (pure) gives, without the flag, one line naming it in place of the generic "runs X
+  — not the command given now" (running or ended; nothing restarts); with it, the restart (`session-restart` with
+  `builtIn`, `HostProtocol.builtInVersion` 7: an older daemon refuses it, "version"), "nothing to add" (already the
+  built-in's — not restarted), or a refusal (not hold's, another program — naming `doz unhold`, a `--settings` file). It is
+  refused with `--list`, with `--restart-connected` (one restart, then the other) and with a NAME that is not a built-in;
+  `-d`/`--json` fill `HoldAnswer.restarted` and `note`. The daemon's side is in "Vendor adapters".
 
 ### A terminal's handoff (`AGENT_HOST_HANDOFF`, 861)
 
@@ -533,7 +545,7 @@ the place (a trusted agent holds everything; a manager over its helpers); record
 `ClaudeFolderTrustTests.testOnlyTheShowingQuestionIsAnswered`, `ActionClassTests`, `make test-cli-host` CW10–CW11.
 ### Vendor adapters: one seam per agent program (853)
 
-`Sources/DozableHost/VendorAgents.swift`; `VendorAgentsTests`, `make test-cli-host` AG1–AG6 (a FAKE agy). Every generic
+`Sources/DozableHost/VendorAgents.swift`; `VendorAgentsTests`, `make test-cli-host` AG1–AG14 and HO16 (a FAKE agy). Every generic
 capability of a held agent asks the adapter of the program its argv runs (`VendorAgents.adapter(argv:)`, by the
 program's last path part, also after `env NAME=VALUE …`) — never `isClaude` inline. A program with no adapter is held
 exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAgent` (`VendorAgents.all`).
@@ -545,21 +557,65 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
 | `restartArgv` | `macReopen` | `MacPlace.restartArgv`, unchanged | as it was | see below |
 | `learnsConversationID` | `macLearnClaudeID`, `macScheduleLearn` | yes | no | no |
 | `checkChosenConversation`, `resumesChosen` | `macChosenConversation` | as before | refused | a UUID, `--folder` refused |
-| `launchArgv` | `HostCore.macPreTrust` (after the trust) | identity | identity | `"altScreenMode":"always"` in the one `--settings` (`agent.agy_full_screen`) |
+| `launch(argv, VendorLaunchOptions)` → argv, notes; `remoteControlSetting` | `HostCore.macPreTrust` (after the trust; every start) | `--remote-control` at the end (`agent.claude_remote_control`) | identity | `"altScreenMode":"always"` in the one `--settings` (`agent.agy_full_screen`); `--remote-control` at the end (`agent.agy_remote_control`); a note for what can't be applied |
+| `builtInUpgrade` | `macRestart` (`builtIn`), `HoldBuiltIn.line` | `.same` | `.same` | the built-in's flags and `--settings` keys it lacks (below) |
 | `preTrust` | `HostCore.macPreTrust` | `.file` (No fence only) | — | `.argv` (fenced too) |
 | `answers`, `answerKeys`, `showing` | `macAnswer`, the CLI's check | trust, bypass, continue | none | trust |
-| `capabilityRows` | `MacFence.capabilities` (`MacCapabilityShape.vendor`) | — | — | Agent sandbox: off |
+| `capabilityRows(shape)` | `MacFence.capabilities` (`MacCapabilityShape.vendor`) | — | — | Remote Control: on/off (`agyRemoteControl`); Agent sandbox: off |
 | `resumesByExactID` | `VendorResume.programs` / `refusal` | yes | no | no |
 | `guide` | `doz guide NAME` (no sandbox of that name), `doz search` | | | |
 
 - **Claude Code's adapter delegates** to the functions that were Claude's (`MacPlace.restartArgv`, `ClaudeFolderTrust`,
   `ClaudeAnswer`); `VendorAgentsTests.testClaudesRestartIsMacPlacesExactly` and every Claude suite guard it.
-- **Antigravity's full screen** (`agent.agy_full_screen`, default on, `DOZ_AGENT_AGY_FULL_SCREEN`): `macPreTrust` ends by
-  asking the adapter's `launchArgv`, whether pre-trust is on or off, a folder is named or not. Antigravity merges
-  `"altScreenMode":"always"` through the same one-`--settings` merge as `trustedWorkspaces` (`mergingSettings`): never a
-  second flag; the person's own `altScreenMode` is kept; a file or two `--settings` is left alone. Exactly the string
-  `always` (probed on agy 1.5.28): any other value and agy does not start; unset or `never` is inline, no mouse. The
-  record keeps the person's argv; a restart merges again.
+- **Antigravity's full screen** (`agent.agy_full_screen`, default on, `DOZ_AGENT_AGY_FULL_SCREEN`): `macPreTrust` loads the
+  settings once and ends by asking the adapter's `launch(argv, VendorLaunchOptions{fullScreen, remoteControl})`,
+  whether pre-trust is on or off, a folder is named or not. Antigravity merges `"altScreenMode":"always"` through the same
+  one-`--settings` merge as `trustedWorkspaces` (`mergingSettings`, over `settingsShape`): never a second flag; the
+  person's own `altScreenMode` is kept. Exactly the string `always` (probed on agy 1.5.28): any other value and agy does
+  not start; unset or `never` is inline, no mouse. The record keeps the person's argv; a restart merges again. Every start
+  path ends in `macPreTrust`: `macOpen` (fenced and not), `macReopen` (both branches) and so every restart through it
+  (`doz sessions restart`, the panel's `r`, Ctrl-] r, the keeper, the login resume, seat binding, `--restart-connected`,
+  the handoff), services. The gaps left (928): a `--settings` FILE, or two, can't be merged — said at the start ("not full
+  screen: its --settings is a file — put "altScreenMode":"always" in it"), in the start's notes and the log; an
+  `env -i …` prefix has no adapter (not `doz hold`'s).
+- **Remote Control at launch** (928; the owner: ON by default, fenced too — or said at the start where it cannot connect): each adapter names its setting
+  (`remoteControlSetting`: `agent.agy_remote_control`, `agent.claude_remote_control`; env `DOZ_AGENT_AGY_REMOTE_CONTROL`,
+  `DOZ_AGENT_CLAUDE_REMOTE_CONTROL`; the next session) and `macPreTrust` passes it as `VendorLaunchOptions.remoteControl`,
+  decided by `LaunchRemoteControl.decide` (pure). A workspace's manager or worker (`workspaceAgent`: `macOpen` from
+  `launchAgentOnMac`, or given `managerStart`/`botSecrets`; `macReopen` with a relaunch) gets it when its program's setting
+  AND `agent.workspace_remote_control` (env `DOZ_AGENT_WORKSPACE_REMOTE_CONTROL`; on by default — the owner, 2026-12-29)
+  are on — a program's setting off is off everywhere, the workspace setting only narrows —, unless its space file says
+  `remote_control: true|false` (on the agent or `agent_defaults`), which wins either way: up's `worker-add` carries it
+  (`WorkerRequest.remoteControl`), the add records it on the identity (`WorkspaceAgent.remoteControl`, additive) and every
+  start and restart reads it back (`HostCore.workspaceRemoteControl(session:)`; managers and workers Dozable plans only,
+  never an adopted agent). A Sandbox agent's `remote_control` is still noted, not applied. Every other session follows
+  its program's setting alone. **Never added to a fenced Claude Code** (`LaunchRemoteControl.notInFence`; found on
+  doz-dev, Claude Code 2.1.358): it signs in with THIS MAC'S OWN login (`mac`: the login's full access token, which the
+  proxy swaps for the placeholder in `CLAUDE_CODE_OAUTH_TOKEN`; or a setup token or an API key), but Claude Code decides
+  from HOW the token is given: one in `CLAUDE_CODE_OAUTH_TOKEN` counts as inference-only, and `/remote-control` is refused
+  before any request ("Remote Control requires a full-scope login token. Long-lived tokens (from claude setup-token or
+  CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only"). Probed (the workspace's `changes/928-*/928.04-*`): with the
+  login's scopes declared (`CLAUDE_CODE_OAUTH_SCOPES`) Claude Code registers the bridge on `api.anthropic.com` with the
+  swapped login, but the bridge's worker then sends a session token the server issued (`sk-ant-si…`), which the fence's
+  proxy refuses as a credential Dozable did not issue (strict) — so it would still not work, and changing either is a
+  decision of its own. The flag was launched and never connected, and it cost the fence's quiet switch. So the launch
+  leaves it out and the start says why ("Remote Control not turned on: a fenced Claude Code signs in with this Mac's own
+  login, which Dozable's proxy gives it as CLAUDE_CODE_OAUTH_TOKEN …", in the start's notes and the daemon's log; only
+  when the launch would have added it — not for `-p` or a subcommand); its own command's `--remote-control` is kept. A
+  fenced agy is given it (its Remote Control host, `jetski-webchannel.googleapis.com`, must be allowed — below,
+  "Antigravity in a fence"). `--remote-control` goes at the END of the argv,
+  before a `--` (`VendorAgents.appendingRemoteControl`): Claude Code's takes an optional name, so after the program it
+  would take a prompt as that name. Not added when the command has it (the flag or its `=` form), nor to a subcommand or `-p`/`--print` (agy's too: `AntigravityAgent.runsOnce` — agy exits on `agy conversations list --remote-control`). The record keeps
+  the person's argv, so every restart adds it again; `MacSessions.open` records what the RUNNING program was launched
+  with (`MacSessionRecord.remoteControlAtStart`, from the launched argv), which 790c's reconnect counts as asked (a
+  dropped one is still nudged) and agy's capability row reads (`MacCapabilityShape.agyRemoteControl`; the planned shape:
+  its command and the setting, `withAgyRemoteControlSetting`). Asking for it also keeps a fenced Claude's quiet switch
+  off (`AgentHousekeeping.quiet` reads the launched argv) — so a fenced Claude Code is quiet unless its own command asks.
+  If a fence's network stops it connecting, that is agy's or
+  Claude's own screen. agy's is the FLAG, at every launch: probed on agy 1.6.4 it installs nothing that stays and does
+  not survive `-c` or a restart by itself (so every restart, the keeper's and a handoff's, adds it again — AG14, HO16);
+  a `remoteControlEnabled` key in `--settings` makes agy exit ("unknown setting"), so Dozable never writes one. 790c's
+  `mac.remote_control` is NOT extended to agy: Dozable types `/remote-control` only into Claude Code, never into agy.
 - **Pre-trust is generic** (`macPreTrust`): the setting `agent.pre_trust` (every vendor, default on), rule 2's ceiling,
   the note and Done for you are HostCore's; HOW is the adapter's. Antigravity's: the folder (real path) is merged into the
   ONE `--settings` JSON of the LAUNCHED argv's `trustedWorkspaces` (added when there is none; never a second flag; a
@@ -578,6 +634,49 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   every other program's, so a terminal host can show the agent's state (Deckosaurus's tab title).
 - **The bypass exception**: `doz hold agy` runs agy with `--dangerously-skip-permissions` by the owner's ruling —
   marked like any bypass flag (`MacPlace.bypassesPermissions`).
+- **The built-in's own flags for an older session** (`builtInUpgrade`, pure; 928): Antigravity adds each flag of
+  `defaultArgv` the command lacks after the program (an `env NAME=…` prefix kept) and merges each key of the built-in's
+  `--settings` it lacks into its ONE `--settings` (its own keys kept: `"enableTerminalSandbox":true` stays); `-c`,
+  `--conversation` and every other word are kept; a `--settings` file, or two, is `.cannot`. Each addition carries its
+  words (`VendorBuiltInChange`: "permissions bypassed (marked)" / "its permissions are asked"). Claude Code and Codex:
+  `.same`. The daemon upgrades ONLY when asked (`doz hold NAME --restart-built-in` → `session-restart` with `builtIn`;
+  `macRestart` → `macBuiltInUpgrade`), every check before anything ends: hold's own session (`rec.hold`), a program with an
+  adapter (else refused, naming `doz unhold`), `.same` → `SessionRestarted.unchanged` ("nothing restarted"), `.cannot` →
+  refused why, and rule 2's ceiling for a bypass (`ActingFor.builtInRefusal`: the same as `keepRefusal` with the bypass).
+  The reopen runs with the record's argv set to the new one (`mac.open` saves it), then `macBuiltInRecorded`: the mark's
+  source becomes "the built-in agy", a log note, Done for you when an agent did it, and the notice "now runs agy
+  --dangerously-skip-permissions … — permissions bypassed (marked), its own terminal sandbox off". **Kept**: upgraded by
+  you (`ActingFor.builtInKeepsKeep`), `keep.keptCommand` is saved again for the new command BEFORE it ends — still "kept
+  by you"; by anyone else, a keep with no recorded command records the old one, and after the reopen `keepVoidedIfRaised`
+  clears it ("it now bypasses its permissions") with a line in Needs you.
+- **Probed on agy 1.6.4** (928): the bypass suppresses every permission dialog — nothing more is added — but not the
+  folder-trust prompt, which only `trustedWorkspaces` skips (so pre-trust stays on every launch path, the upgrade's
+  restart included); ANY unknown `--settings` key makes agy exit, so the built-in's JSON holds only keys agy knows; two
+  `--settings` are not merged — the LAST wins whole — which is why a held command keeps exactly one (`joiningSettings`,
+  `.cannot`, the launch's note); `altScreenMode:"always"` still gives the alternate screen with the mouse
+  (`?1049h`, `?1002h`/`?1003h`, `?1006h`), at the start and with `-c`.
+- **Antigravity in a fence** (928; `MacAgyHome.swift`, `MacAgyHomeTests`, `make test-cli-host` AG6, AG15; found on agy
+  1.6.5, the workspace's `changes/928-*/928.05-*`). agy keeps everything under `$HOME/.gemini/antigravity-cli` — no
+  variable names that folder (`ANTIGRAVITY_GEMINI_DIR`, `GEMINI_HOME`, `ANTIGRAVITY_APP_DATA_DIR` do not) — reads its
+  `installation_id` there at start (closed: "CLI failed to start … operation not permitted") and WRITES its logs, crash
+  reports, conversations, summaries, presence locks and its server's records there. The person's `~/.gemini` stays a
+  closed place (its `bin/` holds programs the person's agy runs; its conversations are loaded by it), so a fenced agy gets
+  its own HOME, `<session>/agy-home` (`MacFence.agyHome`, set by `prepareFence` when the program is agy; `HOME` and
+  `AGY_CLI_DISABLE_AUTO_UPDATE=1` in `MacFenceEnvironment.add` — every other program keeps the person's HOME): the daemon
+  makes it at every open and copies in the person's `MacAgyHome.seeds` (installation id, settings, keys, finished
+  onboarding — each a regular file of theirs, no link, at most 256 KiB, written over: theirs win), never anything else;
+  the rest is agy's own and KEPT across restarts (`-c` continues there) — so its conversations are not in the person's
+  `agy conversations list`, and nothing carries them back. Its sign-in is in the Keychain (`gemini` /
+  `antigravity-unified`, read by `/usr/bin/security`, which looks under `$HOME/Library/Keychains`): with `--keychain` the
+  home gets `Library/Keychains` → the person's (the profile's `--keychain` reads judge the target); without, no link (one
+  left is removed as a link) and agy shows its own sign-in screen. Its language server listens on a free port of this
+  Mac's loopback and agy connects to it (`--no-server` too): only `--any-local-port` gives a fence that, so a fenced agy
+  without it is REFUSED before anything is made (`MacAgyHome.refusal`, in `macOpenFenced`) — never a gate loosened for
+  it. Its Google hosts (`MacAgyHome.hosts`: its model and account, the sign-in's renewal, Remote Control's
+  `jetski-webchannel.googleapis.com`, its usage reports) are not in `standard`; the start names those its permissions
+  refuse with the `doz net allow` words (`MacAgyHome.notes`). `doz hold` takes `--keychain`, `--any-local-port` and
+  `--permissions` for this (fenced only). Residual: tools agy runs see the private HOME too (`~` is the agy home; a tool
+  that finds its files by `$HOME` alone, not by its own variable or the fence's caches, starts empty there).
 
 ### Continuing a conversation started elsewhere (`doz agent new NAME --from VENDOR:ID`, 791n)
 
@@ -686,7 +785,8 @@ input (791 S-F1; fixtures `suggestion-dim`, `suggestion-grey`, `draft-typed` `.g
 after the run started (a resumed conversation is slow).
 
 - `/remote-control` is typed through `feedType` only by `RemoteControlNudge.decide` (pure; the table in
-  `ClaudeScreenSignalsTests`): `mac.remote_control` reconnect, the agent's command has `--remote-control`, its screen says
+  `ClaudeScreenSignalsTests`): `mac.remote_control` reconnect, the agent's command has `--remote-control` or it was launched with it
+  (`remoteControlAtStart`, 928), its screen says
   dropped (`Remote Control disconnected`, the device switched account at `/login`) or unavailable after a restart, no
   account trouble, idle. Unavailable: once per run; dropped: once in 10 min, 3 an hour. Each send is a note and a notice
   (the health feed, or this Mac's Needs you for an agent in no workspace) and a mark.
@@ -816,7 +916,9 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   Unix socket a fence may listen on (chat.md, "A fenced session is found by the session Dozable holds"). A fenced Claude
   Code (`AgentHousekeeping.isClaude`) is started with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (Dozable's own value,
   set after the allowlist — the daemon's `CLAUDE_CODE_*` are still never carried and `-e` still refuses the name) unless
-  its argv asks for `--remote-control`, which Claude Code turns off with that switch; and (795) ALWAYS with
+  its LAUNCHED argv asks for `--remote-control` (only its own: 928's launch settings never add it to a fenced Claude
+  Code, `LaunchRemoteControl.notInFence`), which Claude Code
+  turns off with that switch; and (795) ALWAYS with
   `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` — the first switch does not cover the official plugin
   marketplace's registration, which a fresh agent folder does by cloning it from github.com (Claude Code's env-vars page
   says so); it leaves Remote Control on. Applied in `MacSessions.open`, so every fenced open and reopen (`sessions

@@ -387,6 +387,8 @@ public struct MacFence: Sendable, Equatable {
     /// 683: its agent's config folder (nil: its program declares none), its bridges, and the placeholders its program gets
     /// (variable → placeholder; the proxy swaps them) with the account behind them (an account's name, `none`).
     public var agent: MacAgentSetup? = nil
+    /// 928: a fenced agy's own home (its `HOME`, `MacAgyHome`), nil for every other program.
+    public var agyHome: String? = nil
     public var bridges = MacFenceBridges()
     public var placeholders: [String: String] = [:]
     public var account: String? = nil
@@ -581,6 +583,7 @@ public struct MacFence: Sendable, Equatable {
         if let a = agent {
             own = a.isPrivate ? "its own temp, caches and \(a.title) settings" : "its own temp and caches; your own \(DisplayPath.tilde(a.personHome)) (shared — less isolated)"
         }
+        if agyHome != nil { own = "its own temp, caches and Antigravity home (your agy settings copied in)" }
         var extra = ""
         if let g = github { extra += "GitHub as you (\(g == .push ? "read and push" : "read-only")) through the proxy; " }
         if sshAgent { extra += "your SSH agent (list + sign only); " }

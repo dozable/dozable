@@ -608,6 +608,16 @@ public enum SettingKey {
     public static let agentPreTrust = "agent.pre_trust"
     /// 857: `doz hold agy` starts Antigravity full screen (`"altScreenMode":"always"` in its launch `--settings`).
     public static let agentAgyFullScreen = "agent.agy_full_screen"
+    /// 928: `--remote-control` added at the launch of an Antigravity session (on by default — the owner; fenced too); the
+    /// record keeps the person's argv. A workspace's manager or worker also needs `agentWorkspaceRemoteControl`.
+    public static let agentAgyRemoteControl = "agent.agy_remote_control"
+    /// 928: the same for a Claude Code session (`ClaudeCodeAgent.launch`); 790c's reconnect counts it as asked. Never added to a
+    /// fenced one (`LaunchRemoteControl.notInFence`: Claude Code counts this Mac's login given as `CLAUDE_CODE_OAUTH_TOKEN` as inference-only — said at its start).
+    public static let agentClaudeRemoteControl = "agent.claude_remote_control"
+    /// 928 (owner, 2026-12-29: "make this configurable — workspace managers and workers get RC ON by default"): a workspace's
+    /// manager and workers on this Mac get Remote Control at launch when this AND their program's own setting are on; an
+    /// explicit `remote_control` of the agent's space file wins over both (`LaunchRemoteControl.decide`).
+    public static let agentWorkspaceRemoteControl = "agent.workspace_remote_control"
     /// 791n: how long `doz agent new NAME --from …` waits for the program it moves to finish its turn (seconds).
     public static let agentMoveTimeout = "agent.move_timeout"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
@@ -1033,7 +1043,7 @@ public struct DozableSettings: Sendable {
                   "A fenced session may put text on your clipboard, never read it; each copy announced (write, off).",
                   flag: "doz run @mac --clipboard", applies: .nextSession, ui: false),
             .init("mac", "remote_control", .choice(["reconnect", "off"]), .string("reconnect"),
-                  "When a Claude Code agent on this Mac started with Remote Control shows it is off or disconnected, Dozable types /remote-control into it once it is idle (an empty prompt and nothing running), each time said: once after a restart, and at most once in 10 minutes and 3 times an hour for a dropped one (reconnect, off). Never while it works or holds unsent input.",
+                  "A Claude Code agent here started with Remote Control that shows it off or dropped gets /remote-control typed when idle (empty prompt, nothing running), each time said: once after a restart, at most once in 10 minutes and 3 an hour if dropped (reconnect, off).",
                   applies: .now, ui: false),
             .init("mac", "fence_loopback_listen", .choice(["off", "on"]), .string("off"),
                   "Whether a fenced session on this Mac may listen on ANY port (a dev server, a test server on a free port), not only its --local-port ones (on, off). macOS's sandbox cannot keep such a server to this Mac's loopback: one that listens on every address is reachable from your network too (your firewall decides). The program still cannot connect to its own server from inside (its only way out is Dozable's proxy) — use --local-port N, or --any-local-port for one session, for that. From the next session (or restart).",
@@ -1158,12 +1168,23 @@ public struct DozableSettings: Sendable {
                   applies: .nextSession),
             // 792: pre-trust (owner, 2026-11-30). On by default.
             .init("agent", "pre_trust", .bool, .bool(true),
-                  "Pre-trust: before an agent starts in a folder on this Mac, trust that folder for it, when whoever starts it may — you, an agent that runs as you, or a trusted agent. Claude Code (No fence): that folder's trust in your ~/.claude.json, nothing else of the file. Antigravity: the folder in that session's own settings, nothing written. Each is in Done for you. Off: such an agent waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude agents and sandboxes are never asked. Applies at the next agent start.",
+                  "Trust an agent's folder for it before it starts there, when whoever starts it may (you, an agent that runs as you, a trusted agent). Claude Code (No fence): that folder's trust in your ~/.claude.json, nothing else. Antigravity: in that session's own settings, nothing written. In Done for you. Off: it waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude and sandboxes: never asked.",
                   env: "DOZ_AGENT_PRE_TRUST", applies: .nextSession),
             // 857: agy full screen. On by default.
             .init("agent", "agy_full_screen", .bool, .bool(true),
-                  "Start Antigravity (agy) full screen, so the mouse works in it. You select text by holding Shift or Option. Off: it starts inline, without the mouse. Applies at the next agent start.",
+                  "agy full screen: the mouse works (hold Shift or Option to select). Off: inline.",
                   env: "DOZ_AGENT_AGY_FULL_SCREEN", applies: .nextSession),
+            // 928: Remote Control at each start, agy and Claude Code. On by default (the owner, fenced too).
+            .init("agent", "agy_remote_control", .bool, .bool(true),
+                  "agy's own Remote Control on at each start.",
+                  env: "DOZ_AGENT_AGY_REMOTE_CONTROL", applies: .nextSession),
+            .init("agent", "claude_remote_control", .bool, .bool(true),
+                  "Claude Code's Remote Control on at each start. Not a fenced one: its login cannot have it (said at its start).",
+                  env: "DOZ_AGENT_CLAUDE_REMOTE_CONTROL", applies: .nextSession),
+            // 928 (owner, 2026-12-29): workspace managers and workers too, on by default.
+            .init("agent", "workspace_remote_control", .bool, .bool(true),
+                  "Remote Control for a workspace's manager and workers on this Mac too, when their program's own setting is on (a fenced Claude Code never: its login cannot). A space file's remote_control wins.",
+                  env: "DOZ_AGENT_WORKSPACE_REMOTE_CONTROL", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
             .init("agent", "history", .choice(AgentHistory.values), .string(AgentHistory.keep), AgentHistory.agentSummary,

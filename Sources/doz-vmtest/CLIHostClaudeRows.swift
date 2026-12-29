@@ -23,8 +23,13 @@ import DozableHost
 //       other keys kept; in Done for you
 //  CW10. agent.pre_trust false: not written; the trust question waits; `sessions answer @mac S trust` types its answer
 //  CW11. an answer the screen does not ask for (bypass on the trust question): refused, nothing typed
+//  CW12. 928: agent.claude_remote_control (on by default), a claude whose command has no --remote-control: the flag at
+//        the end of its start, not in its saved command; Remote Control disconnected, idle: /remote-control typed (the
+//        flag added at its start counts as asked)
+//  CW13. agent.claude_remote_control false: not added; disconnected, idle: nothing typed (not asked)
 let fakeClaudeScreen = #"""
 #!/bin/sh
+printf '%s\n' "$@" > argv.log
 exec 3<&0
 cat <&3 >> typed.log &
 last=""
@@ -118,6 +123,32 @@ func cliHostClaudeRows(_ t: CLIHarness, root: URL, binary: String, started: (Str
     t.run(["config", "unset", "mac.remote_control"])
     Thread.sleep(forTimeInterval: 2)
     check(typed("cwc").isEmpty, "CW5 …never answered (\(typed("cwc")))")
+
+    // CW12 (928): Remote Control added at its start by agent.claude_remote_control (the default) counts as asked.
+    func argvOf(_ s: String) -> [String] {
+        ((try? String(contentsOf: folder(s).appendingPathComponent("argv.log"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
+    func plain(_ s: String, fixture: String) -> CLIRun {
+        show(s, fixture)
+        let r = t.run(["run", "@mac", "-d", "--unfenced", "--session", s, "--folder", folder(s).path, "--", claude], timeout: 60)
+        if r.code == 0 { started(s) }
+        return r
+    }
+    r = plain("cwr", fixture: "idle-placeholder")
+    check(r.code == 0 && t.waitFor(10) { argvOf("cwr").last == "--remote-control" }, "CW12 agent.claude_remote_control (the default): --remote-control at the end of its start (\(r.code) \(argvOf("cwr")))")
+    check(row("cwr")?.argv?.contains("--remote-control") == false, "CW12 …not in its saved command (\(row("cwr")?.argv ?? []))")
+    show("cwr", "rc-disconnected")
+    check(t.waitFor(12) { typed("cwr").contains("/remote-control") }, "CW12 …Remote Control disconnected, idle: /remote-control typed — asked at its start (\(typed("cwr")))")
+    t.run(["sessions", "end", "@mac", "cwr", "--yes"], timeout: 30)
+    // CW13
+    t.run(["config", "set", "agent.claude_remote_control", "false"])
+    r = plain("cws", fixture: "rc-disconnected")
+    check(r.code == 0 && t.waitFor(10) { fm.fileExists(atPath: folder("cws").appendingPathComponent("argv.log").path) } && !argvOf("cws").contains("--remote-control"),
+          "CW13 agent.claude_remote_control false: not added (\(r.code) \(argvOf("cws")))")
+    Thread.sleep(forTimeInterval: 5)
+    check(typed("cws").isEmpty, "CW13 …disconnected, idle: nothing typed — not asked (\(typed("cws")))")
+    t.run(["config", "unset", "agent.claude_remote_control"])
+    t.run(["sessions", "end", "@mac", "cws", "--yes"], timeout: 30)
 
     // CW6
     r = run("cwd", fixture: "auth-expired", keep: true)

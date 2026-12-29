@@ -484,6 +484,8 @@ extension HostCore {
         e.pendingAt = now
         // 803: what it asked for — its own bypass is kept at every restart; `standard` follows the workspace's setting.
         e.permissionMode = q.permissionMode == "bypass" ? "bypass" : "standard"
+        // 928: its space file's own Remote Control (on this Mac), kept for every start; nil — the settings decide.
+        e.remoteControl = iso == .vm ? nil : q.remoteControl
         // 776: the identity — a name given (or a bot) lasts; none is the run's. A lasting one added again keeps its id. Its
         // token is issued now (a bot's is the bot's own).
         e.kind = agent

@@ -351,10 +351,9 @@
 # (write | off; flag doz run @mac --clipboard; applies to sessions opened from now on)
 # clipboard = "write"
 
-# When a Claude Code agent on this Mac started with Remote Control shows it is off or
-# disconnected, Dozable types /remote-control into it once it is idle (an empty prompt and nothing
-# running), each time said: once after a restart, and at most once in 10 minutes and 3 times an
-# hour for a dropped one (reconnect, off). Never while it works or holds unsent input.
+# A Claude Code agent here started with Remote Control that shows it off or dropped gets
+# /remote-control typed when idle (empty prompt, nothing running), each time said: once after a
+# restart, at most once in 10 minutes and 3 an hour if dropped (reconnect, off).
 # (reconnect | off; applies at once (the UI re-reads it))
 # remote_control = "reconnect"
 
@@ -646,19 +645,32 @@
 # (boolean; applies to sessions opened from now on)
 # prompt = true
 
-# Pre-trust: before an agent starts in a folder on this Mac, trust that folder for it, when
-# whoever starts it may — you, an agent that runs as you, or a trusted agent. Claude Code (No
-# fence): that folder's trust in your ~/.claude.json, nothing else of the file. Antigravity: the
-# folder in that session's own settings, nothing written. Each is in Done for you. Off: such an
-# agent waits at its question (doz sessions answer @mac SESSION trust). Fenced Claude agents and
-# sandboxes are never asked. Applies at the next agent start.
+# Trust an agent's folder for it before it starts there, when whoever starts it may (you, an agent
+# that runs as you, a trusted agent). Claude Code (No fence): that folder's trust in your
+# ~/.claude.json, nothing else. Antigravity: in that session's own settings, nothing written. In
+# Done for you. Off: it waits at its question (doz sessions answer @mac SESSION trust). Fenced
+# Claude and sandboxes: never asked.
 # (boolean; env DOZ_AGENT_PRE_TRUST; applies to sessions opened from now on)
 # pre_trust = true
 
-# Start Antigravity (agy) full screen, so the mouse works in it. You select text by holding Shift
-# or Option. Off: it starts inline, without the mouse. Applies at the next agent start.
+# agy full screen: the mouse works (hold Shift or Option to select). Off: inline.
 # (boolean; env DOZ_AGENT_AGY_FULL_SCREEN; applies to sessions opened from now on)
 # agy_full_screen = true
+
+# agy's own Remote Control on at each start.
+# (boolean; env DOZ_AGENT_AGY_REMOTE_CONTROL; applies to sessions opened from now on)
+# agy_remote_control = true
+
+# Claude Code's Remote Control on at each start. Not a fenced one: its login cannot have it (said
+# at its start).
+# (boolean; env DOZ_AGENT_CLAUDE_REMOTE_CONTROL; applies to sessions opened from now on)
+# claude_remote_control = true
+
+# Remote Control for a workspace's manager and workers on this Mac too, when their program's own
+# setting is on (a fenced Claude Code never: its login cannot). A space file's remote_control
+# wins.
+# (boolean; env DOZ_AGENT_WORKSPACE_REMOTE_CONTROL; applies to sessions opened from now on)
+# workspace_remote_control = true
 
 # Conversation history in sandboxes. keep: Dozable asks each agent to keep its conversations — an
 # agent that deletes old ones by itself (Claude Code after 30 days) is told not to, by a key in

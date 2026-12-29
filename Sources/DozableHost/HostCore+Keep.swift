@@ -321,6 +321,8 @@ extension HostCore {
         case "health.held-elsewhere": return k?.waiting == "held-elsewhere" && k?.endedByYou == nil
         case "account.trouble": return k?.waiting == "account" || (k == nil && claudeWatch[s]?.account != nil)
         case "claude.question": return k?.waiting == "question" || claudeWatch[s]?.question != nil
+        // 928: "no longer kept" holds while it is not kept again (it was cleared by the very keep it reports gone).
+        case "health.keep-voided": return k == nil
         default: return k != nil && k?.endedByYou == nil
         }
     }

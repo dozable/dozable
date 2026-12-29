@@ -147,7 +147,10 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
-Not when its command asks for Remote Control (`--remote-control`), which needs that traffic. Remote Control or not, it is
+Not when its own command asks for Remote Control (`--remote-control`), which needs that traffic. Dozable's
+`agent.claude_remote_control` does not add it to a fenced Claude Code: the fence signs it in with this Mac's own login,
+but hands it over as `CLAUDE_CODE_OAUTH_TOKEN`, and Claude Code counts a login given that way as inference-only, with no
+Remote Control — its start says so. Remote Control or not, it is
 also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
 marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
 holds for Claude Code in a sandbox whose network goes through Dozable.
@@ -609,7 +612,10 @@ for as long as it is listed. Fenced, the fence still holds; unfenced, such an ag
 The one exception is **`doz hold agy`** (Antigravity): it runs
 `agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'` — its approvals off and its own
 terminal sandbox off, because that sandbox blocks the network, builds and `.git`. It is marked **permissions bypassed**
-like any other. `doz hold agy --fenced` keeps the same command inside Dozable's fence.
+like any other. `doz hold agy --fenced` keeps the same command inside Dozable's fence. A session that runs a plain `agy`
+(one started as `doz hold agy -- agy`, or before `agy` was a built-in) keeps its own command until you ask:
+`doz hold agy --restart-built-in` restarts it with the built-in's flags — the same exception, so the same rules for who
+may (you, an agent that runs as you, or a trusted agent).
 
 ## Antigravity (agy) on this Mac
 
@@ -625,12 +631,35 @@ like any other. `doz hold agy --fenced` keeps the same command inside Dozable's 
   while that question shows).
 - **It starts full screen** (the setting `agent.agy_full_screen`, on by default): the mouse works in it, and you select
   text by holding Shift or Option. `doz config set agent.agy_full_screen false` starts it inline, without the mouse.
-  Your own `altScreenMode` in a `--settings` after `--` is kept.
+  Your own `altScreenMode` in a `--settings` after `--` is kept. Every start counts: a restart, the panel's `r`, a kept
+  agent's restart, `--restart-connected`, a fenced one. A command whose `--settings` is a file cannot be made full screen
+  from outside; the start says so ("not full screen: its --settings is a file") — put `"altScreenMode":"always"` in it.
+- **Your own settings join its one `--settings`**: `doz hold agy -- --settings '{"model":"…"}'` merges your keys into
+  the built-in's (yours win), so agy gets exactly one. A settings FILE is refused there; `doz hold NAME -- agy --settings
+  FILE …` runs your own command as you give it.
+- **An older plain-agy session**: when the session in this folder runs `agy` without the built-in's flags, `doz hold agy`
+  says so in one line and attaches as before (or shows the panel), restarting nothing. `doz hold agy --restart-built-in`
+  restarts it with them — permissions bypassed (marked), its own terminal sandbox off — and its conversation continues
+  (`-c`); `doz hold --list` then says **hold (the built-in agy)**. Run again, it says nothing needed restarting.
+- **Remote Control** (the setting `agent.agy_remote_control`, on by default): every start of an agy session, fenced too,
+  turns on agy's own Remote Control (`--remote-control` at the end of its start; the saved command stays as it was), and
+  the session's capabilities say **Remote Control: on**. `doz config set agent.agy_remote_control false` leaves it to
+  agy's own settings. Dozable never types into agy to turn it back on. A workspace's manager and workers get it too, while
+  `agent.workspace_remote_control` is on (the default); a space file's own `remote_control` wins.
 - **A restart continues its conversation**: `doz sessions restart @mac my-app-agy` starts it with `-c`, agy's newest
   conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
   other one's conversation.
 - **An attached terminal** gets agy's status reports as they are written, so a terminal that reads them (Deckosaurus does) can show what agy is doing, for example in its tab title. Other terminals ignore them.
+- **Fenced** (`doz hold agy --fenced`): agy needs three things a fence closes, so you give them by name —
+  `--any-local-port` (its language server listens on a free port of this Mac's loopback; without it a fenced agy is not
+  started, and the line says why), `--keychain` (its sign-in is in your Keychain; without it agy asks you to sign in)
+  and Google's hosts in its permissions (`--permissions standard,site:daily-cloudcode-pa.googleapis.com,…` — the start
+  lists the ones refused and the `doz net allow` words). For example: `doz hold agy --fenced --any-local-port --keychain
+  --permissions standard,site:daily-cloudcode-pa.googleapis.com,site:aicode.googleapis.com,site:www.googleapis.com,site:oauth2.googleapis.com,site:jetski-webchannel.googleapis.com,site:play.googleapis.com`.
+  It runs with a home of its own: your agy settings, keys and installation id are copied in at each start (your
+  `~/.gemini` is only read, never written), and its conversations stay in that session — `agy conversations list` in
+  your own terminal does not show them.
 - `doz guide agy` prints this in short.
 
 ## Holding an agent from another app's terminal
@@ -671,7 +700,13 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
 - **Claude Code comes back on its own conversation.** Dozable notes which conversation a Claude Code session holds
   (from Claude's own record of it, nothing else of its folder) and a restart resumes exactly that one: a session
   started as `claude --session-id ID --remote-control admin` restarts as `claude --resume ID --remote-control admin` —
-  the same conversation, and with it the same Remote Control session. A session that never talked is opened again with
+  the same conversation, and with it the same Remote Control session. **Remote Control is on by default**: every start of
+  a Claude Code session you hold or run here adds `--remote-control` at the end of its command (the setting
+  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; not when it is fenced — it gets
+  this Mac's login as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code counts as inference-only, and its start says so). A workspace's manager and
+  workers get it too, while `agent.workspace_remote_control` is also on (the default); a space file's own
+  `remote_control: true` or `false` wins over both. The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
+  (`mac.remote_control`). Off: Claude follows its own settings. A session that never talked is opened again with
   its `--session-id`; with nothing known, Claude continues the folder's newest conversation (`--continue`), or starts
   a new one when the folder has none. `--fresh` starts a new conversation.
 - **A restart that fails says why.** When the program dies at once (within two seconds), `doz sessions restart`

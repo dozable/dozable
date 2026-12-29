@@ -103,6 +103,25 @@ public enum ActingFor {
         return "\(byWhom) may not make \(workspace)'s No-fence workers bypass their permissions: they act as you — only you, an agent that runs as you, or a trusted agent (superadmin) may"
     }
 
+    /// 928 — rule 2 (pure): why `who` may not restart session `agent` with the built-in's own flags (`doz hold agy
+    /// --restart-built-in`: its permissions bypassed from then on) — nil: it may. The same ceiling as keeping a bypassed agent
+    /// (`keepRefusal` with the bypass): you, an agent that runs as you while `trust.agents_act_as_you` is on, a trusted agent.
+    public static func builtInRefusal(_ who: Acting, agent: String, fenced: Bool, agentsActAsYou: Bool) -> String? {
+        if who.actsAsYou(agentsActAsYou: agentsActAsYou) { return nil }
+        let what = fenced ? "it would bypass its permissions" : "it runs with No fence and would bypass its permissions"
+        let byWhom: String
+        switch who {
+        case .agent(_, let n, _): byWhom = n
+        default: byWhom = "an agent acting as you (trust.agents_act_as_you is off)"
+        }
+        return "\(byWhom) may not restart \(agent) with the built-in's own flags: \(what) — only you, an agent that runs as you, or a trusted agent (superadmin) may"
+    }
+
+    /// 928 (rule 3): a kept session restarted with the built-in's own flags stays kept only when YOU did it — its keep is
+    /// saved again for the new command before it ends; by anyone else (an agent, even one rule 2 allows) it became more
+    /// powerful than it was kept for, so "kept" is cleared after the restart and said in Needs you.
+    public static func builtInKeepsKeep(_ who: Acting) -> Bool { who == .you }
+
     /// What stays a person's (rule 5): making an agent trusted or untrusted, and the switch. nil: `who` may.
     public static func personOnlyRefusal(_ who: Acting, what: String) -> String? {
         guard who != .you else { return nil }

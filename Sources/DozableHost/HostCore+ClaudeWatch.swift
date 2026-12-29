@@ -94,7 +94,8 @@ extension HostCore {
                 }
             }
             // Remote Control.
-            let asked = rec.argv.contains { $0 == "--remote-control" || $0.hasPrefix("--remote-control=") }
+            // 928: asked by its command, or by `agent.claude_remote_control` at its start (what it was LAUNCHED with).
+            let asked = AgentHousekeeping.asksRemoteControl(rec.argv) || rec.remoteControlAtStart == true
             switch RemoteControlNudge.decide(r, mode: mode, asked: asked, settled: settled, history: st.nudges, now: now) {
             case .send(let why):
                 if await feedType(AgentPlace(mac: true, session: s), "/remote-control") {

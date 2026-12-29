@@ -11,7 +11,8 @@ struct Hold: AsyncParsableCommand {
         abstract: "Hold a program in a Dozable session in this folder (or --in DIR): it keeps running when your terminal closes, and the same command brings you back to it.",
         discussion: """
             doz hold runs your login shell; doz hold claude runs Claude Code (doz hold claude -- --model opus adds its \
-            words); doz hold agy runs Antigravity with its permissions bypassed and its own terminal sandbox off (marked), full screen (agent.agy_full_screen); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
+            words); doz hold agy runs Antigravity with its permissions bypassed and its own terminal sandbox off (marked), full screen (agent.agy_full_screen) \
+            (doz hold agy -- --settings JSON adds your keys to its one --settings); doz hold NAME -- CMD runs any program; doz hold -- CMD runs one in the folder's own session. The \
             session is named after the folder (my-app, my-app-claude; --session S names it outright) and runs on this Mac \
             with no isolation unless --fenced or the setting hold.fence says so. Run the same command again — from this \
             terminal or another — and you are back in it: a running one is attached (a different command given now is \
@@ -20,7 +21,9 @@ struct Hold: AsyncParsableCommand {
             attach @mac NAME reaches those). Ctrl-] opens the menu; Ctrl-] twice detaches and the program keeps running. \
             --list shows this folder's sessions. --restart-connected, from a terminal that hands off (an app's terminal), \
             restarts a session that started without that handoff into it (the same conversation) and attaches — what \
-            Ctrl-] r does.
+            Ctrl-] r does. --restart-built-in restarts a session that runs the program without the built-in's own flags \
+            (a plain agy, started as doz hold agy -- agy) with them, its conversation continued, and attaches; doz hold \
+            agy says when a session lacks them.
             """)
     @OptionGroup var g: GlobalOptions
     @Argument(help: "A program doz hold knows (claude, codex, agy), or a name of your own for the command after --.") var name: String?
@@ -28,22 +31,40 @@ struct Hold: AsyncParsableCommand {
     @Option(name: .long, help: "The session's name, outright (default: the folder's, with -NAME).") var session: String?
     @Flag(name: .long, help: "Run it fenced: held to its folder, its own temp and caches, your Keychain, secrets and other folders closed (setting hold.fence).") var fenced = false
     @Flag(name: .long, help: "Run it with no isolation at all (the default; setting hold.fence).") var unfenced = false
+    // 928: what a fenced agy needs that a fence closes by default (`doz run @mac`'s flags, the same words).
+    @Flag(name: .long, help: "Fenced: open your Keychain to it (a fenced agy's sign-in is there; also your saved logins).") var keychain = false
+    @Flag(name: .customLong("any-local-port"), help: "Fenced: it may listen on and connect to any port of this Mac's loopback but Dozable's own (a fenced agy's language server needs one) — other programs' local services become reachable to it.") var anyLocalPort = false
+    @Option(name: .customLong("permissions"), parsing: .unconditionalSingleValue,
+            help: "Fenced: what it may reach through Dozable's proxy — standard/locked/open, PERMISSION, site:HOST (as doz run @mac --permissions; default the setting mac.permissions).")
+    var permissions: [String] = []
     @Flag(name: [.short, .customLong("detach")], help: "Start it (or say that it runs) and return; do not attach.") var detach = false
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program. Ctrl-] c takes control.") var watch = false
     @Flag(name: .long, help: "Keep it running: Dozable restarts its program when it exits or dies, never when it is quiet.") var keep = false
     @Flag(name: .long, help: "List this folder's sessions: name, state, who made it and what it runs.") var list = false
     @Flag(name: .long, help: "From a terminal that hands off: restart a session that started without this terminal's handoff into it (its conversation continues), then attach — what Ctrl-] r does.") var restartConnected = false
+    @Flag(name: .long, help: "Restart this folder's session of a program doz hold knows (agy) with the built-in's own flags it lacks (agy: its permissions bypassed, marked, and its own terminal sandbox off) — its conversation continues — then attach.") var restartBuiltIn = false
     @Flag(inversion: .prefixedNo, help: "Keep the bottom row of the terminal for the frame (the session, the mode, the menu's key) — overrides ui.terminal_frame for this attach.") var frame: Bool?
     @Option(name: .long, help: "The key that detaches: ctrl-] (default), ctrl-<letter>, or none.") var detachKey = "ctrl-]"
     @Argument(parsing: .postTerminator, help: "The program and its arguments, after -- (after a known NAME: words added to its command).") var command: [String] = []
 
     func validate() throws {
         if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
+        if (keychain || anyLocalPort || !permissions.isEmpty) && unfenced {
+            throw ValidationError("--keychain, --any-local-port and --permissions are a fenced session's — an unfenced one has your Keychain and network as they are")
+        }
         if restartConnected && fenced {
             throw ValidationError("--restart-connected and --fenced contradict each other — a fenced session never takes a terminal's handoff")
         }
-        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil || restartConnected {
+        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil || restartConnected || restartBuiltIn
+            || keychain || anyLocalPort || !permissions.isEmpty {
             throw ValidationError("--list takes only --in DIR: doz hold --list")
+        }
+        // 928: one restart at a time — the built-in's flags, or this terminal's handoff.
+        if restartBuiltIn && restartConnected {
+            throw ValidationError("--restart-built-in and --restart-connected are two restarts — run one, then the other")
+        }
+        if restartBuiltIn, name.flatMap(HoldConfigs.lookup) == nil {
+            throw ValidationError("--restart-built-in is for a program doz hold knows (\(HoldConfigs.names.joined(separator: ", "))): doz hold agy --restart-built-in")
         }
     }
 
@@ -92,8 +113,23 @@ struct Hold: AsyncParsableCommand {
         case .refuse(let why):
             throw fail(HostError(.conflict, why), g)
         case .attach(let s, let running):
-            if let running, !g.json {
+            // 928: a built-in's session without its own flags: one line naming --restart-built-in (or, given, the restart).
+            let fact = facts.first { $0.name == s }
+            let builtIn = fact.map { HoldBuiltIn.line(asked: restartBuiltIn, name: name, fact: $0) } ?? .none
+            if case .offer(let line) = builtIn, !g.json {
+                Out.stderr("[doz] \(line)\n")
+            } else if let running, !g.json, !restartBuiltIn {
                 Out.stderr("[doz] session \(s) runs \(running.joined(separator: " ")) — not the command given now; attaching to it\n")
+            }
+            if restartBuiltIn {
+                let done = try restartWithBuiltIn(s, builtIn)
+                if detach || g.json {
+                    answer(HoldAnswer(session: s, folder: dir, state: "running", created: false, command: done.command ?? fact?.argv ?? [], source: nil,
+                                      restarted: done.restarted, note: done.note),
+                           line: "session \(s) is running on this Mac — doz hold\(name.map { " \($0)" } ?? "") here attaches to it")
+                    return
+                }
+                attach(s, key)
             }
             let restart = restartConnected ? try restartIntoThisTerminal(s, rows.first { $0.name == s }, dir) : nil
             if detach || g.json {
@@ -105,6 +141,22 @@ struct Hold: AsyncParsableCommand {
             attach(s, key)
         case .panel(let s):
             let fact = facts.first { $0.name == s }
+            // 928: the same for one that is not running: said (the panel's r restarts it as it was), or restarted with them.
+            let builtIn = fact.map { HoldBuiltIn.line(asked: restartBuiltIn, name: name, fact: $0) } ?? .none
+            if case .offer(let line) = builtIn, !g.json { Out.stderr("[doz] \(line)\n") }
+            if restartBuiltIn {
+                let done = try restartWithBuiltIn(s, builtIn)
+                if detach || g.json {
+                    let running = done.restarted
+                    answer(HoldAnswer(session: s, folder: dir, state: running ? "running" : (fact?.gone == true ? "gone" : "ended"), created: false,
+                                      command: done.command ?? fact?.argv ?? [], source: nil, exitCode: running ? nil : fact?.exitCode,
+                                      restarted: done.restarted, note: done.note),
+                           line: running ? "session \(s) restarted on this Mac with doz hold\(name.map { " \($0)" } ?? "")'s own flags — doz hold\(name.map { " \($0)" } ?? "") here attaches to it"
+                                         : "session \(s) on this Mac is not running (\(fact?.state ?? "ended")) — doz hold\(name.map { " \($0)" } ?? "") here shows it, and r restarts it")
+                    return
+                }
+                attach(s, key)
+            }
             let restart = restartConnected ? try restartIntoThisTerminal(s, rows.first { $0.name == s }, dir) : nil
             if restart?.restarted == true {
                 if detach || g.json {
@@ -135,9 +187,14 @@ struct Hold: AsyncParsableCommand {
             // Remote Control and the chat server's inbox lookup show.
             r.argv = AgentLaunch.namedArgv(asked.argv, session: s)
             r.folder = dir                                  // always the folder: an unfenced one never runs in your home
+            if !fence, keychain || anyLocalPort || !permissions.isEmpty {
+                throw fail(HostError(.invalid, "--keychain, --any-local-port and --permissions are for a fenced session — doz hold\(name.map { " \($0)" } ?? "") --fenced …"), g)
+            }
             if fence {
-                r.macFence = MacFenceRequest(keychain: settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,
-                                             permissions: [settings.string(SettingKey.macPermissions) ?? "standard"], localPorts: nil)
+                let words = PermissionPolicy.splitWords(permissions)
+                r.macFence = MacFenceRequest(keychain: keychain || settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,
+                                             permissions: words.isEmpty ? [settings.string(SettingKey.macPermissions) ?? "standard"] : words, localPorts: nil)
+                r.macFence?.anyLocalPort = anyLocalPort ? true : nil
             }
             if keep { r.keep = true }
             r.hold = MacHeld(source: asked.source)
@@ -205,6 +262,38 @@ struct Hold: AsyncParsableCommand {
                 }
             }
             return (true, nil)
+        }
+    }
+
+    /// 928: `--restart-built-in` on hold's own session here — `HoldBuiltIn.line` decided (refused: the command's error;
+    /// nothing to add: said, nothing restarted); else `session-restart` with `builtIn` (the daemon checks it all again, and
+    /// an older one refuses it: "version"). One line said; the command it runs now when it restarted.
+    func restartWithBuiltIn(_ s: String, _ line: HoldBuiltIn.Line) throws -> (restarted: Bool, note: String?, command: [String]?) {
+        switch line {
+        case .none, .offer:
+            return (false, nil, nil)
+        case .refuse(let why):
+            throw fail(HostError(.invalid, why), g)
+        case .nothingToAdd(let why):
+            HoldHandoff.say(why, g)
+            return (false, why, nil)
+        case .restart(let argv, _):
+            var r = HostRequest(.sessionRestart, name: MacPlace.name)
+            r.session = s
+            r.builtIn = true
+            r.v = HostProtocol.builtInVersion
+            let size = terminalSize()
+            r.cols = size.cols
+            r.rows = size.rows
+            let done = try decode(try call(r, g), SessionRestarted.self, g)
+            if done.unchanged == true {
+                let why = done.notice ?? "session \(s) already runs with the built-in's own flags — nothing restarted"
+                HoldHandoff.say(why, g)
+                return (false, why, nil)
+            }
+            if let n = done.notice { HoldHandoff.say(n, g) }
+            HoldHandoff.say("restarted session \(s) with the built-in's own flags" + (done.resumed ? " — its conversation continues" : ""), g)
+            return (true, done.notice, argv)
         }
     }
 

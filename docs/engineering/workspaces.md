@@ -632,6 +632,19 @@ manager's). A worker's own place is `W-NAME`, or NAME when it already starts wit
 skipped, no list. The paths are the manager's, made role-aware: `launchAgentOnMac` (`AgentMacLaunch`) and
 `launchAgentInVM` (`AgentVMLaunch`); the manager's own launch is unchanged.
 
+**Remote Control at launch** (928; the owner, 2026-12-29: "make this configurable — default workspace managers and
+workers get RC ON by default"). A manager or worker on this Mac starts with its program's own Remote
+Control (`--remote-control` at the end of the LAUNCHED argv, never its saved command — so every start, wake and restart
+adds it again) when `agent.workspace_remote_control` (default on) AND its program's setting (`agent.claude_remote_control`,
+`agent.agy_remote_control`; Codex has none) are on; its space file's `remote_control: true|false` wins over both
+(`WorkerRequest.remoteControl` → `WorkspaceAgent.remoteControl`, read back at each start by
+`HostCore.workspaceRemoteControl`). `launchAgentOnMac` always opens as a workspace agent (`macOpen(…, workspaceAgent:
+true)` — an unfenced one has no START or secret to tell it by). A FENCED Claude Code worker or manager — the default
+isolation — is never given it (`LaunchRemoteControl.notInFence`: its login is this Mac's own, given as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code
+counts as inference-only — no Remote Control; the start's notes and the daemon's log say so), so it keeps
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; an unfenced one has it. A Sandbox agent: not yet. `WorkspaceRemoteControlTests`,
+`make test-cli-workspace` 27c; sessions.md, "Remote Control at launch".
+
 **No-fence workers bypassing their permissions** (803; `WorkerBypass`, `HostCore+WorkerBypass`). A workspace's
 `defaults.workerBypass` (nil/false: off — every older record; `doz workspace edit W --worker-bypass on|off`, a space file's
 held top-level `x-dozable: { workers: { bypass: true } }`, shown by `show` and `--json` `defaults.workerBypass`, the dashboard
@@ -1507,7 +1520,10 @@ The manual's page is `docs/manual/39-space-files.md`.
   an external session is adopted; an owned agent is a worker (`fenced`, `unfenced`, or `vm` in its sandbox — the first
   agent in an owned sandbox makes it, the others join it); scratch folders go under `<projects_dir>/.runs/<space>/<run>/`.
   Refused in this version: an owned manager, owned services, secrets for an owned agent, presets other than `standard` and
-  `bypass`; noted, not applied: model, Remote Control, delivery, `resume: summary`, folder trust. `SpaceUp.plan` gives each
+  `bypass`; noted, not applied: model, delivery, `resume: summary`, folder trust, and a Sandbox agent's Remote Control —
+  an agent on this Mac's `remote_control: true|false` IS applied (928: carried by `worker-add`, kept on its identity, it
+  wins over `agent.workspace_remote_control` and its program's own setting at every start; sessions.md, "Remote Control
+  at launch"). `SpaceUp.plan` gives each
   step `run`, `skip` (already there — a second up in an open run makes only what is missing) or `refuse`, what down will
   do to it, the summary (every risky setting — unfenced, bypass, Remote Control, what persists, `archive: off`, transcripts
   discarded — with its `file:line`), the confirm set (every unfenced owned agent, wherever the setting came from: inheriting
