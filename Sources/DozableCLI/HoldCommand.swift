@@ -299,6 +299,7 @@ struct Hold: AsyncParsableCommand {
 
     func attach(_ s: String, _ key: UInt8?) -> Never {
         HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g)     // 861
+        g.useScreenColours()
         // `doz attach @mac S`: a terminal that stays — a program that is not running shows the panel (r restarts it).
         AttachClient.run(store: g.dozableStore, sandbox: MacPlace.name, session: s, wake: true, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)

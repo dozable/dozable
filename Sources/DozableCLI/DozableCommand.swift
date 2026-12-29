@@ -126,6 +126,21 @@ public struct GlobalOptions: ParsableArguments {
         Terminal.configure(colour: colourMode(), json: json, quiet: quiet)
     }
 
+    /// The terminal an attach draws its own screens on — the Ctrl-] menu, the frame, the not-running panel, the session
+    /// picker: as `validate()` decides, except that `-q` silences only the attach's notes, never these screens' colours
+    /// (Deckosaurus attaches its held tabs with `-q`, and every Dozable screen in them was drawn without colour).
+    /// `--json`, `--color` / `--no-color`, `$DOZ_COLOR`, ui.color, `NO_COLOR` and `TERM=dumb` still decide.
+    public func screenTerminal(_ settings: DozableSettings = DozableSettings.load(),
+                               environment: [String: String] = ProcessInfo.processInfo.environment,
+                               stdinTTY: Bool = isatty(STDIN_FILENO) == 1, stdoutTTY: Bool = isatty(STDOUT_FILENO) == 1) -> Terminal {
+        Terminal.make(colour: colourMode(settings), json: json, quiet: false, environment: environment, stdinTTY: stdinTTY, stdoutTTY: stdoutTTY)
+    }
+
+    /// Before an attach takes the terminal: its screens' colours as `screenTerminal` says (a change only with `-q`).
+    public func useScreenColours() {
+        if quiet { Terminal.current = screenTerminal() }
+    }
+
     /// `--no-color` / `--color`, else `$DOZ_COLOR`, else the setting ui.color, else auto (`NO_COLOR` then turns auto off).
     public func colourMode(_ settings: DozableSettings = DozableSettings.load()) -> ColourMode {
         let flag: TOMLValue? = noColor ? .string("never") : color.map { .string($0.rawValue) }
