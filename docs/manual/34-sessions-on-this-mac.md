@@ -148,7 +148,8 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
 Not when it asks for Remote Control (`--remote-control` in its command, or `agent.claude_remote_control`, on by default,
-at its start), which needs that traffic. Remote Control or not, it is
+at its start — for a workspace's manager or worker also `agent.workspace_remote_control`, on by default), which needs
+that traffic. Remote Control or not, it is
 also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
 marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
 holds for Claude Code in a sandbox whose network goes through Dozable.
@@ -642,8 +643,8 @@ may (you, an agent that runs as you, or a trusted agent).
 - **Remote Control** (the setting `agent.agy_remote_control`, on by default): every start of an agy session, fenced too,
   turns on agy's own Remote Control (`--remote-control` at the end of its start; the saved command stays as it was), and
   the session's capabilities say **Remote Control: on**. `doz config set agent.agy_remote_control false` leaves it to
-  agy's own settings. Dozable never types into agy to turn it back on. A workspace's manager and workers never get it
-  this way.
+  agy's own settings. Dozable never types into agy to turn it back on. A workspace's manager and workers get it too, while
+  `agent.workspace_remote_control` is on (the default); a space file's own `remote_control` wins.
 - **A restart continues its conversation**: `doz sessions restart @mac my-app-agy` starts it with `-c`, agy's newest
   conversation in that folder (a `--conversation ID` in its command is kept; `--conversation ID` on the restart picks
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
@@ -691,8 +692,9 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
   started as `claude --session-id ID --remote-control admin` restarts as `claude --resume ID --remote-control admin` —
   the same conversation, and with it the same Remote Control session. **Remote Control is on by default**: every start of
   a Claude Code session you hold or run here, fenced too, adds `--remote-control` at the end of its command (the setting
-  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; never a workspace's manager or
-  workers). The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
+  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`). A workspace's manager and
+  workers get it too, while `agent.workspace_remote_control` is also on (the default); a space file's own
+  `remote_control: true` or `false` wins over both. The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
   (`mac.remote_control`). Off: Claude follows its own settings. A session that never talked is opened again with
   its `--session-id`; with nothing known, Claude continues the folder's newest conversation (`--continue`), or starts
   a new one when the folder has none. `--fresh` starts a new conversation.

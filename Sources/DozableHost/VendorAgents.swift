@@ -83,6 +83,18 @@ public struct VendorLaunchOptions: Equatable, Sendable {
     }
 }
 
+/// 928: whether a launch on this Mac gets Remote Control (pure; `VendorLaunchOptions.remoteControl`). Any session: its
+/// program's own setting (`VendorAgent.remoteControlSetting`). A workspace's manager or worker (owner, 2026-12-29: on by
+/// default): that AND `agent.workspace_remote_control` — so turning a program's setting off turns it off everywhere, and the
+/// workspace setting only narrows — unless its space file says `remote_control` itself (`WorkspaceAgent.remoteControl`),
+/// which wins either way. Fenced or not, the same.
+public enum LaunchRemoteControl {
+    public static func decide(program: Bool, workspaceAgent: Bool, workspace: Bool, explicit: Bool?) -> Bool {
+        guard workspaceAgent else { return program }
+        return explicit ?? (program && workspace)
+    }
+}
+
 public protocol VendorAgent: Sendable {
     /// The recipe's id (`AgentKind`'s raw value): `claude-code`, `codex`, `antigravity`.
     var id: String { get }

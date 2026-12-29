@@ -2725,6 +2725,9 @@ public struct WorkerRequest: Codable, Equatable, Sendable {
     public var chrome: Bool?
     /// 822 add: any port of this Mac's loopback but Dozable's own (`--any-local-port`; a fenced worker only). Additive.
     public var anyLocalPort: Bool?
+    /// 928 add: its space file's `remote_control` (a worker on this Mac): recorded on the agent, it wins over the settings at
+    /// each start. nil: the settings decide. Additive.
+    public var remoteControl: Bool?
     /// end: delete its place too (its session's record, or its own sandbox).
     public var rm: Bool?
     /// ls: ended workers too.

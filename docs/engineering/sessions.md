@@ -580,16 +580,24 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   `env -i …` prefix has no adapter (not `doz hold`'s).
 - **Remote Control at launch** (928; the owner: ON by default, fenced too): each adapter names its setting
   (`remoteControlSetting`: `agent.agy_remote_control`, `agent.claude_remote_control`; env `DOZ_AGENT_AGY_REMOTE_CONTROL`,
-  `DOZ_AGENT_CLAUDE_REMOTE_CONTROL`; the next session) and `macPreTrust` passes it as `VendorLaunchOptions.remoteControl`
-  — never for a workspace's manager or worker (`workspaceAgent`: `macOpen` given `managerStart`/`botSecrets`, `macReopen`
-  with a relaunch; a space file's `remote_control` is not applied yet). `--remote-control` goes at the END of the argv,
+  `DOZ_AGENT_CLAUDE_REMOTE_CONTROL`; the next session) and `macPreTrust` passes it as `VendorLaunchOptions.remoteControl`,
+  decided by `LaunchRemoteControl.decide` (pure). A workspace's manager or worker (`workspaceAgent`: `macOpen` from
+  `launchAgentOnMac`, or given `managerStart`/`botSecrets`; `macReopen` with a relaunch) gets it when its program's setting
+  AND `agent.workspace_remote_control` (env `DOZ_AGENT_WORKSPACE_REMOTE_CONTROL`; on by default — the owner, 2026-12-29)
+  are on — a program's setting off is off everywhere, the workspace setting only narrows —, unless its space file says
+  `remote_control: true|false` (on the agent or `agent_defaults`), which wins either way: up's `worker-add` carries it
+  (`WorkerRequest.remoteControl`), the add records it on the identity (`WorkspaceAgent.remoteControl`, additive) and every
+  start and restart reads it back (`HostCore.workspaceRemoteControl(session:)`; managers and workers Dozable plans only,
+  never an adopted agent). A Sandbox agent's `remote_control` is still noted, not applied. Every other session follows
+  its program's setting alone. `--remote-control` goes at the END of the argv,
   before a `--` (`VendorAgents.appendingRemoteControl`): Claude Code's takes an optional name, so after the program it
   would take a prompt as that name. Not added when the command has it (the flag or its `=` form), and for Claude not to a subcommand or `-p`/`--print`. The record keeps
   the person's argv, so every restart adds it again; `MacSessions.open` records what the RUNNING program was launched
   with (`MacSessionRecord.remoteControlAtStart`, from the launched argv), which 790c's reconnect counts as asked (a
   dropped one is still nudged) and agy's capability row reads (`MacCapabilityShape.agyRemoteControl`; the planned shape:
   its command and the setting, `withAgyRemoteControlSetting`). Asking for it also keeps a fenced Claude's quiet switch
-  off (`AgentHousekeeping.quiet` reads the launched argv). If a fence's network stops it connecting, that is agy's or
+  off (`AgentHousekeeping.quiet` reads the launched argv) — a fenced workspace worker's too, by default now; with
+  `agent.workspace_remote_control` off it is quiet again. If a fence's network stops it connecting, that is agy's or
   Claude's own screen. agy's is the FLAG, at every launch: probed on agy 1.6.4 it installs nothing that stays and does
   not survive `-c` or a restart by itself (so every restart, the keeper's and a handoff's, adds it again — AG14, HO16);
   a `remoteControlEnabled` key in `--settings` makes agy exit ("unknown setting"), so Dozable never writes one. 790c's
@@ -872,7 +880,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   Unix socket a fence may listen on (chat.md, "A fenced session is found by the session Dozable holds"). A fenced Claude
   Code (`AgentHousekeeping.isClaude`) is started with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (Dozable's own value,
   set after the allowlist — the daemon's `CLAUDE_CODE_*` are still never carried and `-e` still refuses the name) unless
-  its LAUNCHED argv asks for `--remote-control` (its own, or `agent.claude_remote_control`'s, 928), which Claude Code
+  its LAUNCHED argv asks for `--remote-control` (its own, or `agent.claude_remote_control`'s, 928 — for a workspace's
+  manager or worker also `agent.workspace_remote_control`'s, or its space file's `remote_control`), which Claude Code
   turns off with that switch; and (795) ALWAYS with
   `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` — the first switch does not cover the official plugin
   marketplace's registration, which a fresh agent folder does by cloning it from github.com (Claude Code's env-vars page

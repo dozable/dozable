@@ -14,8 +14,8 @@ extension HostCore {
     /// (`VendorAgent.preTrust`: Claude Code writes its one `~/.claude.json` key, No fence only; Antigravity carries the
     /// folder in that session's `--settings`, nothing written). `argv`: the argv to LAUNCH (the record keeps the person's);
     /// `note`: a line for the person, or nil. `restart`: an argv-only trust is in Done for you only at its first start.
-    /// `workspaceAgent`: a workspace's manager or worker Dozable plans — never given Remote Control at launch (a space
-    /// file's `remote_control` is not applied yet).
+    /// `workspaceAgent`: a workspace's manager or worker Dozable plans — its Remote Control at launch also needs
+    /// `agent.workspace_remote_control`, and its space file's own `remote_control` wins (`LaunchRemoteControl.decide`).
     func macPreTrust(session s: String, workdir: String?, argv: [String]?, fenced: Bool = false, who: Acting,
                      restart: Bool = false, workspaceAgent: Bool = false) -> (argv: [String]?, note: String?) {
         let settings = DozableSettings.load(environment: mac.hostEnvironment)
@@ -24,7 +24,10 @@ extension HostCore {
         // applied at LAUNCH, with pre-trust on or off, at every start and restart; the record keeps the person's argv. What
         // could not be applied is said.
         if let a = r.argv, let adapter = VendorAgents.adapter(argv: a) {
-            let rc = !workspaceAgent && (adapter.remoteControlSetting.map { settings.bool($0) } ?? false)
+            let rc = LaunchRemoteControl.decide(program: adapter.remoteControlSetting.map { settings.bool($0) } ?? false,
+                                                workspaceAgent: workspaceAgent,
+                                                workspace: settings.bool(SettingKey.agentWorkspaceRemoteControl),
+                                                explicit: workspaceAgent ? workspaceRemoteControl(session: s) : nil)
             let options = VendorLaunchOptions(fullScreen: settings.bool(SettingKey.agentAgyFullScreen), remoteControl: rc)
             let l = adapter.launch(a, options)
             r.argv = l.argv
@@ -32,6 +35,13 @@ extension HostCore {
             if !l.notes.isEmpty { r.note = ([r.note].compactMap { $0 } + l.notes).joined(separator: "\n") }
         }
         return r
+    }
+
+    /// 928: the Remote Control a workspace's manager or worker in session `s` was ASKED for by its space file
+    /// (`WorkspaceAgent.remoteControl`, recorded at its add); nil: none said — the settings decide.
+    func workspaceRemoteControl(session s: String) -> Bool? {
+        guard let a = workspaceAgentOfSession(s)?.agent, a.isManager || a.isWorker else { return nil }
+        return a.remoteControl
     }
 
     private func macPreTrustOnly(session s: String, workdir: String?, argv: [String]?, fenced: Bool, who: Acting,

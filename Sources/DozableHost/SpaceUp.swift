@@ -521,6 +521,11 @@ public enum SpaceUp {
             if bypass { text += ", bypassing permissions (\(a.permissions!.words))" }
             // 803: the workspace's own setting, for a No-fence one (the add takes it from the record).
             else if let b = i.workerBypass, w.isolation == "unfenced" { text += ", bypassing permissions (the workspace's workers.bypass from \(b.source))" }
+            // 928: its own Remote Control, as written (on this Mac) — it wins over the settings at each of its starts.
+            if let rc = a.remoteControl, w.isolation != "vm", w.sandbox == nil {
+                w.remoteControl = rc.value == "on"
+                text += ", Remote Control \(rc.value) (\(rc.source))"
+            }
             // 791e: its lasting folders, read-write in its fence.
             if a.home == true { text += "; its own folder \(DisplayPath.tilde(f.projectsDir + "/" + i.space))/agents/\(a.name) (kept)" }
             if let fs = a.folders { text += "; its own folders \(fs.joined(separator: ", "))" }

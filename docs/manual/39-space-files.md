@@ -266,7 +266,12 @@ discarded. A setting inherited from a defaults file is named as such: inheriting
 
 Not in this version, and said so in the plan: owned services (refused), a manager that is not an agent you keep (refused),
 secrets for an agent Dozable starts (refused), a preset other than `standard` or `bypass` (refused), and `model`,
-Remote Control, chat delivery, `resume: summary` and folder trust (noted, not applied).
+chat delivery, `resume: summary`, folder trust and an agent in a Sandbox's Remote Control (noted, not applied).
+
+**Remote Control** (`remote_control: true` or `false`, on an agent or in `agent_defaults`) is applied to an agent on this
+Mac, fenced or not: it wins over the settings `agent.workspace_remote_control` and its program's own
+(`agent.claude_remote_control`, `agent.agy_remote_control`) at each of its starts. Not written, those settings decide —
+on by default. The plan says which: "Remote Control on (FILE:LINE)".
 
 ## Up and down
 

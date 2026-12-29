@@ -608,11 +608,15 @@ public enum SettingKey {
     public static let agentPreTrust = "agent.pre_trust"
     /// 857: `doz hold agy` starts Antigravity full screen (`"altScreenMode":"always"` in its launch `--settings`).
     public static let agentAgyFullScreen = "agent.agy_full_screen"
-    /// 928: `--remote-control` added at the launch of an Antigravity session (on by default — the owner; fenced too; not a
-    /// workspace's agent); the record keeps the person's argv.
+    /// 928: `--remote-control` added at the launch of an Antigravity session (on by default — the owner; fenced too); the
+    /// record keeps the person's argv. A workspace's manager or worker also needs `agentWorkspaceRemoteControl`.
     public static let agentAgyRemoteControl = "agent.agy_remote_control"
     /// 928: the same for a Claude Code session (`ClaudeCodeAgent.launch`); 790c's reconnect counts it as asked.
     public static let agentClaudeRemoteControl = "agent.claude_remote_control"
+    /// 928 (owner, 2026-12-29: "make this configurable — workspace managers and workers get RC ON by default"): a workspace's
+    /// manager and workers on this Mac get Remote Control at launch when this AND their program's own setting are on; an
+    /// explicit `remote_control` of the agent's space file wins over both (`LaunchRemoteControl.decide`).
+    public static let agentWorkspaceRemoteControl = "agent.workspace_remote_control"
     /// 791n: how long `doz agent new NAME --from …` waits for the program it moves to finish its turn (seconds).
     public static let agentMoveTimeout = "agent.move_timeout"
     /// 687: a fenced session may listen on any port (`MacFence.loopbackListen`).
@@ -1176,6 +1180,10 @@ public struct DozableSettings: Sendable {
             .init("agent", "claude_remote_control", .bool, .bool(true),
                   "Claude Code's Remote Control on at each start.",
                   env: "DOZ_AGENT_CLAUDE_REMOTE_CONTROL", applies: .nextSession),
+            // 928 (owner, 2026-12-29): workspace managers and workers too, on by default.
+            .init("agent", "workspace_remote_control", .bool, .bool(true),
+                  "Remote Control for a workspace's manager and workers on this Mac too, fenced included, when their program's own setting is on. A space file's remote_control wins.",
+                  env: "DOZ_AGENT_WORKSPACE_REMOTE_CONTROL", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).
             .init("agent", "history", .choice(AgentHistory.values), .string(AgentHistory.keep), AgentHistory.agentSummary,

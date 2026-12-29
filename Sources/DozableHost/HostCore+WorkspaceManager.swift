@@ -716,7 +716,8 @@ extension HostCore {
             }
             r.macFence = req
         }
-        let opened = try await macOpen(r, botSecrets: l.secrets, managerStart: l.start, startFolder: l.startFolder)
+        // 928: always a workspace's agent (its Remote Control: `agent.workspace_remote_control`, its space file's own).
+        let opened = try await macOpen(r, botSecrets: l.secrets, managerStart: l.start, startFolder: l.startFolder, workspaceAgent: true)
         return (opened.fenceNotes ?? []) + (opened.notice.map { [$0] } ?? [])
     }
 

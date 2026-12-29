@@ -379,13 +379,17 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
     /// each start). nil: a worker added before it — its argv's own mode is kept, and the workspace's bypass only ever added.
     /// On the identity, additive.
     public var permissionMode: String?
+    /// 928: the Remote Control its space file asked for (`remote_control: true|false`, written on the agent or its
+    /// `agent_defaults`) — it wins over `agent.workspace_remote_control` and its program's own setting at every start on this
+    /// Mac. nil: not said — the settings decide. On the identity, additive.
+    public var remoteControl: Bool?
     public var unknown = UnknownFields()
     /// 776: the fields of its session's half (`sessions[]`) this build does not know — kept and written back there.
     public var sessionUnknown = UnknownFields()
     static let known: Set<String> = ["name", "role", "place", "startedBy", "startedAt", "bot", "isolation", "stoppedAt", "task", "anonymous",
                                      "pendingAt", "endedAt", "template", "participant", "tokenFingerprint", "placeName",
                                      "identityID", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep",
-                                     "permissionMode"]
+                                     "permissionMode", "remoteControl"]
 
     public init(name: String, role: String = "worker", place: AgentPlace, startedBy: String = "you", startedAt: Date, bot: String? = nil,
                 isolation: String? = nil) {
@@ -465,6 +469,7 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         retiredAt = try c.decodeIfPresent(Date.self, forKey: "retiredAt")
         keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
         permissionMode = try c.decodeIfPresent(String.self, forKey: "permissionMode")
+        remoteControl = try c.decodeIfPresent(Bool.self, forKey: "remoteControl")
         unknown = try UnknownFields(c, known: Self.known)
     }
 
@@ -496,6 +501,7 @@ public struct WorkspaceAgent: Codable, Equatable, Sendable {
         try c.encodeIfPresent(retiredAt, forKey: "retiredAt")
         try c.encodeIfPresent(keep, forKey: "keep")
         try c.encodeIfPresent(permissionMode, forKey: "permissionMode")
+        try c.encodeIfPresent(remoteControl, forKey: "remoteControl")
     }
 }
 
@@ -523,7 +529,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
 
     static let known: Set<String> = ["id", "name", "role", "bot", "isolation", "task", "anonymous", "template", "participant", "tokenFingerprint",
                                      "placeName", "kind", "lifetime", "tokenIssuedAt", "tokenRevokedAt", "tokenTakenAt", "retiredAt", "keep", "directs",
-                                     "permissionMode"]
+                                     "permissionMode", "remoteControl"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: DynamicKey.self)
@@ -546,6 +552,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         a.keep = try c.decodeIfPresent(AgentKeep.self, forKey: "keep")
         a.directs = try c.decodeIfPresent([String].self, forKey: "directs")
         a.permissionMode = try c.decodeIfPresent(String.self, forKey: "permissionMode")
+        a.remoteControl = try c.decodeIfPresent(Bool.self, forKey: "remoteControl")
         a.identityID = try c.decodeIfPresent(String.self, forKey: "id")
         a.unknown = try UnknownFields(c, known: Self.known)
         agent = a
@@ -575,6 +582,7 @@ public struct WorkspaceIdentityHalf: Codable, Equatable, Sendable {
         try c.encodeIfPresent(a.keep, forKey: "keep")
         try c.encodeIfPresent(a.directs, forKey: "directs")
         try c.encodeIfPresent(a.permissionMode, forKey: "permissionMode")
+        try c.encodeIfPresent(a.remoteControl, forKey: "remoteControl")
     }
 }
 

@@ -849,14 +849,16 @@ extension HostCore {
         return rows
     }
 
-    func macOpen(_ given: HostRequest, botSecrets: [LaunchSecret]? = nil, managerStart: Data? = nil, startFolder: String = "manager") async throws -> SessionOpened {
+    func macOpen(_ given: HostRequest, botSecrets: [LaunchSecret]? = nil, managerStart: Data? = nil, startFolder: String = "manager",
+                 workspaceAgent asWorkspaceAgent: Bool = false) async throws -> SessionOpened {
         guard !readOnly else { throw HostError(.unavailable, "open-session needs the daemon") }
         // 790a: a kept session is restarted from its record, which never holds an -e value.
         if given.keep == true, given.environment?.isEmpty == false { throw Self.keepWithEnvironmentRefusal }
         // 791m (rule 2): who may keep it as it will run.
         let who = acting(given)
-        // 928: a workspace's manager or worker (Dozable plans its command) gets no Remote Control at launch.
-        let workspaceAgent = managerStart != nil || botSecrets != nil
+        // 928: a workspace's manager or worker (Dozable plans its command; `launchAgentOnMac` says so — an unfenced one has
+        // no START or secret here): its Remote Control at launch follows `agent.workspace_remote_control` too.
+        let workspaceAgent = asWorkspaceAgent || managerStart != nil || botSecrets != nil
         if given.keep == true, let why = ActingFor.keepRefusal(who, agent: given.session ?? "it", fenced: given.macFence != nil,
                                                                bypass: given.argv.map(MacPlace.bypassesPermissions) ?? false, agentsActAsYou: agentsActAsYou) {
             throw HostError(.notPermitted, why)
