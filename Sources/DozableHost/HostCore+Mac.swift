@@ -378,15 +378,6 @@ extension HostCore {
     }
 
     /// The fenced sessions this host keeps up (their git guard and proxy need a host).
-    /// 788: each running session on this Mac → its program's scheduling priority (doctor warns at utility or below).
-    public func macSessionPriorities() async -> [String: Int32] {
-        var out: [String: Int32] = [:]
-        for r in await mac.rows() where !r.ended {
-            if let pid = r.pid, pid > 1, let p = ProcessPriority.pri(of: pid_t(pid)) { out[r.name] = p }
-        }
-        return out
-    }
-
     public func fencedMacSessions() async -> [String] {
         for s in Set(macFenceWatches.keys).union(macProxies.keys).sorted() where !(await mac.isRunning(s)) {
             dropFenceWatch(s)
@@ -800,7 +791,7 @@ extension HostCore {
         for i in rows.indices {
             let s = rows[i].name
             if !rows[i].ended, rows[i].gone != true, let rec = loginRecs[s], rec.keep?.loginResume == nil,
-               macHolderLogin(rec).leftBehind { rows[i].oldLogin = true }
+               macHolderLogin(rec, daemonState: loginState).leftBehind { rows[i].oldLogin = true }
             // F6: needed when kept with No fence and bypassed by its command, its settings or its screen.
             if let rec = loginRecs[s], rec.keep != nil {
                 // 791m: keeping is consenting — no consent is ever "needed" now (the fields stay, empty, for older pages).

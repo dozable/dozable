@@ -6,8 +6,9 @@ import Foundation
 // 790b: the login this daemon lives in, "up means working", a survivor's hand-over, the login start of kept agents, what a
 // restart loses, and standing consent (docs/engineering/engine.md, "The login item"; sessions.md, "After a lost login").
 //
-//   · the daemon's login is looked at for every status and every 5 minutes (`LoginGeneration`: managername + the user
-//     lookup, in THIS process's context); DNS and the model's API are probed beside it (`AgentHealth`) — network trouble in a
+//   · the daemon's login is looked at every 10 s, off its actor, and every 5 minutes with the health look (`LoginGeneration`:
+//     managername + the user lookup, in THIS process's context); 934: a status answers from the last look, never a look of
+//     its own per ping or per session record (`cachedLogin`, `freshLogin`); DNS and the model's API are probed beside it (`AgentHealth`) — network trouble in a
 //     live login is said, and nothing is restarted;
 //   · `daemon-handover` (the login item's job, from a live login, to a daemon whose login has ended): the keeper stops, each
 //     running kept agent's conversation is read and its holder ended as RESUMABLE (`MacKeep.loginResume`), the sandboxes
@@ -21,57 +22,124 @@ import Foundation
 extension HostCore {
     // MARK: the login
 
-    /// This daemon's login now (looked at again; `loginSince` follows a change).
+    /// This daemon's login now: looked at afresh (`loginSince` follows a change). 934: the look runs `launchctl`, on a thread
+    /// of its own (`LoginGeneration.stateOffThread`) — the actor is free while it runs; one look at a time, every caller
+    /// during it shares it, and what it saw is applied here, after it (`applyLogin`).
     @discardableResult
-    func lookAtLogin(now: Date = Date()) -> (LoginGeneration.State, LoginGeneration.Facts) {
-        let (st, f) = LoginGeneration.state(environment: mac.hostEnvironment)
+    func lookAtLogin(now: Date = Date()) async -> (LoginGeneration.State, LoginGeneration.Facts) {
+        if let t = loginLookTask { return await t.value }
+        let env = mac.hostEnvironment
+        let t = Task.detached { await LoginGeneration.stateOffThread(environment: env) }
+        loginLookTask = t
+        let (st, f) = await t.value
+        if loginLookTask == t { loginLookTask = nil }
+        applyLogin(st, f, now: now)
+        return (st, f)
+    }
+
+    /// 934: what a look saw, kept for the pings (`cachedLogin`); a change is said once.
+    func applyLogin(_ st: LoginGeneration.State, _ f: LoginGeneration.Facts, now: Date = Date()) {
+        loginFacts = f
+        loginLookedAt = now
         if st != loginState || loginSince == nil {
             if loginSince != nil { note(nil, "this daemon's login is now \(st.rawValue)" + (LoginGeneration.advice(st).map { " — " + $0 } ?? "")) }
             loginState = st
             loginSince = now
         }
-        return (st, f)
     }
 
-    /// `st` with the login part of `daemon status` (each look is fresh).
-    func withLogin(_ status: HostStatus) async -> HostStatus {
-        var st = status
-        let (state, f) = lookAtLogin()
-        st.loginSession = f.asid
-        st.login = state.rawValue
-        st.loginDead = state == .dead
-        st.loginSince = loginSince
-        st.health = healthReport
-        let old = await oldLoginSessions()
-        st.oldLoginSessions = old.isEmpty ? nil : old
-        let ny = macNeedsYouNow()
-        st.needsYou = ny.isEmpty ? nil : ny
-        return st
+    /// 934: the login as last looked at — what a ping answers with; it never waits on a look unless there is none yet or
+    /// the last is older than `LoginGeneration.cacheSeconds` (the background look, every 10 s, keeps it fresh). `looked`:
+    /// whether this call waited for a look.
+    func cachedLogin(now: Date = Date(), maxAge: Double = LoginGeneration.cacheSeconds) async
+        -> (state: LoginGeneration.State, facts: LoginGeneration.Facts, looked: Bool) {
+        if let f = loginFacts, let at = loginLookedAt, now.timeIntervalSince(at) < maxAge { return (loginState, f, false) }
+        let (st, f) = await lookAtLogin(now: now)
+        return (st, f, true)
+    }
+
+    /// 934: the look at this daemon's login, every `LoginGeneration.lookSeconds`, so a ping never waits on one.
+    public nonisolated func runLoginLooks() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(LoginGeneration.lookSeconds))
+            await lookAtLogin()
+        }
+    }
+
+    /// 934: the login part of `daemon status` — this daemon's login from the last look (never a look per ping:
+    /// `cachedLogin`; `fresh`: a look now, for the login item's check of a surviving daemon and doctor), its health and this
+    /// Mac's needs-you. `looked`: whether it waited for a look.
+    struct LoginPart: Sendable {
+        var asid: Int32?
+        var state: LoginGeneration.State
+        var since: Date?
+        var health: HealthReport?
+        var needsYou: [FeedNeedsYou]
+        var looked: Bool
+
+        func apply(_ st: inout HostStatus) {
+            st.loginSession = asid
+            st.login = state.rawValue
+            st.loginDead = state == .dead
+            st.loginSince = since
+            st.health = health
+            st.needsYou = needsYou.isEmpty ? nil : needsYou
+        }
+    }
+
+    func loginPart(fresh: Bool = false, timer: PingTimer? = nil) async -> LoginPart {
+        let t0 = DispatchTime.now()
+        let (state, f, looked): (LoginGeneration.State, LoginGeneration.Facts, Bool)
+        if fresh { let (s, x) = await lookAtLogin(); (state, f, looked) = (s, x, true) } else { (state, f, looked) = await cachedLogin() }
+        timer?.record("login.look", PingTimer.ms(since: t0))
+        let ny = timer?.timeSync("login.needsYou") { macNeedsYouNow() } ?? macNeedsYouNow()
+        return LoginPart(asid: f.asid, state: state, since: loginSince, health: healthReport, needsYou: ny, looked: looked)
+    }
+
+    /// `st` with the login part of `daemon status` and the sessions left in an old login (`running`: the sessions whose
+    /// holders answer now; nil: listed here). Answers it, and whether it waited for a look.
+    func withLogin(_ st: HostStatus, fresh: Bool = false, running: Set<String>? = nil, timer: PingTimer? = nil) async -> (HostStatus, looked: Bool) {
+        var status = st
+        let part = await loginPart(fresh: fresh, timer: timer)
+        part.apply(&status)
+        let old = await oldLoginSessions(running: running, state: part.state)
+        status.oldLoginSessions = old.isEmpty ? nil : old
+        return (status, part.looked)
     }
 
     /// The sessions on this Mac whose holder runs in a login that has ENDED (797: not merely another login than this
-    /// daemon's — an upgrade's daemon in another login adopts them; `HolderLogin`).
-    func oldLoginSessions() async -> [String] {
+    /// daemon's — an upgrade's daemon in another login adopts them; `HolderLogin`). 934: only the running ones are judged —
+    /// from ONE listing of the socket folder (`running`, else listed now), with the daemon's login as last looked at
+    /// (`state`): no socket dialled and no `launchctl` run per record (64 records, 44 from an older login, cost every ping
+    /// 4 s: a look per record, on this actor).
+    func oldLoginSessions(running: Set<String>? = nil, state: LoginGeneration.State? = nil) async -> [String] {
         guard !readOnly else { return [] }
-        var out: [String] = []
-        for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key })
-        where rec.keep?.loginResume == nil && macHolderLogin(rec).leftBehind {
-            if await mac.isRunning(s) { out.append(s) }
-        }
-        return out
+        let live: Set<String>
+        if let running { live = running } else { live = Self.runningNames(await mac.listing()) }
+        let st: LoginGeneration.State
+        if let state { st = state } else { st = await cachedLogin().state }
+        return mac.records().sessions.sorted(by: { $0.key < $1.key })
+            .filter { live.contains($0.key) && $0.value.keep?.loginResume == nil && macHolderLogin($0.value, daemonState: st).leftBehind }
+            .map(\.key)
     }
 
-    /// 797 (D-F10): which login session record `rec`'s program runs in, as against this daemon's (`HolderLogin`).
-    nonisolated func macHolderLogin(_ rec: MacSessionRecord, daemonState: LoginGeneration.State? = nil) -> HolderLogin.Where {
+    /// 934: the sessions a listing found running (their holder answered, the program not ended).
+    nonisolated static func runningNames(_ l: DeckholdSocket.Listing) -> Set<String> {
+        Set(l.sessions.filter { !$0.isEnded }.map(\.name))
+    }
+
+    /// 797 (D-F10): which login session record `rec`'s program runs in, as against this daemon's (`HolderLogin`). 934: with
+    /// the daemon's login state as the caller last looked at it — never a look of its own.
+    nonisolated func macHolderLogin(_ rec: MacSessionRecord, daemonState: LoginGeneration.State) -> HolderLogin.Where {
         Self.holderLogin(rec, environment: mac.hostEnvironment, daemonState: daemonState)
     }
 
     /// The same, in `env` (`HolderLoginTests`): this daemon's asid and login state, the program's start and the
-    /// WindowServer's — each through its seam in a guarded run.
-    static func holderLogin(_ rec: MacSessionRecord, environment env: [String: String], daemonState: LoginGeneration.State? = nil) -> HolderLogin.Where {
+    /// WindowServer's — each through its seam in a guarded run. 934: `daemonState` is the daemon's last look (the same for
+    /// every record — a look per record cost a `launchctl` run each); the starts are read only past the id comparison.
+    static func holderLogin(_ rec: MacSessionRecord, environment env: [String: String], daemonState state: LoginGeneration.State) -> HolderLogin.Where {
         let mine = LoginGeneration.asid(environment: env)
         guard LoginGeneration.differs(rec.loginSession, from: mine) == true else { return .same }
-        let state = daemonState ?? LoginGeneration.state(environment: env).0
         return HolderLogin.decide(record: rec.loginSession, daemon: mine, daemonState: state,
                                   programStart: HolderLogin.programStart(rec.pid, environment: env),
                                   windowServerStart: HolderLogin.windowServerStart(environment: env))
@@ -88,7 +156,7 @@ extension HostCore {
     /// the read-only core, never by a daemon that is not in the live desktop login itself.
     func bringIntoThisLogin() async {
         guard !readOnly else { return }
-        let (state, _) = lookAtLogin()
+        let (state, _) = await lookAtLogin()
         guard state == .live else { return }
         for (s, rec) in mac.records().sessions.sorted(by: { $0.key < $1.key }) where !backgroundLoginNoted.contains(s) {
             guard macHolderLogin(rec, daemonState: state) == .background, await mac.isRunning(s) else { continue }
@@ -150,7 +218,7 @@ extension HostCore {
 
     func healthLook(now: Date = Date()) async {
         guard !readOnly else { return }
-        let (login, _) = lookAtLogin(now: now)
+        let (login, _) = await lookAtLogin(now: now)
         let env = mac.hostEnvironment
         // In a dead login DNS fails in microseconds and the API with it: nothing more to learn there.
         let dns: AgentHealth.Probe = login == .dead ? .failed : await AgentHealth.dns(environment: env)
@@ -219,7 +287,7 @@ extension HostCore {
     func handOverForLostLogin(reason: String?) async throws -> [String] {
         guard !readOnly else { throw HostError(.unavailable, "daemon-handover needs the daemon") }
         guard reason == "dead-login" else { throw HostError(.invalid, "daemon-handover: only for a lost login (dead-login)") }
-        let (st, _) = lookAtLogin()
+        let (st, _) = await lookAtLogin()
         guard st != .live else {
             throw HostError(.invalid, "this daemon's login is live — nothing handed over (\(CommandName.current) daemon restart replaces it on purpose)")
         }
