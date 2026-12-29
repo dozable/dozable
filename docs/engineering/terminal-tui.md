@@ -20,6 +20,10 @@ may use it too.
   `Terminal.decide`: `never` → off; `always` → on, even off a tty; `--json` or `-q` → off; `NO_COLOR` (any value) → off;
   `auto` → on only when the fd is a tty and `TERM` isn't `dumb`. `Terminal.current.colour` is stdout's;
   `colour(fd: STDERR_FILENO)` is stderr's (progress, attach's notices). Tests replace `Terminal.current` (the seam).
+  **An attach's own screens are the exception to `-q`**: `doz attach` and `doz hold` call `GlobalOptions.useScreenColours()`
+  before they take the terminal, which decides again with `-q` ignored (`screenTerminal`) — `-q` silences their notes,
+  never the Ctrl-] menu's, the frame's, the not-running panel's or the picker's colours (Deckosaurus attaches its held
+  tabs with `-q`, and those screens were drawn without colour). `--json` and everything else above still decide.
 - **Never a raw colour at a call site**: `Style.ok("✓")`, `Style.dim(…)`, `Style.code(…)` — semantic `Tone`s; SGR codes
   live in `Style.swift` only (16 basic colours + attributes). Colour never carries meaning alone: the glyphs (✓ ! ✕ · …)
   are text, and colour off renders the same words (`TUITests` checks `Style.strip(on) == off`).

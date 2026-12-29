@@ -738,6 +738,7 @@ struct Attach: AsyncParsableCommand {
     func attach(_ place: String, _ session: String?, _ key: UInt8?, watch: Bool? = nil) -> Never {
         let watch = watch ?? self.watch
         noteHostBuild(g)                // W33: before the terminal is taken over
+        g.useScreenColours()            // -q silences the notes, never the menu's, frame's and panel's colours
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
         // 861: from a terminal that hands off, a session on this Mac is connected to its app.
         if MacPlace.isPlace(place), let s = session, !watch { HoldHandoff.beforeAttach(session: s, store: g.dozableStore, g) }
@@ -780,6 +781,7 @@ struct Attach: AsyncParsableCommand {
             throw fail(HostError(.failed, "could not start doz hold: \(String(cString: strerror(errno)))"), g)
         }
         let store = g.dozableStore
+        g.useScreenColours()
         // 894: what Enter and 1–9 do — watch with --watch or ui.picker_default watch; control otherwise.
         let watchDefault = watch || DozableSettings.load().string(SettingKey.pickerDefault) == "watch"
         let picked = await SessionPicker.run(rows, depth: SessionPicker.depthNow(), wordmark: !noWordmark, watchDefault: watchDefault,

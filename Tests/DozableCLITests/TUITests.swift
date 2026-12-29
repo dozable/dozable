@@ -58,6 +58,35 @@ final class TUITests: XCTestCase {
         XCTAssertNoThrow(try List.parse(["--color", "never"]))
     }
 
+    /// An attach's own screens (the Ctrl-] menu, the frame, the panels, the picker) keep their colour with `-q` —
+    /// Deckosaurus attaches its held tabs with `-q` — while `--json`, the colour flags, the setting and NO_COLOR still
+    /// decide. Every other command's output keeps `-q`'s rule.
+    func testAnAttachsScreensKeepTheirColourWithQuiet() throws {
+        func screen(_ args: [String], env: [String: String] = [:], file: String? = nil, tty: Bool = true) throws -> Bool {
+            try GlobalOptions.parse(args).screenTerminal(DozableSettings(text: file, environment: env), environment: env,
+                                                         stdinTTY: tty, stdoutTTY: tty).colour
+        }
+        XCTAssertTrue(try screen(["-q"]), "-q: the screens keep their colour")
+        XCTAssertTrue(try screen(["--quiet"]))
+        XCTAssertTrue(try screen([]))
+        XCTAssertFalse(Terminal.make(colour: .auto, json: false, quiet: true, stdinTTY: true, stdoutTTY: true).colour,
+                       "-q still turns colour off for a command's output")
+        XCTAssertFalse(try screen(["-q", "--json"]), "--json")
+        XCTAssertFalse(try screen(["-q", "--no-color"]), "--no-color")
+        XCTAssertFalse(try screen(["-q", "--color", "never"]), "--color never")
+        XCTAssertFalse(try screen(["-q"], file: "[ui]\ncolor = \"never\"\n"), "the setting")
+        XCTAssertFalse(try screen(["-q"], env: ["DOZ_COLOR": "never"]), "the environment")
+        XCTAssertFalse(try screen(["-q"], env: ["NO_COLOR": "1"]), "NO_COLOR")
+        XCTAssertFalse(try screen(["-q"], env: ["TERM": "dumb"]), "a dumb terminal")
+        XCTAssertFalse(try screen(["-q"], tty: false), "not a terminal")
+        XCTAssertTrue(try screen(["-q", "--color", "always"], tty: false), "always is always")
+
+        // useScreenColours changes the process's terminal only with -q.
+        Terminal.current = Terminal(colour: false, interactive: false)
+        try GlobalOptions.parse([]).useScreenColours()
+        XCTAssertFalse(Terminal.current.colour, "no -q: nothing changes")
+    }
+
     func testTheSettingIsDefinedAndDocumented() throws {
         let d = try XCTUnwrap(DozableSettings.definition(SettingKey.color))
         XCTAssertEqual(d.defaultValue, .string("auto"))

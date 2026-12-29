@@ -982,7 +982,7 @@ public struct DozableSettings: Sendable {
                   env: "DOZ_WORDMARK_ANIMATION", flag: nil, applies: .now),
             // 637 (owner: "colour should be able to be turned off with a flag and setting"): every colour the CLI draws.
             .init("ui", "color", .choice(["auto", "always", "never"]), .string("auto"),
-                  "Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with --json or -q), always (even into a pipe or a file), never (plain text; the layout and the symbols stay the same). The dashboard has its own theme (ui.theme).",
+                  "Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with --json or -q — an attach's menu, frame and panels keep it with -q), always (even into a pipe or a file), never (plain text; the layout and the symbols stay the same). The dashboard has its own theme (ui.theme).",
                   env: "DOZ_COLOR", flag: "--color auto|always|never, --no-color", applies: .now),
             // 606/645: the dashboard's LAN option (ui.lan). Read-only in the web UI (they decide who reaches the dashboard):
             // doz config set on the Mac. The section keeps its name (`doz serve` was the LAN dashboard's command).

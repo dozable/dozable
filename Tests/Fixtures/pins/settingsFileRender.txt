@@ -235,8 +235,9 @@
 # wordmark_animation = "rotate"
 
 # Colour in the CLI's output: auto (on a terminal, unless NO_COLOR is set, TERM is dumb, or with
-# --json or -q), always (even into a pipe or a file), never (plain text; the layout and the
-# symbols stay the same). The dashboard has its own theme (ui.theme).
+# --json or -q — an attach's menu, frame and panels keep it with -q), always (even into a pipe or
+# a file), never (plain text; the layout and the symbols stay the same). The dashboard has its own
+# theme (ui.theme).
 # (auto | always | never; env DOZ_COLOR; flag --color auto|always|never, --no-color; applies at once (the UI re-reads it))
 # color = "auto"
 
