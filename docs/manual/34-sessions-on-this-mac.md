@@ -148,8 +148,9 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
 Not when its own command asks for Remote Control (`--remote-control`), which needs that traffic. Dozable's
-`agent.claude_remote_control` does not add it to a fenced Claude Code: the fence signs it in with a token Claude Code
-limits to the model, and Claude Code's Remote Control needs a full login — its start says so. Remote Control or not, it is
+`agent.claude_remote_control` does not add it to a fenced Claude Code: the fence signs it in with this Mac's own login,
+but hands it over as `CLAUDE_CODE_OAUTH_TOKEN`, and Claude Code counts a login given that way as inference-only, with no
+Remote Control — its start says so. Remote Control or not, it is
 also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
 marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
 holds for Claude Code in a sandbox whose network goes through Dozable.
@@ -650,6 +651,15 @@ may (you, an agent that runs as you, or a trusted agent).
   one). When another agy session runs in the same folder, it starts fresh instead, and says so — `-c` could open the
   other one's conversation.
 - **An attached terminal** gets agy's status reports as they are written, so a terminal that reads them (Deckosaurus does) can show what agy is doing, for example in its tab title. Other terminals ignore them.
+- **Fenced** (`doz hold agy --fenced`): agy needs three things a fence closes, so you give them by name —
+  `--any-local-port` (its language server listens on a free port of this Mac's loopback; without it a fenced agy is not
+  started, and the line says why), `--keychain` (its sign-in is in your Keychain; without it agy asks you to sign in)
+  and Google's hosts in its permissions (`--permissions standard,site:daily-cloudcode-pa.googleapis.com,…` — the start
+  lists the ones refused and the `doz net allow` words). For example: `doz hold agy --fenced --any-local-port --keychain
+  --permissions standard,site:daily-cloudcode-pa.googleapis.com,site:aicode.googleapis.com,site:www.googleapis.com,site:oauth2.googleapis.com,site:jetski-webchannel.googleapis.com,site:play.googleapis.com`.
+  It runs with a home of its own: your agy settings, keys and installation id are copied in at each start (your
+  `~/.gemini` is only read, never written), and its conversations stay in that session — `agy conversations list` in
+  your own terminal does not show them.
 - `doz guide agy` prints this in short.
 
 ## Holding an agent from another app's terminal
@@ -692,8 +702,8 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
   started as `claude --session-id ID --remote-control admin` restarts as `claude --resume ID --remote-control admin` —
   the same conversation, and with it the same Remote Control session. **Remote Control is on by default**: every start of
   a Claude Code session you hold or run here adds `--remote-control` at the end of its command (the setting
-  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; not when it is fenced — its
-  token login cannot have Remote Control, and its start says so). A workspace's manager and
+  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; not when it is fenced — it gets
+  this Mac's login as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code counts as inference-only, and its start says so). A workspace's manager and
   workers get it too, while `agent.workspace_remote_control` is also on (the default); a space file's own
   `remote_control: true` or `false` wins over both. The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
   (`mac.remote_control`). Off: Claude follows its own settings. A session that never talked is opened again with

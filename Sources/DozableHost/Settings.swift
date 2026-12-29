@@ -612,7 +612,7 @@ public enum SettingKey {
     /// record keeps the person's argv. A workspace's manager or worker also needs `agentWorkspaceRemoteControl`.
     public static let agentAgyRemoteControl = "agent.agy_remote_control"
     /// 928: the same for a Claude Code session (`ClaudeCodeAgent.launch`); 790c's reconnect counts it as asked. Never added to a
-    /// fenced one (`LaunchRemoteControl.notInFence`: its login is an inference-only token — said at its start).
+    /// fenced one (`LaunchRemoteControl.notInFence`: Claude Code counts this Mac's login given as `CLAUDE_CODE_OAUTH_TOKEN` as inference-only — said at its start).
     public static let agentClaudeRemoteControl = "agent.claude_remote_control"
     /// 928 (owner, 2026-12-29: "make this configurable — workspace managers and workers get RC ON by default"): a workspace's
     /// manager and workers on this Mac get Remote Control at launch when this AND their program's own setting are on; an

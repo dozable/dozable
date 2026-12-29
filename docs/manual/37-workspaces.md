@@ -544,9 +544,9 @@ nothing is made. To have workers from the start, declare them when you make it: 
   it is changed only in a terminal.
 - **Remote Control (on by default).** A workspace's manager and workers on this Mac start with their program's own
   Remote Control — Claude Code's or agy's `--remote-control`, added at each start, never written into their command — so
-  you can reach them from your phone. Not a **fenced** Claude Code (the default for a worker): it signs in with a token
-  Claude Code limits to the model, and Claude Code's Remote Control needs a full login, so it is left out and its start
-  says so; give a worker `--isolation unfenced` (it acts as you) for Remote Control. `doz config set agent.workspace_remote_control false` leaves it out
+  you can reach them from your phone. Not a **fenced** Claude Code (the default for a worker): it signs in with this Mac's
+  own login, but given as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code counts as inference-only (no Remote Control), so it
+  is left out and its start says so; give a worker `--isolation unfenced` (it acts as you) for Remote Control. `doz config set agent.workspace_remote_control false` leaves it out
   for the workspaces' agents from their next start (a session you hold yourself follows `agent.claude_remote_control` or
   `agent.agy_remote_control` alone; turning one of those off turns it off for that program's workspace agents too). A
   space file's own `remote_control: true` or `false` on an agent wins over these settings.

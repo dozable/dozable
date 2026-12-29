@@ -31,10 +31,15 @@ import DozableHost
 //        run @mac -- agy --settings f.json: the note
 //  AG14. agent.agy_remote_control on (the default): --remote-control at the end of the start, not in the saved command, the
 //        capability row on, a restart and a keeper restart add it again; false: not added (AG1–AG13 run with it false); fenced (below): added too
+//  AG15. a fenced agy without --any-local-port: refused before anything starts, naming it; with it: its HOME is its own
+//        agy home (the session's folder), its installation id copied in from yours, your agy settings byte-identical, the
+//        start says what it still lacks (--keychain, Google's hosts)
 let fakeAgy = #"""
 #!/bin/sh
 { echo "---"; for a in "$@"; do printf '%s\n' "$a"; done; } >> starts.log
 printf '%s\n' "${AGY_CLI_OSC7501:-unset}" > osc.env
+printf '%s\n' "$HOME" > home.env
+cat "$HOME/.gemini/antigravity-cli/installation_id" > iid.txt 2>/dev/null || echo none > iid.txt
 st() { printf '\033]7501;%s\007' "$1"; }
 stty raw -echo
 printf '\033]7501;?\033\\'
@@ -187,6 +192,12 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     try? fm.createDirectory(at: six6, withIntermediateDirectories: true)
     try? fakeAgy.write(to: outBin.appendingPathComponent("agy"), atomically: true, encoding: .utf8)
     chmod(outBin.appendingPathComponent("agy").path, 0o755)
+    // AG15: a twin of your agy folder — what a fenced agy gets copied in, and what must stay byte-identical.
+    let twinAgy = fenceHome.appendingPathComponent(".gemini/antigravity-cli")
+    try? fm.createDirectory(at: twinAgy, withIntermediateDirectories: true)
+    try? "twin-installation-id\n".write(to: twinAgy.appendingPathComponent("installation_id"), atomically: true, encoding: .utf8)
+    let twinSettings = #"{"colorScheme":"dark"}"#
+    try? twinSettings.write(to: twinAgy.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
     let priorPath = t.env["DOZ_TEST_MAC_PATH"]
     t.env["DOZ_TEST_MAC_PATH"] = outBin.path + ":" + (priorPath ?? "/usr/bin:/bin")
     defer {
@@ -194,13 +205,26 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
         t.env["DOZ_TEST_FENCE_HOME"] = priorFenceHome; t.env["DOZ_TEST_MAC_PATH"] = priorPath
         try? fm.removeItem(at: fenceHome); try? fm.removeItem(at: outside)
     }
+    // AG15: without --any-local-port a fenced agy is refused before anything starts.
     r = t.run(["hold", "agy", "--in", six6.path, "-d", "--fenced"], timeout: 60)
+    check(r.code != 0 && r.err.contains("needs --any-local-port") && row("ag6-agy") == nil
+          && !fm.fileExists(atPath: six6.appendingPathComponent("starts.log").path),
+          "AG15 a fenced agy without --any-local-port: refused, nothing started (\(r.code) \(r.err.prefix(300)))")
+    r = t.run(["hold", "agy", "--in", six6.path, "-d", "--fenced", "--any-local-port"], timeout: 60)
     let idle6 = t.waitFor(15) { row("ag6-agy")?.status?.state == .idle }
     let six = ((try? String(contentsOf: six6.appendingPathComponent("starts.log"), encoding: .utf8)) ?? "")
         .components(separatedBy: "---\n").last.map { $0.split(separator: "\n").map(String.init) } ?? []
     check(r.code == 0 && idle6 && six.prefix(2) == ["--dangerously-skip-permissions", "--settings"]
           && six.count > 2 && six[2].hasPrefix(sandboxOff), "AG6 --fenced: the same command (\(r.code) \(row("ag6-agy")?.status?.label ?? "-") \(six) \(idle6 ? "" : t.run(["sessions", "screen", "@mac", "ag6-agy"], timeout: 30).out.suffix(400)))")
     check(row("ag6-agy")?.capabilities?.contains { $0.id == "agent-sandbox" } == true, "AG6 …its sandbox off, the fence holds it")
+    let home6 = ((try? String(contentsOf: six6.appendingPathComponent("home.env"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let iid6 = ((try? String(contentsOf: six6.appendingPathComponent("iid.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    check(home6.hasSuffix("/ag6-agy/" + MacAgyHome.folderName) && iid6 == "twin-installation-id",
+          "AG15 …its HOME is its own agy home, your installation id copied in (\(home6) \(iid6))")
+    check((try? String(contentsOf: twinAgy.appendingPathComponent("settings.json"), encoding: .utf8)) == twinSettings,
+          "AG15 …your agy settings byte-identical")
+    check(r.err.contains("--keychain") && r.err.contains("site:daily-cloudcode-pa.googleapis.com"),
+          "AG15 …the start says what it still lacks (\(r.err.suffix(500)))")
     func sixStarts() -> [[String]] {
         ((try? String(contentsOf: six6.appendingPathComponent("starts.log"), encoding: .utf8)) ?? "").components(separatedBy: "---\n").filter { !$0.isEmpty }
             .map { $0.split(separator: "\n").map(String.init) }
@@ -214,7 +238,7 @@ func cliHostAgyRows(_ t: CLIHarness, root: URL, started: (String) -> Void) {
     t.run(["config", "unset", "agent.agy_remote_control"])
     let f14 = outside.appendingPathComponent("ag14f")
     try? fm.createDirectory(at: f14, withIntermediateDirectories: true)
-    r = t.run(["hold", "agy", "--in", f14.path, "-d", "--fenced"], timeout: 60)
+    r = t.run(["hold", "agy", "--in", f14.path, "-d", "--fenced", "--any-local-port"], timeout: 60)
     _ = t.waitFor(15) { row("ag14f-agy")?.status?.state == .idle }
     let fourteenF = ((try? String(contentsOf: f14.appendingPathComponent("starts.log"), encoding: .utf8)) ?? "").components(separatedBy: "---\n").last ?? ""
     check(r.code == 0 && fourteenF.split(separator: "\n").last == "--remote-control",

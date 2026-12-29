@@ -31,6 +31,12 @@ struct Hold: AsyncParsableCommand {
     @Option(name: .long, help: "The session's name, outright (default: the folder's, with -NAME).") var session: String?
     @Flag(name: .long, help: "Run it fenced: held to its folder, its own temp and caches, your Keychain, secrets and other folders closed (setting hold.fence).") var fenced = false
     @Flag(name: .long, help: "Run it with no isolation at all (the default; setting hold.fence).") var unfenced = false
+    // 928: what a fenced agy needs that a fence closes by default (`doz run @mac`'s flags, the same words).
+    @Flag(name: .long, help: "Fenced: open your Keychain to it (a fenced agy's sign-in is there; also your saved logins).") var keychain = false
+    @Flag(name: .customLong("any-local-port"), help: "Fenced: it may listen on and connect to any port of this Mac's loopback but Dozable's own (a fenced agy's language server needs one) — other programs' local services become reachable to it.") var anyLocalPort = false
+    @Option(name: .customLong("permissions"), parsing: .unconditionalSingleValue,
+            help: "Fenced: what it may reach through Dozable's proxy — standard/locked/open, PERMISSION, site:HOST (as doz run @mac --permissions; default the setting mac.permissions).")
+    var permissions: [String] = []
     @Flag(name: [.short, .customLong("detach")], help: "Start it (or say that it runs) and return; do not attach.") var detach = false
     @Flag(name: .long, help: "Watch only (read-only): nothing you type reaches the program. Ctrl-] c takes control.") var watch = false
     @Flag(name: .long, help: "Keep it running: Dozable restarts its program when it exits or dies, never when it is quiet.") var keep = false
@@ -43,10 +49,14 @@ struct Hold: AsyncParsableCommand {
 
     func validate() throws {
         if fenced && unfenced { throw ValidationError("--fenced and --unfenced contradict each other — pick one") }
+        if (keychain || anyLocalPort || !permissions.isEmpty) && unfenced {
+            throw ValidationError("--keychain, --any-local-port and --permissions are a fenced session's — an unfenced one has your Keychain and network as they are")
+        }
         if restartConnected && fenced {
             throw ValidationError("--restart-connected and --fenced contradict each other — a fenced session never takes a terminal's handoff")
         }
-        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil || restartConnected || restartBuiltIn {
+        if list, name != nil || !command.isEmpty || session != nil || detach || watch || keep || fenced || unfenced || frame != nil || restartConnected || restartBuiltIn
+            || keychain || anyLocalPort || !permissions.isEmpty {
             throw ValidationError("--list takes only --in DIR: doz hold --list")
         }
         // 928: one restart at a time — the built-in's flags, or this terminal's handoff.
@@ -177,9 +187,14 @@ struct Hold: AsyncParsableCommand {
             // Remote Control and the chat server's inbox lookup show.
             r.argv = AgentLaunch.namedArgv(asked.argv, session: s)
             r.folder = dir                                  // always the folder: an unfenced one never runs in your home
+            if !fence, keychain || anyLocalPort || !permissions.isEmpty {
+                throw fail(HostError(.invalid, "--keychain, --any-local-port and --permissions are for a fenced session — doz hold\(name.map { " \($0)" } ?? "") --fenced …"), g)
+            }
             if fence {
-                r.macFence = MacFenceRequest(keychain: settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,
-                                             permissions: [settings.string(SettingKey.macPermissions) ?? "standard"], localPorts: nil)
+                let words = PermissionPolicy.splitWords(permissions)
+                r.macFence = MacFenceRequest(keychain: keychain || settings.string(SettingKey.macKeychain) == "on" ? true : nil, read: nil, write: nil,
+                                             permissions: words.isEmpty ? [settings.string(SettingKey.macPermissions) ?? "standard"] : words, localPorts: nil)
+                r.macFence?.anyLocalPort = anyLocalPort ? true : nil
             }
             if keep { r.keep = true }
             r.hold = MacHeld(source: asked.source)

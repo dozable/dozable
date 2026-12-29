@@ -144,7 +144,7 @@ func cliHostSuite(binary: String) async {
         cliHostKeepRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
         return
     }
-    // 853: `CLI_HOST_ONLY=agy` runs the Antigravity rows alone (AG1–AG14).
+    // 853: `CLI_HOST_ONLY=agy` runs the Antigravity rows alone (AG1–AG15).
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "agy" {
         cliHostAgyRows(t, root: root, started: { started.insert($0) })
         return

@@ -94,16 +94,20 @@ public enum LaunchRemoteControl {
         return explicit ?? (program && workspace)
     }
 
-    /// Why a launch that would ADD Remote Control does not (nil: it does). A fenced Claude Code signs in through the
-    /// proxy with a placeholder for `CLAUDE_CODE_OAUTH_TOKEN` (or an API key), and Claude Code gives Remote Control only to a
-    /// full login — seen on this Mac (Claude Code 2.1.358): "Remote Control requires a full-scope login token. Long-lived
-    /// tokens (from claude setup-token or CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only". Added, it would never
-    /// connect, and asking for it switches off the fence's quiet switch (`AgentHousekeeping.quiet`) for nothing — so it is
-    /// not added, and the start says why (the owner: on in a fence too, or said at the start when it cannot connect). Its
-    /// own command's `--remote-control` is never taken away. Antigravity is not limited so.
+    /// Why a launch that would ADD Remote Control does not (nil: it does). A fenced Claude Code signs in with THIS MAC'S
+    /// OWN login (`account mac`: the login's full access token, swapped by the proxy for the placeholder in
+    /// `CLAUDE_CODE_OAUTH_TOKEN`; or a setup token or an API key). Claude Code decides from HOW the token is given, not from
+    /// the token: one given in `CLAUDE_CODE_OAUTH_TOKEN` counts as inference-only and gets no Remote Control, refused
+    /// before any request (Claude Code 2.1.358: "Remote Control requires a full-scope login token. Long-lived tokens (from
+    /// claude setup-token or CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only"). Declared scopes get past that, but
+    /// the bridge then sends its own session token, which the fence's proxy refuses (a credential Dozable did not issue) —
+    /// the workspace's `changes/928-*/928.04-*`. Added, it would never connect, and asking for it switches off the fence's
+    /// quiet switch (`AgentHousekeeping.quiet`) for nothing — so it is not added, and the start says why (the owner: on in a
+    /// fence too, or said at the start when it cannot connect). Its own command's `--remote-control` is never taken away.
+    /// Antigravity is not limited so.
     public static func notInFence(_ adapter: VendorAgent, fenced: Bool) -> String? {
         guard fenced, adapter is ClaudeCodeAgent else { return nil }
-        return "Remote Control not turned on: a fenced Claude Code signs in with a token Claude Code limits to the model (its Remote Control needs a full login) — start it unfenced for Remote Control"
+        return "Remote Control not turned on: a fenced Claude Code signs in with this Mac's own login, which Dozable's proxy gives it as CLAUDE_CODE_OAUTH_TOKEN, and Claude Code counts a login given that way as inference-only (no Remote Control) — start it unfenced for Remote Control"
     }
 }
 
@@ -288,8 +292,9 @@ public struct ClaudeCodeAgent: VendorAgent {
           doz sessions restart @mac S   it resumes its conversation
           doz sessions answer @mac S trust|bypass|continue
 
-        Its Remote Control is on from each start (agent.claude_remote_control, on by default; not a fenced one, whose
-        token login Claude Code limits to the model — its start says so), and turned back on when it drops
+        Its Remote Control is on from each start (agent.claude_remote_control, on by default; not a fenced one: it gets
+        this Mac's login as CLAUDE_CODE_OAUTH_TOKEN, which Claude Code counts as inference-only — its start says so), and
+        turned back on when it drops
         (mac.remote_control).
 
         In a sandbox: doz try claude-code.
@@ -466,11 +471,35 @@ public struct AntigravityAgent: VendorAgent {
             case .notNeeded, .file: break
             }
         }
-        if o.remoteControl, !Self.hasRemoteControl(out), MacPlace.programIndex(out) != nil {
+        if o.remoteControl, !Self.hasRemoteControl(out), MacPlace.programIndex(out) != nil, !Self.runsOnce(out) {
             out = VendorAgents.appendingRemoteControl(out)
         }
         return (out, notes)
     }
+
+    /// agy's subcommands (agy 1.6.5's `agy --help`): a subcommand takes no `--remote-control` — agy exits ("flags provided
+    /// but not defined: -remote-control"), found on doz-dev with `agy conversations list`.
+    static let subcommands: Set<String> = ["acp", "agent", "agents", "agentview", "changelog", "conversations", "help", "install", "login",
+                                           "logout", "mcp", "mic-serve", "models", "plugin", "plugins", "remote-control", "server", "update", "usage"]
+
+    /// 928: `argv` runs a subcommand of agy's, or prints one answer and exits (`-p`, `--print`, `--prompt`) — no Remote
+    /// Control is added to it (pure).
+    static func runsOnce(_ argv: [String]) -> Bool {
+        guard let p = MacPlace.programIndex(argv) else { return false }
+        var i = p + 1
+        while i < argv.count {
+            let a = argv[i]
+            if a == "--" { return false }
+            if ["-p", "--print", "--prompt"].contains(a) || a.hasPrefix("--print=") || a.hasPrefix("--prompt=") { return true }
+            if !a.hasPrefix("-") { return Self.subcommands.contains(a) }
+            i += valueFlags.contains(a) || conversationFlags.contains(a) || moreValueFlags.contains(a) ? 2 : 1
+        }
+        return false
+    }
+
+    /// agy's other flags that take a value (its `--help`), for `runsOnce`'s walk.
+    static let moreValueFlags: Set<String> = ["--add-dir", "--agent", "--project", "--hub-port", "--print-timeout", "--input-format",
+                                              "--output-format", "--json-schema"]
 
     /// 928: its command asks for Remote Control itself (`--remote-control`, or its `=` form).
     static func hasRemoteControl(_ argv: [String]) -> Bool {
@@ -673,7 +702,9 @@ public struct AntigravityAgent: VendorAgent {
           doz sessions answer @mac S trust   when it asks "Trust this folder?" (agent.pre_trust off)
 
         Its permissions are bypassed (marked wherever it shows) and its own terminal sandbox is off; doz hold agy --fenced
-        holds it in Dozable's fence instead. Its folder is trusted for that session only (agent.pre_trust): nothing is
+        --any-local-port --keychain holds it in Dozable's fence instead (its language server needs a loopback port, its
+        sign-in your Keychain; the start names Google's hosts to allow), with a home of its own: your agy settings are
+        copied in, never written. Its folder is trusted for that session only (agent.pre_trust): nothing is
         written to ~/.gemini. doz hold agy -- --settings '{"model":"…"}' adds your keys to its one --settings (yours win).
 
         A session that runs a plain agy (one started as doz hold agy -- agy) keeps its command: doz hold agy says so, and

@@ -207,8 +207,8 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
     check(r.code != 0 && r.err.contains("--worker-bypass is on or off"), "27b --worker-bypass maybe refused (\(r.code))")
     // 27c (928). Remote Control at launch for a workspace's workers: on by default (agent.workspace_remote_control and
     // agent.claude_remote_control) — unfenced carl was LAUNCHED with --remote-control (the record says what the running
-    // program started with), never written into its saved command; fenced bot1 was not (a fenced Claude Code's login is an
-    // inference-only token Claude Code gives no Remote Control — said in the daemon's log); with the workspace setting off a
+    // program started with), never written into its saved command; fenced bot1 was not (a fenced Claude Code's login is
+    // this Mac's login as CLAUDE_CODE_OAUTH_TOKEN, which Claude Code counts as inference-only — said in the daemon's log); with the workspace setting off a
     // new unfenced worker starts without it.
     func rcAtStart(_ s: String) -> Bool? {
         (try? Data(contentsOf: store.root.appendingPathComponent("mac-sessions/sessions.json")))
@@ -218,7 +218,7 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
     check(macRow("wk-carl").map { !($0.argv ?? []).contains("--remote-control") } == true,
           "27c …and its saved command does not have it (\(macRow("wk-carl")?.argv ?? []))")
     let daemonLog = (try? String(contentsOf: store.root.appendingPathComponent("daemon.log"), encoding: .utf8)) ?? ""
-    check(rcAtStart("wk-bot1") == nil && daemonLog.contains("wk-bot1: Remote Control not turned on: a fenced Claude Code signs in with a token"),
+    check(rcAtStart("wk-bot1") == nil && daemonLog.contains("wk-bot1: Remote Control not turned on: a fenced Claude Code signs in with this Mac's own login"),
           "27c fenced bot1 did not get it, and why is said (\(String(describing: rcAtStart("wk-bot1"))))")
     r = h.run(["config", "set", "agent.workspace_remote_control", "false"])
     check(r.code == 0, "27c doz config set agent.workspace_remote_control false (\(r.code) \(r.err.prefix(160)))")

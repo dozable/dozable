@@ -667,6 +667,9 @@ extension HostCore {
         case .preserve: keptNow = mac.records().sessions[name]?.keep.map { $0.endedByYou == nil } ?? false
         }
         let acceptBypass = Self.acceptsBypass(kept: keptNow, argv: argv ?? recordedArgv ?? [])
+        // 928: a fenced agy cannot run without a loopback port of its own choosing — refused before anything is made.
+        let isAgy = MacAgyHome.applies(argv: argv ?? recordedArgv ?? [])
+        if isAgy, let why = MacAgyHome.refusal(anyLocalPort: request.anyLocalPort == true) { throw HostError(.invalid, why) }
         let prep = try await mac.prepareFence(session: name, workdir: wd, request: request, fenceRead: fenceRead, previous: previous,
                                               trust: MacFenceNetwork.trust(policy), argv: argv, bridges: MacFenceBridges.resolve(request, settings: settings),
                                               placeholders: login.placeholders, account: login.account, acceptBypass: acceptBypass, settings: settings)
@@ -780,7 +783,11 @@ extension HostCore {
             guardian.start()
             _ = guardian.check()
         }
-        return (o, f, prep.notes, secretLines)
+        // 928: what a fenced agy still lacks (its sign-in without --keychain, Google's hosts its permissions refuse).
+        let agyNotes = isAgy ? MacAgyHome.notes(session: name, keychain: f.keychain,
+                                                allowed: { policy.evaluateConnection(host: $0, port: 443).kind != .deny }) : []
+        for n in agyNotes { HostLog.line("\(MacPlace.name): session \(name): \(n)") }
+        return (o, f, prep.notes + agyNotes, secretLines)
     }
 
     func macRows(only: String? = nil) async -> [SessionRow] {

@@ -151,8 +151,8 @@ final class WorkspaceRemoteControlTests: XCTestCase {
         XCTAssertEqual(on, true)
     }
 
-    /// A fenced Claude Code signs in with an inference-only token, which Claude Code gives no Remote Control: the launch
-    /// never adds it (it would never connect), the start says why, and the fence's quiet switch stays on. Its own command's
+    /// A fenced Claude Code gets this Mac's login as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code counts as inference-only (no
+    /// Remote Control): the launch never adds it (it would never connect), the start says why, and the fence's quiet switch stays on. Its own command's
     /// `--remote-control` is its own (kept, and then not quiet). `-p` and a subcommand get nothing said.
     func testAFencedClaudeIsNotGivenItAndIsToldWhy() async throws {
         try writeWorkspace()
@@ -160,7 +160,7 @@ final class WorkspaceRemoteControlTests: XCTestCase {
         for (s, ws) in [("w-bot1", true), ("w-on", true), ("solo", false)] {
             let r = await c.macPreTrust(session: s, workdir: nil, argv: Self.claude, fenced: true, who: .you, workspaceAgent: ws)
             XCTAssertEqual(r.argv, Self.claude, s)
-            XCTAssertTrue(r.note?.contains("Remote Control not turned on: a fenced Claude Code signs in with a token") == true, "\(s): \(r.note ?? "nil")")
+            XCTAssertTrue(r.note?.contains("Remote Control not turned on: a fenced Claude Code signs in with this Mac's own login") == true, "\(s): \(r.note ?? "nil")")
             XCTAssertEqual(AgentHousekeeping.quiet([:], argv: r.argv ?? [])[AgentHousekeeping.quietVariable], "1", "\(s): quiet")
         }
         let own = await c.macPreTrust(session: "solo", workdir: nil, argv: ["claude", "--remote-control"], fenced: true, who: .you)

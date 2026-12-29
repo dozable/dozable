@@ -113,6 +113,12 @@ public enum MacFenceEnvironment {
         // 683: the agent's own config home (private); the Claude login's placeholder (the proxy swaps it — never a token);
         // the bridges' shims first on PATH, and the browser a program asks for is the `open` shim.
         if let a = f.agent, a.isPrivate { env[a.config.homeEnv] = a.agentDir }
+        // 928: a fenced agy's own home (agy has no variable for its folder, only HOME — `MacAgyHome`); it never updates the
+        // person's agy from inside (its updater writes beside the program, closed to a fence anyway).
+        if let h = f.agyHome {
+            env["HOME"] = h
+            env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
+        }
         // Claude Code keeps its own temp under /tmp/claude-<uid> (closed to a fence: it stops at start) unless told. 713:
         // EVERY fenced session gets each agent's temp variable, whatever its program — a script or a wrapper that starts
         // claude is not recognised as the agent, and its claude would stop the same way.

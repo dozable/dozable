@@ -640,8 +640,8 @@ adds it again) when `agent.workspace_remote_control` (default on) AND its progra
 (`WorkerRequest.remoteControl` → `WorkspaceAgent.remoteControl`, read back at each start by
 `HostCore.workspaceRemoteControl`). `launchAgentOnMac` always opens as a workspace agent (`macOpen(…, workspaceAgent:
 true)` — an unfenced one has no START or secret to tell it by). A FENCED Claude Code worker or manager — the default
-isolation — is never given it (`LaunchRemoteControl.notInFence`: its login is an inference-only token Claude Code gives
-no Remote Control; the start's notes and the daemon's log say so), so it keeps
+isolation — is never given it (`LaunchRemoteControl.notInFence`: its login is this Mac's own, given as `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code
+counts as inference-only — no Remote Control; the start's notes and the daemon's log say so), so it keeps
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; an unfenced one has it. A Sandbox agent: not yet. `WorkspaceRemoteControlTests`,
 `make test-cli-workspace` 27c; sessions.md, "Remote Control at launch".
 

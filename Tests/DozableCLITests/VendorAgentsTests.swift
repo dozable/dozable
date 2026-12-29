@@ -167,6 +167,25 @@ final class VendorAgentsTests: XCTestCase {
         XCTAssertEqual(d.environment, "DOZ_AGENT_AGY_REMOTE_CONTROL")
     }
 
+    /// 928 (found on doz-dev): an agy subcommand takes no `--remote-control` — agy exits ("flags provided but not defined") —
+    /// and a print run (`-p`, `--print`, `--prompt`) prints once and exits: neither gets it; an interactive agy still does,
+    /// whatever global flags (and their values) come first.
+    func testAgyRemoteControlIsNotAddedToASubcommandOrAPrintRun() throws {
+        let o = VendorLaunchOptions(remoteControl: true)
+        for a in [["agy", "conversations", "list", "--limit", "1"], ["agy", "--settings", "{}", "conversations", "list"], ["agy", "usage"],
+                  ["env", "A=1", "agy", "server", "status"], ["agy", "-p", "hi"], ["agy", "--print", "hi"], ["agy", "--prompt=hi"],
+                  ["agy", "--add-dir", "x", "mcp", "list"]] {
+            XCTAssertEqual(agy.launch(a, o).argv, a, "\(a)")
+        }
+        XCTAssertEqual(agy.launch(["agy", "--add-dir", "server", "-c"], o).argv, ["agy", "--add-dir", "server", "-c", "--remote-control"],
+                       "a flag's value named like a subcommand is a value")
+        XCTAssertEqual(agy.launch(["agy", "-i", "usage"], o).argv, ["agy", "-i", "usage", "--remote-control"], "-i's prompt is a value; interactive")
+        XCTAssertEqual(agy.launch(["agy", "--", "usage"], o).argv, ["agy", "--remote-control", "--", "usage"], "after -- nothing is a subcommand")
+        // Full screen still merges into a subcommand's one --settings as before (agy takes global flags before it).
+        XCTAssertEqual(agy.launch(["agy", "usage"], VendorLaunchOptions(fullScreen: true, remoteControl: true)).argv,
+                       ["agy", "--settings", #"{"altScreenMode":"always"}"#, "usage"])
+    }
+
     /// 928: `agent.claude_remote_control` — on by default; `--remote-control` at the END of a held Claude Code's launch (its
     /// optional name never takes a prompt), unless its command has it, runs a subcommand or prints.
     func testClaudeRemoteControlAtLaunch() throws {

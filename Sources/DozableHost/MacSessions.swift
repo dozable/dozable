@@ -461,7 +461,13 @@ public actor MacSessions {
         } else if request.agentConfig != nil || request.history != nil {
             throw HostError(.invalid, "--agent-config and --history are for an agent that declares its settings folder (Claude Code: doz run @mac --fenced -- claude)")
         }
-        let seeded = try MacFenceSessionFolder.prepare(fence, previous: previous?.grants, person: person)
+        var seeded = try MacFenceSessionFolder.prepare(fence, previous: previous?.grants, person: person)
+        // 928: a fenced agy's own home, re-seeded from the person's agy folder (read only) at every open.
+        if MacAgyHome.applies(argv: argv ?? []) {
+            let h = MacAgyHome.home(sessionFolder: fence.sessionFolder)
+            seeded.notes += try MacAgyHome.prepare(home: h, personHome: places.home, keychain: fence.keychain)
+            fence.agyHome = h
+        }
         if let a = fence.agent {
             fence.agent = try MacAgentConfig.prepare(a, fence: fence, placeholderTail: placeholders["ANTHROPIC_API_KEY"].map { String($0.suffix(20)) },
                                                      memory: SpaceMemory.seedFolder(store: places.store, session: session),
