@@ -257,6 +257,19 @@ public final class ChatSupervisor: @unchecked Sendable {
     /// The state now.
     public func status() async -> ChatServerState { await run { self.current() } }
 
+    /// 934: the state as the last call on the queue left it — never waits on the queue (a look, a reload or a server's start
+    /// can hold it for seconds; a ping answers from this). Before any call: the state with chat off.
+    public func statusSnapshot() -> ChatServerState { snapshotLock.withLock { snapshot } }
+
+    private let snapshotLock = NSLock()
+    private var snapshot = ChatServerState()
+
+    /// Called on `q` after every call: what `statusSnapshot` answers.
+    private func publish() {
+        let s = current()
+        snapshotLock.withLock { snapshot = s }
+    }
+
     /// 771: the pid of the chat server this supervisor spawned and has not reaped (nil: none) — the one process whose
     /// `agent-relay` the daemon accepts.
     public func childPID() async -> pid_t? { await run { self.child?.pid } }
@@ -589,11 +602,11 @@ public final class ChatSupervisor: @unchecked Sendable {
     // MARK: on the queue
 
     private func run<T: Sendable>(_ f: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { c in q.async { c.resume(returning: f()) } }
+        await withCheckedContinuation { c in q.async { let v = f(); self.publish(); c.resume(returning: v) } }
     }
 
     private func runThrowing<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { c in q.async { c.resume(with: Result { try f() }) } }
+        try await withCheckedThrowingContinuation { c in q.async { let r = Result { try f() }; self.publish(); c.resume(with: r) } }
     }
 
     private func tokenToUse(_ given: String?) throws -> String {

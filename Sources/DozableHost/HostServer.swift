@@ -28,6 +28,19 @@ public final class HostServer: @unchecked Sendable {
     /// The chat server this daemon runs while `chat.enabled` (`ChatSupervisor`).
     let chat: ChatSupervisor
     let startedAt = Date()
+    /// 934: a ping's answer, gathered once for every ping that asks meanwhile (`PingStatus`).
+    let pings = PingStatus()
+    /// 934: the program this daemon runs from (set at its start), and the sandboxes the last answer found live.
+    private var _executablePath: String?
+    private var _lastLive: [String] = []
+    var executablePath: String? {
+        get { lock.withLock { _executablePath } }
+        set { lock.withLock { _executablePath = newValue } }
+    }
+    var lastLive: [String] {
+        get { lock.withLock { _lastLive } }
+        set { lock.withLock { _lastLive = newValue } }
+    }
 
     private let lock = NSLock()
     private var connections = 0
@@ -151,6 +164,7 @@ public final class HostServer: @unchecked Sendable {
         // 693: and the path a daemon started in its place runs (a Homebrew keg's formula `opt` link — the keg goes at cleanup).
         let stable = StableExecutable.path(for: HostLauncher.executablePath)
         await server.core.setExecutable(exe, stablePath: stable)
+        server.executablePath = exe?.path
         HostLog.line("running from \(exe?.path ?? HostLauncher.executablePath)\(exe?.cdhash.map { " (cdhash \($0.prefix(12)))" } ?? "")"
                      + (stable != (exe?.path ?? HostLauncher.executablePath) ? " — installed as \(stable)" : ""))
         // 694: the login item, when there is one: its program path rewritten when out of date, or removed when the rule no
@@ -235,6 +249,8 @@ public final class HostServer: @unchecked Sendable {
         }
         // 790b: up means working — this daemon's login, DNS and the model's API, every 5 minutes (nothing restarted for them).
         Task.detached { await server.core.runHealth() }
+        // 934: the look at this daemon's login, every 10 s, off the actor — a ping answers from the last one.
+        Task.detached { await server.core.runLoginLooks() }
         // 790c: Claude Code agents' screens (Remote Control, account trouble, bypass, marks).
         Task.detached { await server.core.runClaudeWatch() }
         // 695: keep-alive always — a watcher on each Mac login with nothing using it (after the adoption: its fenced sessions
@@ -372,8 +388,9 @@ public final class HostServer: @unchecked Sendable {
     /// Whether this daemon is always on now (never when its login keychain is locked).
     var alwaysOn: Bool { IdleDecision.alwaysOn(setting: alwaysOnSetting, keychainLocked: Self.keychainLocked) }
     /// The idle timeout in effect now (minutes; 0 = never) — what `daemon status` reports.
-    var effectiveIdleTimeoutMinutes: Double {
-        IdleDecision.effectiveTimeout(alwaysOnSetting: alwaysOnSetting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
+    var effectiveIdleTimeoutMinutes: Double { effectiveIdleTimeoutMinutes(alwaysOnSetting: alwaysOnSetting) }
+    func effectiveIdleTimeoutMinutes(alwaysOnSetting setting: Bool) -> Double {
+        IdleDecision.effectiveTimeout(alwaysOnSetting: setting, keychainLocked: Self.keychainLocked, timeoutMinutes: idleTimeoutMinutes) ?? 0
     }
     /// 790a: the kept sessions on this Mac (kept, not stopped, not ended by you) — THIS store's records only. They keep the
     /// daemon up like fenced ones, and turn on the login item's rule.
@@ -579,6 +596,85 @@ public final class HostServer: @unchecked Sendable {
         }
     }
 
+    // MARK: 934 — the ping
+
+    /// What a ping answers: this daemon's own facts (read here, at once), then every part of the status gathered by
+    /// `pings` — concurrently, each with 250 ms, one gather for every ping that asks meanwhile — then the per-request
+    /// fields. `fresh`: the login looked at now (the login item's check of a surviving daemon, doctor).
+    func pingStatus(fresh: Bool, arrived: DispatchTime) async -> HostStatus {
+        var st = baseStatus()
+        let queued = PingTimer.ms(since: arrived)
+        let core = core, chat = chat
+        let a = await pings.gather { Self.pingParts(core: core, chat: chat) }
+        for f in a.apply { f(&st) }
+        st.late = a.late.isEmpty ? nil : a.late
+        var looks = a.late.contains("login") ? 0 : (st.pingLooks ?? 0)
+        if fresh {
+            // The look made now (a gather joined may be older than this ping): the login's fields from it.
+            let part = await core.loginPart(fresh: true)
+            part.apply(&st)
+            looks += 1
+            if st.late?.contains("login") == true { st.late = st.late?.filter { $0 != "login" }; if st.late?.isEmpty == true { st.late = nil } }
+        }
+        if !a.late.contains("sandboxes") { lastLive = st.liveSandboxes }
+        var t = a.timings
+        t["queued"] = (queued * 100).rounded() / 100
+        t["total"] = (PingTimer.ms(since: arrived) * 100).rounded() / 100
+        st.pingTimings = t
+        st.pingLooks = looks
+        return st
+    }
+
+    /// This daemon's own facts — no actor, nothing gathered: its build, pid, store, program, process, keychain, always on
+    /// (the settings read once), the connections and the idle clock; `liveSandboxes` as the last answer found them.
+    func baseStatus() -> HostStatus {
+        let setting = alwaysOnSetting
+        var s = HostStatus(version: version, protocolVersion: HostProtocol.version, pid: getpid(), startedAt: startedAt, store: store.root.path,
+                           idleTimeoutMinutes: effectiveIdleTimeoutMinutes(alwaysOnSetting: setting), liveSandboxes: lastLive,
+                           connections: connectionCount, idleSeconds: idleSeconds)
+        s.executable = executablePath
+        s.flavour = BuildFlavor.current.flavourName
+        s.parentPid = getppid()
+        s.sessionID = getsid(0)
+        s.launchedDetached = Self.launchedDetached
+        s.priority = ProcessPriority.current()
+        s.priorityRestored = Self.priorityRestored ? true : nil
+        s.keychainLocked = Self.keychainLocked                              // 679 B6
+        s.microphoneApp = HostCore.microphoneApp?.description
+        s.alwaysOn = IdleDecision.alwaysOn(setting: setting, keychainLocked: Self.keychainLocked)   // 693
+        s.keepers = keepers
+        return s
+    }
+
+    /// The parts of a ping's answer (`PingStatus`), each named as `HostStatus.late` says it. One listing of the socket folder
+    /// serves the sessions' part; chat's is its snapshot; the login's is the last look.
+    static func pingParts(core: HostCore, chat: ChatSupervisor) -> [PingStatus.Part] {
+        [
+            .init("sandboxes") { _ in let l = await core.liveSandboxes(); return { $0.liveSandboxes = l } },
+            .init("keep-alive") { _ in let k = await core.keepaliveStatus(); return { $0.keepalive = k } },       // 695
+            .init("program") { _ in
+                let (c, n) = await core.executableStatus()
+                return { $0.executableChange = c; $0.executableNote = n }
+            },
+            // 694: what replacing this daemon would cost (the login item's look at a locked daemon).
+            .init("preparations") { _ in let p = await core.runningPreparations(); return { $0.preparations = p } },
+            .init("chat") { _ in let c = chat.statusSnapshot(); return { $0.chat = c } },
+            .init("sessions") { t in
+                let listing = await t.time("listing") { await core.mac.listing() }
+                let running = HostCore.runningNames(listing)
+                let fenced = await t.time("fenced") { await core.fencedMacSessions(running: running) }
+                let pri = t.timeSync("priorities") { HostCore.sessionPriorities(listing) }          // 788
+                let old = await t.time("login.old") { await core.oldLoginSessions(running: running) }   // 790b
+                t.record("login.old.records", Double(core.mac.records().sessions.count))
+                return { $0.fencedSessions = fenced; $0.heldSessionPri = pri; $0.oldLoginSessions = old.isEmpty ? nil : old }
+            },
+            .init("login") { t in
+                let part = await core.loginPart(timer: t)                                             // 790b
+                return { part.apply(&$0); $0.pingLooks = part.looked ? 1 : 0 }
+            },
+        ]
+    }
+
     private func finished(_ conn: HostConnection) {
         conn.close()
         lock.withLock { connections -= 1 }
@@ -682,17 +778,19 @@ public final class HostServer: @unchecked Sendable {
                     finished(conn)
                 }
             }
+        case .ping where req.brief == true:
+            // 934: the per-command notes' ping — this daemon's own facts, answered at once on this connection's thread
+            // (no actor, nothing gathered). `version` is this running daemon's own, so the "another build" note follows a
+            // rename-install, a brew relink and an in-place overwrite as before.
+            var st = baseStatus()
+            st.brief = true
+            conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
+            finished(conn)
         case .ping:
+            let arrived = DispatchTime.now()                                     // 934: each part timed
             Task.detached { [self] in
-                var st = await core.status(connections: connectionCount, idleSeconds: idleSeconds,
-                                           idleTimeoutMinutes: effectiveIdleTimeoutMinutes, startedAt: startedAt,
-                                           alwaysOn: alwaysOn, keepers: keepers)
-                // 694: what replacing this daemon would cost (the login item's look at a locked daemon).
-                st.fencedSessions = await core.fencedMacSessions()
-                st.heldSessionPri = await core.macSessionPriorities()          // 788
-                st.preparations = await core.runningPreparations()
-                st.chat = await chat.status()
-                st = await core.withLogin(st)                                   // 790b
+                let st = await pingStatus(fresh: req.freshLogin == true, arrived: arrived)
+                if let line = PingTimer.slowLine(st.pingTimings ?? [:], looks: st.pingLooks) { HostLog.line(line) }
                 conn.send((try? JSONValue(encoding: st)).map { HostMessage.success($0) } ?? .failure(HostError(.failed, "status")))
                 finished(conn)
             }

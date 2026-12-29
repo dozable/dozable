@@ -448,7 +448,7 @@ func noteHostBuild(_ g: GlobalOptions) {
     hostBuildNoted = true
     let store = g.dozableStore
     guard store.hostIsRunning(),
-          let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false), m.ok == true,
+          let m = try? HostClient.request(.briefPing, store: store, autostart: false), m.ok == true,
           let st = try? (m.result ?? .null).decode(HostStatus.self), let line = hostBuildNote(host: st.version, this: DozableCommand.version)
     else { return }
     FileHandle.standardError.write(Data("note: \(line)\n".utf8))
@@ -475,7 +475,7 @@ func rawCall(_ r: HostRequest, _ g: GlobalOptions, autostart: Bool = true) throw
         // A daemon of another protocol (before or after the folder rename) refuses the request: say which build runs and
         // what to do. `ping` is answered whatever the protocol, so the daemon's own version can be named.
         if m.ok != true, m.error?.code == .version {
-            let running = (try? HostClient.request(HostRequest(.ping), store: g.dozableStore, autostart: false))
+            let running = (try? HostClient.request(.briefPing, store: g.dozableStore, autostart: false))
                 .flatMap { try? ($0.result ?? .null).decode(HostStatus.self) }?.version
             m.error = HostError(.version, HostProtocol.skewMessage(daemon: running, this: DozableCommand.version))
         }

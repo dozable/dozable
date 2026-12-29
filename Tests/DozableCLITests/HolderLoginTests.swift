@@ -55,7 +55,9 @@ final class HolderLoginTests: XCTestCase {
         func look(_ extra: [String: String], asid: Int32?) -> HolderLogin.Where {
             var rec = MacSessionRecord(argv: ["claude"], workdir: "/tmp", openedAt: Date(), pid: 4242)
             rec.loginSession = asid
-            return HostCore.holderLogin(rec, environment: base.merging(extra) { $1 })
+            let env = base.merging(extra) { $1 }
+            // 934: the daemon's own look is made once and handed in (a ping answers from the last one).
+            return HostCore.holderLogin(rec, environment: env, daemonState: LoginGeneration.state(environment: env).0)
         }
         let live = ["DOZ_TEST_LAUNCHCTL": aqua]
         XCTAssertEqual(look(live.merging(["DOZ_TEST_PROGRAM_START": "20000"]) { $1 }, asid: 200), .same, "an upgrade in one login")
@@ -64,6 +66,36 @@ final class HolderLoginTests: XCTestCase {
         XCTAssertEqual(look(["DOZ_TEST_LAUNCHCTL": "/usr/bin/false", "DOZ_TEST_PROGRAM_START": "20000"], asid: 100), .elsewhere,
                        "this daemon over ssh: its agents in the desktop are adopted, never 'left in the old login'")
         XCTAssertEqual(look(live, asid: 100), .unknown, "not looked at: as before")
+    }
+
+    /// 934: 60 records, 45 from another login — the daemon's look is made once, never once per record (64 records, 44 of
+    /// them from an older login, cost each ping 44 `launchctl` runs: 4 s), and every answer is the one a look per record gave.
+    func testManyRecordsFromAnotherLoginMakeNoLook() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holder-login-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let aqua = dir.appendingPathComponent("launchctl").path
+        try "#!/bin/sh\necho Aqua\n".write(toFile: aqua, atomically: true, encoding: .utf8)
+        chmod(aqua, 0o755)
+        let env = ProcessInfo.processInfo.environment.merging(["DOZ_TEST_GUARD": "1", "DOZ_TEST_LOGIN_SESSION": "200",
+                                                               "DOZ_TEST_LAUNCHCTL": aqua, "DOZ_TEST_WINDOWSERVER_START": "10000",
+                                                               "DOZ_TEST_PROGRAM_START": "5000"]) { $1 }
+        let recs: [MacSessionRecord] = (0..<60).map { i in
+            var r = MacSessionRecord(argv: ["/bin/sleep", "600"], workdir: "/tmp", openedAt: Date(), pid: 90_000 + i)
+            r.loginSession = i < 45 ? 100 : 200
+            return r
+        }
+        let state = LoginGeneration.state(environment: env).0          // the daemon's one look
+        XCTAssertEqual(state, .live)
+        let before = LoginGeneration.looks
+        let answers = recs.map { HostCore.holderLogin($0, environment: env, daemonState: state) }
+        XCTAssertEqual(LoginGeneration.looks - before, 0, "no look per record")
+        // The same answers a look per record gave (each record's own look saw the same login).
+        let each = recs.map { HolderLogin.decide(record: $0.loginSession, daemon: 200, daemonState: LoginGeneration.state(environment: env).0,
+                                                  programStart: Date(timeIntervalSince1970: 5000), windowServerStart: Date(timeIntervalSince1970: 10000)) }
+        XCTAssertEqual(answers, each)
+        XCTAssertEqual(answers.filter(\.leftBehind).count, 45)
+        XCTAssertEqual(answers.filter { $0 == .same }.count, 15)
     }
 }
 

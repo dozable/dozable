@@ -920,11 +920,25 @@ public struct HostRequest: Codable, Equatable, Sendable {
     public var requestID: String?
     /// 771 `agent-relay`: the chat server's relay of an agent's call. Additive.
     public var agentRelay: AgentRelayRequest?
+    /// 934 `ping`: answer with a look at the daemon's login made now, not the last one (at most 30 s old) — the login
+    /// item's check of a surviving daemon and doctor send it. Additive: an older daemon ignores it (it always looks).
+    public var freshLogin: Bool?
+    /// 934 `ping`: a brief answer is enough (`HostStatus.brief`) — the build, pid, store, program and keychain, answered at
+    /// once without gathering anything; the per-command notes ask this way. Additive: an older daemon ignores it and sends
+    /// the full status.
+    public var brief: Bool?
 
     public init(_ op: HostOp, name: String? = nil) {
         v = HostProtocol.version
         self.op = op
         self.name = name
+    }
+
+    /// 934: the ping the per-command notes send (`brief`): the daemon's build, pid, store, program and keychain, at once.
+    public static var briefPing: HostRequest {
+        var r = HostRequest(.ping)
+        r.brief = true
+        return r
     }
 }
 
@@ -1986,7 +2000,7 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 790b: the login this daemon was started in — its audit session id (`LoginGeneration`); nil: not known (a guarded run
     /// without its seam, an older daemon).
     public var loginSession: Int32? = nil
-    /// 790b: that login now — `live` | `dead` | `background` (looked at for each status); `loginDead` is `login == dead`, and
+    /// 790b: that login now — `live` | `dead` | `background` (934: as last looked at, at most 30 s ago; `freshLogin`: now); `loginDead` is `login == dead`, and
     /// `loginSince` when it was first seen so. nil: an older daemon.
     public var login: String? = nil
     public var loginDead: Bool? = nil
@@ -1998,6 +2012,19 @@ public struct HostStatus: Codable, Equatable, Sendable {
     /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
     /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
     public var needsYou: [FeedNeedsYou]? = nil
+    /// 934: what this answer cost, part by part, in milliseconds — `queued` (before its gather began or was joined), each
+    /// part (`sandboxes`, `keep-alive`, `program`, `preparations`, `chat`, `sessions` with its `listing`, `fenced`,
+    /// `priorities` and `login.old`, `login` with its `login.look` and `login.needsYou`) and `total`; `login.old.records`
+    /// is the number of session records looked at — and how many looks at the login (`launchctl` runs) it waited for.
+    /// A part answered by an earlier gather still running has no time here. nil: an older daemon.
+    public var pingTimings: [String: Double]? = nil
+    public var pingLooks: Int? = nil
+    /// 934: the parts still being looked at when this answer was sent (each has 250 ms) — shown as last seen, and
+    /// `daemon status` says so; doctor counts them as not known. nil: every part answered (or an older daemon).
+    public var late: [String]? = nil
+    /// 934: a brief answer (`HostRequest.brief`): the daemon's build, pid, store, program and keychain — what the
+    /// per-command notes need — answered at once; its `liveSandboxes` is the last gathered. nil: a full answer.
+    public var brief: Bool? = nil
 }
 
 /// What a `chat-*` request carries.

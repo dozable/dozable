@@ -32,6 +32,31 @@ final class LaunchctlTests: XCTestCase {
         XCTAssertFalse(TestSafety.testRun(["DOZ_TEST_LAUNCHCTL": "/tmp/fake-lc"], inXCTest: false), "a person's doz ignores the seam")
     }
 
+    /// 934: a run costs what the program costs — `waitUntilExit` once it has exited cost ~70 ms a run (a look at the login
+    /// in every ping; the login item's look in every `daemon status`). A scratch script stands in for launchctl.
+    func testARunCostsWhatTheProgramCosts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lc-run-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let aqua = dir.appendingPathComponent("aqua").path, gone = dir.appendingPathComponent("gone").path
+        try "#!/bin/sh\necho Aqua\n".write(toFile: aqua, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\necho 'Could not get manager name.'\nexit 6\n".write(toFile: gone, atomically: true, encoding: .utf8)
+        chmod(aqua, 0o755)
+        chmod(gone, 0o755)
+        var times: [Double] = []
+        for _ in 0..<5 {
+            let t0 = Date()
+            let r = Launchctl(path: aqua).run(["managername"])
+            times.append(Date().timeIntervalSince(t0) * 1000)
+            XCTAssertEqual(r.code, 0)
+            XCTAssertEqual(r.output, "Aqua\n")
+        }
+        XCTAssertLessThan(times.sorted()[2], 40, "median of 5 runs: \(times)")
+        let r = Launchctl(path: gone).run(["managername"])
+        XCTAssertEqual(r.code, 6, "the exit is kept")
+        XCTAssertEqual(r.output, "Could not get manager name.\n")
+    }
+
     func testPrintDisabledBothSpellings() {
         let old = "disabled services = {\n\t\"com.apple.Siri.agent\" => disabled\n\t\"com.dozable.daemon.0a1b2c3d\" => disabled\n\t\"com.other\" => enabled\n}\n"
         XCTAssertEqual(Launchctl.parseDisabled(old, label: "com.dozable.daemon.0a1b2c3d"), true)

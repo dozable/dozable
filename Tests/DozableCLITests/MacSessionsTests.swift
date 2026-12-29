@@ -514,3 +514,18 @@ final class MacSessionsRecordTests: XCTestCase {
         chmod(dir, 0o700)
     }
 }
+
+/// 934: what a ping asks of the sessions on this Mac, from ONE listing of the socket folder — no socket dialled again and
+/// no row built per session (the priorities built every row, dialling every holder, on each ping).
+final class MacSessionsTests: XCTestCase {
+    func testTheRunningAndTheirPrioritiesComeFromOneListing() {
+        let me = Int(getpid())
+        let l = DeckholdSocket.Listing(sessions: [SessionInfo(name: "a", pid: me), SessionInfo(name: "b", pid: me),
+                                                  SessionInfo(name: "done", exitCode: 0), SessionInfo(name: "init", pid: 1)],
+                                       stale: ["old"])
+        XCTAssertEqual(HostCore.runningNames(l), ["a", "b", "init"], "an ended program is not running; a stale socket is not listed")
+        let pri = HostCore.sessionPriorities(l)
+        XCTAssertEqual(Set(pri.keys), ["a", "b"], "launchd's pid and an ended session have none")
+        XCTAssertEqual(pri["a"], ProcessPriority.pri(of: getpid()))
+    }
+}

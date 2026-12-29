@@ -153,8 +153,11 @@ public enum LoginStart {
         // Kept sessions come later (then the store's kept records count here); chat on counts as one: it needs the daemon.
         let keepers = settings.bool(SettingKey.chatEnabled) ? 1 : 0
         var daemon: Daemon?
+        // 934: the survivor's login looked at NOW (a ping answers from a look up to 30 s old otherwise).
+        var ping = HostRequest(.ping)
+        ping.freshLogin = true
         if HostClient.connectAny(store).map({ close($0); return true }) == true,
-           let m = try? HostClient.request(HostRequest(.ping), store: store, autostart: false), m.ok == true,
+           let m = try? HostClient.request(ping, store: store, autostart: false), m.ok == true,
            let st = try? m.result?.decode(HostStatus.self) {
             daemon = Daemon(st)
         }
