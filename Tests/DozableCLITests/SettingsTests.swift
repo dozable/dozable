@@ -86,8 +86,12 @@ final class SettingsTests: XCTestCase {
         // 49 KiB with ui.terminal_frame_theme and ui.terminal_frame_mouse (825); 50 KiB with agent.agy_full_screen (857); 51 KiB with the four attention settings (859); 52 KiB with ui.attention_others (872); 894's ui.picker_default fitted by
         // saying ui.grid_live_tiles (no longer used) in fewer words; 902's ui.sessions_view by saying ui.grid_refresh_ms in fewer, and its ui.decks_width and ui.decks_strip by saying ui.notifications in fewer. The reader's own limit is
         // the line below.
-        XCTAssertLessThan(before.utf8.count, 52 * 1024)
-        XCTAssertLessThan(before.utf8.count * 20, TOML.maximumBytes)
+        // 928 (the owner's ruling, 2026-12-29: "raise it"): the file's budget is 57 KiB. Until then the tighter of these two
+        // lines was the second, 20 × the file under the reader's 1 MiB — 52,428 bytes, of which 928's agy and Claude Code
+        // Remote Control settings left 2. 57 KiB is that plus agent.workspace_remote_control and about 10% more; the file
+        // stays more than 17 × under the reader's own limit, which is unchanged.
+        XCTAssertLessThan(before.utf8.count, 57 * 1024)
+        XCTAssertLessThan(before.utf8.count * 17, TOML.maximumBytes)
         for d in DozableSettings.schema where d.agent != nil {
             XCTAssertFalse(before.contains("[\(d.section)]"), "no section of \(d.agent!)'s: \(d.section)")
         }
