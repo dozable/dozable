@@ -17,8 +17,8 @@ import DozableHost
 //  27. worker add wk carl --isolation unfenced: "acts as you"; its token file 0600 in 0700; with defaults.isolation unfenced
 //      and no flag a worker is still fenced
 //  27b. --worker-bypass on: a new unfenced worker's (the FAKE claude's) own argv bypasses, marked; carl running unchanged; off
-//  27c. Remote Control at launch: bot1 (fenced) and carl (unfenced) started with it, not in their saved command;
-//       agent.workspace_remote_control false → a new worker without it; on again by default
+//  27c. Remote Control at launch: carl (unfenced) started with it, not in its saved command; bot1 (fenced Claude Code)
+//       not, said in the daemon's log; agent.workspace_remote_control false → a new worker without it; on again by default
 //  28. carl's token works (dozchat rooms), then worker end wk carl: the file and the participant gone; dozchat rooms with
 //      the same token → 401
 //  29. bot new oscar; worker add wk --from-bot oscar → bot ls "works in: wk"; workspace start w2 (oscar its manager) and
@@ -206,23 +206,26 @@ func cliWorkspaceWorkerRows(_ h: CLIHarness, root: URL, store: DozableStore, sta
     r = h.run(["workspace", "edit", "wk", "--worker-bypass", "maybe"], timeout: 60)
     check(r.code != 0 && r.err.contains("--worker-bypass is on or off"), "27b --worker-bypass maybe refused (\(r.code))")
     // 27c (928). Remote Control at launch for a workspace's workers: on by default (agent.workspace_remote_control and
-    // agent.claude_remote_control) — fenced bot1 and unfenced carl were LAUNCHED with --remote-control (the record says what
-    // the running program started with), never written into their saved command; with the workspace setting off a new
-    // worker starts without it, and a held session's own setting is untouched.
+    // agent.claude_remote_control) — unfenced carl was LAUNCHED with --remote-control (the record says what the running
+    // program started with), never written into its saved command; fenced bot1 was not (a fenced Claude Code's login is an
+    // inference-only token Claude Code gives no Remote Control — said in the daemon's log); with the workspace setting off a
+    // new unfenced worker starts without it.
     func rcAtStart(_ s: String) -> Bool? {
         (try? Data(contentsOf: store.root.appendingPathComponent("mac-sessions/sessions.json")))
             .flatMap { try? HostWire.decoder.decode(MacSessionRecords.self, from: $0) }?.sessions[s]?.remoteControlAtStart
     }
-    check(rcAtStart("wk-bot1") == true && rcAtStart("wk-carl") == true,
-          "27c fenced bot1 and unfenced carl started with Remote Control (\(String(describing: rcAtStart("wk-bot1"))), \(String(describing: rcAtStart("wk-carl"))))")
-    check([macRow("wk-bot1"), macRow("wk-carl")].allSatisfy { !(($0?.argv ?? []).contains("--remote-control")) },
-          "27c …and neither saved command has it (\(macRow("wk-bot1")?.argv ?? []))")
+    check(rcAtStart("wk-carl") == true, "27c unfenced carl started with Remote Control (\(String(describing: rcAtStart("wk-carl"))))")
+    check(macRow("wk-carl").map { !($0.argv ?? []).contains("--remote-control") } == true,
+          "27c …and its saved command does not have it (\(macRow("wk-carl")?.argv ?? []))")
+    let daemonLog = (try? String(contentsOf: store.root.appendingPathComponent("daemon.log"), encoding: .utf8)) ?? ""
+    check(rcAtStart("wk-bot1") == nil && daemonLog.contains("wk-bot1: Remote Control not turned on: a fenced Claude Code signs in with a token"),
+          "27c fenced bot1 did not get it, and why is said (\(String(describing: rcAtStart("wk-bot1"))))")
     r = h.run(["config", "set", "agent.workspace_remote_control", "false"])
     check(r.code == 0, "27c doz config set agent.workspace_remote_control false (\(r.code) \(r.err.prefix(160)))")
-    r = h.run(["worker", "add", "wk", "eve", "--task", "wait"], timeout: 120)
+    r = h.run(["worker", "add", "wk", "eve", "--isolation", "unfenced", "--task", "wait"], timeout: 120)
     if r.code == 0 { started.insert("wk-eve") }
     check(r.code == 0 && macRow("wk-eve") != nil && rcAtStart("wk-eve") == nil,
-          "27c with it off a new fenced worker starts without Remote Control (\(r.code) \(String(describing: rcAtStart("wk-eve"))) \(r.err.prefix(160)))")
+          "27c with it off a new unfenced worker starts without Remote Control (\(r.code) \(String(describing: rcAtStart("wk-eve"))) \(r.err.prefix(160)))")
     h.run(["worker", "end", "wk", "eve", "--rm"], timeout: 60)
     h.run(["config", "unset", "agent.workspace_remote_control"])
     check(h.run(["config", "get", "agent.workspace_remote_control"]).out.trimmingCharacters(in: .whitespacesAndNewlines) == "true",

@@ -578,7 +578,7 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   the handoff), services. The gaps left (928): a `--settings` FILE, or two, can't be merged — said at the start ("not full
   screen: its --settings is a file — put "altScreenMode":"always" in it"), in the start's notes and the log; an
   `env -i …` prefix has no adapter (not `doz hold`'s).
-- **Remote Control at launch** (928; the owner: ON by default, fenced too): each adapter names its setting
+- **Remote Control at launch** (928; the owner: ON by default, fenced too — or said at the start where it cannot connect): each adapter names its setting
   (`remoteControlSetting`: `agent.agy_remote_control`, `agent.claude_remote_control`; env `DOZ_AGENT_AGY_REMOTE_CONTROL`,
   `DOZ_AGENT_CLAUDE_REMOTE_CONTROL`; the next session) and `macPreTrust` passes it as `VendorLaunchOptions.remoteControl`,
   decided by `LaunchRemoteControl.decide` (pure). A workspace's manager or worker (`workspaceAgent`: `macOpen` from
@@ -589,15 +589,23 @@ exactly as it is. The adapters: `ClaudeCodeAgent`, `CodexAgent`, `AntigravityAge
   (`WorkerRequest.remoteControl`), the add records it on the identity (`WorkspaceAgent.remoteControl`, additive) and every
   start and restart reads it back (`HostCore.workspaceRemoteControl(session:)`; managers and workers Dozable plans only,
   never an adopted agent). A Sandbox agent's `remote_control` is still noted, not applied. Every other session follows
-  its program's setting alone. `--remote-control` goes at the END of the argv,
+  its program's setting alone. **Never added to a fenced Claude Code** (`LaunchRemoteControl.notInFence`; found on
+  doz-dev, Claude Code 2.1.358): its login is the proxy's placeholder for `CLAUDE_CODE_OAUTH_TOKEN` (or an API key), and
+  Claude Code answers `/remote-control` with "Remote Control requires a full-scope login token. Long-lived tokens (from
+  claude setup-token or CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only" — the flag was launched and never
+  connected, and it cost the fence's quiet switch. So the launch leaves it out and the start says why ("Remote Control
+  not turned on: a fenced Claude Code signs in with a token …", in the start's notes and the daemon's log; only when the
+  launch would have added it — not for `-p` or a subcommand); its own command's `--remote-control` is kept. A fenced
+  agy is given it (agy itself does not start in a fence today: `~/.gemini/antigravity-cli/installation_id` is closed to
+  it). `--remote-control` goes at the END of the argv,
   before a `--` (`VendorAgents.appendingRemoteControl`): Claude Code's takes an optional name, so after the program it
   would take a prompt as that name. Not added when the command has it (the flag or its `=` form), and for Claude not to a subcommand or `-p`/`--print`. The record keeps
   the person's argv, so every restart adds it again; `MacSessions.open` records what the RUNNING program was launched
   with (`MacSessionRecord.remoteControlAtStart`, from the launched argv), which 790c's reconnect counts as asked (a
   dropped one is still nudged) and agy's capability row reads (`MacCapabilityShape.agyRemoteControl`; the planned shape:
   its command and the setting, `withAgyRemoteControlSetting`). Asking for it also keeps a fenced Claude's quiet switch
-  off (`AgentHousekeeping.quiet` reads the launched argv) — a fenced workspace worker's too, by default now; with
-  `agent.workspace_remote_control` off it is quiet again. If a fence's network stops it connecting, that is agy's or
+  off (`AgentHousekeeping.quiet` reads the launched argv) — so a fenced Claude Code is quiet unless its own command asks.
+  If a fence's network stops it connecting, that is agy's or
   Claude's own screen. agy's is the FLAG, at every launch: probed on agy 1.6.4 it installs nothing that stays and does
   not survive `-c` or a restart by itself (so every restart, the keeper's and a handoff's, adds it again — AG14, HO16);
   a `remoteControlEnabled` key in `--settings` makes agy exit ("unknown setting"), so Dozable never writes one. 790c's
@@ -880,8 +888,8 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
   Unix socket a fence may listen on (chat.md, "A fenced session is found by the session Dozable holds"). A fenced Claude
   Code (`AgentHousekeeping.isClaude`) is started with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (Dozable's own value,
   set after the allowlist — the daemon's `CLAUDE_CODE_*` are still never carried and `-e` still refuses the name) unless
-  its LAUNCHED argv asks for `--remote-control` (its own, or `agent.claude_remote_control`'s, 928 — for a workspace's
-  manager or worker also `agent.workspace_remote_control`'s, or its space file's `remote_control`), which Claude Code
+  its LAUNCHED argv asks for `--remote-control` (only its own: 928's launch settings never add it to a fenced Claude
+  Code, `LaunchRemoteControl.notInFence`), which Claude Code
   turns off with that switch; and (795) ALWAYS with
   `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` — the first switch does not cover the official plugin
   marketplace's registration, which a fresh agent folder does by cloning it from github.com (Claude Code's env-vars page

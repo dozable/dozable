@@ -86,18 +86,21 @@ final class WorkspaceRemoteControlTests: XCTestCase {
     static let claude = ["claude", "--name", "x"]
     static let agy = ["agy", "--dangerously-skip-permissions"]
 
+    /// What a launch can turn on: everything but a fenced Claude Code, whose login Claude Code gives no Remote Control.
+    static func can(_ argv: [String], fenced: Bool) -> Bool { !(fenced && argv[0] == "claude") }
+
     func testByDefaultManagersAndWorkersGetIt() async throws {
         try writeWorkspace()
         let c = core()
         for fenced in [true, false] {
             for argv in [Self.claude, Self.agy] {
-                let what = "\(argv[0]) fenced=\(fenced)"
+                let what = "\(argv[0]) fenced=\(fenced)", can = Self.can(argv, fenced: fenced)
                 let gm = await launched(c, "w-gm", argv, fenced: fenced, workspaceAgent: true)
-                XCTAssertTrue(gm, "the manager: \(what)")
+                XCTAssertEqual(gm, can, "the manager: \(what)")
                 let w = await launched(c, "w-bot1", argv, fenced: fenced, workspaceAgent: true)
-                XCTAssertTrue(w, "a worker: \(what)")
+                XCTAssertEqual(w, can, "a worker: \(what)")
                 let free = await launched(c, "solo", argv, fenced: fenced, workspaceAgent: false)
-                XCTAssertTrue(free, "a held session: \(what)")
+                XCTAssertEqual(free, can, "a held session: \(what)")
                 let off = await launched(c, "w-off", argv, fenced: fenced, workspaceAgent: true)
                 XCTAssertFalse(off, "its space file says remote_control: false: \(what)")
             }
@@ -116,15 +119,15 @@ final class WorkspaceRemoteControlTests: XCTestCase {
         let c = core()
         for fenced in [true, false] {
             for argv in [Self.claude, Self.agy] {
-                let what = "\(argv[0]) fenced=\(fenced)"
+                let what = "\(argv[0]) fenced=\(fenced)", can = Self.can(argv, fenced: fenced)
                 let gm = await launched(c, "w-gm", argv, fenced: fenced, workspaceAgent: true)
                 XCTAssertFalse(gm, "the manager: \(what)")
                 let w = await launched(c, "w-bot1", argv, fenced: fenced, workspaceAgent: true)
                 XCTAssertFalse(w, "a worker: \(what)")
                 let on = await launched(c, "w-on", argv, fenced: fenced, workspaceAgent: true)
-                XCTAssertTrue(on, "its space file says remote_control: true — it wins: \(what)")
+                XCTAssertEqual(on, can, "its space file says remote_control: true — it wins (where it can): \(what)")
                 let free = await launched(c, "solo", argv, fenced: fenced, workspaceAgent: false)
-                XCTAssertTrue(free, "a held session follows its program's setting: \(what)")
+                XCTAssertEqual(free, can, "a held session follows its program's setting: \(what)")
             }
         }
     }
@@ -133,13 +136,13 @@ final class WorkspaceRemoteControlTests: XCTestCase {
         setenv("DOZ_AGENT_CLAUDE_REMOTE_CONTROL", "false", 1)
         try writeWorkspace()
         let c = core()
-        let claudeWorker = await launched(c, "w-bot1", Self.claude, fenced: true, workspaceAgent: true)
+        let claudeWorker = await launched(c, "w-bot1", Self.claude, fenced: false, workspaceAgent: true)
         XCTAssertFalse(claudeWorker)
         let claudeHeld = await launched(c, "solo", Self.claude, fenced: false, workspaceAgent: false)
         XCTAssertFalse(claudeHeld)
         let agyWorker = await launched(c, "w-bot1", Self.agy, fenced: true, workspaceAgent: true)
         XCTAssertTrue(agyWorker, "agy's own setting is still on")
-        let explicit = await launched(c, "w-on", Self.claude, fenced: true, workspaceAgent: true)
+        let explicit = await launched(c, "w-on", Self.claude, fenced: false, workspaceAgent: true)
         XCTAssertTrue(explicit, "its space file's true still wins")
         // An adopted agent is the person's own session: never a workspace's value (it has none).
         let held = await c.workspaceRemoteControl(session: "w-held")
@@ -148,15 +151,30 @@ final class WorkspaceRemoteControlTests: XCTestCase {
         XCTAssertEqual(on, true)
     }
 
-    /// A fenced Claude Code that asks for Remote Control (here: by launch) does not get the quiet switch — it needs that
-    /// traffic; one that does not, does.
-    func testAFencedClaudeAskingForItIsNotQuiet() async throws {
+    /// A fenced Claude Code signs in with an inference-only token, which Claude Code gives no Remote Control: the launch
+    /// never adds it (it would never connect), the start says why, and the fence's quiet switch stays on. Its own command's
+    /// `--remote-control` is its own (kept, and then not quiet). `-p` and a subcommand get nothing said.
+    func testAFencedClaudeIsNotGivenItAndIsToldWhy() async throws {
         try writeWorkspace()
-        var r = await core().macPreTrust(session: "w-bot1", workdir: nil, argv: Self.claude, fenced: true, who: .you, workspaceAgent: true)
-        XCTAssertNil(AgentHousekeeping.quiet([:], argv: r.argv ?? [])[AgentHousekeeping.quietVariable])
-        setenv("DOZ_AGENT_WORKSPACE_REMOTE_CONTROL", "false", 1)
-        r = await core().macPreTrust(session: "w-bot1", workdir: nil, argv: Self.claude, fenced: true, who: .you, workspaceAgent: true)
-        XCTAssertEqual(AgentHousekeeping.quiet([:], argv: r.argv ?? [])[AgentHousekeeping.quietVariable], "1")
+        let c = core()
+        for (s, ws) in [("w-bot1", true), ("w-on", true), ("solo", false)] {
+            let r = await c.macPreTrust(session: s, workdir: nil, argv: Self.claude, fenced: true, who: .you, workspaceAgent: ws)
+            XCTAssertEqual(r.argv, Self.claude, s)
+            XCTAssertTrue(r.note?.contains("Remote Control not turned on: a fenced Claude Code signs in with a token") == true, "\(s): \(r.note ?? "nil")")
+            XCTAssertEqual(AgentHousekeeping.quiet([:], argv: r.argv ?? [])[AgentHousekeeping.quietVariable], "1", "\(s): quiet")
+        }
+        let own = await c.macPreTrust(session: "solo", workdir: nil, argv: ["claude", "--remote-control"], fenced: true, who: .you)
+        XCTAssertEqual(own.argv, ["claude", "--remote-control"], "its own flag is kept")
+        XCTAssertNil(own.note)
+        XCTAssertNil(AgentHousekeeping.quiet([:], argv: own.argv ?? [])[AgentHousekeeping.quietVariable])
+        let p = await c.macPreTrust(session: "solo", workdir: nil, argv: ["claude", "-p", "x"], fenced: true, who: .you)
+        XCTAssertNil(p.note, "nothing would have been added: nothing said")
+        // Not fenced: added, nothing said; a fenced agy: added.
+        let unf = await c.macPreTrust(session: "solo", workdir: nil, argv: Self.claude, fenced: false, who: .you)
+        XCTAssertEqual(unf.argv, Self.claude + ["--remote-control"])
+        XCTAssertNil(unf.note)
+        XCTAssertNil(LaunchRemoteControl.notInFence(AntigravityAgent(), fenced: true))
+        XCTAssertNil(LaunchRemoteControl.notInFence(ClaudeCodeAgent(), fenced: false))
     }
 
     // MARK: the record and the space file

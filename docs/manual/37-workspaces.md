@@ -542,13 +542,14 @@ nothing is made. To have workers from the start, declare them when you make it: 
   worker once to accept bypass mode: answer in the agent, or `doz worker answer demo NAME bypass` — Dozable does not
   answer it for a No-fence agent by itself. `doz workspace show demo` says when it is on; the dashboard shows it, and
   it is changed only in a terminal.
-- **Remote Control (on by default).** A workspace's manager and workers on this Mac, fenced too, start with their
-  program's own Remote Control — Claude Code's or agy's `--remote-control`, added at each start, never written into their
-  command — so you can reach them from your phone. `doz config set agent.workspace_remote_control false` leaves it out
+- **Remote Control (on by default).** A workspace's manager and workers on this Mac start with their program's own
+  Remote Control — Claude Code's or agy's `--remote-control`, added at each start, never written into their command — so
+  you can reach them from your phone. Not a **fenced** Claude Code (the default for a worker): it signs in with a token
+  Claude Code limits to the model, and Claude Code's Remote Control needs a full login, so it is left out and its start
+  says so; give a worker `--isolation unfenced` (it acts as you) for Remote Control. `doz config set agent.workspace_remote_control false` leaves it out
   for the workspaces' agents from their next start (a session you hold yourself follows `agent.claude_remote_control` or
   `agent.agy_remote_control` alone; turning one of those off turns it off for that program's workspace agents too). A
-  space file's own `remote_control: true` or `false` on an agent wins over these settings. A fenced Claude Code that has
-  it sends Claude Code's background traffic that Remote Control needs; without it, that traffic is switched off.
+  space file's own `remote_control: true` or `false` on an agent wins over these settings.
 - **A restart uses what it is now.** Whenever a workspace's manager or worker is started again — `doz sessions restart`,
   kept agents, your next login, the workspace's start or wake — Dozable plans its launch again: its permissions and its
   instructions are this version's (written again before it starts), while its name, its model, its own rules and its

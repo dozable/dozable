@@ -93,6 +93,18 @@ public enum LaunchRemoteControl {
         guard workspaceAgent else { return program }
         return explicit ?? (program && workspace)
     }
+
+    /// Why a launch that would ADD Remote Control does not (nil: it does). A fenced Claude Code signs in through the
+    /// proxy with a placeholder for `CLAUDE_CODE_OAUTH_TOKEN` (or an API key), and Claude Code gives Remote Control only to a
+    /// full login — seen on this Mac (Claude Code 2.1.358): "Remote Control requires a full-scope login token. Long-lived
+    /// tokens (from claude setup-token or CLAUDE_CODE_OAUTH_TOKEN) are limited to inference-only". Added, it would never
+    /// connect, and asking for it switches off the fence's quiet switch (`AgentHousekeeping.quiet`) for nothing — so it is
+    /// not added, and the start says why (the owner: on in a fence too, or said at the start when it cannot connect). Its
+    /// own command's `--remote-control` is never taken away. Antigravity is not limited so.
+    public static func notInFence(_ adapter: VendorAgent, fenced: Bool) -> String? {
+        guard fenced, adapter is ClaudeCodeAgent else { return nil }
+        return "Remote Control not turned on: a fenced Claude Code signs in with a token Claude Code limits to the model (its Remote Control needs a full login) — start it unfenced for Remote Control"
+    }
 }
 
 public protocol VendorAgent: Sendable {
@@ -276,8 +288,9 @@ public struct ClaudeCodeAgent: VendorAgent {
           doz sessions restart @mac S   it resumes its conversation
           doz sessions answer @mac S trust|bypass|continue
 
-        Its Remote Control is on from each start (agent.claude_remote_control, on by default; fenced too), and turned
-        back on when it drops (mac.remote_control).
+        Its Remote Control is on from each start (agent.claude_remote_control, on by default; not a fenced one, whose
+        token login Claude Code limits to the model — its start says so), and turned back on when it drops
+        (mac.remote_control).
 
         In a sandbox: doz try claude-code.
 

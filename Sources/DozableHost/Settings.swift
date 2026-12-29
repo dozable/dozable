@@ -611,7 +611,8 @@ public enum SettingKey {
     /// 928: `--remote-control` added at the launch of an Antigravity session (on by default — the owner; fenced too); the
     /// record keeps the person's argv. A workspace's manager or worker also needs `agentWorkspaceRemoteControl`.
     public static let agentAgyRemoteControl = "agent.agy_remote_control"
-    /// 928: the same for a Claude Code session (`ClaudeCodeAgent.launch`); 790c's reconnect counts it as asked.
+    /// 928: the same for a Claude Code session (`ClaudeCodeAgent.launch`); 790c's reconnect counts it as asked. Never added to a
+    /// fenced one (`LaunchRemoteControl.notInFence`: its login is an inference-only token — said at its start).
     public static let agentClaudeRemoteControl = "agent.claude_remote_control"
     /// 928 (owner, 2026-12-29: "make this configurable — workspace managers and workers get RC ON by default"): a workspace's
     /// manager and workers on this Mac get Remote Control at launch when this AND their program's own setting are on; an
@@ -1178,11 +1179,11 @@ public struct DozableSettings: Sendable {
                   "agy's own Remote Control on at each start.",
                   env: "DOZ_AGENT_AGY_REMOTE_CONTROL", applies: .nextSession),
             .init("agent", "claude_remote_control", .bool, .bool(true),
-                  "Claude Code's Remote Control on at each start.",
+                  "Claude Code's Remote Control on at each start. Not a fenced one: its login cannot have it (said at its start).",
                   env: "DOZ_AGENT_CLAUDE_REMOTE_CONTROL", applies: .nextSession),
             // 928 (owner, 2026-12-29): workspace managers and workers too, on by default.
             .init("agent", "workspace_remote_control", .bool, .bool(true),
-                  "Remote Control for a workspace's manager and workers on this Mac too, fenced included, when their program's own setting is on. A space file's remote_control wins.",
+                  "Remote Control for a workspace's manager and workers on this Mac too, when their program's own setting is on (a fenced Claude Code never: its login cannot). A space file's remote_control wins.",
                   env: "DOZ_AGENT_WORKSPACE_REMOTE_CONTROL", applies: .nextSession),
             // 674 (owner: "keep conversation history"): Dozable-wide; each mapped recipe's `history` follows it unless set,
             // and a project or one sandbox can choose its own (`history:`, doz config set --sandbox NAME history …).

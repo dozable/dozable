@@ -661,12 +661,14 @@
 # (boolean; env DOZ_AGENT_AGY_REMOTE_CONTROL; applies to sessions opened from now on)
 # agy_remote_control = true
 
-# Claude Code's Remote Control on at each start.
+# Claude Code's Remote Control on at each start. Not a fenced one: its login cannot have it (said
+# at its start).
 # (boolean; env DOZ_AGENT_CLAUDE_REMOTE_CONTROL; applies to sessions opened from now on)
 # claude_remote_control = true
 
-# Remote Control for a workspace's manager and workers on this Mac too, fenced included, when
-# their program's own setting is on. A space file's remote_control wins.
+# Remote Control for a workspace's manager and workers on this Mac too, when their program's own
+# setting is on (a fenced Claude Code never: its login cannot). A space file's remote_control
+# wins.
 # (boolean; env DOZ_AGENT_WORKSPACE_REMOTE_CONTROL; applies to sessions opened from now on)
 # workspace_remote_control = true
 

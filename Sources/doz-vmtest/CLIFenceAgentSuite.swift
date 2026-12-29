@@ -103,11 +103,12 @@ func cliFenceAgentChecks(_ t: CLIHarness, root: String, home: String, store: Str
     printf 'not json\\n' > "$CLAUDE_CONFIG_DIR/projects/\(enc)/1b1c2d3e-4f50-4a6b-8c7d-8e9fa0b1c2d3.jsonl"
     printf '{"cwd":"/elsewhere"}\\n' > "$CLAUDE_CONFIG_DIR/projects/\(enc)/2b1c2d3e-4f50-4a6b-8c7d-8e9fa0b1c2d3.jsonl"
     """)
-    // 928: Claude Code's Remote Control is on at each start by default (fenced too), and asking for it turns the quiet
-    // switch off (AgentHousekeeping) — this claude is the one that does not ask (1.17, 1.17b).
-    t.run(["config", "set", "agent.claude_remote_control", "false"])
+    // 928: agent.claude_remote_control is on by default, but a fenced Claude Code is never given --remote-control (its login
+    // is an inference-only token Claude Code gives no Remote Control): said at its start, and its quiet switch stays on (1.17b).
     r = run("cc", pw, ["--account", "ct"])
     check(r.code == 0 && r.err.contains("Claude Code settings"), "run @mac --fenced --account ct -- claude: the fenced line names its own settings\(r.code == 0 ? "" : ": " + r.err)")
+    check((r.out + r.err).contains("Remote Control not turned on: a fenced Claude Code signs in with a token"),
+          "1.17d agent.claude_remote_control on (the default): a fenced claude is not given Remote Control, and the start says why")
     check(t.waitFor(30) { FileManager.default.fileExists(atPath: pw + "/DONE") }, "the fake claude ran its steps")
     func res(_ d: String, _ n: String) -> Int? { Int(get(d + "/res-" + n).trimmingCharacters(in: .whitespacesAndNewlines)) }
     func out(_ d: String, _ n: String) -> String { get(d + "/res-" + n + ".out") }

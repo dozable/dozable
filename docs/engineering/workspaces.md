@@ -633,15 +633,16 @@ skipped, no list. The paths are the manager's, made role-aware: `launchAgentOnMa
 `launchAgentInVM` (`AgentVMLaunch`); the manager's own launch is unchanged.
 
 **Remote Control at launch** (928; the owner, 2026-12-29: "make this configurable — default workspace managers and
-workers get RC ON by default"). A manager or worker on this Mac, fenced or not, starts with its program's own Remote
+workers get RC ON by default"). A manager or worker on this Mac starts with its program's own Remote
 Control (`--remote-control` at the end of the LAUNCHED argv, never its saved command — so every start, wake and restart
 adds it again) when `agent.workspace_remote_control` (default on) AND its program's setting (`agent.claude_remote_control`,
 `agent.agy_remote_control`; Codex has none) are on; its space file's `remote_control: true|false` wins over both
 (`WorkerRequest.remoteControl` → `WorkspaceAgent.remoteControl`, read back at each start by
 `HostCore.workspaceRemoteControl`). `launchAgentOnMac` always opens as a workspace agent (`macOpen(…, workspaceAgent:
-true)` — an unfenced one has no START or secret to tell it by). A fenced Claude Code that starts with it does not get
-`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (its Remote Control needs that traffic; its reporting hosts' refusals stay
-out of the room — `AgentHousekeeping.hosts`); off, it is quiet again. A Sandbox agent: not yet. `WorkspaceRemoteControlTests`,
+true)` — an unfenced one has no START or secret to tell it by). A FENCED Claude Code worker or manager — the default
+isolation — is never given it (`LaunchRemoteControl.notInFence`: its login is an inference-only token Claude Code gives
+no Remote Control; the start's notes and the daemon's log say so), so it keeps
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; an unfenced one has it. A Sandbox agent: not yet. `WorkspaceRemoteControlTests`,
 `make test-cli-workspace` 27c; sessions.md, "Remote Control at launch".
 
 **No-fence workers bypassing their permissions** (803; `WorkerBypass`, `HostCore+WorkerBypass`). A workspace's

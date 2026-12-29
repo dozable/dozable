@@ -147,9 +147,9 @@ Claude Code agent ([Chat](36-chat.md#claude-code-sessions-on-this-mac)).
 
 **A fenced Claude Code agent sends only what its work needs.** It is started with Claude Code's own switch
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no error reports, no feature flags, no plugin downloads in the background.
-Not when it asks for Remote Control (`--remote-control` in its command, or `agent.claude_remote_control`, on by default,
-at its start — for a workspace's manager or worker also `agent.workspace_remote_control`, on by default), which needs
-that traffic. Remote Control or not, it is
+Not when its own command asks for Remote Control (`--remote-control`), which needs that traffic. Dozable's
+`agent.claude_remote_control` does not add it to a fenced Claude Code: the fence signs it in with a token Claude Code
+limits to the model, and Claude Code's Remote Control needs a full login — its start says so. Remote Control or not, it is
 also started with `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`, so it does not fetch Claude Code's plugin
 marketplace from GitHub into its own new folder at each start (GitHub itself stays reachable for the work). The same
 holds for Claude Code in a sandbox whose network goes through Dozable.
@@ -691,8 +691,9 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
   (from Claude's own record of it, nothing else of its folder) and a restart resumes exactly that one: a session
   started as `claude --session-id ID --remote-control admin` restarts as `claude --resume ID --remote-control admin` —
   the same conversation, and with it the same Remote Control session. **Remote Control is on by default**: every start of
-  a Claude Code session you hold or run here, fenced too, adds `--remote-control` at the end of its command (the setting
-  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`). A workspace's manager and
+  a Claude Code session you hold or run here adds `--remote-control` at the end of its command (the setting
+  `agent.claude_remote_control`; not when its command has it, runs a subcommand or `-p`; not when it is fenced — its
+  token login cannot have Remote Control, and its start says so). A workspace's manager and
   workers get it too, while `agent.workspace_remote_control` is also on (the default); a space file's own
   `remote_control: true` or `false` wins over both. The saved command stays as it was, and a dropped Remote Control is turned back on as for one you asked for
   (`mac.remote_control`). Off: Claude follows its own settings. A session that never talked is opened again with

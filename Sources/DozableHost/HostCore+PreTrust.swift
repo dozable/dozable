@@ -28,11 +28,19 @@ extension HostCore {
                                                 workspaceAgent: workspaceAgent,
                                                 workspace: settings.bool(SettingKey.agentWorkspaceRemoteControl),
                                                 explicit: workspaceAgent ? workspaceRemoteControl(session: s) : nil)
-            let options = VendorLaunchOptions(fullScreen: settings.bool(SettingKey.agentAgyFullScreen), remoteControl: rc)
-            let l = adapter.launch(a, options)
+            let fullScreen = settings.bool(SettingKey.agentAgyFullScreen)
+            var l = adapter.launch(a, VendorLaunchOptions(fullScreen: fullScreen, remoteControl: rc))
+            // A fenced Claude Code's login cannot have Remote Control: what the launch would have ADDED is not, and the start
+            // says why (its own command's flag is its own — kept).
+            var notes: [String] = []
+            if rc, let why = LaunchRemoteControl.notInFence(adapter, fenced: fenced) {
+                let without = adapter.launch(a, VendorLaunchOptions(fullScreen: fullScreen, remoteControl: false))
+                if without.argv != l.argv { l = without; notes.append(why) }
+            }
             r.argv = l.argv
-            for n in l.notes { note(MacPlace.name, "\(s): \(n)") }
-            if !l.notes.isEmpty { r.note = ([r.note].compactMap { $0 } + l.notes).joined(separator: "\n") }
+            notes = l.notes + notes
+            for n in notes { note(MacPlace.name, "\(s): \(n)") }
+            if !notes.isEmpty { r.note = ([r.note].compactMap { $0 } + notes).joined(separator: "\n") }
         }
         return r
     }
