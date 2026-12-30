@@ -464,10 +464,20 @@ struct SessionsRestart: AsyncParsableCommand {
             Afterwards it attaches, as doz run does, when stdin and stdout are a terminal; from a script \
             (no terminal), with --json or with -d it restarts the session and returns. --attach attaches \
             even without a terminal.
+
+            After an upgrade, doz sessions restart @mac --outdated restarts every session on this Mac that \
+            still runs an older doz (doz sessions @mac says "on an older doz"), onto the doz running now, one \
+            at a time — each continues its conversation, a kept one stays kept and a fenced one fenced. It never \
+            restarts one that is working, asks a question or holds text you have not sent, nor a program that \
+            reports no state (a shell): each is listed as skipped, with why. It shows what it would do and asks \
+            once; --dry-run only shows it, --yes does not ask, and naming sessions narrows it to them. It never \
+            attaches. A restart already under way finishes even if this command is stopped.
             """)
     @OptionGroup var g: GlobalOptions
     @Argument var name: String
-    @Argument var session: String
+    @Argument(help: "The session (with --outdated: only these, none for every one on an older doz).") var sessions: [String] = []
+    @Flag(name: .long, help: "@mac: restart every session that runs an older doz than the running one (see below).") var outdated = false
+    @Flag(name: .customLong("dry-run"), help: "With --outdated: say what would be restarted and skipped, with why; change nothing.") var dryRun = false
     @Flag(name: .long, help: "A new conversation instead of continuing the last one (agent sessions).") var fresh = false
     @Option(name: .long, help: "Resume this Claude conversation (an id doz sessions find-conversation lists) — an agent on this Mac.") var conversation: String?
     @Option(name: .long, help: "With --conversation: the agent's folder moved here — it starts from this folder (No fence only).") var folder: String?
@@ -478,6 +488,29 @@ struct SessionsRestart: AsyncParsableCommand {
     func validate() throws {
         if attach && detach { throw ValidationError("--attach and -d/--detach contradict each other — pick one") }
         if attach && g.json { throw ValidationError("--attach and --json contradict each other — --json answers and returns") }
+        if let why = Self.outdatedRefusal(name: name, sessions: sessions, outdated: outdated, dryRun: dryRun, fresh: fresh,
+                                          conversation: conversation != nil, folder: folder != nil, attach: attach) {
+            throw ValidationError(why)
+        }
+    }
+
+    /// 942: what the arguments may not be (nil: they may) — exactly one session without --outdated; --outdated is this
+    /// Mac's, never with a way to restart that changes what runs (a fresh conversation, another one, another folder) or an
+    /// attach; --dry-run only with it.
+    static func outdatedRefusal(name: String, sessions: [String], outdated: Bool, dryRun: Bool, fresh: Bool, conversation: Bool,
+                                folder: Bool, attach: Bool) -> String? {
+        guard outdated else {
+            if dryRun { return "--dry-run goes with --outdated (doz sessions restart @mac --outdated --dry-run)" }
+            if sessions.isEmpty { return "which session? doz sessions restart PLACE SESSION (or @mac --outdated for every one on an older doz)" }
+            if sessions.count > 1 { return "one session at a time: doz sessions restart PLACE SESSION (or @mac --outdated \(sessions.joined(separator: " ")))" }
+            return nil
+        }
+        guard MacPlace.isPlace(name) else { return "--outdated is for this Mac's sessions: doz sessions restart @mac --outdated" }
+        let bad = [(fresh, "--fresh"), (conversation, "--conversation"), (folder, "--folder"), (attach, "--attach")].filter(\.0).map(\.1)
+        if !bad.isEmpty {
+            return "\(bad.joined(separator: ", ")) \(bad.count == 1 ? "does" : "do") not go with --outdated — it restarts each on its own conversation and never attaches"
+        }
+        return nil
     }
 
     /// Whether the restart attaches afterwards (610, issue 609.B2: a script's `doz sessions restart … --yes` attached and
@@ -489,6 +522,8 @@ struct SessionsRestart: AsyncParsableCommand {
 
     func run() async throws {
         let key = try parseDetachKey(detachKey)
+        if outdated { try await restartOutdated(); return }
+        let session = sessions[0]
         if !MacPlace.isPlace(name) { try await requireSandbox(name, g) }
         try confirm("Restart session \(session) \(MacCLI.inPlace(name))? Its program stops and starts again; what it is doing now is lost.", yes: yes || g.json, g)
         var r = HostRequest(.sessionRestart, name: name)
@@ -512,6 +547,60 @@ struct SessionsRestart: AsyncParsableCommand {
         guard Self.attaches(detach: detach, attach: attach, json: g.json,
                             stdinTTY: isatty(STDIN_FILENO) != 0, stdoutTTY: isatty(STDOUT_FILENO) != 0) else { return }
         AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: false, detachKey: key, quiet: g.quiet, stay: true)
+    }
+
+    /// 942: `--outdated` — the plan first (in-process when no daemon runs: nothing is started to look), asked once, then the
+    /// daemon restarts the sessions shown, judging each again right before. Yours: never relayed for an agent's token, never
+    /// `--as` (an agent restarts one session at a time, under `agent.health`).
+    func restartOutdated() async throws {
+        let one = "\(CommandName.current) sessions restart @mac SESSION"
+        if ActAs.value != nil || AgentHealthRelay.target() != nil {
+            throw fail(HostError(.notPermitted, "restarting every session on an older doz at once is the owner's — an agent restarts one at a time: \(one) (it needs agent.health)"), g)
+        }
+        var r = HostRequest(.sessionsRestartOutdated, name: MacPlace.name)
+        r.v = HostProtocol.outdatedVersion
+        // Who asks, in-process too (the client adds it on the socket): the session it runs in is never restarted under it.
+        r.actor = HostClient.actor
+        r.outdatedRestart = OutdatedRestartRequest(sessions: sessions.isEmpty ? nil : sessions, dryRun: true)
+        let plan = try decode(try await query(r, g), SessionsRestartedOutdated.self, g)
+        if dryRun || plan.restart.isEmpty {
+            if g.json { Out.json(plan); return }
+            Self.say(plan)
+            return
+        }
+        if !g.json { Self.say(plan) }
+        try confirm(OutdatedRestart.question(plan.restart), yes: yes || g.json, g)
+        r.outdatedRestart = OutdatedRestartRequest(sessions: plan.restart, dryRun: nil)
+        // The run is the daemon's from here: stopping this command does not stop it.
+        if !g.quiet {
+            Out.stderr("restarting \(plan.restart.joined(separator: ", ")) onto doz \(plan.current), one at a time — each looked at again first "
+                       + "(it goes on if you stop this command)\n")
+        }
+        var done = try decode(try call(r, g), SessionsRestartedOutdated.self, g)
+        // The plan's skips are said again with what was done (the act names only the sessions it restarts).
+        let again = Set(done.skipped.map(\.session))
+        done.skipped = plan.skipped.filter { !again.contains($0.session) } + done.skipped
+        if g.json { Out.json(done) } else { Self.say(done) }
+        if !done.failed.isEmpty { throw ExitCode(DozableExit.failed) }
+    }
+
+    /// The plan or what was done, in words.
+    static func say(_ p: SessionsRestartedOutdated) {
+        func from(_ v: String?) -> String { v.map { " (doz \($0))" } ?? "" }
+        if p.dryRun {
+            if p.restart.isEmpty && p.skipped.isEmpty {
+                Out.stdout("nothing on this Mac runs an older doz than \(p.current)\n")
+                return
+            }
+            Out.stdout(p.restart.isEmpty ? "nothing to restart onto doz \(p.current) now\n"
+                       : "\(p.restart.count == 1 ? "would restart 1 session" : "would restart \(p.restart.count) sessions") onto doz \(p.current): \(p.restart.joined(separator: ", "))\n")
+        }
+        for s in p.restarted {
+            Out.stdout("restarted \(s.session)\(from(s.from)) onto doz \(p.current)" + (s.resumed ? " — its conversation continues" : "") + "\n")
+            if let n = s.notice { Out.stderr("[doz] \(s.session): \(n)\n") }
+        }
+        for s in p.skipped { Out.stdout("  skipped \(s.session)\(from(s.from)): \(s.why)\n") }
+        for f in p.failed { Out.stdout("  not restarted \(f.session): \(f.error)\n") }
     }
 }
 

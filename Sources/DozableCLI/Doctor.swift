@@ -514,6 +514,10 @@ struct Doctor: AsyncParsableCommand {
                                    detail: mine == .live ? "no daemon runs; this command runs in your live login"
                                        : "no daemon runs; this command runs \(mine == .dead ? "in a login that has ended — open a new Terminal after logging in again" : "outside your desktop login (ssh?)")"))
         }
+        // 942: sessions on this Mac still on an older doz — a warning, never a failure (each keeps working).
+        if let st, let line = outdatedLine(st) {
+            out.append(DoctorCheck(check: "sessions on an older doz", status: .warn, detail: line))
+        }
         // 791m: the network, as the daemon's probes saw it last (DNS and the model's API; nothing restarts for it).
         if let st, let h = st.health {
             let f2 = DateFormatter(); f2.dateFormat = "HH:mm"

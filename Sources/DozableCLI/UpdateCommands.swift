@@ -311,7 +311,11 @@ struct HostRestart: AsyncParsableCommand {
             throw fail(HostError(.unavailable, "the daemon did not start — see \(store.logFile.path)"), g)
         }
         let st = withLoginItem(try decode(try call(HostRequest(.ping), g, autostart: false), HostStatus.self, g), store)
-        if g.json { Out.json(st) } else { Out.stdout(describe(st) + "sandboxes that were running are hibernated: doz wake NAME (or use them) brings each back\n") }
+        if g.json { Out.json(st) } else {
+            Out.stdout(describe(st) + "sandboxes that were running are hibernated: doz wake NAME (or use them) brings each back\n")
+            // 942: the held sessions still on the doz they started with.
+            if let line = outdatedLine(st) { Out.stdout(line + "\n") }
+        }
     }
 
     /// 694: why a restart from this session is refused (nil: it may go on) — this session cannot read the login keychain,
