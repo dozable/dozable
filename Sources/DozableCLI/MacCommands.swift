@@ -94,10 +94,18 @@ enum MacCLI {
         if let b = s.bypassFrom { t += " (\(b))" }                    // 790c (F6)
         for m in s.claudeMarks ?? [] { t += " · " + m }                // 790c
         if let k = s.keep { t += " · " + k.words() }          // 790a
+        if !s.ended, let h = MacHolderAge.stateWords(s.holder) { t += " · " + h }      // 942: its holder's doz
         // 790b: left in an older login; a kept No-fence bypass agent's standing consent.
         if s.oldLogin == true { t += " · left in the old login (restart it)" }
         if s.consentNeeded == true, s.keep?.waiting != "consent" { t += s.consent != nil ? " · starts by itself (your consent)" : " · starts by itself only with your consent" }
         return t
+    }
+
+    /// 942: the one stderr line under a listing of this Mac's sessions when any runs on an older doz (nil: none does).
+    static func outdatedFooter(_ rows: [SessionRow]) -> String? {
+        let behind = rows.filter { !$0.ended && $0.holder?.behind == true }
+        guard let current = behind.first?.holder?.current else { return nil }
+        return MacHolderAge.footer(behind: behind.count, current: current)
     }
 
     /// `doz sessions @mac`'s table.

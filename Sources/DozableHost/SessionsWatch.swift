@@ -29,10 +29,13 @@ public struct SessionWatchRow: Codable, Equatable, Sendable {
     public var status: SessionStatus?
     /// Whether its running program was started (or restarted) with a terminal's handoff applied — `sessions ls`'s field.
     public var startedWithHandoff: Bool?
+    /// 942: whether its holder is older than the running doz — `sessions ls`'s field (nil: not judged).
+    public var holder: MacHolderRow?
 
     public init(name: String, pid: Int? = nil, ended: Bool, gone: Bool? = nil, status: SessionStatus? = nil,
-                startedWithHandoff: Bool? = nil) {
+                startedWithHandoff: Bool? = nil, holder: MacHolderRow? = nil) {
         self.name = name
+        self.holder = holder
         self.startedWithHandoff = startedWithHandoff
         self.pid = pid
         self.ended = ended
@@ -43,7 +46,7 @@ public struct SessionWatchRow: Codable, Equatable, Sendable {
     /// A `sessions ls` row as a watcher sees it.
     public init(_ r: SessionRow) {
         self.init(name: r.name, pid: r.ended ? nil : r.pid, ended: r.ended, gone: r.gone, status: r.status,
-                  startedWithHandoff: r.startedWithHandoff)
+                  startedWithHandoff: r.startedWithHandoff, holder: r.ended ? nil : r.holder)
     }
 
     /// What of a status a watcher is sent: the report's kind and time and the daemon's attention, never the program's text.
@@ -58,7 +61,8 @@ public struct SessionWatchRow: Codable, Equatable, Sendable {
     /// The same for a watcher: every field equal, the status's times within `slack` (a status read from a holder's listing
     /// is dated from its age in whole seconds, so two reads of one report can differ by under a second — never a change).
     public func same(as o: SessionWatchRow, slack: TimeInterval = 1.5) -> Bool {
-        guard name == o.name, pid == o.pid, ended == o.ended, gone == o.gone, startedWithHandoff == o.startedWithHandoff else { return false }
+        guard name == o.name, pid == o.pid, ended == o.ended, gone == o.gone, startedWithHandoff == o.startedWithHandoff,
+              holder == o.holder else { return false }
         switch (status, o.status) {
         case (nil, nil): return true
         case (let a?, let b?):

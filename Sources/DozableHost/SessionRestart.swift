@@ -158,6 +158,9 @@ public struct SessionRestarted: Codable, Equatable, Sendable {
     public var resumedID: String?
     /// 928 (`builtIn`): it already ran with the built-in's own flags — nothing was ended or restarted.
     public var unchanged: Bool?
+    /// 942 (a session on this Mac): its holder was older than the running doz — the version it came back on. nil: it was
+    /// not behind (or not judged).
+    public var holderVersion: String?
     public init(name: String, session: String, ended: String, resumed: Bool, command: String, notice: String? = nil) {
         self.name = name; self.session = session; self.ended = ended; self.resumed = resumed; self.command = command; self.notice = notice
     }

@@ -36,7 +36,7 @@ import { pictureSource } from '../components/session-thumb.js';
 import { bootTerm, closeTerminal, newTerm, paintCover } from '../components/terminal.js';
 import { decksActivate, decksEnter, decksLeave, decksOn, decksRender } from './sessions-decks.js';
 import { bypassedChip, closeMacPane, macForget, macForgetEnded, macList, macPaneSession, macRefresh, macRemovable, macRestart,
-  macSessionItems, mountMacPane, noIsolationChip, onMacList, openMacPane, openNewMacSession } from './mac.js';
+  macSessionItems, mountMacPane, noIsolationChip, onMacList, openMacPane, openNewMacSession, outdatedChip } from './mac.js';
 
 const VIEW_SETTING = 'ui.sessions_view';
 const ENDED_SHOWN = 5;                 // the newest few ended ones in the fold; Clear ended takes them all
@@ -350,7 +350,7 @@ function paint(r, e) {
   r.program.textContent = e.program;
   r.where.textContent = e.where;
   r.where.title = e.whereTitle;
-  r.iso.replaceChildren(isoChip(e), ...(e.mac && e.mac.bypassed ? [bypassedChip()] : []));
+  r.iso.replaceChildren(isoChip(e), ...(e.mac && e.mac.bypassed ? [bypassedChip()] : []), ...macOutdated(e));
   r.made.textContent = e.madeBy;
   r.made.title = e.kind === 'mac' ? (e.mac.workspace ? 'An agent of workspace ' + e.mac.workspace : e.mac.held ? 'Held by doz hold' : 'Started by doz run @mac') : 'A session of sandbox ' + e.place;
   // A sandbox that is not running: its phase, and its picture is the screen it saved (nothing is woken for it).
@@ -392,11 +392,16 @@ function controlWhy(e) {
   if (e.kind === 'mac') return macList().access !== 'interactive' ? 'This browser may only watch (the Mac’s setting serve.mac_sessions)' : !e.running ? 'It is not running' : '';
   return !e.running ? 'Its sandbox is ' + e.sbx.phaseLabel : '';
 }
+/// 942: This Mac's session on an older doz — its chip (a click: the usual Restart, when this browser may act).
+function macOutdated(e) {
+  const c = e.kind === 'mac' ? outdatedChip(e.mac, macList().access === 'interactive') : null;
+  return c ? [c] : [];
+}
 /// What Decks draws a deck with — the rows' own helpers.
 const DECK_CTX = {
   labelOf, glyphOf, chipFor, pictureSpec, controlWhy,
   paintChip: (chip, e) => { if (e.kind === 'mac') paintStatusChip(chip, e.status); },
-  isoChips: (e) => [isoChip(e), ...(e.mac && e.mac.bypassed ? [bypassedChip()] : [])],
+  isoChips: (e) => [isoChip(e), ...(e.mac && e.mac.bypassed ? [bypassedChip()] : []), ...macOutdated(e)],
   items: (e, open) => (e.kind === 'mac' ? macSessionItems(e.mac, { open }) : sandboxItems(e, open)),
   controls: () => ({ viewSeg: page.viewSeg, segs: page.segs, search: page.search, notes: page.notes, macHint: page.macHint }),
   filtered: () => page.filter !== 'all' || !!page.query.trim(),

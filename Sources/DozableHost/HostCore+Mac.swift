@@ -40,6 +40,8 @@ extension HostCore {
             return try JSONValue(encoding: try await macEnd(r, cancelPending: true))
         case .sessionRestart:
             return try JSONValue(encoding: try await macRestart(r))
+        case .sessionsRestartOutdated:
+            return try JSONValue(encoding: try await sessionsRestartOutdated(r))        // 942
         case .sessionWait:
             return try JSONValue(encoding: try await sessionWait(r))
         case .sessionResume:
@@ -1473,6 +1475,8 @@ extension HostCore {
                 await mac.updateRecord(s) { $0.keep?.keptCommand = cmd }
             }
         }
+        // 942: a holder older than the running doz — the restart brings it up to date (said in the answer).
+        let wasBehind = await mac.rows(only: s, detail: false).first?.holder?.behind == true
         // #673: a terminal attached to it stays attached — its relay sees this restart and attaches to the new program.
         macRestarting.insert(s)
         defer { macRestarting.remove(s) }
@@ -1490,6 +1494,7 @@ extension HostCore {
         }
         if let u = builtIn { out.notice = ([await macBuiltInRecorded(s, u, who: who)] + (out.notice.map { [$0] } ?? [])).joined(separator: "; ") }
         if !notes.isEmpty { out.notice = (notes + (out.notice.map { [$0] } ?? [])).joined(separator: "; ") }
+        if wasBehind { out.holderVersion = version }
         return out
     }
 

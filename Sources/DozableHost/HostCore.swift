@@ -192,6 +192,10 @@ public actor HostCore {
     var startingDeclaredWorkers: Set<String> = []
     /// The workspaces a lifecycle verb (sleep, wake, finish, …) is changing now: a start or a worker's add is refused "busy".
     var lifecycleWorkspaces: Set<String> = []
+    /// 942: the restart of outdated sessions under way (when it started) — one at a time; its task is the daemon's, so the
+    /// caller's disconnect never stops it.
+    var outdatedRunStartedAt: Date?
+    var outdatedRunTask: Task<SessionsRestartedOutdated, Never>?
     /// Sandboxes a workspace's lifecycle is removing: `doz rm`'s hook leaves their agents' entries (the lifecycle records them).
     var lifecycleRemoving: Set<String> = []
     /// How a workspace's agents are looked at, put to sleep, woken, shut down and removed by its lifecycle (nil: the daemon's
@@ -317,7 +321,10 @@ public actor HostCore {
         self.readOnly = readOnly
         self.version = version
         self.services = services
-        self.mac = MacSessions(store: store, readOnly: readOnly)
+        // 942: each live session's holder judged against this doz's version and the holder a restart would use (the
+        // in-process core too: "current" is then this doz).
+        let build = MacHolderBuildCache(version: version)
+        self.mac = MacSessions(store: store, readOnly: readOnly, holderBuild: { build.current() })
         // 594: a store with no accounts.json follows the settings' `defaults.account`.
         let defaultAccount = newStoreDefaultAccount ?? DozableSettings.load().string(SettingKey.defaultAccount) ?? "mac"
         self.accountStore = AccountStore(store: store, newStoreKeepalive: newStoreKeepalive, newStoreDefault: defaultAccount)
@@ -743,7 +750,8 @@ public actor HostCore {
                          || (r.op == .console && r.follow != true) || (r.op == .agentPrompt && r.prompt == nil && r.clearPrompt != true && r.agentSudo == nil && r.clearAgentSudo != true)
                          || r.op.isAnsweredWithoutHost || ([.resourcesRemove, .resourcesClean].contains(r.op) && r.dryRun == true)
                          || (r.op == .sandboxSettings && r.setting == nil) || (r.op == .access && r.check != true)
-                         || (r.op == .sessionForget && r.dryRun == true)) {
+                         || (r.op == .sessionForget && r.dryRun == true)
+                         || (r.op == .sessionsRestartOutdated && r.outdatedRestart?.dryRun == true)) {     // 942
             return .failure(HostError(.unavailable, "\(r.op.rawValue) needs the daemon"))
         }
         // 598: an upgrade removed this host's installation — refuse a boot plainly, before it fails oddly.
@@ -1029,6 +1037,9 @@ public actor HostCore {
         case .sessionsWatch:
             // 883: a stream — `HostServer` serves it (in-process, nothing would push).
             throw HostError(.unavailable, "sessions watch needs the doz daemon")
+        case .sessionsRestartOutdated:
+            // 942: sessions on this Mac only (`performMac` takes `@mac` first).
+            throw MacPlace.refusal("doz sessions restart --outdated")
         case .filesTree:
             let m = try get(r.name)
             return try JSONValue(encoding: FileTreeState.read(store, m.name) ?? FileTreeState(expanded: []))

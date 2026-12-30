@@ -666,7 +666,11 @@ public final class HostServer: @unchecked Sendable {
                 let pri = t.timeSync("priorities") { HostCore.sessionPriorities(listing) }          // 788
                 let old = await t.time("login.old") { await core.oldLoginSessions(running: running) }   // 790b
                 t.record("login.old.records", Double(core.mac.records().sessions.count))
-                return { $0.fencedSessions = fenced; $0.heldSessionPri = pri; $0.oldLoginSessions = old.isEmpty ? nil : old }
+                let outdated = await t.time("outdated") { await core.outdatedMacSessions(listing) }      // 942
+                return {
+                    $0.fencedSessions = fenced; $0.heldSessionPri = pri; $0.oldLoginSessions = old.isEmpty ? nil : old
+                    $0.outdatedMacSessions = outdated.isEmpty ? nil : outdated
+                }
             },
             .init("login") { t in
                 let part = await core.loginPart(timer: t)                                             // 790b
@@ -1204,7 +1208,7 @@ public final class HostServer: @unchecked Sendable {
                         // 609: its HELLO sized the session (a watcher's 0×0 keeps the size — it never owns it).
                         if state.size.cols > 0, state.size.rows > 0 { core.sizeOwners.claim(name + "|" + session, ObjectIdentifier(state)) }
                         if !announced {
-                            conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(name),
+                            conn.send(.success(.object(["daemonVersion": .string(core.version), "state": .string("attached"), "session": .string(session), "sandbox": .string(name),
                                                         "defaultSession": defaultSession, "image": imageName, "opened": .bool(opened)])))
                             announced = true
                         }
@@ -1233,7 +1237,7 @@ public final class HostServer: @unchecked Sendable {
                     return
                 default:
                     if !announced {
-                        conn.send(.success(.object(["state": .string("held"), "session": .string(session), "sandbox": .string(name),
+                        conn.send(.success(.object(["daemonVersion": .string(core.version), "state": .string("held"), "session": .string(session), "sandbox": .string(name),
                                                     "defaultSession": defaultSession, "image": imageName,
                                                     "phase": .string(phase.rawValue)])))
                         announced = true
@@ -1318,7 +1322,7 @@ public final class HostServer: @unchecked Sendable {
             // its last screen, then the not-running panel until a program runs (or the viewer leaves).
             var code: Int32?
             if case .ended(let c) = ended { code = c }
-            conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
+            conn.send(.success(.object(["daemonVersion": .string(core.version), "state": .string("attached"), "session": .string(session), "sandbox": .string(place),
                                         "defaultSession": .null, "image": .null, "opened": .bool(false)])))
             if let last = core.mac.endedScreen(session), !last.vt.isEmpty { conn.write(last.vt) }
             let endedPid = core.mac.records().sessions[session]?.pid
@@ -1329,7 +1333,7 @@ public final class HostServer: @unchecked Sendable {
             // 687: its program ended before this viewer came (`doz run` of a program that exits at once — the code was
             // lost: the attach was refused, exit 2). Answered as a sandbox's pipe answers an ended session: its last
             // screen (the holder's `.final`, when kept), then the end with its code — which `doz run` returns.
-            conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
+            conn.send(.success(.object(["daemonVersion": .string(core.version), "state": .string("attached"), "session": .string(session), "sandbox": .string(place),
                                         "defaultSession": .null, "image": .null, "opened": .bool(false)])))
             if let last = core.mac.endedScreen(session), !last.vt.isEmpty { conn.write(last.vt) }
             conn.write(ClientWire.endedNotice(.exited(code), text: "the \(session) session has ended (exit \(code))"))
@@ -1342,7 +1346,7 @@ public final class HostServer: @unchecked Sendable {
         // Adopted BEFORE the answer, as a sandbox's: the client sends what it typed ahead once it reads it.
         guard state.adopt(c, key: place + "|" + session) else { c.close(); return }
         if state.size.cols > 0, state.size.rows > 0 { core.sizeOwners.claim(place + "|" + session, ObjectIdentifier(state)) }
-        conn.send(.success(.object(["state": .string("attached"), "session": .string(session), "sandbox": .string(place),
+        conn.send(.success(.object(["daemonVersion": .string(core.version), "state": .string("attached"), "session": .string(session), "sandbox": .string(place),
                                     "defaultSession": .null, "image": .null, "opened": .bool(false)])))
         await core.watchStatus(place, session: session)
         await attachLooked(req, core: core, place: place, session: session)

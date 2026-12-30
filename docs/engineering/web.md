@@ -1400,6 +1400,12 @@ section under the sandboxes). `views/sessions.js`, the section `#grid`, the view
 - **End / Restart are their own actions**, `mac-session-end` / `mac-session-restart` (one HostOp each — the daemon's
   `session-end` / `session-restart` on the place; `confirm` = the session), never the sandbox actions with a made-up name
   (a sandbox name is `a-z0-9-`: `@mac` is refused there). `WebActionTests` pins one action per HostOp and place.
+- **A session on an older doz** (942): `WebMacSession.holder` (the row's `MacHolderRow`, live rows only) and
+  `holderContinues` (its program continues its conversation at a restart). `views/mac.js` `outdatedChip` — "↻ older doz",
+  amber (`.mac-chip.mac-outdated`), its tooltip naming both versions — in the pane's head and on Sessions' This Mac rows
+  and decks (`views/sessions.js` `macOutdated`); while this browser may act (`access` `interactive`) it is a button whose
+  click opens the EXISTING Restart confirmation (`macRestart` → `mac-session-restart`), which then says "It comes back on
+  doz X."; otherwise a plain chip. No new web action (the bulk `--outdated` is the terminal's); `WebMacOutdatedTests`.
 - **Keep running is this Mac's own browser only** (790a): `agent-keep` `{session, keep}` (strictly decoded: a session name, a
   real boolean) is exactly `session-keep` carrying `HostProtocol.keepVersion` (`doz sessions keep|unkeep @mac S`; a
   workspace's agent too); `WebAction.isMacKeep` → `WebExposure.decideMacKeepAction` → 403 `mac-only` (`macOnlyKeep`, one

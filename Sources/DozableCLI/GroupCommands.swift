@@ -769,6 +769,14 @@ func loginLine(_ st: HostStatus) -> String {
     return s
 }
 
+/// 942: the line under `doz daemon restart` (and the doctor's warning) when sessions on this Mac still run an older doz
+/// than the daemon's (nil: none, or an older daemon that does not say).
+func outdatedLine(_ st: HostStatus) -> String? {
+    guard let o = st.outdatedMacSessions, !o.isEmpty else { return nil }
+    let n = o.count == 1 ? "1 session on this Mac still runs" : "\(o.count) sessions on this Mac still run"
+    return "\(n) an older doz (\(o.joined(separator: ", "))) — \(CommandName.current) sessions restart @mac --outdated"
+}
+
 /// 693: the `daemon status` line that says whether the daemon keeps running with nothing open.
 /// A10: with chat on the chat server is work (it keeps the daemon running whatever always on says) — said, never "exits
 /// after 5 min" while it cannot.

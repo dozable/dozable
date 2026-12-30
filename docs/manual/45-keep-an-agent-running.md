@@ -51,6 +51,9 @@ works only in this Mac's own browser; another computer sees it, and is told to u
   your phone (see [Sessions on this Mac](34-sessions-on-this-mac.md), "Sleep, logout, restart").
 - **The variables you gave with `-e` are never stored**, so a kept agent could not have them after a restart:
   `--keep` with `-e` is refused. Put them in the program's own configuration.
+- **An upgrade does not restart it.** A kept agent keeps running the doz it started with; `doz sessions restart @mac
+  --outdated` brings it up to date while it is idle, and it stays kept (see [Sessions on this Mac](34-sessions-on-this-mac.md),
+  "After an upgrade: sessions on an older doz").
 
 ## Keeping is consenting
 

@@ -42,8 +42,11 @@ public enum HostProtocol {
     /// 928: a session-restart asking for the built-in's own flags (`HostRequest.builtIn`, `doz hold NAME --restart-built-in`)
     /// carries it — an older daemon refuses it ("version") rather than restart the program with the command it had.
     public static let builtInVersion = 7
+    /// 942: `sessions-restart-outdated` carries it — an older daemon answers "version" (the CLI says which build runs)
+    /// rather than an unknown operation.
+    public static let outdatedVersion = 8
     /// The newest request this host answers.
-    public static let accepted = 7
+    public static let accepted = 8
     /// The oldest request this host answers (`ping` and `host-stop` excepted: they carry no field that changed, so a doz
     /// of either side can always see and stop the other's daemon).
     public static let minimum = 3
@@ -320,6 +323,11 @@ public enum HostOp: String, Codable, Sendable, CaseIterable {
     /// nothing changes (`SessionsWatchHub`; each line a `HostMessage` whose `result` is a `SessionWatchEvent`). Read-only;
     /// served by the daemon only (in-process there is nothing to push).
     case sessionsWatch = "sessions-watch"
+    /// 942: `@mac` only — every session (or `outdatedRestart.sessions`) whose holder is older than the running doz,
+    /// restarted onto it one at a time, each judged idle twice right before (`OutdatedRestart.judge`); never one that is
+    /// working or holds unsent input (`SessionsRestartedOutdated`). `dryRun`: the plan only, nothing changed (in-process
+    /// too). The run is the daemon's: the caller's disconnect does not stop it; one at a time (`conflict`).
+    case sessionsRestartOutdated = "sessions-restart-outdated"
     /// 657: a sandbox's dotfiles (`DotfilesReport`: the source, the pinned commit, the plan, the last apply). Read-only.
     case dotfiles
     /// 657: fetch a dotfiles source on the Mac (`dotfilesSource`; nil: the setting) and say its head — `DotfilesResolved`
@@ -867,6 +875,8 @@ public struct HostRequest: Codable, Equatable, Sendable {
     /// built-in's own flags added to its command (`VendorAgent.builtInUpgrade`). Such a request carries
     /// `HostProtocol.builtInVersion`.
     public var builtIn: Bool?
+    /// 942: `sessions-restart-outdated`'s sessions and dry run. Such a request carries `HostProtocol.outdatedVersion`.
+    public var outdatedRestart: OutdatedRestartRequest?
     /// 790b: `consent-give` / `consent-revoke` / `consent-list`'s subject and where it was given.
     public var consent: ConsentRequest?
     /// 790b: `daemon-handover`'s reason (`dead-login`).
@@ -1543,6 +1553,9 @@ public struct SessionRow: Codable, Equatable, Sendable {
     /// applied (false: started without one — Ctrl-] r from a terminal that hands off restarts it with one). nil: not a
     /// session on this Mac.
     public var startedWithHandoff: Bool? = nil
+    /// 942: a running session on this Mac — whether its holder is older than the running doz (and which doz it runs). nil:
+    /// not judged (ended, gone, a sandbox's, an older daemon).
+    public var holder: MacHolderRow? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name
@@ -2009,6 +2022,8 @@ public struct HostStatus: Codable, Equatable, Sendable {
     public var health: HealthReport? = nil
     /// 790b: the sessions on this Mac still running in an older login than this daemon's (left there by a lost login).
     public var oldLoginSessions: [String]? = nil
+    /// 942: the running sessions on this Mac whose holder is older than this daemon's doz (nil: none, or an older daemon).
+    public var outdatedMacSessions: [String]? = nil
     /// 790a-fix (F1): this Mac's own Needs you — what a kept agent with no room needs you for (stopped restarting, waiting for
     /// your consent) and the restarts of the last day with what each lost; the menu bar's needs-you row reads it. nil: none.
     public var needsYou: [FeedNeedsYou]? = nil

@@ -180,14 +180,20 @@ public actor MacSessions {
     nonisolated let hostEnvironment: [String: String]
     /// 749: the sessions `end` was asked to end, and when (`takeRequestedEnd`).
     private var requestedEnds: [String: Date] = [:]
+    /// 942: what a restart would start a holder from now (this doz's version, the located holder's sha256) — each live row's
+    /// `holder` is judged against it, and `open` records its version. nil: nothing judged, no version recorded.
+    nonisolated let holderBuild: (@Sendable () -> MacHolderBuild)?
+    /// 942: the doz version a holder's own path names (a Homebrew keg's), by holder pid — read once per holder (words only).
+    private var holderPathVersions: [Int: String?] = [:]
 
     /// `directory`: TESTS only (a short scratch folder) — otherwise the store's own (`MacPlace.socketDirectory`).
     public init(store: DozableStore, readOnly: Bool, environment: [String: String] = ProcessInfo.processInfo.environment,
-                directory: String? = nil) {
+                directory: String? = nil, holderBuild: (@Sendable () -> MacHolderBuild)? = nil) {
         self.store = store
         self.readOnly = readOnly
         self.hostEnvironment = environment
         self.directory = directory ?? MacPlace.socketDirectory(store: store)
+        self.holderBuild = holderBuild
     }
 
     /// `<store>/mac-sessions`.
@@ -273,6 +279,13 @@ public actor MacSessions {
             row.pid = nil
             out.append(row)
         }
+        // 942: whether each live session's holder is older than the running doz (one build read for the whole listing).
+        if let build = holderBuild?() {
+            for i in out.indices where !out[i].ended && out[i].gone != true {
+                guard let rec = recs[out[i].name] else { continue }
+                out[i].holder = holderRow(rec, build: build, programPid: out[i].pid)
+            }
+        }
         // 683: what each can do — every session on this Mac, fenced or not, from one source.
         let home = fenceHome()
         for i in out.indices where detail {
@@ -281,6 +294,21 @@ public actor MacSessions {
             }
         }
         return out.sorted { $0.name < $1.name }
+    }
+
+    /// 942: a live session's holder judged against `build`; behind with no recorded version, the version its holder's own
+    /// path names (a Homebrew keg's), read from the holder process (the program's parent) once per holder.
+    func holderRow(_ rec: MacSessionRecord, build: MacHolderBuild, programPid: Int?) -> MacHolderRow? {
+        guard var h = MacHolderAge.judge(recordVersion: rec.holderVersion, recordSHA: rec.holderSHA256, build: build) else { return nil }
+        if h.behind, h.version == nil, let pid = programPid, let holder = ProcessLook.kinfo(pid).map({ Int($0.kp_eproc.e_ppid) }), holder > 1 {
+            if let known = holderPathVersions[holder] { h.version = known } else {
+                let v = ProcessLook.executable(holder).flatMap(MacHolderAge.versionFromHolderPath)
+                if holderPathVersions.count > 256 { holderPathVersions.removeAll() }
+                holderPathVersions[holder] = v
+                h.version = v
+            }
+        }
+        return h
     }
 
     /// 855: the folder process `pid` is in now — `proc_pidinfo(PROC_PIDVNODEPATHINFO)`, which only reads the process's
@@ -640,7 +668,7 @@ public actor MacSessions {
         // A restart records the argv it was OPENED with (what it appended to resume is not kept) — and keeps the
         // conversation id it learned (the program it resumed holds the same one until it says otherwise).
         record(name, MacSessionRecord(argv: recordedArgv ?? argv, workdir: fence?.workdir ?? dir, environmentKeys: (extra ?? [:]).keys.sorted().nilIfEmpty,
-                                      openedAt: Date(), holderVersion: nil, holderSHA256: Self.sha256(holder), pid: pid,
+                                      openedAt: Date(), holderVersion: holderBuild?().version, holderSHA256: Self.sha256(holder), pid: pid,
                                       bypassed: bypassed ? true : nil, fence: fenceRecord, claudeSessionID: claudeSessionID,
                                       // A restart keeps every conversation the session held before; a new one starts its own list.
                                       claudeSessionIDs: MacSessionRecord.adding(claudeSessionID, to: recordedArgv != nil ? records().sessions[name]?.claudeSessionIDs : nil),
@@ -707,7 +735,7 @@ public actor MacSessions {
         return nil
     }
 
-    static func sha256(_ url: URL) -> String? {
+    public static func sha256(_ url: URL) -> String? {
         guard let d = try? Data(contentsOf: url) else { return nil }
         return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }

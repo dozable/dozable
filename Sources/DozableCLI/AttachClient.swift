@@ -330,7 +330,32 @@ private func frameReservedFor(rows: Int) -> Int {
 /// the waiting word lit (the blink). One value for the drawing and the click's hit test, so they always agree. Under `outputLock`.
 private func frameWordsLocked() -> FrameWords {
     FrameWords(session: frameSession, place: framePlace, folder: frameFolder, attention: frameAttention, others: frameOthers, lit: frameWaitingLit,
+               behind: frameHolder?.behind == true || attachBehindLocked() != nil,
                spinner: spinnerGlyphLocked(), firstOther: frameFirstOther)
+}
+
+// MARK: 942 — the session's holder, or this attach, on an older doz (the frame's ↻, the menu's line)
+
+/// The daemon's version as its last `attached` answer said it (nil: an older daemon, which does not say). Under `outputLock`.
+nonisolated(unsafe) private var frameDaemonVersion: String?
+/// The attached session's holder as its row last said it (a session on this Mac; nil: not judged). Under `outputLock`.
+nonisolated(unsafe) private var frameHolder: MacHolderRow?
+/// What the frame-off notice last said was behind (it is said once per change). Under `outputLock`.
+nonisolated(unsafe) private var behindNoticed: String?
+
+/// The running doz's version when it is newer than this attach's own. Under `outputLock`.
+private func attachBehindLocked() -> String? { AttachBehind.decide(this: DozableCommand.version, daemon: frameDaemonVersion) }
+
+/// With the frame off, the bottom row says once (per change) what is behind and what to do.
+private func noticeBehind() {
+    let line: String? = outputLock.withLock {
+        guard frameFilter == nil else { return nil }
+        let words = AttachBehind.notice(session: frameSession, holder: frameHolder, attachBehind: attachBehindLocked(), this: DozableCommand.version)
+        guard words != behindNoticed else { return nil }
+        behindNoticed = words
+        return words
+    }
+    if let line { showNotice(BridgeNotice("outdated", line)) }
 }
 
 /// The frame's rows for the terminal now, top to bottom. While the not-running panel shows, the frame says the program
@@ -382,7 +407,7 @@ func oneSessionRequest(_ sandbox: String, _ session: String) -> HostRequest {
 
 /// The session's reference as the store says it now (nil: it cannot be read — no daemon, no such session). A sandbox's
 /// folder is its folder on the Mac.
-private func readReference(store: DozableStore, sandbox: String, session: String) -> SessionReference.Input? {
+private func readReference(store: DozableStore, sandbox: String, session: String) -> (input: SessionReference.Input, holder: MacHolderRow?)? {
     guard let m = try? HostClient.request(oneSessionRequest(sandbox, session), store: store, autostart: false),
           m.ok == true, let rows = try? m.result?.decode([SessionRow].self),
           let row = rows.first(where: { $0.name == session }) else { return nil }
@@ -395,25 +420,29 @@ private func readReference(store: DozableStore, sandbox: String, session: String
             folder = boxes.first { $0.name == sandbox }?.folder
         }
     }
-    return SessionReference.Input(place: sandbox, row: row, sandboxFolder: folder)
+    return (SessionReference.Input(place: sandbox, row: row, sandboxFolder: folder), row.ended ? nil : row.holder)
 }
 
-/// Read the attached session's reference off the keyboard's path; the frame shows its folder when it changed.
+/// Read the attached session's reference off the keyboard's path; the frame shows its folder when it changed. 942: and
+/// whether its holder is older than the running doz (the frame's ↻, at most this interval after a daemon restart).
 private func fetchFrameReference(store: DozableStore, sandbox: String) {
     let session = outputLock.withLock { frameSession }
     guard !session.isEmpty else { return }
     DispatchQueue.global().async {
-        guard let input = readReference(store: store, sandbox: sandbox, session: session) else { return }
-        let changed: Bool = outputLock.withLock {
-            guard frameSession == session else { return false }
+        guard let (input, holder) = readReference(store: store, sandbox: sandbox, session: session) else { return }
+        let (changed, behindChanged): (Bool, Bool) = outputLock.withLock {
+            guard frameSession == session else { return (false, false) }
             let folder = input.folder.map { DisplayPath.tilde($0) }
-            let moved = folder != frameFolder
+            let moved = folder != frameFolder || holder?.behind != frameHolder?.behind
+            let other = holder != frameHolder
             frameRef = input
             frameFolder = folder
-            return moved
+            frameHolder = holder
+            return (moved, other)
         }
         if changed { refreshFrame() }
-        if outputLock.withLock({ menuOpen && menuCopy != nil }) { drawMenu() }
+        if behindChanged { noticeBehind() }
+        if outputLock.withLock({ menuOpen && (menuCopy != nil || behindChanged) }) { drawMenu() }
     }
 }
 
@@ -672,7 +701,7 @@ private func pickerExec(sandbox: String) {
 
 private func menuIsOpen() -> Bool { outputLock.withLock { menuOpen } }
 
-private func openMenu(store: DozableStore, sandbox: String, copyAt: Int? = nil) {
+private func openMenu(store: DozableStore, sandbox: String, copyAt: Int? = nil, confirm: MenuPanel.Confirm? = nil) {
     let current = attachedSession?.session
     // Open at once (the program's bytes held from here); the sessions are asked for off the keyboard's path, and the
     // panel is drawn when they come — unless it was closed or detached meanwhile.
@@ -680,7 +709,8 @@ private func openMenu(store: DozableStore, sandbox: String, copyAt: Int? = nil) 
         menuOpen = true; menuSessions = nil; menuAsLine = false
         menuEntries = []
         menuChosen = 0
-        menuConfirm = nil; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false; menuChooser = nil
+        // 942: a click on the frame's ↻ opens it at the restart question (answered y, or n/Esc back) — never a restart by itself.
+        menuConfirm = confirm; menuNote = nil; menuHeight = 0; menuTop = nil; menuBusy = false; menuChooser = nil
         menuCopy = copyAt
         menuOpenGeneration += 1
         return menuOpenGeneration
@@ -721,7 +751,8 @@ private func menuModelLocked() -> MenuPanel.Model {
                            watching: socketLock.withLock { watching }, canKeep: MacPlace.isPlace(attachPlace), canPick: AttachClient.pickerCommand != nil, confirm: menuConfirm,
                            note: menuNote, key: frameKey ?? "Ctrl-]", chooser: menuChooser, theme: frameTheme, framePlace: framePlace, frameWords: frameWordsLocked(),
                            border: menuChooser != nil ? menuBorder : frameBorder, preview: menuPreview, copy: menuCopy,
-                           copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [])
+                           copies: frameRef.map { SessionReference.all($0).map { MenuPanel.Copy($0.kind, $0.text) } } ?? [],
+                           attachBehind: attachBehindLocked(), thisVersion: DozableCommand.version)
 }
 /// 825: the frame theme chooser's chosen row (nil: not open). Under `outputLock`.
 nonisolated(unsafe) private var menuChooser: Int?
@@ -811,6 +842,13 @@ private func framePress(_ r: MouseReport, store: DozableStore, sandbox: String) 
         return (frameToast == nil ? t : nil, frameRef)
     }
     guard let target else { openMenu(store: store, sandbox: sandbox); return }
+    // 942: the update mark — the restart question when the session's holder is behind; else (only this attach is) the menu,
+    // whose ↻ line says to attach again.
+    if target == .update {
+        let holderBehind = outputLock.withLock { frameHolder?.behind == true }
+        openMenu(store: store, sandbox: sandbox, confirm: holderBehind ? .restart : nil)
+        return
+    }
     let kind: SessionReference.Kind = target == .folder ? .folder : .agent
     if r.shift || r.meta, let ref, let text = SessionReference.text(kind, ref) {
         copyReference(kind, text)
@@ -1218,6 +1256,8 @@ private func menuAction(_ step: PanelStep, store: DozableStore, sandbox: String,
                 menuQuitting = true; leave(); return
             }   // 828: quit — ended, now back to the shell
             closeMenu()
+            // 942: a restart brings its holder up to date — the frame's ↻ goes as soon as its row says so.
+            if step == .restart || step == .fresh { fetchFrameReference(store: store, sandbox: sandbox) }
             if follow {
                 socketLock.withLock { restartFollow = .done }
                 // Its attach normally ended before the answer; a late or missing end is not followed later.
@@ -2052,10 +2092,13 @@ enum AttachClient {
             // 823: the frame says the session, where and the mode; a watcher hears it is one (and its session's size).
             outputLock.withLock {
                 // 855: another session's reference is never shown or copied for this one.
-                if frameSession != (resolvedSession ?? "") { frameRef = nil; frameFolder = nil }
+                if frameSession != (resolvedSession ?? "") { frameRef = nil; frameFolder = nil; frameHolder = nil }
                 frameSession = resolvedSession ?? ""; watchedSize = nil; frameOversize = nil; frameFlash = nil
+                // 942: the daemon's version — after `doz daemon restart` onto a newer build this attach is older at once.
+                frameDaemonVersion = reply.result?["daemonVersion"]?.stringValue
             }
             refreshFrame()
+            noticeBehind()
             fetchFrameReference(store: store, sandbox: sandbox)     // 855: its folder, and what Ctrl-] y copies
             if watchingNow, let s = resolvedSession {
                 if !quiet { say(TerminalFrame.watchingLine(session: s, key: frameKey)) }

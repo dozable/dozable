@@ -592,6 +592,22 @@ func cliFenceSuite(binary: String) async {
     check(t.run(["sessions", "@mac"]).out.contains("this Mac — fenced"), "M6 sessions @mac: the header says fenced")
     t.run(["sessions", "end", "@mac", "dflt", "--yes"], timeout: 60)
     started.remove("dflt")
+    // 942: a fenced session on an older doz restarted by --outdated is still fenced.
+    cliFenceOutdatedRow(t, work: work, row: row, start: { stamp in
+        t.run(["daemon", "stop"], timeout: 120)
+        var e = t.env
+        if let stamp { e["DOZ_TEST_VERSION"] = stamp }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: t.binary)
+        p.arguments = ["daemon", "start"]
+        p.environment = e
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+        return t.waitFor(20) { t.hostRunning }
+    }, started: { started.insert($0) })
+    started.remove("odfence")
 
     // M2: the network.
     await cliFenceNetworkChecks(t, root: root, home: home, store: store, binary: binary, allowed: allowed, streamer: streamer, started: &started)
