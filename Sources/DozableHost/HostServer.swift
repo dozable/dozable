@@ -666,7 +666,11 @@ public final class HostServer: @unchecked Sendable {
                 let pri = t.timeSync("priorities") { HostCore.sessionPriorities(listing) }          // 788
                 let old = await t.time("login.old") { await core.oldLoginSessions(running: running) }   // 790b
                 t.record("login.old.records", Double(core.mac.records().sessions.count))
-                return { $0.fencedSessions = fenced; $0.heldSessionPri = pri; $0.oldLoginSessions = old.isEmpty ? nil : old }
+                let outdated = await t.time("outdated") { await core.outdatedMacSessions(listing) }      // 942
+                return {
+                    $0.fencedSessions = fenced; $0.heldSessionPri = pri; $0.oldLoginSessions = old.isEmpty ? nil : old
+                    $0.outdatedMacSessions = outdated.isEmpty ? nil : outdated
+                }
             },
             .init("login") { t in
                 let part = await core.loginPart(timer: t)                                             // 790b

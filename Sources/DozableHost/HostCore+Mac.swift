@@ -40,6 +40,8 @@ extension HostCore {
             return try JSONValue(encoding: try await macEnd(r, cancelPending: true))
         case .sessionRestart:
             return try JSONValue(encoding: try await macRestart(r))
+        case .sessionsRestartOutdated:
+            return try JSONValue(encoding: try await sessionsRestartOutdated(r))        // 942
         case .sessionWait:
             return try JSONValue(encoding: try await sessionWait(r))
         case .sessionResume:

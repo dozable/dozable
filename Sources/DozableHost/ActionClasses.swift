@@ -206,7 +206,10 @@ public enum ActionClasses {
              .agentFromPlan, .agentFrom, .agentMoveShow, .agentMoveCancel,
              // 792: a group's record and its manager's seats are yours (a seat is a room membership made as you).
              .groupNew, .groupList, .groupShow, .groupAdd, .groupRemove, .groupDelete, .groupEdit, .groupStart, .groupStop,
-             .helperPromote, .helperDemote, .groupSplitPlan, .groupSplit:
+             .helperPromote, .helperDemote, .groupSplitPlan, .groupSplit,
+             // 942: restarting every session on an older doz at once is yours in v1 (an agent restarts one at a time,
+             // `session-restart` under `agent.health`).
+             .sessionsRestartOutdated:
             return .dozableOwn
         }
     }
