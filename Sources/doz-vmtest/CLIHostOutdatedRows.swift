@@ -21,6 +21,22 @@ import DozableHost
 //  OD6. its Ctrl-] menu says the session runs doz X and r restarts it on the new one, and that this terminal is older
 //  (OD7–OD11, the bulk restart: below.)
 
+/// The fake OSC agent of these rows: asks for the protocol and reads deckhold's whole answer with no echo (and stays so —
+/// a terminal that goes back to canonical mode with the answer's last bytes queued types them onto the cursor's row, which
+/// reads as unsent text), then reports what its step files say.
+let outdatedFakeAgent = #"""
+st() { printf '\033]7501;%s\033\\' "$1"; }
+stty -echo -icanon min 1 time 0
+printf '\033]7501;?\033\\'
+dd bs=256 count=1 >/dev/null 2>&1
+echo "OSC-READY"
+n=1
+while :; do
+  if [ -e "step$n" ]; then st "$(cat "step$n")"; echo "STEP $n"; n=$((n+1)); fi
+  sleep 0.1
+done
+"""#
+
 /// A FAKE claude for these rows: records its argv (`argv.log` in its folder), holds a conversation as Claude does (its
 /// pid file and a transcript), then draws the screen its folder's `mode` file asks for — idle (the default), working, or
 /// a prompt holding unsent text — and waits.
@@ -109,7 +125,7 @@ func cliHostOutdatedRows(_ t: CLIHarness, root: URL, binary: String, started: (S
     try? "working".write(to: folder("odwork").appendingPathComponent("mode"), atomically: true, encoding: .utf8)
     try? "unsent".write(to: folder("odunsent").appendingPathComponent("mode"), atomically: true, encoding: .utf8)
     let agent = root.appendingPathComponent("od-agent.sh")
-    try? attentionFakeAgent.write(to: agent, atomically: true, encoding: .utf8)
+    try? outdatedFakeAgent.write(to: agent, atomically: true, encoding: .utf8)
     try? "state=idle:app=fake-agent".write(to: folder("odosc").appendingPathComponent("step1"), atomically: true, encoding: .utf8)
     let opened = [open("odsh", ["/bin/sh", "-c", "exec sleep 600"]), open("odone", ["/bin/sh", "-c", "exec sleep 600"]),
                   open("odidle", ["claude"], extra: ["--keep"]), open("odwork", ["claude"]), open("odunsent", ["claude"]),
@@ -261,7 +277,130 @@ func plainFrame(_ s: String) -> String {
     return out
 }
 
-/// OD7–OD11: the bulk restart (`doz sessions restart @mac --outdated`).
+/// OD7–OD11: the bulk restart (`doz sessions restart @mac --outdated`). Every doz here runs with CLAUDECODE=1 (the suite's
+/// own environment): a Claude Code agent asks — Done for you records each restart.
+//
+//  OD7. --dry-run: odidle (an idle fake claude, kept) and odosc (an idle OSC agent) would restart; odsh (no state),
+//       odwork (working) and odunsent (unsent text) are skipped, each with why; nothing changes (the same pids); with no
+//       daemon it is answered in-process and starts none; run from a session's own conversation, that one is "the session
+//       that asked"; --as is refused, naming the one-at-a-time restart
+//  OD8. the run (--yes --json): exactly the idle, behind ones restarted — new pids, the fake claude resumed its own
+//       conversation (its argv.log), the kept one still kept, all current after; the skipped ones untouched
+//  OD9. Done for you lists each restart for the Claude Code caller; the workspace-less sessions' log line
+//  OD10. the CLI stopped (SIGINT) once it said it is restarting: every planned session is restarted all the same
+//  OD11. a second run while one is under way: refused, exit 3
 func cliHostOutdatedRestartRows(_ t: CLIHarness, root: URL, this: String, daemon: (String?, [String: String]) -> Bool,
                                 rows: () -> [SessionRow], folder: (String) -> URL, started: (String) -> Void) {
+    func row(_ s: String) -> SessionRow? { rows().first { $0.name == s } }
+    func pid(_ s: String) -> Int? { row(s)?.pid }
+    func plan(_ extra: [String] = []) -> (CLIRun, SessionsRestartedOutdated?) {
+        let r = t.run(["sessions", "restart", "@mac", "--outdated", "--dry-run", "--json"] + extra, timeout: 60)
+        return (r, try? HostWire.decoder.decode(SessionsRestartedOutdated.self, from: r.outData))
+    }
+    /// The conversation a fake claude holds (its pid file).
+    func conversation(_ p: Int?) -> String? {
+        guard let p, let d = FileManager.default.contents(atPath: root.appendingPathComponent("claude-home/sessions/\(p).json").path),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        return o["sessionId"] as? String
+    }
+    let before = Dictionary(uniqueKeysWithValues: ["odsh", "odidle", "odwork", "odunsent", "odosc"].compactMap { s in pid(s).map { (s, $0) } })
+    check(before.count == 5 && ["odsh", "odidle", "odwork", "odunsent", "odosc"].allSatisfy { row($0)?.holder?.behind == true },
+          "OD7: five sessions on 0.60.1 behind \(this) (\(before.keys.sorted()))")
+
+    // OD7: the dry run.
+    var (r, p) = plan()
+    check(r.code == 0 && p?.dryRun == true && p?.current == this, "OD7: --dry-run --json answers (\(r.code))")
+    check(p?.restart == ["odidle", "odosc"], "OD7: it would restart the idle ones: \(p?.restart ?? []) (skipped: \((p?.skipped ?? []).map { $0.session + " " + $0.reason }))")
+    let skips = Dictionary(uniqueKeysWithValues: (p?.skipped ?? []).map { ($0.session, $0) })
+    check(skips["odwork"]?.reason == "working" && skips["odwork"]?.why == "it is working", "OD7: odwork skipped: it is working")
+    check(skips["odunsent"]?.reason == "unsent" && skips["odunsent"]?.why == "its prompt holds text you have not sent", "OD7: odunsent skipped: unsent text")
+    check(skips["odsh"]?.reason == "unknown-state" && skips["odsh"]?.why.contains("it reports no state") == true, "OD7: odsh skipped: it reports no state")
+    check(skips.values.allSatisfy { $0.from == "0.60.1" }, "OD7: each skip says the doz it runs (0.60.1)")
+    r = t.run(["sessions", "restart", "@mac", "--outdated", "--dry-run"], timeout: 60)
+    check(r.out.contains("would restart 2 sessions onto doz \(this): odidle, odosc") && r.out.contains("skipped odwork (doz 0.60.1): it is working"),
+          "OD7: the text says the plan and each skip: \(r.out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))")
+    check(before.allSatisfy { pid($0.key) == $0.value }, "OD7: nothing changed (the same pids)")
+    // No daemon: answered in-process, none started; run from a session's own conversation, that one is never restarted.
+    t.run(["daemon", "stop"], timeout: 120)
+    let unsentID = conversation(before["odunsent"]) ?? "00000000-0000-4000-8000-000000000001"
+    let url = t.store.appendingPathComponent("mac-sessions/sessions.json")
+    if let d = try? Data(contentsOf: url), var recs = try? HostWire.decoder.decode(MacSessionRecords.self, from: d) {
+        recs.sessions["odunsent"]?.claudeSessionID = unsentID
+        if let out = try? HostWire.encoder.encode(recs) { try? out.write(to: url, options: .atomic); chmod(url.path, 0o600) }
+    }
+    let saved = t.env
+    t.env["CLAUDE_CODE_SESSION_ID"] = unsentID
+    (r, p) = plan()
+    t.env = saved
+    check(r.code == 0 && !t.hostRunning, "OD7: with no daemon the dry run is answered here and starts none (\(r.code))")
+    check(p?.skipped.first { $0.session == "odunsent" }?.reason == "self", "OD7: run from odunsent's own conversation: odunsent is the session that asked")
+    check(p?.restart == ["odidle", "odosc"], "OD7: …the plan otherwise the same (\(p?.restart ?? []))")
+    check(daemon(nil, [:]), "OD7: the daemon again")
+    r = t.run(["--as", "w1/helper", "sessions", "restart", "@mac", "--outdated", "--dry-run"], timeout: 30)
+    check(r.code != 0 && r.err.contains("one at a time"), "OD7: --as is refused, naming the one-at-a-time restart (\(r.code)): \(r.err.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))")
+
+    // OD8: the run.
+    let idleID = conversation(before["odidle"])
+    r = t.run(["sessions", "restart", "@mac", "--outdated", "--yes", "--json"], timeout: 120)
+    let done = try? HostWire.decoder.decode(SessionsRestartedOutdated.self, from: r.outData)
+    check(r.code == 0 && done?.dryRun == false && done?.restarted.map(\.session) == ["odidle", "odosc"] && done?.failed.isEmpty == true,
+          "OD8: --yes --json restarted odidle and odosc (\(r.code): \(done?.restarted.map(\.session) ?? []), failed \(done?.failed.map(\.session) ?? []))")
+    check(done?.restarted.first { $0.session == "odidle" }?.resumed == true && done?.restarted.first?.from == "0.60.1",
+          "OD8: odidle's conversation continues; from 0.60.1")
+    check(Set(done?.skipped.map(\.session) ?? []) == ["odsh", "odwork", "odunsent"], "OD8: the skips are said again, with why")
+    check(t.waitFor(10) { ["odidle", "odosc"].allSatisfy { pid($0) != nil && pid($0) != before[$0] } }, "OD8: odidle and odosc run new programs")
+    check(["odsh", "odwork", "odunsent"].allSatisfy { pid($0) == before[$0] }, "OD8: the skipped ones untouched (the same pids)")
+    check(["odidle", "odosc"].allSatisfy { row($0)?.holder?.behind == false }, "OD8: the restarted ones are current")
+    let argv = (try? String(contentsOf: folder("odidle").appendingPathComponent("argv.log"), encoding: .utf8)) ?? ""
+    check(idleID != nil && argv.split(separator: "\n").last?.contains("--resume \(idleID ?? "?")") == true,
+          "OD8: the fake claude resumed its own conversation (\(argv.split(separator: "\n").last ?? ""))")
+    check(row("odidle")?.keep != nil && row("odidle")?.keep?.state != "stopped", "OD8: the kept one is still kept (\(row("odidle")?.keep?.state ?? "not kept"))")
+
+    // OD9: Done for you (every doz here runs with CLAUDECODE=1: a Claude Code agent asked).
+    let dfy = (try? String(contentsOf: t.store.appendingPathComponent("done-for-you.jsonl"), encoding: .utf8)) ?? ""
+    check(dfy.contains("restarted odidle onto doz \(this) (it ran doz 0.60.1)") && dfy.contains("restarted odosc onto doz"),
+          "OD9: Done for you lists each restart for the Claude Code caller")
+    check(!dfy.contains("restarted odwork onto"), "OD9: …and nothing for the skipped ones")
+
+    // OD10–OD11: a stamped daemon makes both current ones behind again; the CLI stopped after its line; a second run.
+    check(daemon("99.0.0", [:]), "OD10: the daemon stamped 99.0.0 (odidle and odosc behind again)")
+    let mid = ["odidle", "odosc"].compactMap { s in pid(s).map { (s, $0) } }
+    let a = t.process(["sessions", "restart", "@mac", "--outdated", "--yes", "odidle", "odosc"])
+    let errA = Pipe()
+    a.standardOutput = FileHandle.nullDevice
+    a.standardError = errA
+    a.standardInput = FileHandle.nullDevice
+    let collect = PipeCollector(errA.fileHandleForReading)
+    try? a.run()
+    let said = t.waitFor(20) { collect.text.contains("restarting odidle, odosc onto doz 99.0.0") }
+    check(said, "OD10: it says it is restarting them: \(collect.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))")
+    usleep(300_000)
+    let b = t.run(["sessions", "restart", "@mac", "--outdated", "--yes", "odidle", "odosc"], timeout: 60)
+    check(b.code == 3 && b.err.contains("under way"), "OD11: a second run meanwhile is refused, exit 3 (\(b.code)): \(b.err.trimmingCharacters(in: .whitespacesAndNewlines).suffix(200)) \(b.out.prefix(300))")
+    kill(a.processIdentifier, SIGINT)
+    a.waitUntilExit()
+    check(t.waitFor(30) { mid.allSatisfy { pid($0.0) != nil && pid($0.0) != $0.1 && row($0.0)?.holder?.behind == false } },
+          "OD10: the CLI stopped, the run went on: both restarted onto 99.0.0")
+    for s in ["odsh", "odone", "odidle", "odwork", "odunsent", "odosc"] { t.run(["sessions", "end", "@mac", s, "--yes"], timeout: 30) }
+}
+
+/// 942, for `make test-cli-fence`: a FENCED session on an older doz, restarted by `--outdated`, is still fenced. `start`:
+/// the daemon stopped and started stamped (nil: unstamped).
+func cliFenceOutdatedRow(_ t: CLIHarness, work: String, row: (String) -> SessionRow?, start: (String?) -> Bool, started: (String) -> Void) {
+    let agent = work + "/od-agent.sh"
+    try? outdatedFakeAgent.write(toFile: agent, atomically: true, encoding: .utf8)
+    try? "state=idle:app=fake-agent".write(toFile: work + "/step1", atomically: true, encoding: .utf8)
+    check(start("0.60.1"), "OD-F: a daemon stamped 0.60.1")
+    let r = t.run(["run", "@mac", "-d", "--session", "odfence", "--folder", work, "--", "/bin/sh", agent], timeout: 90)
+    if r.code == 0 { started("odfence") }
+    check(r.code == 0 && row("odfence")?.fenced == true, "OD-F: a fenced session that reports idle (\(r.code))")
+    check(start(nil), "OD-F: the daemon unstamped")
+    check(t.waitFor(10) { row("odfence")?.holder?.behind == true && row("odfence")?.status?.state == .idle }, "OD-F: it is behind, and idle")
+    let was = row("odfence")?.pid
+    let out = t.run(["sessions", "restart", "@mac", "--outdated", "--yes", "--json", "odfence"], timeout: 90)
+    let done = try? HostWire.decoder.decode(SessionsRestartedOutdated.self, from: out.outData)
+    check(done?.restarted.map(\.session) == ["odfence"], "OD-F: --outdated restarted it (\(out.code): \(done?.skipped.map { $0.session + ": " + $0.why } ?? []))")
+    check(t.waitFor(10) { row("odfence")?.pid != nil && row("odfence")?.pid != was } && row("odfence")?.fenced == true
+          && row("odfence")?.holder?.behind == false, "OD-F: …a new program, still fenced, current")
+    t.run(["sessions", "end", "@mac", "odfence", "--yes"], timeout: 60)
 }
