@@ -126,7 +126,9 @@ enum TerminalFrame {
     }
 
     /// What each piece of the row is (its colour depends on the theme).
-    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff, folder, attention, others }
+    enum Kind: Equatable { case gap, mark, who, mode, note, dot, hatch, hint, rule, cut, mouseOn, mouseOff, folder, attention, others,
+                           /// 942: `↻` — this session's holder, or this attach, is older than the running doz.
+                           update }
 
     /// 825: the mouse indicator at the row's right end (`ui.terminal_frame_mouse`): `on` — a click on the row reaches
     /// Dozable (the program has mouse reporting on); `off` — it does not. nil: the setting is off (no indicator).
@@ -134,6 +136,9 @@ enum TerminalFrame {
     /// One cell each, in the family of the row's own ● and ◌ (geometric shapes, never an emoji: a terminal draws them in
     /// one cell wherever it draws the mode's ●).
     static let mouseOnGlyph = "◉", mouseOffGlyph = "○"
+    /// 942: the update mark (U+21BB, one cell), just before the mouse mark while the session's holder or this attach is older
+    /// than the running doz — in the panels' amber (an invitation: a restart brings it up to date). Never on an ended session.
+    static let updateGlyph = "↻"
     struct Tok: Equatable { var text: String; var kind: Kind }
 
     /// The row's pieces, in order — the layout every theme shares. `rule`: the rule theme's own joints (a line between
@@ -184,10 +189,12 @@ enum TerminalFrame {
         }
         let lead: [Tok] = rule ? [Tok(text: "──", kind: .rule), Tok(text: " ", kind: .gap)] : [Tok(text: " ", kind: .gap)]
         func w(_ ts: [Tok]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
-        // The indicator: a space and its glyph at the right end — the last thing to go before the words are cut.
-        let indicator: [Tok] = mouse.map {
-            [Tok(text: " ", kind: .gap), $0 == .on ? Tok(text: mouseOnGlyph, kind: .mouseOn) : Tok(text: mouseOffGlyph, kind: .mouseOff)]
-        } ?? []
+        // The indicator: a space and its glyph at the right end — the last thing to go before the words are cut. 942: the
+        // update mark just before it (alone with the mouse setting off); the two go together, as one group.
+        let indicator: [Tok] = (ended == nil && fw.behind ? [Tok(text: " ", kind: .gap), Tok(text: updateGlyph, kind: .update)] : [])
+            + (mouse.map {
+                [Tok(text: " ", kind: .gap), $0 == .on ? Tok(text: mouseOnGlyph, kind: .mouseOn) : Tok(text: mouseOffGlyph, kind: .mouseOff)]
+            } ?? [])
         var ind: [Tok] = []
         func build(_ left: [Tok], hint h: Bool, hatch: Bool) -> [Tok]? {
             let l = lead + left
@@ -299,6 +306,7 @@ enum TerminalFrame {
             case .cut: return depth == .none ? x.text : P.paint(cutColour, x.text, depth)
             case .mouseOn: return P.paint(P.bright, x.text, depth, bold: true)
             case .mouseOff: return P.paint(P.muted, x.text, depth)
+            case .update: return P.paint(P.warning, x.text, depth, bold: true)
             }
         }
         switch t {
@@ -347,19 +355,23 @@ enum TerminalFrame {
                     case .note?: c = Cell(bg: P.warning, fg: .white)
                     case .attention?: c = dim ? Cell(bg: P.strong, fg: .white) : attentionCell(onAmber: false)
                     default:
-                        c = k == .others ? Cell(bg: nil, fg: Graphite.warning, bold: true)
+                        c = k == .others || k == .update ? Cell(bg: nil, fg: Graphite.warning, bold: true)
                             : Cell(bg: nil, fg: k == .hatch || k == .mouseOff ? P.muted : k == .mouseOn ? P.bright : nil, bold: k == .mouseOn)
                     }
                 } else if t == .gradient && depth != .basic {
                     let bg = P.RGB.mix(from, to, Double(i) / Double(n))
-                    c = Cell(bg: bg, fg: k == .hatch || k == .mouseOff ? P.RGB.mix(bg, .black, 0.3) : .white,
-                             bold: k == .mark || k == .mouseOn)
+                    c = k == .update ? Cell(bg: bg, fg: amber ? .black : Graphite.warning, bold: true)
+                        : Cell(bg: bg, fg: k == .hatch || k == .mouseOff ? P.RGB.mix(bg, .black, 0.3) : .white,
+                               bold: k == .mark || k == .mouseOn)
                 } else {
                     // inverse (and gradient and segments in 16 colours, or a cut row)
                     let dim = k == .hatch || k == .mouseOff
-                    c = Cell(bg: amber ? P.warning : P.strong, fg: dim ? (amber ? .amberHatch : P.deep) : .white,
-                             bold: k == .mark || k == .mouseOn,
-                             basicHatch: dim)
+                    c = k == .update
+                        // 942: amber on the blue bar; black on an amber (watching) bar — 16 colours: yellow, black on yellow.
+                        ? Cell(bg: amber ? P.warning : P.strong, fg: amber ? .black : Graphite.warning, bold: true, basicBlack: amber)
+                        : Cell(bg: amber ? P.warning : P.strong, fg: dim ? (amber ? .amberHatch : P.deep) : .white,
+                               bold: k == .mark || k == .mouseOn,
+                               basicHatch: dim)
                 }
                 if segOwners == nil, k == .attention, !dim, !calm { c = attentionCell(onAmber: amber) }
                 if segOwners == nil, k == .others { c = othersCell(bg: c.bg, onAmber: amber) }
@@ -378,6 +390,8 @@ enum TerminalFrame {
         var bold = false
         /// The hatch on an inverse bar in 16 colours: grey.
         var basicHatch = false
+        /// 942: black words in 16 colours (the update mark on an amber bar).
+        var basicBlack = false
     }
 
     /// Cells painted, an SGR only where the look changes, reset at the end.
@@ -389,7 +403,7 @@ enum TerminalFrame {
             if c != last {
                 out += "\u{1B}[0m" + (c.bold ? "\u{1B}[1m" : "") + (c.bg.map { P.bg($0, d) } ?? "")
                 if let f = c.fg {
-                    if d == .basic { out += c.basicHatch ? "\u{1B}[37m" : f == .white ? "\u{1B}[97m" : P.fg(f, d) }
+                    if d == .basic { out += c.basicHatch ? "\u{1B}[37m" : c.basicBlack ? "\u{1B}[30m" : f == .white ? "\u{1B}[97m" : P.fg(f, d) }
                     else { out += P.fg(f, d) }
                 }
                 last = c
@@ -471,6 +485,8 @@ extension TerminalFrame {
         case spinning
         /// 855: the session's folder after the place.
         case folder
+        /// 942: the update mark `↻`, just before the mouse mark.
+        case update
         /// The warning's own cells: the border segment above them lights up.
         var warns: Bool { self == .flash || self == .note || self == .cutWarn }
     }
@@ -512,7 +528,9 @@ extension TerminalFrame {
             plainLefts = expandOthers(plainLefts, forms: fw.othersForms, isOthers: { $0.kind == .others }, with: { ($1, $0.kind) })
         }
         let lefts: [[T]] = note.map { n in [[(n, .note)] + sep + [modeT] + sep + who + att, [(n, .note)] + sep + [modeT]] } ?? plainLefts
-        let indicator: [T] = ended == nil ? (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
+        // 942: the update mark just before the mouse mark (alone with the mouse setting off) — one group, cut together.
+        let indicator: [T] = ended == nil ? (fw.behind ? [(" ", .gap), (updateGlyph, .update)] : [])
+            + (mouse.map { [(" ", .gap), $0 == .on ? (mouseOnGlyph, .mouseOn) : (mouseOffGlyph, .mouseOff)] } ?? []) : []
         let keyParts: [T] = hintText.flatMap { h in key.map { k in [(k, .key), (String(h.dropFirst(k.count)), .hint)] } } ?? []
         func w(_ ts: [T]) -> Int { ts.reduce(0) { $0 + $1.text.count } }
         func build(_ left: [T], hint h: Bool, indicator ind: Bool) -> [T]? {
@@ -557,6 +575,7 @@ extension TerminalFrame {
         case .hint: return (G.hint, false, "90")
         case .mouseOn: return (G.key, true, "1")
         case .mouseOff: return (G.mouseOff, false, "90")
+        case .update: return (G.warning, true, "1;33")
         }
     }
 
@@ -719,8 +738,9 @@ extension TerminalFrame {
         return out
     }
 
-    /// What a click on the info row can hit: the session's name or its folder (else nil — the rest of the row).
-    enum Target: Equatable, Sendable { case name, folder }
+    /// What a click on the info row can hit: the session's name, its folder or (942) the update mark (else nil — the rest of
+    /// the row).
+    enum Target: Equatable, Sendable { case name, folder, update }
 
     /// What the 1-based column `col` of the INFO row (the terminal's last) holds, drawn with these words — the same layout
     /// `line` draws: the neutral theme's cells, every other theme's tokens (the session's name is the start of its who piece).
@@ -745,6 +765,7 @@ extension TerminalFrame {
             switch cells[i].1 {
             case .who: return .name
             case .folder: return .folder
+            case .update: return .update
             default: return nil
             }
         }
@@ -756,6 +777,7 @@ extension TerminalFrame {
                 switch x.kind {
                 case .who: return i - at < session.count ? .name : nil
                 case .folder: return .folder
+                case .update: return .update
                 default: return nil
                 }
             }
@@ -846,6 +868,8 @@ struct FrameWords: Equatable, Sendable {
     var others: Int = 0
     /// The waiting word lit (true: steady, and every static sample); false: the blink's off step.
     var lit: Bool = true
+    /// 942: this session's holder, or this attach, is older than the running doz — the frame's `↻` (never when ended).
+    var behind: Bool = false
     /// 859: the working spinner's glyph now ("⠋" still, as a sample shows it; "⠿" with reduced motion); nil: the word alone
     /// (colour off).
     var spinner: Character? = "⠋"
@@ -1028,6 +1052,28 @@ extension Spinner {
             if ch == "\u{1B}" { inEsc = true; esc = "\u{1B}"; continue }
             col += 1
             if glyphs.contains(ch) { return (col, Array((style + String(ch)).utf8)) }
+        }
+        return nil
+    }
+}
+
+/// 942: an attach older than the daemon it talks to — `doz attach` keeps the build it started with until it attaches again
+/// (a Deckosaurus tab, a terminal left open across an upgrade). Pure (`AttachBehindTests`).
+enum AttachBehind {
+    /// The daemon's version when it is strictly newer than this attach's (`this`); nil otherwise — an OLDER daemon is
+    /// `noteHostBuild`'s to say, and two equal or unparseable versions say nothing.
+    static func decide(this: String, daemon: String?) -> String? {
+        guard let daemon, SemVer.compare(daemon, this) == .orderedDescending else { return nil }
+        return daemon
+    }
+
+    /// The frame-off notice (once per change): what is behind and what to do. nil: nothing is.
+    static func notice(session: String, holder: MacHolderRow?, attachBehind: String?, this: String) -> String? {
+        if let h = holder, h.behind {
+            return "↻ \(session) runs \(MacHolderAge.runsWords(h)) — Ctrl-] r restarts it on \(h.current)"
+        }
+        if let d = attachBehind {
+            return "↻ this terminal runs doz \(this); doz \(d) runs now — detach and attach again"
         }
         return nil
     }

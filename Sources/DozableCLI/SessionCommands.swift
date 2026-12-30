@@ -506,7 +506,9 @@ struct SessionsRestart: AsyncParsableCommand {
         let s = try decode(try call(r, g), SessionRestarted.self, g)
         if g.json { Out.json(s); return }
         if let n = s.notice { Out.stderr("[doz] \(n)\n") }
-        Out.stdout("restarted session \(session) \(MacCLI.inPlace(name))" + (s.resumed ? " — its conversation continues" : "") + "\n")
+        // 942: a holder that was older than the running doz comes back on it.
+        Out.stdout("restarted session \(session) \(MacCLI.inPlace(name))" + (s.holderVersion.map { " on doz \($0)" } ?? "")
+                   + (s.resumed ? " — its conversation continues" : "") + "\n")
         guard Self.attaches(detach: detach, attach: attach, json: g.json,
                             stdinTTY: isatty(STDIN_FILENO) != 0, stdoutTTY: isatty(STDOUT_FILENO) != 0) else { return }
         AttachClient.run(store: g.dozableStore, sandbox: name, session: session, wake: false, detachKey: key, quiet: g.quiet, stay: true)
@@ -575,6 +577,8 @@ struct SessionsList: AsyncParsableCommand {
             }
         }
         Out.stdout(t.count == 1 ? "no sessions — doz run NAME -- CMD, or doz run @mac -d --session NAME --folder DIR -- CMD\n" : Out.table(t))
+        // 942: this Mac's sessions on an older doz, said once.
+        if let f = MacCLI.outdatedFooter(all.first { $0.place == MacPlace.name }?.sessions ?? []) { Out.stderr(f + "\n") }
     }
 
     func run(_ name: String) async throws {
@@ -659,6 +663,7 @@ struct SessionsList: AsyncParsableCommand {
                 Out.stderr("\(s.name) is STOPPED: a git config change a fenced session may not make (\(s.fence!.stoppedForGit!)) — doz sessions @mac --quarantine \(s.name); doz sessions resume @mac \(s.name)\n")
             }
             Out.stdout(rows.isEmpty ? "no sessions on this Mac — doz run @mac -d --session NAME --folder DIR -- CMD\n" : MacCLI.table(rows))
+            if let f = MacCLI.outdatedFooter(rows) { Out.stderr(f + "\n") }          // 942
             return
         }
         if rows.isEmpty {
@@ -738,6 +743,7 @@ struct Attach: AsyncParsableCommand {
     func attach(_ place: String, _ session: String?, _ key: UInt8?, watch: Bool? = nil) -> Never {
         let watch = watch ?? self.watch
         noteHostBuild(g)                // W33: before the terminal is taken over
+        if MacPlace.isPlace(place), let s = session { Self.noteOlderHolder(session: s, g) }     // 942
         g.useScreenColours()            // -q silences the notes, never the menu's, frame's and panel's colours
         // 818: on a terminal, a session on this Mac whose program is not running keeps it (the not-running panel).
         // 861: from a terminal that hands off, a session on this Mac is connected to its app.
@@ -750,6 +756,16 @@ struct Attach: AsyncParsableCommand {
         }
         AttachClient.run(store: g.dozableStore, sandbox: place, session: session, wake: !noWake, detachKey: key, quiet: g.quiet, stay: true,
                          frame: frame, watch: watch)
+    }
+
+    /// 942: a session on this Mac whose holder is older than the running doz — one note on stderr before the terminal is
+    /// taken over (never with -q; nothing started to say it).
+    static func noteOlderHolder(session: String, _ g: GlobalOptions) {
+        guard !g.quiet, g.dozableStore.hostIsRunning(),
+              let m = try? HostClient.request(oneSessionRequest(MacPlace.name, session), store: g.dozableStore, autostart: false), m.ok == true,
+              let rows = try? m.result?.decode([SessionRow].self), let row = rows.first(where: { $0.name == session }), !row.ended,
+              let line = MacHolderAge.attachNote(session: session, row.holder) else { return }
+        FileHandle.standardError.write(Data("note: \(line)\n".utf8))
     }
 
     /// 879: no name — `--waiting`, the list (`--json`, not a terminal), or the picker.

@@ -24,6 +24,10 @@ enum MenuPanel {
         var held = false
         /// 859: what it needs from you (the daemon's settled value; nil: none reported).
         var attention: SessionAttention? = nil
+        /// 942: whether its holder is older than the running doz (nil: not judged).
+        var holder: MacHolderRow? = nil
+        /// 942: its program continues its conversation at a restart (an agent Dozable knows).
+        var continues = false
 
         init(name: String, program: String? = nil, agent: String? = nil, folder: String? = nil, kept: Bool = false, fenced: Bool? = nil,
              held: Bool = false) {
@@ -42,7 +46,12 @@ enum MenuPanel {
             fenced = r.fenced
             held = r.hold != nil
             attention = r.status?.attention
+            holder = r.ended ? nil : r.holder
+            continues = VendorAgents.adapter(argv: argv) != nil
         }
+
+        /// 942: its holder is older than the running doz.
+        var behind: Bool { holder?.behind == true }
 
         /// 859: the row's state word — the attention word in place of the raw state ("◆ waiting on you", "◇ your turn",
         /// "◇ stopped with an error", "working", "idle"); the program's own word from an older daemon; else "running".
@@ -111,6 +120,10 @@ enum MenuPanel {
         var copy: Int? = nil
         /// 855: what each kind copies for this session (`SessionReference.all`); empty until the session's row is read.
         var copies: [Copy] = []
+        /// 942: the doz version running now when it is newer than this terminal's own (`AttachBehind`); nil: it is not.
+        var attachBehind: String? = nil
+        /// 942: this terminal's doz version (the attach client's).
+        var thisVersion = ""
 
         var current: Entry { sessions.first { $0.name == session } ?? Entry(name: session) }
         var here: Int? { sessions.firstIndex { $0.name == session } }
@@ -211,6 +224,28 @@ enum MenuPanel {
         case "blocked", "error": NotRunningPanel.error
         default: NotRunningPanel.muted
         }
+    }
+
+    // MARK: 942 — a session, or this terminal, on an older doz
+
+    /// The `↻` lines under the state line: the attached session's holder on an older doz (how r brings it up to date), this
+    /// terminal on an older doz (detach and attach again), and with several sessions behind the one command for all. Empty:
+    /// nothing is behind.
+    static func behindLines(_ m: Model, command: String = CommandName.current) -> [String] {
+        var out: [String] = []
+        let c = m.current
+        if let h = c.holder, h.behind {
+            let on = h.sameVersion == true ? "this one" : h.current
+            out.append("↻ runs \(MacHolderAge.runsWords(h)) — r restarts it on \(on), "
+                       + (c.continues ? "the conversation continues" : "it starts afresh"))
+        }
+        if let d = m.attachBehind {
+            out.append("↻ this terminal runs doz \(m.thisVersion); doz \(d) runs now — detach (d) and attach again, or reopen the app")
+        }
+        if m.sessions.filter(\.behind).count >= 2 {
+            out.append("all of them: \(command) sessions restart @mac --outdated")
+        }
+        return out
     }
 
     // MARK: the keys
@@ -323,6 +358,15 @@ enum MenuPanel {
                                   : Seg("you are in control", NotRunningPanel.success, bold: true)
             return boxed([Seg("● ", m.watching ? muted : NotRunningPanel.success)] + (bits.isEmpty ? [] : [Seg(bits, strong, bold: true), Seg(" · ")]) + [mode])
         }
+        /// 942: the `↻` lines, each wrapped within the box, in amber (the mark bold).
+        func behindRows() -> [String] {
+            behindLines(m).flatMap { line in
+                NotRunningPanel.wrapped(line, inner).map { piece in
+                    piece.hasPrefix("↻") ? boxed([Seg("↻", NotRunningPanel.warning, bold: true), Seg(String(piece.dropFirst()), NotRunningPanel.warning)])
+                                         : boxed([Seg(piece, NotRunningPanel.warning)])
+                }
+            }
+        }
         func list(_ max: Int) -> ([String], [Hit]) {
             var hits: [Hit] = []
             let n = m.sessions.count
@@ -332,14 +376,17 @@ enum MenuPanel {
             let hidden = n - shown
             var out = [boxed([Seg(m.listTitle, muted)] + (hidden > 0 ? [Seg("  (\(hidden) more: ↑↓)", muted)] : []))]
             let nameW = (m.sessions.map(\.name.count).max() ?? 0) + 2
-            let stW = Swift.max(9, (m.sessions.map(\.word.count).max() ?? 0) + 2)
+            // 942: a session on an older doz has `↻` after its state word.
+            let stW = Swift.max(9, (m.sessions.map { $0.word.count + ($0.behind ? 2 : 0) }.max() ?? 0) + 2)
             let numW = String(n).count
             for i in start..<(start + shown) {
                 let s = m.sessions[i], picked = i == chosen
                 let num = String(i + 1)
                 var segs = [Seg(picked ? "▸ " : "  ", strong, bold: true), Seg(num + String(repeating: " ", count: numW - num.count), strong, bold: true),
                             Seg("  "), Seg(s.name.padding(toLength: nameW, withPad: " ", startingAt: 0), picked ? strong : nil, bold: picked),
-                            Seg(s.word.padding(toLength: stW, withPad: " ", startingAt: 0), entryColour(s), bold: s.attention?.state == .waiting)]
+                            Seg(s.word, entryColour(s), bold: s.attention?.state == .waiting)]
+                    + (s.behind ? [Seg(" ↻", NotRunningPanel.warning, bold: true)] : [])
+                    + [Seg(String(repeating: " ", count: Swift.max(0, stW - s.word.count - (s.behind ? 2 : 0))))]
                 if let f = s.folder { segs.append(Seg(f, muted)) }
                 if s.name == m.session { segs.append(Seg("  ← here", muted)) }
                 hits.append(Hit(row: out.count, cols: nil, action: .switchTo(i)))
@@ -396,6 +443,8 @@ enum MenuPanel {
                 head = Seg("Restart \(c.name)?", NotRunningPanel.warning, bold: true)
                 lines = claude ? ["\(program) is stopped and started again in this terminal,", "with the same conversation."]
                                : ["\(program) is stopped and started again in this terminal."]
+                // 942: a holder on an older doz comes back on the running one.
+                if let h = c.holder, h.behind { lines.append("It comes back on doz \(h.current).") }
             }
             if c.agent == "working" { lines.append("It is working right now: what it is doing is interrupted.") }
             var out = [boxed([head])]
@@ -500,6 +549,7 @@ enum MenuPanel {
             if header { out += NotRunningPanel.header(width: width, version: version, d) }
             out.append(top(brand: !header))
             out.append(stateLine())
+            out += behindRows()                                // 942
             out.append(boxed([]))
             if let at = m.chooser {
                 add(chooserRows(at, borderRows: borderRows))
