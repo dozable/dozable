@@ -491,6 +491,31 @@ new daemon resumes kept agents as themselves (engine.md, "The login item", case 
   `SessionRow.consentNeeded`/`consent`/`consentQuestion`/`consentCommand` feed the dashboard's switch
   (`components/keep-running.js`: `startAtLoginSwitch`, `consentLine`, `oldLoginNotice`).
 
+### A session on an older holder (942)
+
+After an upgrade a held session's holder keeps the build it started with until the session restarts (`deckhold-mac` runs
+from its keg even after Homebrew deleted it), and an open `doz attach` keeps its own until it attaches again; only the
+daemon moves, at `doz daemon restart`.
+
+- **The record**: `MacSessionRecord.holderVersion` is this daemon's version at every open (`MacSessions.open`, from the
+  injected `holderBuild`; nil before this build), beside `holderSHA256` (the holder file's, as before).
+- **The decision**: `MacHolderAge.judge(recordVersion:recordSHA:build:)` (pure, `MacHolderAgeTests`) against
+  `MacHolderBuild` — this daemon's version and the sha256 of the holder a restart would use (`MacDeckhold.locate()`,
+  hashed by `MacHolderBuildCache` again only when its stat changes). The version decides when the record knows it; the
+  sha only for records before it and for two builds of one version (`sameVersion`); a newer holder is `newer`, never
+  behind; no holder beside doz, or a record that says neither: not judged. A pre-version record behind by its sha is named
+  by its holder's own path (`versionFromHolderPath`, a Homebrew keg's only; the holder is the program's parent,
+  `ProcessLook`, cached per holder pid) — words only.
+- **The wire**: `MacSessions.rows` sets `SessionRow.holder` (`MacHolderRow`: `version`, `current`, `behind`, `sameVersion`,
+  `newer`) on live rows only (never ended or gone), so `macRows`, the in-process query (then "current" is this doz) and
+  the watch (`SessionWatchRow.holder`) all carry it. Every `attached` (and `held`) answer carries `daemonVersion`. A
+  restart of a behind session answers `SessionRestarted.holderVersion` (the version it came back on).
+- **The words**: `doz sessions @mac`'s STATE (`MacHolderAge.stateWords`), one stderr footer when any row is behind
+  (`MacCLI.outdatedFooter`, also under `doz sessions` with no place), `doz attach`'s note before the terminal is taken
+  (`Attach.noteOlderHolder`, silent with `-q`), the frame's `↻` and the Ctrl-] menu's lines (below, "The terminal frame
+  and watching"; `MenuPanel.behindLines`, `Entry.holder`, the list's `↻`, the restart question's "It comes back on doz
+  X."). No feature number in any of them.
+
 ### Keeping is consenting, who acts, and the health verbs (791m)
 
 - **The consent model** (`ActingFor.swift`, `HostCore+Trust.swift`): `acting(r)` is who acts — an agent by its token
@@ -1371,6 +1396,15 @@ a SANDBOX that another agent shares gets its own variables, and the daemon gives
     (`TerminalFrame.MouseState`): a space and "◉" (bright) or "○" (muted) at the row's right end — the same geometric
     family as the row's ● and ◌, one cell where those are — redrawn when the program turns tracking on or off
     (`emitSessionLocked`); in the fallback it goes last, before any word is cut; absent with the setting off.
+    942: `↻` (`TerminalFrame.updateGlyph`, `Kind.update`, `NeutralKind.update`) just before it while `FrameWords.behind`
+    — the session's holder (`SessionRow.holder.behind`, read with the frame's folder every 5 s and after every attach
+    answer) or this attach (`AttachBehind.decide` against the `attached` answer's `daemonVersion`) is older than the
+    running doz; never when ended. The group `[gap, ↻] + [gap, ◉/○]` is cut as ONE where the mouse mark is (`tokens`,
+    `neutralCells`). Bold amber (`NotRunningPanel.warning`); black on an amber (watching) bar; 16 colours yellow (black,
+    `Cell.basicBlack`, on yellow); the border row stays quiet. `TerminalFrame.hit` → `.update`: `framePress` opens the
+    menu at the restart question (`openMenu(confirm: .restart)`) when the holder is behind, else the menu with its hint
+    (`MenuPanel.behindLines`). With the frame off, one bottom-row notice per change (`AttachClient.noticeBehind`).
+    `TerminalFrameUpdateMarkTests`, `MenuPanelOutdatedTests`; "A session on an older holder (942)" above.
   - **A session's reference: its folder, the copy and the click (855)** — owner: "info on title shows CWD and allows
     copy". `SessionReference` (DozableHost, pure, `SessionReferenceTests`) builds five kinds — `agent` (one paragraph
     another AI agent can act on: where, its folder, `doz sessions screen|send|wait` and `attach --watch`), `commands`,

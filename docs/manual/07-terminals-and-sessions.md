@@ -439,6 +439,24 @@ closes it. The frame's last cell says which: **◉** when a click on the row rea
 mouse reporting on for the program — only for its own panel while it is open, and puts the program's own back when
 it closes. `doz config set ui.terminal_frame_mouse off` turns all of this off, indicator included.
 
+**↻ — an older doz.** After you upgrade doz, a session on this Mac keeps running the doz it started with until it
+restarts, and a terminal left attached keeps its own until it attaches again. While either is older than the doz
+running now, an amber **↻** shows just before the mouse mark (or alone at the right end, with the mouse mark off):
+
+```
+                     Dozable  claude · @mac · ~/code/app  ● control  Ctrl-] menu ↻ ◉
+```
+
+It shows within a few seconds of `doz daemon restart`, with no detach. **Ctrl-]** says which it is and what to do: the
+session's line ("↻ runs doz 0.60.87 — r restarts it on 0.60.92, the conversation continues": **r** then **y** restarts
+it on the doz running now — an agent continues its conversation), or this terminal's ("↻ this terminal runs doz
+0.60.87; doz 0.60.92 runs now — detach (d) and attach again, or reopen the app"). When the program uses the mouse, a
+click on **↻** opens the restart question at once (**n** or **Esc** goes back; a click never restarts anything by
+itself). On an amber watching bar it is black; with colour off it is the bare ↻; on a narrow terminal it goes together
+with the mouse mark; a session whose program has ended never shows it. With the frame off, the bottom row says it once.
+`doz attach` says it too, as a note before it takes the terminal (not with `-q`). Every session behind at once: `doz
+sessions restart @mac --outdated` ([Sessions on this Mac](34-sessions-on-this-mac.md#after-an-upgrade-sessions-on-an-older-doz)).
+
 The program is kept out of the row: when it clears all or part of the screen (a shell's prompt, `clear`), resets it,
 or switches to and from the alternate screen (an editor opening or closing), the row is drawn again. Dozable's notices show on the frame for three
 seconds: an orange block that slides in over the row's right end, the rest of the row still showing (on the two-line

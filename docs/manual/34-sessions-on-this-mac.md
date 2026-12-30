@@ -726,6 +726,27 @@ handoff (it says "fenced: not connected"). `doz config set mac.terminal_handoff 
 - **A kept agent comes back by itself.** `doz run @mac --keep` (or `doz sessions keep @mac NAME`) has Dozable restart
   the program whenever it exits or dies, never when it is quiet: [Keep an agent running](45-keep-an-agent-running.md).
 
+## After an upgrade: sessions on an older doz
+
+An upgrade moves the daemon to the new doz at `doz daemon restart`, but each session keeps running the doz it started
+with — its holder, the small process that owns its terminal, stays on its old build (even after Homebrew deleted that
+build's folder) until the session restarts. A terminal left attached across the upgrade keeps its own build too, until
+it attaches again. Dozable says so wherever the session shows:
+
+- `doz sessions @mac` adds **on an older doz (0.60.87)** to the session's STATE (**on an older doz** when the version is
+  not known, **on another build of 0.60.92** for two builds of one version), and one line under the table names the way
+  to bring them up to date. `--json` has `"holder": {"version": "0.60.87", "current": "0.60.92", "behind": true}` on each
+  running session; an ended or gone session has no `holder`. A session on a NEWER doz than the daemon's (an older
+  daemon answers) says **on a newer doz (…)** and is never marked.
+- An attached terminal's frame shows an amber **↻** just before the mouse mark, and **Ctrl-]** says what it runs and
+  that **r** restarts it on the doz running now ([Terminals and sessions](07-terminals-and-sessions.md#the-frame-a-row-of-your-terminal-for-dozable)).
+- `doz attach @mac NAME` prints one note before it takes the terminal (not with `-q`).
+
+To bring one up to date: `doz sessions restart @mac NAME` (or **Ctrl-] r** in it). It ends the program and starts it
+again on the doz running now, in the same folder, with the same command and mode; an agent continues its conversation
+("restarted session NAME on this Mac on doz 0.60.92 — its conversation continues"). Only the turn in progress is lost,
+so restart an agent while it is idle.
+
 ## Upgrading from a version without the fence
 
 - Sessions you opened before keep running, and keep their mode when restarted: unfenced.
