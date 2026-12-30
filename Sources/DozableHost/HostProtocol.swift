@@ -1543,6 +1543,9 @@ public struct SessionRow: Codable, Equatable, Sendable {
     /// applied (false: started without one — Ctrl-] r from a terminal that hands off restarts it with one). nil: not a
     /// session on this Mac.
     public var startedWithHandoff: Bool? = nil
+    /// 942: a running session on this Mac — whether its holder is older than the running doz (and which doz it runs). nil:
+    /// not judged (ended, gone, a sandbox's, an older daemon).
+    public var holder: MacHolderRow? = nil
 
     public init(_ s: SessionInfo) {
         name = s.name

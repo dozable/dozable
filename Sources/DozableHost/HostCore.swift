@@ -317,7 +317,10 @@ public actor HostCore {
         self.readOnly = readOnly
         self.version = version
         self.services = services
-        self.mac = MacSessions(store: store, readOnly: readOnly)
+        // 942: each live session's holder judged against this doz's version and the holder a restart would use (the
+        // in-process core too: "current" is then this doz).
+        let build = MacHolderBuildCache(version: version)
+        self.mac = MacSessions(store: store, readOnly: readOnly, holderBuild: { build.current() })
         // 594: a store with no accounts.json follows the settings' `defaults.account`.
         let defaultAccount = newStoreDefaultAccount ?? DozableSettings.load().string(SettingKey.defaultAccount) ?? "mac"
         self.accountStore = AccountStore(store: store, newStoreKeepalive: newStoreKeepalive, newStoreDefault: defaultAccount)
