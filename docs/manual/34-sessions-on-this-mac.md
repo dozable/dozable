@@ -747,6 +747,43 @@ again on the doz running now, in the same folder, with the same command and mode
 ("restarted session NAME on this Mac on doz 0.60.92 — its conversation continues"). Only the turn in progress is lost,
 so restart an agent while it is idle.
 
+To bring them all up to date at once: `doz sessions restart @mac --outdated`. It lists what it would restart and what it
+skips, with why, asks once, then restarts each onto the doz running now, one at a time, every one continuing its
+conversation:
+
+```
+$ doz sessions restart @mac --outdated
+would restart 2 sessions onto doz 0.60.92: docs, review
+  skipped api (doz 0.60.87): it is working
+  skipped notes (doz 0.60.87): its prompt holds text you have not sent
+  skipped shell (doz 0.60.87): it reports no state, so doz can't tell whether it is busy or holds unsent text — restart it yourself: doz sessions restart @mac shell (or Ctrl-] r there)
+Restart docs, review? Each continues its conversation; what they do now is lost [y/N] y
+restarted docs (doz 0.60.87) onto doz 0.60.92 — its conversation continues
+restarted review (doz 0.60.87) onto doz 0.60.92 — its conversation continues
+```
+
+- **Never one that is busy.** Each session is looked at twice, about a second apart, right before its own restart: a
+  Claude Code agent only when its screen is idle (an empty prompt box, no turn under way, no question); a program that
+  reports its state (agy, the fake agents of a script) only when it is idle or done and nothing is typed on its prompt.
+  One that is working, waits for you, asks a question, stopped with an error, or holds text you have not sent is skipped,
+  with why. A program that reports nothing — a shell, an editor — is never restarted by it (doz can't tell whether it is
+  busy): restart it yourself. Run it again later for the ones it skipped.
+- **Kept stays kept, fenced stays fenced.** Each restart is exactly `doz sessions restart @mac NAME`: the same command,
+  folder, mode and conversation. A stopped-for-git session, a workspace's agent while its workspace is changing, and the
+  session that runs the command itself (an agent asked to run it) are skipped.
+- `--dry-run` shows the plan only (with no daemon running, nothing is started to work it out); `--yes` does not ask;
+  `--json` gives `restart`, `restarted`, `skipped` (each with `reason` and `why`) and `failed`; naming sessions
+  (`doz sessions restart @mac --outdated docs review`) narrows it to them. It never attaches. It exits 1 when a restart
+  failed.
+- **The run is the daemon's.** Stopping the command (Ctrl-C) does not stop it: the sessions it started on are restarted
+  all the same. A second run while one is under way is refused (exit 3).
+- **It is yours.** An agent with its own token (`--as`) restarts one session at a time (`doz sessions restart @mac NAME`,
+  with the **agent.health** grant); a Claude Code agent of yours may run it, and Done for you lists each session it restarted.
+- `doz daemon restart` ends with a line counting the sessions still on an older doz, and `doz doctor` shows them as a
+  warning (never a failure). In the dashboard, Sessions shows a small amber **↻ older doz** chip on each such session of
+  this Mac; its tooltip names both versions, and a click opens the usual Restart, which says it comes back on the doz
+  running now.
+
 ## Upgrading from a version without the fence
 
 - Sessions you opened before keep running, and keep their mode when restarted: unfenced.

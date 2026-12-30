@@ -515,6 +515,26 @@ daemon moves, at `doz daemon restart`.
   (`Attach.noteOlderHolder`, silent with `-q`), the frame's `↻` and the Ctrl-] menu's lines (below, "The terminal frame
   and watching"; `MenuPanel.behindLines`, `Entry.holder`, the list's `↻`, the restart question's "It comes back on doz
   X."). No feature number in any of them.
+- **The bulk restart** (`doz sessions restart @mac --outdated [S…] [--dry-run] [-y] [--json]`): HostOp
+  `sessions-restart-outdated` (`HostProtocol.outdatedVersion` 8 — an older daemon answers "version", the CLI's skew
+  words), `HostRequest.outdatedRestart` {sessions, dryRun}, answered with `SessionsRestartedOutdated` {dryRun, current,
+  restart, restarted, skipped (reason, why), failed}. The CLI asks the plan through `query` (no daemon started: the
+  in-process core answers a dry run), prints it, asks once, then sends the names shown; the daemon judges each again.
+  `HostCore+OutdatedRestart.swift`: candidates are the live, behind rows (or the names given); each is skipped when
+  not running, not behind, stopped for git, or its workspace is changing, finished or archived; then two looks about a
+  second apart (`outdatedLook`: the live screen, a Claude prompt's cells, the program's state) through the pure
+  `OutdatedRestart.judge` — Claude Code by `ClaudeScreenSignals` (idle only; working · question · unsent · unreadable),
+  an OSC 7501 program by its state and the cursor's row (idle/done and nothing unsent; working · waiting · error ·
+  unsent), one that reports nothing never (`unknown-state`), the caller's own session never (`self`, by its Claude
+  conversation — `RequestActor.claudeSession`, set by the CLI in-process too). Each restart is `macRestart` exactly
+  (never fresh, another conversation, folder or size; `KeepOnOpen.preserve`, the fence from the record), one at a time,
+  each with a note, Done for you when an agent asked, and a workspace agent's `agent-restarted` log entry. The run is a
+  `Task` the core owns (`outdatedRunTask`): the caller's disconnect never stops it; a second act meanwhile is a
+  `conflict` (exit 3). Rule 2: `.dozableOwn` (an `--as` agent restarts one at a time under `agent.health`; the CLI
+  refuses `--as` and a relaying token with those words). `HostStatus.outdatedMacSessions` (from the ping's one
+  listing, no socket dialled again) feeds `doz daemon restart`'s line and the doctor's warning (`outdatedLine`).
+  `OutdatedRestartTests`; `make test-cli-host` OD1–OD11 (`make test-cli-outdated`), and `make test-cli-fence`'s OD-F (a
+  fenced one stays fenced).
 
 ### Keeping is consenting, who acts, and the health verbs (791m)
 
