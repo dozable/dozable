@@ -174,6 +174,11 @@ func cliHostSuite(binary: String) async {
         cliHostAttentionRows(t, root: root, started: { started.insert($0) })
         return
     }
+    // 942: `CLI_HOST_ONLY=outdated` (make test-cli-outdated) runs the older-doz rows alone (OD1–OD11).
+    if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "outdated" {
+        cliHostOutdatedRows(t, root: root, binary: binary, started: { started.insert($0) })
+        return
+    }
     if ProcessInfo.processInfo.environment["CLI_HOST_ONLY"] == "services" {
         t.env["DOZ_TEST_KEEP_BACKOFF"] = "0.2,0.4,0.6,0.8"
         cliHostServiceRows(t, root: root, work: work, binary: binary, started: { started.insert($0) })
@@ -516,6 +521,8 @@ func cliHostSuite(binary: String) async {
     cliHostSuspendRows(t, root: root, started: { started.insert($0) })
     // SC1–SC8 (791f): schedules — typed when idle, collapsed while it works, quiet hours, kept by the store, a fake claude.
     cliHostScheduleRows(t, root: root, binary: binary, started: { started.insert($0) })
+    // OD1–OD11 (942): sessions on an older doz — the mark, the words, the single and the bulk restart.
+    cliHostOutdatedRows(t, root: root, binary: binary, started: { started.insert($0) })
 
     // Row K (695): the login keep-alive, with a FAKE claude only (DOZ_TEST_CLAUDE_BIN — TestSafety stops a guarded run that
     // would run any other) and a scratch credentials file (DOZ_TEST_CLAUDE_CREDENTIALS_FILE). Never the real `claude -p`.

@@ -735,7 +735,7 @@ public actor MacSessions {
         return nil
     }
 
-    static func sha256(_ url: URL) -> String? {
+    public static func sha256(_ url: URL) -> String? {
         guard let d = try? Data(contentsOf: url) else { return nil }
         return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }
