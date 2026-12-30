@@ -48,6 +48,10 @@ public struct WebMacSession: Codable, Equatable, Sendable {
     public var consentCommand: String? = nil
     /// 902: `doz hold` made it (its record says; nil: another command did, or an older record) — Sessions' "made by".
     public var held: Bool? = nil
+    /// 942: its holder runs an older doz than the running one (the chip "↻ older doz"; its click is the usual Restart), and
+    /// whether its program continues its conversation at a restart. nil: not judged (ended, gone, an older daemon).
+    public var holder: MacHolderRow? = nil
+    public var holderContinues: Bool? = nil
 
     public init(_ s: SessionRow) {
         name = s.name
@@ -71,6 +75,10 @@ public struct WebMacSession: Codable, Equatable, Sendable {
         oldLogin = s.oldLogin; consentNeeded = s.consentNeeded; consent = s.consent
         consentQuestion = s.consentQuestion; consentCommand = s.consentCommand
         held = s.hold != nil ? true : nil
+        if !s.ended, s.gone != true, let h = s.holder {
+            holder = h
+            holderContinues = h.behind ? VendorAgents.adapter(argv: s.argv ?? []) != nil : nil
+        }
     }
 }
 

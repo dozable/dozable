@@ -55,6 +55,18 @@ export function noIsolationChip() {
 export function bypassedChip() {
   return h('span', { class: 'mac-chip mac-bypassed', title: 'It runs without asking permission: its own command asked for it, or its workspace starts No-fence workers bypassed' }, 'permissions bypassed');
 }
+/// 942: a session that still runs an older doz than the one running now (after an upgrade) — amber; its click opens the
+/// usual Restart confirmation (this browser may act: `can`), which brings it up to date. null: it is not behind.
+export function outdatedChip(s, can) {
+  const hd = s && s.holder;
+  if (!hd || !hd.behind) return null;
+  const runs = hd.sameVersion ? 'another build of doz ' + (hd.version || hd.current) : hd.version ? 'doz ' + hd.version : 'an older doz';
+  const title = 'Runs ' + runs + '; doz ' + hd.current + ' runs now. Restart brings it up to date — '
+    + (s.holderContinues ? 'its conversation continues.' : 'it starts afresh.');
+  if (!can) return h('span', { class: 'mac-chip mac-outdated', title, 'data-mac-outdated': s.name }, '↻ older doz');
+  return h('button', { type: 'button', class: 'mac-chip mac-outdated mac-outdated-act', title, 'data-mac-outdated': s.name,
+                       on: { click: (ev) => { ev.stopPropagation(); macRestart(s); } } }, '↻ older doz');
+}
 
 // ── 902: the list, read for Sessions (views/sessions.js) and an agent's screen ──────────────────────────────────────
 /// What the last read said: the sessions, what this browser may do (`access`), whether it is the Mac's own browser
@@ -135,7 +147,9 @@ function renderFramed() {
 }
 
 export function macRestart(s) {
-  confirmAction('Restart ' + s.name, 'Its program stops and starts again in ' + (s.folder ? tildePath(s.folder) : 'its folder') + '. Claude continues the folder’s newest conversation when there is one.',
+  // 942: a session on an older doz comes back on the one running now.
+  const back = s.holder && s.holder.behind ? ' It comes back on doz ' + s.holder.current + '.' : '';
+  confirmAction('Restart ' + s.name, 'Its program stops and starts again in ' + (s.folder ? tildePath(s.folder) : 'its folder') + '. Claude continues the folder’s newest conversation when there is one.' + back,
     s.name, { action: 'mac-session-restart', session: s.name });
 }
 export function macEnd(s) {
@@ -218,6 +232,7 @@ function paintPaneHead() {
     h('span', { class: 'mac-pane-title' }, icon('monitor'), session),
     h('span', { class: 'mac-pane-where', title: s.folder || '' }, macName() + (s.folder ? ' · ' + tildePath(s.folder) : '')),
     capChips(s, () => canTab(s)), ...fenceMarks(s, (tab) => showTab(tab)), ...(s.bypassed ? [bypassedChip()] : []),
+    ...[outdatedChip(s, mac.access === 'interactive')].filter(Boolean),
     ...(s.keep ? [keepChip(s.keep), keepLine(s.keep)] : []), ...[consentLine(s)].filter(Boolean),
     h('span', { class: 'mac-pane-acts' },
       ...[s.keep ? startAtLoginSwitch(s.name, s, { onDone: () => macRefresh(true) }) : null].filter(Boolean), paneMore(s),
